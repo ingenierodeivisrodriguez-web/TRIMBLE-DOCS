@@ -14,6 +14,7 @@ import {
   Captura,
   CapturaVista,
   ConfigI360,
+  ElementoDePunto,
   ElementoPunto,
   ElementosPuntoResponse,
   ElementoUbicado,
@@ -213,6 +214,11 @@ export async function asociarElementos(ctx: Ctx, puntoId: string, body: unknown)
   if (punto.estado !== "activo" && cambios.agregar.length) throw traducir(new PuntoInactivo());
   const r = await ctx.store.asociarElementos(ctx.projectId, punto.id, cambios, "Quitado a mano", true, { id: ctx.caller.id, nombre: ctx.caller.name });
   return { ...r, ...(await elementosDePunto(ctx, punto.id)) };
+}
+
+/** Every element linked to a point in the project (to paint each point's elements in its colour). */
+export async function elementosDelProyecto(ctx: Ctx): Promise<ElementoDePunto[]> {
+  return ctx.store.elementosDelProyecto(ctx.projectId);
 }
 
 /** Which point sees each of these elements (only the ones that are in a point come back). */

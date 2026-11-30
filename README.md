@@ -5606,6 +5606,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    entrar con la asociación automática de ese punto. Sin un punto abierto, al seleccionar un
    elemento en el modelo el panel dice **qué punto lo ve** y lo abre. Solo editores cambian la
    asociación; todos la ven.
+   **Colores por punto** (botón de arriba, junto a ⚙) pinta los elementos de **cada punto con
+   un color distinto** (12 colores; con más puntos se repiten en el orden de la lista) y pone
+   ese mismo color alrededor del ícono de cada punto. Debajo aparece la leyenda (código,
+   espacio y cuántos elementos; clic abre el punto) y cuántos puntos activos no tienen
+   elementos. Al agregar, quitar o pasar elementos los colores se actualizan; al apagar el
+   botón el modelo vuelve a sus colores. Mientras está prendido, la ficha muestra el color del
+   punto en lugar de «Ver en el modelo».
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
@@ -5686,6 +5693,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   vez por sesión y las propiedades solo de lo cercano; el GUID sale como en Propiedades
   (propiedad IfcGUID o id externo). Si el bloque 3 no se ha corrido, la sección muestra el
   aviso de ejecutar el SQL y lo demás sigue funcionando.
+- Colores por punto: `GET /api/inspeccion-360/elementos` da todos los elementos activos del
+  proyecto con su punto; la paleta es `PALETA_PUNTOS` / `coloresDePuntos` en `elementos.ts`. El
+  panel (`PanelInspeccion.tsx`) es el único que pinta el modelo: el verde de un punto que pide
+  su ficha y los colores por punto pasan por una sola cola (cada trabajo devuelve a su color lo
+  que pintó antes y uno superado por otro más nuevo no pinta), así no se borran entre sí. Los
+  íconos con anillo se dibujan en un lienzo (`components/inspeccion-360/iconoColor.ts`).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

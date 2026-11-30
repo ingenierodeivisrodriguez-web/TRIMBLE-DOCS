@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ClienteTrimble, Respuesta } from "../compras/cde";
 import type { Caller } from "../propiedades/service";
-import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, crearPunto, Ctx, editarPunto, elementosDePunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos } from "./service";
+import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, elementosDelProyecto, crearPunto, Ctx, editarPunto, elementosDePunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 
 const P = "BUJGfcZ3AEI";
@@ -413,6 +413,16 @@ describe("elementos del modelo por punto (IFCGUID)", () => {
     // Added back by a person: no longer discarded.
     const otra = await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G2, 2, "manual")] });
     assert.deepEqual(otra.descartados, []);
+  });
+
+  it("lista todos los elementos del proyecto con su punto (sin los quitados)", async () => {
+    const e = entorno();
+    const { a, b } = await dosPuntos(e);
+    await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G1), muro(G2)] });
+    await asociarElementos(e.ctx(LUIS), b.id, { agregar: [muro(G3)] });
+    await asociarElementos(e.ctx(LUIS), a.id, { quitar: [{ modelId: M, guid: G2 }] });
+    const todos = await elementosDelProyecto(e.ctx(MARTA));
+    assert.deepEqual(todos.map((x) => [x.puntoId === a.id ? "a" : "b", x.guid]).sort(), [["a", G1], ["b", G3]]);
   });
 
   it("solo los editores cambian la asociación; cualquier miembro la consulta", async () => {

@@ -285,3 +285,20 @@ export function nombreClase(clase: string): string {
   ];
   return tabla.find(([r]) => r.test(c))?.[1] ?? (c ? c.replace(/^IFC/, "").toLowerCase().replace(/^./, (l) => l.toUpperCase()) : "Elemento");
 }
+
+// ------------------------------------------------------------------ colours per point
+
+/**
+ * One colour per point for «Colores por punto»: well apart from each other and from the grey of
+ * an unpainted model. With more points than colours they repeat, in order, so points next to each
+ * other in the list (same unit) never share one.
+ */
+export const PALETA_PUNTOS = [
+  "#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD", "#8C564B",
+  "#E377C2", "#BCBD22", "#17BECF", "#393B79", "#E7BA52", "#3A8F8F",
+] as const;
+
+/** The colour of each point id, in the order the points are listed. */
+export function coloresDePuntos(puntoIds: string[]): Map<string, string> {
+  return new Map(puntoIds.map((id, i) => [id, PALETA_PUNTOS[i % PALETA_PUNTOS.length]]));
+}

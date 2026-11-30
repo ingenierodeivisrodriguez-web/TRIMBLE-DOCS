@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Caja, cajaDeVisor, type ElementoModelo, entradaSegmento, esFisico, esOclusor, nombreClase, type Ocupado, planAsociacion, visiblesDesde } from "./elementos";
+import { type Caja, cajaDeVisor, coloresDePuntos, type ElementoModelo, entradaSegmento, esFisico, esOclusor, nombreClase, type Ocupado, planAsociacion, visiblesDesde } from "./elementos";
 import type { Vec3 } from "./types";
 
 const caja = (min: Vec3, max: Vec3): Caja => ({ min, max });
@@ -114,5 +114,16 @@ describe("nombre de la clase en palabras de obra", () => {
     assert.equal(nombreClase("IFCSANITARYTERMINAL"), "Aparato sanitario");
     assert.equal(nombreClase(""), "Elemento");
     assert.equal(nombreClase("IFCTRANSPORTELEMENT"), "Transportelement");
+  });
+});
+
+describe("colores por punto", () => {
+  it("cada punto de la lista recibe un color distinto; pasados los doce se repiten en orden", () => {
+    const ids = Array.from({ length: 14 }, (_, i) => `p${i}`);
+    const c = coloresDePuntos(ids);
+    assert.equal(new Set(ids.slice(0, 12).map((id) => c.get(id))).size, 12);
+    assert.equal(c.get("p12"), c.get("p0"));
+    assert.equal(c.get("p13"), c.get("p1"));
+    assert.ok([...c.values()].every((x) => /^#[0-9A-F]{6}$/.test(x)));
   });
 });

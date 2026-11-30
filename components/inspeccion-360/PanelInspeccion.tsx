@@ -4,24 +4,32 @@
 // a click on an icon (or on the list) opens the point with its photos by date, and editors create
 // points by clicking the floor where the tripod goes. A new point gets the model elements it sees
 // by itself; with no point open, selecting an element in the model says which point has it.
+// «Colores por punto» paints each point's elements in a colour of its own (and rings its icon
+// with it). This panel is the only one that paints the model: that, and the green of one point
+// asked by its sheet, go through one queue so they never undo each other.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import { camaraTrimble, esCaraDePiso } from "../../lib/inspeccion-360/camara";
 import { type I360Api, i360Api } from "../../lib/inspeccion-360/client";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
-import type { EstadoResponse, PuntoVista } from "../../lib/inspeccion-360/types";
+import { coloresDePuntos } from "../../lib/inspeccion-360/elementos";
+import type { EstadoResponse, PuntoVista, RefElemento } from "../../lib/inspeccion-360/types";
+import { selector } from "../../lib/presupuesto/viewerMap";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion from "./ConfigInspeccion";
-import { SeleccionEnPuntos } from "./ElementosPunto";
-import { LectorModelo, type SeleccionVisor } from "./modeloVisor";
+import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
+import { iconoConAnillo } from "./iconoColor";
+import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
 import NuevoPunto, { type Toque } from "./NuevoPunto";
 
 type Modo = "lista" | "tomando" | "nuevo" | "config";
+/** The four squares of the «Colores por punto» button. */
+const PALETA_BOTON = ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728"];
 
 function seleccionDe(datos: unknown): SeleccionVisor {
   if (Array.isArray(datos)) return datos as SeleccionVisor;
@@ -55,9 +63,23 @@ export default function PanelInspeccion({
   const [recienCreado, setRecienCreado] = useState<string | null>(null);
   // What was read from the loaded models, kept while the panel is open (one read per model version).
   const [lector] = useState(() => new LectorModelo());
+  // One colour per active point, in the order of the list (stable while the points do not change).
+  const activosClave = (puntos ?? []).filter((p) => p.estado === "activo").map((p) => p.id).join(",");
+  const coloresPunto = useMemo(() => coloresDePuntos(activosClave ? activosClave.split(",") : []), [activosClave]);
   // Waiting for a click in the model to calibrate a point's rumbo.
   const calibrando = useRef<((lugar: { x: number; y: number; z: number } | null) => void) | null>(null);
   const iconos = useRef(new Map<number, string>());
+  // «Colores por punto», and the green of one point asked by its sheet.
+  const [colores, setColores] = useState(false);
+  const [verdeDe, setVerdeDe] = useState<{ puntoId: string; elementos: RefElemento[] } | null>(null);
+  const [porPunto, setPorPunto] = useState<Map<string, RefElemento[]>>(new Map());
+  const [versionColores, setVersionColores] = useState(0);
+  const [pintando, setPintando] = useState("");
+  const [notaPintura, setNotaPintura] = useState("");
+  const porPuntoRef = useRef(new Map<string, RefElemento[]>());
+  const pintados = useRef<WorkspaceAPI.ObjectSelector[]>([]);
+  const cola = useRef<Promise<void>>(Promise.resolve());
+  const generacion = useRef(0);
   const modoRef = useRef<Modo>("lista");
   modoRef.current = modo;
 
@@ -99,15 +121,97 @@ export default function PanelInspeccion({
         const id = lista.length + 1;
         mapa.set(id, p.id);
         const elegido = p.id === elegidoId;
-        lista.push({ id, iconPath: elegido ? ICONOS.elegido : p.capturas ? ICONOS.normal : ICONOS.sinFotos, position: { x: p.x, y: p.y, z: p.z }, size: elegido ? 42 : 30 });
+        const base = elegido ? ICONOS.elegido : p.capturas ? ICONOS.normal : ICONOS.sinFotos;
+        // With «Colores por punto», the icon is ringed with the colour of its elements.
+        const color = colores ? coloresPunto.get(p.id) : undefined;
+        lista.push({ id, iconPath: color ? await iconoConAnillo(base, color) : base, position: { x: p.x, y: p.y, z: p.z }, size: elegido ? 42 : 30 });
       }
+      if (cancelado) return;
       iconos.current = mapa;
       if (lista.length) await viewer.addIcon(lista).catch((err) => setAviso(`El visor no mostró los íconos: ${message(err)}`));
     })();
     return () => {
       cancelado = true;
     };
-  }, [viewer, puntos, cargados, elegidoId]);
+  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto]);
+
+  // The one painter of the model. Each change queues a job: it puts back the colours it painted
+  // before and paints what is asked now (every point in its colour, or one point in green). A job
+  // that a newer one overtook stops without painting.
+  const verde = !colores && verdeDe && verdeDe.puntoId === elegidoId && modo === "lista" ? verdeDe : null;
+  useEffect(() => {
+    const gen = ++generacion.current;
+    const vigente = () => gen === generacion.current;
+    cola.current = cola.current
+      .then(async () => {
+        if (!vigente()) return;
+        const antes = pintados.current;
+        pintados.current = [];
+        for (const s of antes) await viewer.setObjectState(s, { color: "reset" }).catch(() => {});
+        setNotaPintura("");
+        if (colores) {
+          setPintando("Buscando los elementos de cada punto…");
+          const todos = await api.elementosDelProyecto();
+          if (!vigente()) return;
+          const grupos = new Map<string, RefElemento[]>();
+          for (const e of todos) grupos.set(e.puntoId, [...(grupos.get(e.puntoId) ?? []), { modelId: e.modelId, guid: e.guid }]);
+          porPuntoRef.current = grupos;
+          setPorPunto(grupos);
+          setPintando("Buscando los elementos en el modelo…");
+          const u = await lector.mapa.ubicar(viewer, todos.map((e) => ({ ifcGuid: e.guid, modelId: e.modelId })), (t) => vigente() && setPintando(t));
+          if (!vigente()) return;
+          setPintando("Pintando…");
+          for (const [puntoId, refs] of grupos) {
+            const color = coloresPunto.get(puntoId);
+            if (!color) continue;
+            const ids = new Map<string, number[]>();
+            for (const r of refs) {
+              const x = u.ubicacion.get(r.guid);
+              if (x) ids.set(x.viewerModelId, [...(ids.get(x.viewerModelId) ?? []), x.runtimeId]);
+            }
+            if (!ids.size) continue;
+            const s = selector(ids);
+            pintados.current.push(s);
+            await viewer.setObjectState(s, { color });
+            if (!vigente()) return;
+          }
+          const faltan = u.noEncontrados + u.sinModelo;
+          if (faltan) setNotaPintura(`${faltan.toLocaleString("es-CO")} ${faltan === 1 ? "elemento asociado no está" : "elementos asociados no están"} en los modelos cargados (¿falta cargar un modelo?).`);
+        } else if (verde?.elementos.length) {
+          const u = await ubicarElementos(viewer, lector, verde.elementos, (t) => vigente() && setPintando(t));
+          if (!vigente()) return;
+          pintados.current.push(u.selector);
+          await viewer.setObjectState(u.selector, { color: VERDE });
+          if (u.faltan) setNotaPintura(`${u.faltan.toLocaleString("es-CO")} ${u.faltan === 1 ? "elemento del punto no está" : "elementos del punto no están"} en los modelos cargados (¿falta cargar un modelo?).`);
+        }
+      })
+      .catch((err) => {
+        if (vigente()) setAviso(`No se pudieron pintar los elementos: ${message(err)}`);
+      })
+      .finally(() => {
+        if (vigente()) setPintando("");
+      });
+    // coloresPunto changes only when the list of active points does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewer, api, lector, colores, verde, versionColores, coloresPunto]);
+
+  // Leaving the panel puts the model's colours back.
+  useEffect(
+    () => () => {
+      generacion.current++;
+      for (const s of pintados.current) viewer.setObjectState(s, { color: "reset" }).catch(() => {});
+      pintados.current = [];
+    },
+    [viewer],
+  );
+
+  /** A point's elements changed (or were loaded) in its sheet: keep the painting in step. */
+  function alCambiarElementos(puntoId: string, elementos: RefElemento[]) {
+    const clave = (l: RefElemento[]) => l.map((r) => `${r.modelId}|${r.guid}`).sort().join(",");
+    // Only a real change repaints (the same list again keeps the painting as it is).
+    setVerdeDe((v) => (v && v.puntoId === puntoId && clave(v.elementos) !== clave(elementos) ? { puntoId, elementos } : v));
+    if (colores && clave(porPuntoRef.current.get(puntoId) ?? []) !== clave(elementos)) setVersionColores((n) => n + 1);
+  }
 
   // Leaving the panel takes the icons away.
   useEffect(
@@ -198,6 +302,7 @@ export default function PanelInspeccion({
 
   /** Opens a point chosen from the list or the model (not walking from another photo). */
   function elegir(id: string | null) {
+    setVerdeDe(null);
     if (calibrando.current) cancelarClicModelo();
     setEntrada(null);
     setElegidoId(id);
@@ -212,6 +317,7 @@ export default function PanelInspeccion({
   }
 
   const elegido = puntos?.find((p) => p.id === elegidoId) ?? null;
+  const sinElementos = colores ? (puntos ?? []).filter((p) => p.estado === "activo" && !(porPunto.get(p.id)?.length)).length : 0;
   const modelos = new Set(cargados.map((m) => m.id));
   const visibles = (puntos ?? []).filter((p) => verInactivos || p.estado === "activo");
   const grupos = new Map<string, PuntoVista[]>();
@@ -230,11 +336,53 @@ export default function PanelInspeccion({
           <h1 style={{ fontSize: 15, margin: 0, color: C.header }}>Inspección 360°</h1>
           <div style={{ fontSize: 11.5, color: "var(--tc-gray-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{projectName}</div>
         </div>
+        <button
+          style={{ ...boton, display: "flex", alignItems: "center", gap: 5, ...(colores ? { background: "#263238", border: "1px solid #263238", color: "#fff" } : {}) }}
+          onClick={() => setColores((c) => !c)}
+          aria-pressed={colores}
+          title={colores ? "Quitar los colores del modelo" : "Pinta en el modelo los elementos de cada punto 360 con un color distinto"}
+        >
+          <span aria-hidden style={{ display: "inline-grid", gridTemplateColumns: "5px 5px", gap: 1 }}>
+            {PALETA_BOTON.map((c) => (
+              <span key={c} style={{ width: 5, height: 5, background: c, borderRadius: 1 }} />
+            ))}
+          </span>
+          Colores por punto
+        </button>
         {estado?.esAdmin && modo !== "config" && (
           <button style={boton} onClick={() => setModo("config")} title="Configuración (administradores)">⚙</button>
         )}
       </div>
 
+      {colores && (
+        <div style={{ marginTop: 8, padding: 6, border: "1px solid var(--tc-gray-200)", borderRadius: 6, background: "#fff" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            {(puntos ?? [])
+              .filter((p) => p.estado === "activo" && (porPunto.get(p.id)?.length ?? 0) > 0)
+              .map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => elegir(p.id)}
+                  title={`${p.codigo} · ${p.espacio || "sin espacio"}: ${porPunto.get(p.id)!.length} elementos. Clic para abrirlo.`}
+                  style={{ display: "flex", alignItems: "center", gap: 4, border: `1px solid ${p.id === elegidoId ? "#263238" : "var(--tc-gray-200)"}`, borderRadius: 4, background: "#fff", padding: "2px 6px", cursor: "pointer", fontFamily: "inherit", fontSize: 11.5 }}
+                >
+                  <span style={{ width: 11, height: 11, borderRadius: 2, background: coloresPunto.get(p.id) }} />
+                  <b>{codigoCorto(p.codigo)}</b> {p.espacio} ({porPunto.get(p.id)!.length})
+                </button>
+              ))}
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--tc-gray-600)", marginTop: 4 }}>
+            {pintando
+              ? `⏳ ${pintando}`
+              : porPunto.size
+                ? "Cada punto con sus elementos en un color; el ícono del punto lleva el mismo color alrededor."
+                : "Ningún punto tiene elementos del modelo asociados todavía."}
+            {sinElementos > 0 && !pintando ? ` ${sinElementos} ${sinElementos === 1 ? "punto activo no tiene" : "puntos activos no tienen"} elementos.` : ""}
+          </div>
+        </div>
+      )}
+      {!colores && pintando && <p style={{ fontSize: 11.5, margin: "6px 0 0" }}>⏳ {pintando}</p>}
+      {notaPintura && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "#8a6d00" }}>{notaPintura}</p>}
       {error && <Notice kind="error" style={{ marginTop: 8 }}>{error}</Notice>}
       {aviso && <Notice kind="warning" style={{ marginTop: 8 }}>{aviso}</Notice>}
       {estado && !estado.almacenamiento && <Notice kind="warning" style={{ marginTop: 8 }}>El servidor no tiene la base de datos conectada: lo que se cree se pierde al reiniciar.</Notice>}
@@ -297,6 +445,7 @@ export default function PanelInspeccion({
             entrada={entrada?.puntoId === elegido.id ? entrada : null}
             alIrAPunto={(id, e) => {
               setEntrada({ ...e, puntoId: id });
+              setVerdeDe(null);
               setElegidoId(id);
             }}
             alPedirClicModelo={pedirClicModelo}
@@ -307,6 +456,11 @@ export default function PanelInspeccion({
             asociarAlAbrir={recienCreado === elegido.id}
             alTerminarAuto={() => setRecienCreado(null)}
             alAbrirPunto={elegir}
+            verEnModelo={verdeDe?.puntoId === elegido.id}
+            alVerEnModelo={(v, l) => setVerdeDe(v ? { puntoId: elegido.id, elementos: l } : null)}
+            coloresActivos={colores}
+            colorPunto={coloresPunto.get(elegido.id)}
+            alCambiarElementos={alCambiarElementos}
           />
         </div>
       )}

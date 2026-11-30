@@ -1,6 +1,6 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import { expiresSoon } from "../propiedades/token";
-import type { AsociacionResponse, CambiosElementos, CambiosPunto, CapturaVista, ConfigI360, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
+import type { AsociacionResponse, CambiosElementos, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -28,6 +28,8 @@ export interface I360Api {
   asociar(puntoId: string, cambios: CambiosElementos): Promise<AsociacionResponse>;
   /** Which point sees each of these elements. */
   buscarElementos(elementos: RefElemento[]): Promise<ElementoUbicado[]>;
+  /** Every element linked to a point in the project. */
+  elementosDelProyecto(): Promise<ElementoDePunto[]>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -82,6 +84,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     elementos: (puntoId) => request<ElementosPuntoResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`),
     asociar: (puntoId, cambios) => request<AsociacionResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`, json(cambios)),
     buscarElementos: (elementos) => request<ElementoUbicado[]>("/elementos", json({ elementos })),
+    elementosDelProyecto: () => request<ElementoDePunto[]>("/elementos"),
     async foto(fotoId, alAvanzar, signal) {
       const url = `/api/inspeccion-360/fotos/${encodeURIComponent(fotoId)}/contenido?projectId=${encodeURIComponent(projectId)}`;
       const send = (token: string) => fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });

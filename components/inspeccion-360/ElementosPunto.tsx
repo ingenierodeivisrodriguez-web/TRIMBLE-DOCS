@@ -5,7 +5,8 @@
 // and keeps what is seen from the tripod: same floor, 8 m at most, not behind a wall. An element is
 // in one point only: what another point already has stays there, and the closer ones are offered
 // to the person to move. A person adds or removes elements selected in the 3D viewer, and «Ver en
-// el modelo» paints the point's elements green.
+// el modelo» asks the panel to paint the point's elements green (the panel is the only one that
+// paints the model, so this green and «Colores por punto» never undo each other).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
@@ -15,7 +16,7 @@ import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, ty
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import { distanciaSeleccionado, type LectorModelo, leerSeleccion, type Seleccionado, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 
-const VERDE = "#2E7D32";
+export const VERDE = "#2E7D32";
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 /** Selected elements read at most for adding or removing (the server takes this many per change). */
 const MAX_SELECCION = MAX_ELEMENTOS_CAMBIO;
@@ -92,6 +93,11 @@ export default function ElementosPunto({
   asociarAlAbrir,
   alTerminarAuto,
   alAbrirPunto,
+  verEnModelo,
+  alVerEnModelo,
+  coloresActivos,
+  colorPunto,
+  alCambiarElementos,
 }: {
   api: I360Api;
   viewer: WorkspaceAPI.ViewerAPI;
@@ -106,17 +112,22 @@ export default function ElementosPunto({
   alTerminarAuto?: () => void;
   /** Opens another point (an element of the selection is there). */
   alAbrirPunto: (puntoId: string) => void;
+  /** The panel paints this point's elements green. */
+  verEnModelo: boolean;
+  alVerEnModelo: (ver: boolean, elementos: RefElemento[]) => void;
+  /** «Colores por punto» is on: every point's elements are in its colour (this one in `colorPunto`). */
+  coloresActivos: boolean;
+  colorPunto?: string;
+  /** The point's elements as they are now (after loading or any change). */
+  alCambiarElementos: (puntoId: string, elementos: RefElemento[]) => void;
 }) {
   const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
   const [error, setError] = useState("");
   const [trabajando, setTrabajando] = useState("");
   const [aviso, setAviso] = useState("");
   const [porPasar, setPorPasar] = useState<{ titulo: string; elementos: ElementoNuevo[] } | null>(null);
-  const [verEnModelo, setVerEnModelo] = useState(false);
-  const [notaModelo, setNotaModelo] = useState("");
   const [verLista, setVerLista] = useState(false);
   const [version, setVersion] = useState(0);
-  const pintado = useRef<WorkspaceAPI.ObjectSelector | null>(null);
   const autoHecho = useRef(false);
   const ojo: Vec3 = [punto.x, punto.y, punto.z];
   const pisoZ = punto.z - punto.alturaM;
@@ -146,34 +157,11 @@ export default function ElementosPunto({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cargar]);
 
-  // «Ver en el modelo»: the point's elements in green (and back to their colour when hidden or leaving).
+  // The panel paints the model: it needs the point's elements whenever they change.
   useEffect(() => {
-    let cancelado = false;
-    (async () => {
-      if (pintado.current) {
-        const antes = pintado.current;
-        pintado.current = null;
-        await viewer.setObjectState(antes, { color: "reset" }).catch(() => {});
-      }
-      setNotaModelo("");
-      if (!verEnModelo || !datos?.elementos.length) return;
-      const u = await ubicarElementos(viewer, lector, datos.elementos.map(ref), (t) => !cancelado && setNotaModelo(t));
-      if (cancelado) return;
-      pintado.current = u.selector;
-      await viewer.setObjectState(u.selector, { color: VERDE });
-      setNotaModelo(u.faltan ? `${plural(u.faltan, "elemento no está", "elementos no están")} en los modelos cargados (¿falta cargar un modelo?).` : "");
-    })().catch((err) => !cancelado && setError(`No se pudieron pintar los elementos: ${message(err)}`));
-    return () => {
-      cancelado = true;
-    };
-  }, [viewer, lector, verEnModelo, datos]);
-
-  useEffect(
-    () => () => {
-      if (pintado.current) viewer.setObjectState(pintado.current, { color: "reset" }).catch(() => {});
-    },
-    [viewer],
-  );
+    if (datos) alCambiarElementos(punto.id, datos.elementos.map(ref));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datos]);
 
   function empezar() {
     setError("");
@@ -232,7 +220,7 @@ export default function ElementosPunto({
           elementos: plan.masCercaAqui.map(({ desde: _d, ...e }) => e),
         });
       }
-      if (d.elementos.length) setVerEnModelo(true);
+      if (d.elementos.length) alVerEnModelo(true, d.elementos.map(ref));
       setVersion((v) => v + 1);
     } catch (err) {
       setError(message(err));
@@ -274,7 +262,7 @@ export default function ElementosPunto({
           elementos: agregar.filter((a) => choque.has(claveRef(a))),
         });
       }
-      setVerEnModelo(true);
+      if (r.elementos.length) alVerEnModelo(true, r.elementos.map(ref));
       setVersion((v) => v + 1);
     } catch (err) {
       setError(message(err));
@@ -339,15 +327,20 @@ export default function ElementosPunto({
     <div style={{ marginTop: 10, border: "1px solid #c8e6c9", borderRadius: 6, padding: 8, background: "#f6fbf6" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <h3 style={{ fontSize: 13, margin: 0, flex: 1 }}>Elementos del modelo{datos ? ` (${datos.elementos.length.toLocaleString("es-CO")})` : ""}</h3>
-        <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: datos?.elementos.length ? "pointer" : "default", opacity: datos?.elementos.length ? 1 : 0.5 }} title="Pinta de verde en el modelo los elementos de este punto">
-          <input type="checkbox" checked={verEnModelo} disabled={!datos?.elementos.length} onChange={(e) => setVerEnModelo(e.target.checked)} />
-          <span style={{ width: 10, height: 10, borderRadius: 2, background: VERDE }} /> Ver en el modelo
-        </label>
+        {coloresActivos ? (
+          <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12 }} title="Colores por punto: los elementos de este punto están pintados de este color en el modelo">
+            <span style={{ width: 10, height: 10, borderRadius: 2, background: colorPunto ?? "#bdbdbd" }} /> Color del punto
+          </span>
+        ) : (
+          <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: datos?.elementos.length ? "pointer" : "default", opacity: datos?.elementos.length ? 1 : 0.5 }} title="Pinta de verde en el modelo los elementos de este punto">
+            <input type="checkbox" checked={verEnModelo} disabled={!datos?.elementos.length} onChange={(e) => alVerEnModelo(e.target.checked, (datos?.elementos ?? []).map(ref))} />
+            <span style={{ width: 10, height: 10, borderRadius: 2, background: VERDE }} /> Ver en el modelo
+          </label>
+        )}
       </div>
       <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "var(--tc-gray-600)" }}>
         {datos === null ? "Cargando…" : datos.elementos.length ? resumen : "Este punto todavía no tiene elementos del modelo asociados."}
       </p>
-      {notaModelo && <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "#8a6d00" }}>{notaModelo}</p>}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
         {editable && (

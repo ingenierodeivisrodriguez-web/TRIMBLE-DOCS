@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
-import { CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoPunto, type Foto, type Punto, type RefElemento } from "./types";
+import { CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type Foto, type Punto, type RefElemento } from "./types";
 
 /**
  * Persistence of Inspección 360°. Two implementations with the same rules: Supabase (tables of
@@ -60,6 +60,8 @@ export interface I360Store {
   nombresUsados(projectId: string, prefijo: string): Promise<string[]>;
   /** The point's elements now, and the ones a person removed from it (history rows). */
   elementosDePunto(projectId: string, puntoId: string): Promise<{ activos: ElementoPunto[]; quitadosAMano: RefElemento[] }>;
+  /** Every active element of the project with its point (only the keys). */
+  elementosDelProyecto(projectId: string): Promise<ElementoDePunto[]>;
   /** The active rows of these elements, in whatever point they are. */
   buscarElementos(projectId: string, refs: RefElemento[]): Promise<ElementoPunto[]>;
   /**
@@ -294,6 +296,10 @@ function supabaseStore(): I360Store | null {
       const filas = (await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&or=(quitado_en.is.null,quitado_a_mano.is.true)&select=*&order=creado`)).map(deElemento);
       return separar(filas);
     },
+    async elementosDelProyecto(projectId) {
+      const filas = await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&quitado_en=is.null&select=punto_id,model_id,ifc_guid&order=punto_id,id`);
+      return filas.map((f) => ({ puntoId: txt(f.punto_id), modelId: txt(f.model_id), guid: txt(f.ifc_guid) }));
+    },
     async buscarElementos(projectId, refs) {
       const pedidos = new Set(refs.map(clave));
       const guids = [...new Set(refs.map((r) => r.guid))];
@@ -453,6 +459,9 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     },
     async elementosDePunto(projectId, puntoId) {
       return separar(elementos.filter((e) => e.projectId === projectId && e.puntoId === puntoId).map(copia));
+    },
+    async elementosDelProyecto(projectId) {
+      return elementos.filter((e) => e.projectId === projectId && !e.quitadoEn).map((e) => ({ puntoId: e.puntoId, modelId: e.modelId, guid: e.guid }));
     },
     async buscarElementos(projectId, refs) {
       const pedidos = new Set(refs.map(clave));

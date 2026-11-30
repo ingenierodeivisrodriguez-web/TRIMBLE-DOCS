@@ -237,6 +237,11 @@ export interface AsociacionResponse extends ElementosPuntoResponse {
   conflictos: ConflictoElemento[];
 }
 
+/** An element and the point it is in (for painting every point's elements). */
+export interface ElementoDePunto extends RefElemento {
+  puntoId: string;
+}
+
 /** Which point sees an element (lookup by GUID). */
 export interface ElementoUbicado extends RefElemento {
   puntoId: string;

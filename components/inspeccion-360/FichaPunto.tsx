@@ -12,7 +12,7 @@ import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { capturasComparables, opcionesFecha, type Pareja, parejaInicial, puedeSer } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
-import type { CapturaVista, PuntoVista } from "../../lib/inspeccion-360/types";
+import type { CapturaVista, PuntoVista, RefElemento } from "../../lib/inspeccion-360/types";
 import { acceptButton, baseInput, C, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 import Comparador360, { type VistaCamara } from "./Comparador360";
 import ElementosPunto from "./ElementosPunto";
@@ -74,6 +74,11 @@ export default function FichaPunto({
   asociarAlAbrir,
   alTerminarAuto,
   alAbrirPunto,
+  verEnModelo,
+  alVerEnModelo,
+  coloresActivos,
+  colorPunto,
+  alCambiarElementos,
 }: {
   api: I360Api;
   punto: PuntoVista;
@@ -102,6 +107,12 @@ export default function FichaPunto({
   alTerminarAuto?: () => void;
   /** Opens another point (not walking from a photo). */
   alAbrirPunto?: (puntoId: string) => void;
+  /** The panel paints the model: this point's elements in green, or every point in its colour. */
+  verEnModelo?: boolean;
+  alVerEnModelo?: (ver: boolean, elementos: RefElemento[]) => void;
+  coloresActivos?: boolean;
+  colorPunto?: string;
+  alCambiarElementos?: (puntoId: string, elementos: RefElemento[]) => void;
 }) {
   const [capturas, setCapturas] = useState<CapturaVista[] | null>(null);
   const [error, setError] = useState("");
@@ -596,6 +607,11 @@ export default function FichaPunto({
           asociarAlAbrir={asociarAlAbrir}
           alTerminarAuto={alTerminarAuto}
           alAbrirPunto={(id) => alAbrirPunto?.(id)}
+          verEnModelo={Boolean(verEnModelo)}
+          alVerEnModelo={(v, l) => alVerEnModelo?.(v, l)}
+          coloresActivos={Boolean(coloresActivos)}
+          colorPunto={colorPunto}
+          alCambiarElementos={(id, l) => alCambiarElementos?.(id, l)}
         />
       )}
 
