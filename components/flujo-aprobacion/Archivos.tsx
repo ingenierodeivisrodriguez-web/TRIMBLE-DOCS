@@ -9,7 +9,8 @@ import { ESPERANDO, textoEstado } from "../../lib/flujo-aprobacion/registro";
 import { puedeTrasladar, textoTraslado, ultimaCarpeta } from "../../lib/flujo-aprobacion/traslado";
 import type { ArchivoInfo, EstadoArchivo, ResultadoVarios } from "../../lib/flujo-aprobacion/types";
 import { acceptButton, baseInput, C, labelStyle, message, Notice } from "../presupuesto/ui";
-import { botonPeligro, etiqueta, linkBtn, select, td, texto, th } from "../compras/estilos";
+import { botonPeligro, botonSecundario, etiqueta, linkBtn, select, td, texto, th } from "../compras/estilos";
+import { ElegirCarpetaFlotante } from "./ElegirArchivos";
 import Explorador from "../publicar/Explorador";
 
 export type ModoArchivos = "por-revisar" | "mios" | "todos";
@@ -728,11 +729,7 @@ function DecidirVarios({
           Quitar la selección
         </button>
       </div>
-      <div style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>
-        Ábrelos en Trimble antes de decidir (clic en cada nombre). La decisión es sobre la versión de este flujo y el comentario queda en cada uno.
-        {conNueva > 0 && ` ${conNueva === 1 ? "1 tiene" : `${conNueva} tienen`} una versión más nueva en Trimble: esa no entra a este flujo.`}
-      </div>
-      {enUltimo.length > 0 && !eligeCarpeta && <div style={{ fontSize: 13 }}>Al aprobar, los que están en el último paso se copian a la carpeta destino del flujo.</div>}
+      {conNueva > 0 && <div style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>{conNueva === 1 ? "1 tiene" : `${conNueva} tienen`} una versión más nueva en Trimble: esa no entra a este flujo.</div>}
       {eligeCarpeta && (
         <div style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: "8px 10px", background: "#fff", display: "grid", gap: 6 }}>
           <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--tc-gray-700)" }}>
@@ -742,38 +739,48 @@ function DecidirVarios({
             <input type="radio" name="destino-varios" checked={modo === "dejar"} onChange={() => setModo("dejar")} /> Dejarlas donde están
           </label>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13.5 }}>
-            <label style={{ cursor: "pointer" }}>
-              <input
-                type="radio"
-                name="destino-varios"
-                checked={modo === "carpeta"}
-                onChange={() => {
-                  setModo("carpeta");
-                  if (!carpeta) setExplorando(true);
-                }}
-              />{" "}
-              Ponerlas también en una carpeta (la misma para todas)
-            </label>
-            {modo === "carpeta" && carpeta && <strong title={carpeta.ruta}>«{carpeta.ruta}»</strong>}
-            {modo === "carpeta" && (
-              <button type="button" style={linkBtn} onClick={() => setExplorando(!explorando)}>
-                {explorando ? "Cerrar el explorador" : carpeta ? "Cambiar" : "Elegir la carpeta"}
-              </button>
-            )}
-          </div>
-          {modo === "carpeta" && carpetaPrevia && carpeta?.id === carpetaPrevia.id && <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Es la última carpeta que se usó en este flujo.</div>}
-          {modo === "carpeta" && explorando && (
-            <ElegirCarpeta
-              api={api}
-              projectId={projectId}
-              carpeta={carpeta}
-              onElegir={(c) => {
-                setCarpeta(c);
-                setExplorando(false);
+            <input
+              type="radio"
+              name="destino-varios"
+              aria-label="Guardar en carpeta"
+              checked={modo === "carpeta"}
+              onChange={() => {
+                setModo("carpeta");
+                if (!carpeta) setExplorando(true);
               }}
+              style={{ margin: 0, cursor: "pointer" }}
             />
-          )}
+            <button
+              type="button"
+              style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }}
+              onClick={() => {
+                setModo("carpeta");
+                setExplorando(true);
+              }}
+              title={carpetaPrevia && carpeta?.id === carpetaPrevia.id ? "Es la última carpeta que se usó en este flujo" : "La misma carpeta para todas"}
+            >
+              Guardar en carpeta
+            </button>
+            {modo === "carpeta" && carpeta && <strong title={carpeta.ruta}>«{carpeta.ruta}»</strong>}
+          </div>
         </div>
+      )}
+      {explorando && (
+        <ElegirCarpetaFlotante
+          api={api}
+          projectId={projectId}
+          inicial={carpeta?.id ?? null}
+          onElegir={(c) => {
+            setCarpeta(c);
+            setModo("carpeta");
+            setExplorando(false);
+            setError("");
+          }}
+          onCancelar={() => {
+            setExplorando(false);
+            if (!carpeta) setModo("dejar");
+          }}
+        />
       )}
       <label>
         <span style={labelStyle}>Comentario para todos (opcional al aprobar) o motivo del rechazo (obligatorio)</span>
@@ -792,7 +799,6 @@ function DecidirVarios({
         <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} style={{ ...botonPeligro, ...pequeno }}>
           {ocupado === "rechazar" ? "Rechazando…" : `Rechazar ${n}`}
         </button>
-        <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Se avisa con un solo correo a quien siga (con la lista); si rechazas, a cada persona que los subió.</span>
       </div>
     </div>
   );

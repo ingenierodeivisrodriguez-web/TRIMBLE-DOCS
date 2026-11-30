@@ -5323,9 +5323,12 @@ cada persona ve solo sus flujos). Sin SQL.
   motivo para todos) y los botones **Aprobar N** y **Rechazar N**. El botón
   **Decidir** de cada archivo sigue igual.
 - Si alguno está en su **último paso**, ahí mismo se elige **una vez** qué
-  hacer con lo aprobado: «Dejarlas donde están» o «Ponerlas también en una
-  carpeta (la misma para todas)». Se propone la **última carpeta que se usó
-  en ese flujo**.
+  hacer con lo aprobado: «Dejarlas donde están» o el botón **Guardar en
+  carpeta** (la misma para todas). Ese botón abre un cuadro flotante igual al
+  de «Añadir archivos» (mismos colores): se abre la carpeta y se pulsa
+  «Guardar aquí»; una carpeta de solo lectura no se deja usar. Se propone la
+  **última carpeta que se usó en ese flujo** (30-11-2026: la barra quedó sin
+  los textos de ayuda).
 - Cada archivo se revisa como si se decidiera solo: que sea tu turno, que la
   versión no haya cambiado y que nadie haya decidido antes. El que no se puede
   decidir no frena a los demás. Al final sale el resumen («3 archivos pasan al
