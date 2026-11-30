@@ -5616,6 +5616,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    elementos. Al agregar, quitar o pasar elementos los colores se actualizan; al apagar el
    botón el modelo vuelve a sus colores. Mientras está prendido, la ficha muestra el color del
    punto en lugar de «Ver en el modelo».
+   Con una foto abierta y el **rumbo calibrado**, **Elementos en la foto** dibuja sobre la foto
+   360 el contorno de la caja de cada elemento del punto con su **número** (el mismo de la
+   lista); clic en un número lo selecciona en el modelo. **Vistas para la IA** muestra las 8
+   vistas de 90° alrededor del trípode, con los elementos marcados y numerados, que recibirá la
+   IA (Fase A del plan de IA aprobado el 30-11-2026: por elemento, botón por foto, cupo
+   mensual). Sirven para revisar que cada número caiga sobre su elemento antes de usar la IA;
+   todavía no se envía nada a ninguna IA. Si las marcas no caen, se recalibra el rumbo.
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
@@ -5702,11 +5709,23 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   su ficha y los colores por punto pasan por una sola cola (cada trabajo devuelve a su color lo
   que pintó antes y uno superado por otro más nuevo no pinta), así no se borran entre sí. Los
   íconos con anillo se dibujan en un lienzo (`components/inspeccion-360/iconoColor.ts`).
+- Elementos sobre la foto (`lib/inspeccion-360/proyeccion.ts`, reglas puras con pruebas): un
+  punto del modelo se ve en `yaw = rumbo − azimut` (como el recorrido) y `pitch` hacia arriba o
+  abajo de la cámara; las 12 aristas de la caja van como un solo camino partido en tramos para
+  que se curven en la foto (marcadores `polyline` de Photo Sphere Viewer) y el número va entre
+  el centro de la caja y su punto más cercano a la cámara. En la imagen, el yaw de pantalla es
+  el de la imagen menos el giro guardado (`sphereCorrection.pan`, leído del código del visor):
+  `u = ancho · (0,5 + (yaw + giro) / 2π)`. Las vistas para la IA (`VistasIA.tsx`) se arman en
+  el navegador desde la foto ya descargada (leída a 4096 px de ancho): 8 vistas de 90°, 768 px,
+  con los contornos y números dibujados. Las cajas salen del visor (`LectorModelo.cajas`).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 
-**Pendiente**: fase 2 de los elementos (asociar todos los puntos de un piso de una vez y los
-nombres de los elementos dibujados sobre la foto 360), el recorrido dentro de «Comparar fechas»
+**Pendiente**: las fases B (la IA clasifica cada elemento de una foto: no iniciado, en
+ejecución, ejecutado visualmente; las reglas ponen pendiente por revisión, posible no
+conformidad y no verificable; un editor acepta o corrige; colores por estado) y C (comparación
+con la fecha anterior e historial por elemento) del plan de IA; asociar todos los puntos de un
+piso de una vez, el recorrido dentro de «Comparar fechas»
 (pasar al vecino con las dos fechas a la vez), la página del menú del proyecto y la unión con
 Control de Obra (fases siguientes del plan).
 

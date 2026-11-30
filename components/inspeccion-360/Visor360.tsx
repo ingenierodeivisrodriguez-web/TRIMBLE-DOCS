@@ -3,7 +3,9 @@
 // The 360° viewer (Photo Sphere Viewer, MIT, chosen in the plan's entregable 2). Loaded only when a
 // photo is opened: it brings its own copy of three.js. It can show the neighbouring capture points
 // as markers on the floor (a click walks there), take a click on the photo (to calibrate the
-// rumbo) and open a photo looking a given way (when arriving from another point).
+// rumbo) and open a photo looking a given way (when arriving from another point). It can also
+// draw the point's model elements: the edges of each box and its number (a click selects it in
+// the 3D model).
 
 import "@photo-sphere-viewer/core/index.css";
 import "@photo-sphere-viewer/markers-plugin/index.css";
@@ -47,6 +49,17 @@ export interface MarcadorPunto {
   detalle: string;
 }
 
+/** A model element drawn on the photo: the edges of its box and its number. */
+export interface MarcaElemento {
+  clave: string;
+  numero: number;
+  /** Tooltip (name and class). */
+  nombre: string;
+  color: string;
+  contorno: { yaw: number; pitch: number }[];
+  etiqueta: { yaw: number; pitch: number };
+}
+
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 function htmlMarcador(etiqueta: string): string {
@@ -54,6 +67,14 @@ function htmlMarcador(etiqueta: string): string {
     `<div style="width:46px;height:46px;border-radius:50%;background:rgba(239,108,0,.88);border:3px solid #fff;` +
     `box-shadow:0 2px 10px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;` +
     `color:#fff;font:700 12px system-ui,sans-serif;cursor:pointer">${esc(etiqueta)}</div>`
+  );
+}
+
+function htmlNumero(numero: number, color: string): string {
+  return (
+    `<div style="min-width:24px;height:24px;padding:0 4px;box-sizing:border-box;border-radius:12px;background:${color};border:2px solid #111;` +
+    `display:flex;align-items:center;justify-content:center;color:#111;font:700 12px system-ui,sans-serif;cursor:pointer;` +
+    `box-shadow:0 1px 6px rgba(0,0,0,.6)">${numero}</div>`
   );
 }
 
@@ -72,6 +93,8 @@ export default function Visor360({
   alClicFoto,
   marcaCalibracion,
   alMoverCamara,
+  elementos,
+  alElegirElemento,
 }: {
   url: string;
   titulo?: string;
@@ -87,14 +110,17 @@ export default function Visor360({
   /** The spot clicked while calibrating. */
   marcaCalibracion?: { yaw: number; pitch: number } | null;
   alMoverCamara?: (v: VistaFoto) => void;
+  /** The point's model elements to draw on the photo (needs the rumbo). */
+  elementos?: MarcaElemento[];
+  alElegirElemento?: (clave: string) => void;
 }) {
   const contenedor = useRef<HTMLDivElement>(null);
   const visor = useRef<VisorPSV | null>(null);
   const plugin = useRef<MarkersPlugin | null>(null);
   const [listo, setListo] = useState(false);
   const [error, setError] = useState("");
-  const ultimos = useRef({ giro, vista, alElegirMarcador, alClicFoto, alMoverCamara });
-  ultimos.current = { giro, vista, alElegirMarcador, alClicFoto, alMoverCamara };
+  const ultimos = useRef({ giro, vista, alElegirMarcador, alClicFoto, alMoverCamara, alElegirElemento });
+  ultimos.current = { giro, vista, alElegirMarcador, alClicFoto, alMoverCamara, alElegirElemento };
 
   useEffect(() => {
     let cancelado = false;
@@ -124,6 +150,7 @@ export default function Visor360({
           plugin.current = nuevo.getPlugin<MarkersPlugin>(Marcas);
           plugin.current.addEventListener("select-marker", ({ marker }) => {
             if (typeof marker.id === "string" && marker.id.startsWith("p:")) ultimos.current.alElegirMarcador?.(marker.id.slice(2));
+            else if (typeof marker.data?.elemento === "string") ultimos.current.alElegirElemento?.(marker.data.elemento);
           });
           nuevo.addEventListener("click", ({ data }) => {
             if (!data.rightclick) ultimos.current.alClicFoto?.({ yaw: data.yaw, pitch: data.pitch });
@@ -165,6 +192,17 @@ export default function Visor360({
       lista.push({ id: "calibracion", position: marcaCalibracion, html: MARCA_CALIBRACION, size: { width: 30, height: 30 }, anchor: "center center" });
     }
     if (!alClicFoto) {
+      for (const e of elementos ?? []) {
+        const detalle = { content: esc(`${e.numero}. ${e.nombre}`), position: "top center" as const };
+        lista.push({
+          id: `el:${e.clave}`,
+          polyline: e.contorno.map((d) => [d.yaw, d.pitch] as [number, number]),
+          svgStyle: { stroke: e.color, strokeWidth: "2px", fill: "none", strokeLinejoin: "round" },
+          tooltip: detalle,
+          data: { elemento: e.clave },
+        });
+        lista.push({ id: `en:${e.clave}`, position: e.etiqueta, html: htmlNumero(e.numero, e.color), anchor: "center center", tooltip: detalle, data: { elemento: e.clave } });
+      }
       for (const m of marcadores ?? []) {
         lista.push({
           id: `p:${m.puntoId}`,
@@ -177,7 +215,7 @@ export default function Visor360({
       }
     }
     plugin.current.setMarkers(lista);
-  }, [listo, marcadores, marcaCalibracion, alClicFoto]);
+  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos]);
 
   useEffect(
     () => () => {

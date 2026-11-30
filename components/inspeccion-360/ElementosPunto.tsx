@@ -118,8 +118,8 @@ export default function ElementosPunto({
   /** «Colores por punto» is on: every point's elements are in its colour (this one in `colorPunto`). */
   coloresActivos: boolean;
   colorPunto?: string;
-  /** The point's elements as they are now (after loading or any change). */
-  alCambiarElementos: (puntoId: string, elementos: RefElemento[]) => void;
+  /** The point's elements as they are now (after loading or any change), in the order of their numbers. */
+  alCambiarElementos: (puntoId: string, elementos: ElementoPunto[]) => void;
 }) {
   const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
   const [error, setError] = useState("");
@@ -159,7 +159,7 @@ export default function ElementosPunto({
 
   // The panel paints the model: it needs the point's elements whenever they change.
   useEffect(() => {
-    if (datos) alCambiarElementos(punto.id, datos.elementos.map(ref));
+    if (datos) alCambiarElementos(punto.id, datos.elementos);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [datos]);
 
@@ -313,6 +313,8 @@ export default function ElementosPunto({
     return [u.puntoId, u.codigo] as const;
   })).entries()];
 
+  // The number of each element: the same one it has on the photo («Elementos en la foto»).
+  const numeroDe = new Map((datos?.elementos ?? []).map((e, i) => [e.id, i + 1]));
   const grupos = new Map<string, ElementoPunto[]>();
   for (const e of datos?.elementos ?? []) {
     const g = nombreClase(e.clase);
@@ -438,6 +440,7 @@ export default function ElementosPunto({
                     title={`Seleccionarlo en el modelo · IFCGUID ${e.guid}`}
                     style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                   >
+                    <b style={{ color: "var(--tc-gray-500)", marginRight: 4 }}>{numeroDe.get(e.id)}.</b>
                     {e.nombre || nombreClase(e.clase)}
                   </button>
                   {e.distanciaM !== null && <span style={{ color: "var(--tc-gray-500)", fontSize: 11 }}>{e.distanciaM.toLocaleString("es-CO", { maximumFractionDigits: 1 })} m</span>}

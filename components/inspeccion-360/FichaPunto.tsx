@@ -5,23 +5,28 @@
 // comparison of two dates. In the photo, the neighbouring points appear on the floor (once the
 // point's rumbo is calibrated) and a click walks to them; «← Volver» walks back. The full screen
 // tabs choose other dates of the point: this panel downloads them (the tabs have no session).
-// «Elementos del modelo» lists the BIM elements the point sees, by IFC GUID (ElementosPunto).
+// «Elementos del modelo» lists the BIM elements the point sees, by IFC GUID (ElementosPunto);
+// «Elementos en la foto» draws them numbered on the photo and «Vistas para la IA» shows the marked
+// views the AI will get (both need the point's rumbo).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { capturasComparables, opcionesFecha, type Pareja, parejaInicial, puedeSer } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
-import type { CapturaVista, PuntoVista, RefElemento } from "../../lib/inspeccion-360/types";
+import { claveRef, nombreClase } from "../../lib/inspeccion-360/elementos";
+import { aristas, colorMarca, direccion, puntoEtiqueta } from "../../lib/inspeccion-360/proyeccion";
+import type { CapturaVista, ElementoPunto, PuntoVista, RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
 import { acceptButton, baseInput, C, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 import Comparador360, { type VistaCamara } from "./Comparador360";
 import ElementosPunto from "./ElementosPunto";
-import type { LectorModelo, SeleccionVisor } from "./modeloVisor";
+import { type LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
+import VistasIA from "./VistasIA";
 import { megas, urlParaVisor } from "./imagen";
 import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
 import { abrirPantallaFoto, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
-import Visor360, { type MarcadorPunto, type VistaFoto } from "./Visor360";
+import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 
 /** How a point is reached by walking from another one in the photos. */
 export interface Entrada {
@@ -146,6 +151,66 @@ export default function FichaPunto({
   const comparables = useMemo(() => capturasComparables(capturas ?? []), [capturas]);
   const capturaDe = (id: string) => capturas?.find((c) => c.id === id);
   const giroGuardado = (id: string) => capturaDe(id)?.giroGrados ?? 0;
+
+  // ------------------------------------------------ the point's model elements on the photo
+  const [elementosPunto, setElementosPunto] = useState<ElementoPunto[]>([]);
+  const [verMarcas, setVerMarcas] = useState(false);
+  const [verVistasIA, setVerVistasIA] = useState(false);
+  const [marcas, setMarcas] = useState<MarcaElemento[] | null>(null);
+  const [notaMarcas, setNotaMarcas] = useState("");
+  const rumbo = punto.rumboGrados;
+  useEffect(() => {
+    if (!(verMarcas || verVistasIA) || rumbo === null || !viewer || !lector) {
+      setMarcas(null);
+      setNotaMarcas("");
+      return;
+    }
+    if (!elementosPunto.length) {
+      setMarcas([]);
+      setNotaMarcas("Este punto no tiene elementos del modelo asociados.");
+      return;
+    }
+    let vivo = true;
+    setNotaMarcas("Buscando los elementos en el modelo…");
+    lector.cajas(viewer, elementosPunto).then(
+      (cajas) => {
+        if (!vivo) return;
+        const ojo: Vec3 = [punto.x, punto.y, punto.z];
+        const lista: MarcaElemento[] = [];
+        elementosPunto.forEach((e, i) => {
+          const c = cajas.get(claveRef(e));
+          if (!c) return;
+          lista.push({
+            clave: claveRef(e),
+            numero: i + 1,
+            nombre: `${e.nombre || nombreClase(e.clase)} · ${nombreClase(e.clase)}`,
+            color: colorMarca(i + 1),
+            contorno: aristas(c).map((p) => direccion(ojo, rumbo, p)),
+            etiqueta: direccion(ojo, rumbo, puntoEtiqueta(ojo, c)),
+          });
+        });
+        setMarcas(lista);
+        const faltan = elementosPunto.length - lista.length;
+        setNotaMarcas(faltan ? `${faltan} ${faltan === 1 ? "elemento no está" : "elementos no están"} en los modelos cargados y no se dibuja${faltan === 1 ? "" : "n"}.` : "");
+      },
+      (err) => vivo && setNotaMarcas(`No se pudieron leer los elementos del modelo: ${message(err)}`),
+    );
+    return () => {
+      vivo = false;
+    };
+  }, [verMarcas, verVistasIA, elementosPunto, rumbo, punto.x, punto.y, punto.z, viewer, lector]);
+
+  /** A number clicked on the photo: that element is selected in the 3D model. */
+  async function elegirElementoEnModelo(clave: string) {
+    const e = elementosPunto.find((x) => claveRef(x) === clave);
+    if (!e || !viewer || !lector) return;
+    try {
+      const u = await ubicarElementos(viewer, lector, [e]);
+      if (u.encontrados) await viewer.setSelection(u.selector, "set");
+    } catch (err) {
+      setError(message(err));
+    }
+  }
   // Neighbours drawn in the photo; while confirming a calibration, with the new rumbo to check it.
   const rumboVigente = calib?.paso === "confirmar" ? calib.rumbo : punto.rumboGrados;
   const listaVecinos = useMemo(() => vecinos({ ...punto, rumboGrados: rumboVigente }, puntos), [punto, puntos, rumboVigente]);
@@ -611,7 +676,10 @@ export default function FichaPunto({
           alVerEnModelo={(v, l) => alVerEnModelo?.(v, l)}
           coloresActivos={Boolean(coloresActivos)}
           colorPunto={colorPunto}
-          alCambiarElementos={(id, l) => alCambiarElementos?.(id, l)}
+          alCambiarElementos={(id, l) => {
+            setElementosPunto(l);
+            alCambiarElementos?.(id, l);
+          }}
         />
       )}
 
@@ -632,6 +700,8 @@ export default function FichaPunto({
             alClicFoto={calib?.paso === "foto" ? clicCalibracion : undefined}
             marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
             alMoverCamara={(v) => (camaraFoto.current = v)}
+            elementos={verMarcas && marcas ? marcas : undefined}
+            alElegirElemento={elegirElementoEnModelo}
           />
           <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
             <button style={boton} onClick={pantallaCompleta}>Pantalla completa ↗</button>
@@ -649,7 +719,37 @@ export default function FichaPunto({
                 {punto.rumboGrados === null ? "Calibrar rumbo" : "Recalibrar rumbo"}
               </button>
             )}
+            {viewer && lector && (
+              <button
+                style={verMarcas ? { ...boton, background: "#263238", border: "1px solid #263238", color: "#fff" } : boton}
+                onClick={() => setVerMarcas((v) => !v)}
+                disabled={rumbo === null || Boolean(calib)}
+                aria-pressed={verMarcas}
+                title={rumbo === null ? "Calibre el rumbo del punto para dibujar sus elementos sobre la foto" : "Dibuja sobre la foto los elementos del modelo de este punto, numerados (clic en un número: lo selecciona en el modelo)"}
+              >
+                Elementos en la foto
+              </button>
+            )}
+            {viewer && lector && (
+              <button
+                style={boton}
+                onClick={() => setVerVistasIA(true)}
+                disabled={rumbo === null}
+                title={rumbo === null ? "Calibre el rumbo del punto primero" : "Las 8 vistas marcadas que recibirá la IA de esta foto (todavía no se envía nada)"}
+              >
+                Vistas para la IA
+              </button>
+            )}
           </div>
+          {(verMarcas || verVistasIA) && notaMarcas && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "#8a6d00" }}>{notaMarcas}</p>}
+          {verMarcas && !notaMarcas && marcas && marcas.length > 0 && (
+            <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
+              Cada elemento del punto se ve con el contorno de su caja y su número (el mismo de la lista de elementos). Si no caen sobre los elementos reales, recalibre el rumbo.
+            </p>
+          )}
+          {verVistasIA && marcas !== null && (
+            <VistasIA foto={vista.blob} giro={giroGuardado(vista.capturaId)} marcas={marcas} titulo={vista.titulo} alCerrar={() => setVerVistasIA(false)} />
+          )}
           {calib && (
             <div style={{ marginTop: 6, padding: 8, border: "1px solid #ff8a80", borderRadius: 6, background: "#fff5f5", fontSize: 12 }}>
               <b>Calibrar rumbo</b>

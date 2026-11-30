@@ -5,7 +5,7 @@
 
 import type { ModelSpec, ObjectProperties, ViewerAPI } from "trimble-connect-workspace-api";
 import { listModelObjects, readObjectGuids, type ViewerLike } from "../../lib/graficos/viewerReader";
-import { type Caja, cajaDeVisor, claseNormal, distanciaACaja, type ElementoModelo, enEntorno, RADIO_M } from "../../lib/inspeccion-360/elementos";
+import { type Caja, cajaDeVisor, claseNormal, claveRef, distanciaACaja, type ElementoModelo, enEntorno, RADIO_M } from "../../lib/inspeccion-360/elementos";
 import type { RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
 import { type PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
@@ -85,6 +85,22 @@ export class LectorModelo {
         if (!d) continue;
         salida.push({ clave: `${m.viewerModelId}:${id}`, clase: d.clase, caja: m.cajas.get(id)!, fileId: spec.id, viewerModelId: m.viewerModelId, runtimeId: id, modelo: spec.name ?? spec.id, guid: d.guid, nombre: d.nombre });
         if (d.guid) this.mapa.recordar(spec.id, m.viewerModelId, d.guid, id);
+      }
+    }
+    return salida;
+  }
+
+  /** The boxes of some stored elements in the loaded models, by model + GUID (the missing ones are left out). */
+  async cajas(viewer: ViewerAPI, refs: RefElemento[]): Promise<Map<string, Caja>> {
+    const u = await this.mapa.ubicar(viewer, refs.map((r) => ({ ifcGuid: r.guid, modelId: r.modelId })));
+    const salida = new Map<string, Caja>();
+    for (const [modelId, ids] of u.porModelo) {
+      const leidas = await porLotes(ids, LOTE_CAJAS, (lote) => viewer.getObjectBoundingBoxes(modelId, lote));
+      const porId = new Map(leidas.map((b) => [b.id, cajaDeVisor(b?.boundingBox)]));
+      for (const r of refs) {
+        const x = u.ubicacion.get(r.guid);
+        const c = x && x.viewerModelId === modelId ? porId.get(x.runtimeId) : null;
+        if (c) salida.set(claveRef(r), c);
       }
     }
     return salida;
