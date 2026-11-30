@@ -294,3 +294,157 @@ grant execute on function public.i360_asociar_elementos(text, uuid, jsonb, jsonb
 insert into public.i360_migraciones (bloque, descripcion)
 values (3, 'Elementos del modelo (IFCGUID) que ve cada punto 360: un elemento en un solo punto, automático y editable')
 on conflict (bloque) do nothing;
+
+-- ================================================================ bloque 4: análisis con IA de las fotos
+-- Fase B del plan de IA (aprobada por el dueño el 30-11-2026): la IA mira las 8 vistas marcadas de
+-- una foto (los elementos del punto numerados) y propone el estado de cada elemento; reglas fijas
+-- (lib/inspeccion-360/estados.ts) bajan la propuesta cuando la evidencia no alcanza; una persona
+-- acepta o corrige cada estado. La IA nunca valida nada sola.
+-- Estados: no_iniciado, en_ejecucion, ejecutado_visualmente (los elige la IA) y pendiente_revision,
+-- posible_nc, no_verificable (los ponen las reglas).
+-- Las 8 vistas que vio la IA quedan en el bucket privado i360-fotos (ia/<proyecto>/<análisis>/),
+-- para revisar después qué vio. Nada se borra.
+
+create table if not exists public.i360_analisis (
+  id                      uuid          primary key,
+  project_id              text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  punto_id                uuid          not null,
+  captura_id              uuid          not null,
+  modelo                  text          not null default '' check (char_length(modelo) <= 80),
+  version_instrucciones   text          not null default '' check (char_length(version_instrucciones) <= 40),
+  estado                  text          not null check (estado in ('ok', 'error', 'rechazado')),
+  detalle                 text          not null default '' check (char_length(detalle) <= 2000),
+  elementos               integer       not null default 0 check (elementos >= 0),
+  vistas                  integer       not null default 0 check (vistas between 0 and 8),
+  tokens_entrada          integer       not null default 0,
+  tokens_salida           integer       not null default 0,
+  tokens_cache_escritura  integer       not null default 0,
+  tokens_cache_lectura    integer       not null default 0,
+  costo_usd               numeric(12,6) not null default 0 check (costo_usd >= 0),
+  trm                     numeric(10,2) not null default 0,
+  costo_cop               numeric(12,2) not null default 0 check (costo_cop >= 0),
+  respuesta               jsonb,
+  creado                  timestamptz   not null default now(),
+  creado_por              text          not null,
+  creado_por_nombre       text          not null default '',
+  foreign key (project_id, punto_id) references public.i360_puntos (project_id, id),
+  foreign key (project_id, captura_id) references public.i360_capturas (project_id, id),
+  unique (project_id, id)
+);
+create index if not exists i360_analisis_mes on public.i360_analisis (project_id, creado);
+create index if not exists i360_analisis_captura on public.i360_analisis (project_id, captura_id, creado desc);
+
+-- Una fila por elemento analizado: lo que dijo la IA, lo que propusieron las reglas y lo que
+-- decidió la persona (decision / estado_final; se llena una sola vez).
+create table if not exists public.i360_resultados_ia (
+  id                   uuid          primary key,
+  project_id           text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  analisis_id          uuid          not null,
+  captura_id           uuid          not null,
+  punto_id             uuid          not null,
+  model_id             text          not null check (char_length(model_id) between 1 and 64),
+  ifc_guid             text          not null check (ifc_guid ~ '^[0-3][0-9A-Za-z_$]{21}$'),
+  numero               integer       not null check (numero between 1 and 9999),
+  clase                text          not null default '' check (char_length(clase) <= 80),
+  nombre               text          not null default '' check (char_length(nombre) <= 200),
+  estado_ia            text          check (estado_ia in ('no_iniciado', 'en_ejecucion', 'ejecutado_visualmente', 'no_identificable')),
+  estado_propuesto     text          not null check (estado_propuesto in ('no_iniciado', 'en_ejecucion', 'ejecutado_visualmente', 'pendiente_revision', 'posible_nc', 'no_verificable')),
+  regla                text          not null default '' check (char_length(regla) <= 20),
+  motivo               text          not null default '' check (char_length(motivo) <= 500),
+  confianza            numeric(4,3)  check (confianza between 0 and 1),
+  visibilidad          text          not null default '' check (char_length(visibilidad) <= 20),
+  fraccion_visible     numeric(4,3)  check (fraccion_visible between 0 and 1),
+  vista                integer       check (vista between 1 and 8),
+  evidencia            text          not null default '' check (char_length(evidencia) <= 1000),
+  defecto              text          not null default '' check (char_length(defecto) <= 500),
+  decision             text          check (decision in ('aceptado', 'corregido')),
+  estado_final         text          check (estado_final in ('no_iniciado', 'en_ejecucion', 'ejecutado_visualmente', 'pendiente_revision', 'posible_nc', 'no_verificable')),
+  decidido_por         text,
+  decidido_por_nombre  text          not null default '',
+  decidido_en          timestamptz,
+  nota                 text          not null default '' check (char_length(nota) <= 1000),
+  foreign key (project_id, analisis_id) references public.i360_analisis (project_id, id),
+  check ((decision is null) = (estado_final is null)),
+  check ((decision is null) = (decidido_en is null)),
+  unique (project_id, id)
+);
+create index if not exists i360_resultados_analisis on public.i360_resultados_ia (project_id, analisis_id);
+create index if not exists i360_resultados_elemento on public.i360_resultados_ia (project_id, model_id, ifc_guid);
+
+-- Estados validados por una persona: una fila por cada validación (historial); el vigente de cada
+-- elemento es el último (vista i360_estados_vigentes).
+create table if not exists public.i360_estados (
+  id                   uuid          primary key,
+  project_id           text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  model_id             text          not null check (char_length(model_id) between 1 and 64),
+  ifc_guid             text          not null check (ifc_guid ~ '^[0-3][0-9A-Za-z_$]{21}$'),
+  estado               text          not null check (estado in ('no_iniciado', 'en_ejecucion', 'ejecutado_visualmente', 'pendiente_revision', 'posible_nc', 'no_verificable')),
+  punto_id             uuid,
+  captura_id           uuid,
+  resultado_id         uuid,
+  fuente               text          not null check (fuente in ('ia_aceptada', 'ia_corregida', 'manual')),
+  nota                 text          not null default '' check (char_length(nota) <= 1000),
+  validado_por         text          not null,
+  validado_por_nombre  text          not null default '',
+  validado_en          timestamptz   not null default now(),
+  foreign key (project_id, resultado_id) references public.i360_resultados_ia (project_id, id)
+);
+create index if not exists i360_estados_elemento on public.i360_estados (project_id, model_id, ifc_guid, validado_en desc);
+
+create or replace view public.i360_estados_vigentes with (security_invoker = true) as
+  select distinct on (project_id, model_id, ifc_guid) *
+    from public.i360_estados
+   order by project_id, model_id, ifc_guid, validado_en desc, id desc;
+
+alter table public.i360_analisis enable row level security;
+alter table public.i360_resultados_ia enable row level security;
+alter table public.i360_estados enable row level security;
+revoke all on public.i360_analisis, public.i360_resultados_ia, public.i360_estados, public.i360_estados_vigentes from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_analisis, public.i360_resultados_ia, public.i360_estados to service_role;
+grant select on public.i360_estados_vigentes to service_role;
+
+-- Decide resultados de la IA en un solo paso: cada decisión marca el resultado (una sola vez) y
+-- agrega el estado validado del elemento. p_decisiones: [{id, estado, nota}]. Un resultado ya
+-- decidido (por otra persona) se omite. Devuelve {validados, omitidos}.
+create or replace function public.i360_validar_resultados(p_project_id text, p_decisiones jsonb, p_quien text, p_quien_nombre text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d jsonb;
+  r public.i360_resultados_ia%rowtype;
+  v_validados integer := 0;
+  v_omitidos integer := 0;
+  v_decision text;
+begin
+  for d in select * from jsonb_array_elements(coalesce(p_decisiones, '[]'::jsonb)) loop
+    select * into r from public.i360_resultados_ia
+     where project_id = p_project_id and id = (d ->> 'id')::uuid
+     for update;
+    if not found or r.decision is not null then
+      v_omitidos := v_omitidos + 1;
+      continue;
+    end if;
+    v_decision := case when d ->> 'estado' = r.estado_propuesto then 'aceptado' else 'corregido' end;
+    update public.i360_resultados_ia
+       set decision = v_decision, estado_final = d ->> 'estado', decidido_por = p_quien,
+           decidido_por_nombre = coalesce(p_quien_nombre, ''), decidido_en = now(), nota = left(coalesce(d ->> 'nota', ''), 1000)
+     where id = r.id;
+    insert into public.i360_estados (id, project_id, model_id, ifc_guid, estado, punto_id, captura_id, resultado_id, fuente, nota, validado_por, validado_por_nombre)
+    values (gen_random_uuid(), p_project_id, r.model_id, r.ifc_guid, d ->> 'estado', r.punto_id, r.captura_id, r.id,
+            case when v_decision = 'aceptado' then 'ia_aceptada' else 'ia_corregida' end, left(coalesce(d ->> 'nota', ''), 1000), p_quien, coalesce(p_quien_nombre, ''));
+    v_validados := v_validados + 1;
+  end loop;
+  return jsonb_build_object('validados', v_validados, 'omitidos', v_omitidos);
+end;
+$$;
+
+revoke all on function public.i360_validar_resultados(text, jsonb, text, text) from public, anon, authenticated;
+grant execute on function public.i360_validar_resultados(text, jsonb, text, text) to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (4, 'Análisis con IA de las fotos 360: propuesta de estado por elemento, revisión de una persona y estados validados')
+on conflict (bloque) do nothing;

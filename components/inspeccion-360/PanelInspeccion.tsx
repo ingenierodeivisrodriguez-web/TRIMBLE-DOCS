@@ -4,6 +4,7 @@
 // a click on an icon (or on the list) opens the point with its photos by date, and editors create
 // points by clicking the floor where the tripod goes. A new point gets the model elements it sees
 // by itself; with no point open, selecting an element in the model says which point has it.
+// «Colores por estado» paints the elements by the state a person validated (AI analysis, Fase B).
 // «Colores por punto» paints each point's elements in a colour of its own (and rings its icon
 // with it). This panel is the only one that paints the model: that, and the green of one point
 // asked by its sheet, go through one queue so they never undo each other.
@@ -14,6 +15,7 @@ import { camaraTrimble, esCaraDePiso } from "../../lib/inspeccion-360/camara";
 import { type I360Api, i360Api } from "../../lib/inspeccion-360/client";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { coloresDePuntos } from "../../lib/inspeccion-360/elementos";
+import { COLOR_ESTADO, type Estado, ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import type { EstadoResponse, PuntoVista, RefElemento } from "../../lib/inspeccion-360/types";
 import { selector } from "../../lib/presupuesto/viewerMap";
 import { leerToque } from "../../lib/ra/anclaje";
@@ -70,7 +72,11 @@ export default function PanelInspeccion({
   const calibrando = useRef<((lugar: { x: number; y: number; z: number } | null) => void) | null>(null);
   const iconos = useRef(new Map<number, string>());
   // «Colores por punto», and the green of one point asked by its sheet.
-  const [colores, setColores] = useState(false);
+  const [modoColores, setModoColores] = useState<"puntos" | "estados" | null>(null);
+  const colores = modoColores === "puntos";
+  const [conteoEstados, setConteoEstados] = useState<Map<Estado, number>>(new Map());
+  // Changes each time a person validates states (the sheet's list and the colours read them again).
+  const [versionEstados, setVersionEstados] = useState(0);
   const [verdeDe, setVerdeDe] = useState<{ puntoId: string; elementos: RefElemento[] } | null>(null);
   const [porPunto, setPorPunto] = useState<Map<string, RefElemento[]>>(new Map());
   const [versionColores, setVersionColores] = useState(0);
@@ -138,7 +144,7 @@ export default function PanelInspeccion({
   // The one painter of the model. Each change queues a job: it puts back the colours it painted
   // before and paints what is asked now (every point in its colour, or one point in green). A job
   // that a newer one overtook stops without painting.
-  const verde = !colores && verdeDe && verdeDe.puntoId === elegidoId && modo === "lista" ? verdeDe : null;
+  const verde = !modoColores && verdeDe && verdeDe.puntoId === elegidoId && modo === "lista" ? verdeDe : null;
   useEffect(() => {
     const gen = ++generacion.current;
     const vigente = () => gen === generacion.current;
@@ -177,6 +183,31 @@ export default function PanelInspeccion({
           }
           const faltan = u.noEncontrados + u.sinModelo;
           if (faltan) setNotaPintura(`${faltan.toLocaleString("es-CO")} ${faltan === 1 ? "elemento asociado no está" : "elementos asociados no están"} en los modelos cargados (¿falta cargar un modelo?).`);
+        } else if (modoColores === "estados") {
+          setPintando("Buscando los estados validados…");
+          const estados = await api.estados();
+          if (!vigente()) return;
+          const conteo = new Map<Estado, number>();
+          for (const e of estados) conteo.set(e.estado, (conteo.get(e.estado) ?? 0) + 1);
+          setConteoEstados(conteo);
+          setPintando("Buscando los elementos en el modelo…");
+          const u = await lector.mapa.ubicar(viewer, estados.map((e) => ({ ifcGuid: e.guid, modelId: e.modelId })), (t) => vigente() && setPintando(t));
+          if (!vigente()) return;
+          setPintando("Pintando…");
+          for (const estado of ESTADOS) {
+            const ids = new Map<string, number[]>();
+            for (const e of estados) {
+              const x = e.estado === estado ? u.ubicacion.get(e.guid) : undefined;
+              if (x) ids.set(x.viewerModelId, [...(ids.get(x.viewerModelId) ?? []), x.runtimeId]);
+            }
+            if (!ids.size) continue;
+            const s = selector(ids);
+            pintados.current.push(s);
+            await viewer.setObjectState(s, { color: COLOR_ESTADO[estado] });
+            if (!vigente()) return;
+          }
+          const faltan = u.noEncontrados + u.sinModelo;
+          if (faltan) setNotaPintura(`${faltan.toLocaleString("es-CO")} ${faltan === 1 ? "elemento con estado no está" : "elementos con estado no están"} en los modelos cargados (¿falta cargar un modelo?).`);
         } else if (verde?.elementos.length) {
           const u = await ubicarElementos(viewer, lector, verde.elementos, (t) => vigente() && setPintando(t));
           if (!vigente()) return;
@@ -193,7 +224,7 @@ export default function PanelInspeccion({
       });
     // coloresPunto changes only when the list of active points does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, api, lector, colores, verde, versionColores, coloresPunto]);
+  }, [viewer, api, lector, modoColores, verde, versionColores, coloresPunto]);
 
   // Leaving the panel puts the model's colours back.
   useEffect(
@@ -336,19 +367,26 @@ export default function PanelInspeccion({
           <h1 style={{ fontSize: 15, margin: 0, color: C.header }}>Inspección 360°</h1>
           <div style={{ fontSize: 11.5, color: "var(--tc-gray-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{projectName}</div>
         </div>
-        <button
-          style={{ ...boton, display: "flex", alignItems: "center", gap: 5, ...(colores ? { background: "#263238", border: "1px solid #263238", color: "#fff" } : {}) }}
-          onClick={() => setColores((c) => !c)}
-          aria-pressed={colores}
-          title={colores ? "Quitar los colores del modelo" : "Pinta en el modelo los elementos de cada punto 360 con un color distinto"}
-        >
-          <span aria-hidden style={{ display: "inline-grid", gridTemplateColumns: "5px 5px", gap: 1 }}>
-            {PALETA_BOTON.map((c) => (
-              <span key={c} style={{ width: 5, height: 5, background: c, borderRadius: 1 }} />
-            ))}
-          </span>
-          Colores por punto
-        </button>
+        <span style={{ fontSize: 11, color: "var(--tc-gray-500)" }}>Colores:</span>
+        {([
+          ["puntos", "Por punto", PALETA_BOTON, "Pinta en el modelo los elementos de cada punto 360 con un color distinto"],
+          ["estados", "Por estado", ESTADOS.slice(0, 4).map((e) => COLOR_ESTADO[e]), "Pinta en el modelo cada elemento con el color de su estado validado"],
+        ] as const).map(([m, texto, paleta, ayuda]) => (
+          <button
+            key={m}
+            style={{ ...boton, display: "flex", alignItems: "center", gap: 5, ...(modoColores === m ? { background: "#263238", border: "1px solid #263238", color: "#fff" } : {}) }}
+            onClick={() => setModoColores((c) => (c === m ? null : m))}
+            aria-pressed={modoColores === m}
+            title={modoColores === m ? "Quitar los colores del modelo" : ayuda}
+          >
+            <span aria-hidden style={{ display: "inline-grid", gridTemplateColumns: "5px 5px", gap: 1 }}>
+              {paleta.map((c) => (
+                <span key={c} style={{ width: 5, height: 5, background: c, borderRadius: 1 }} />
+              ))}
+            </span>
+            {texto}
+          </button>
+        ))}
         {estado?.esAdmin && modo !== "config" && (
           <button style={boton} onClick={() => setModo("config")} title="Configuración (administradores)">⚙</button>
         )}
@@ -381,7 +419,26 @@ export default function PanelInspeccion({
           </div>
         </div>
       )}
-      {!colores && pintando && <p style={{ fontSize: 11.5, margin: "6px 0 0" }}>⏳ {pintando}</p>}
+      {modoColores === "estados" && (
+        <div style={{ marginTop: 8, padding: 6, border: "1px solid var(--tc-gray-200)", borderRadius: 6, background: "#fff" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            {ESTADOS.filter((e) => conteoEstados.get(e)).map((e) => (
+              <span key={e} style={{ display: "flex", alignItems: "center", gap: 4, border: "1px solid var(--tc-gray-200)", borderRadius: 4, padding: "2px 6px", fontSize: 11.5 }}>
+                <span style={{ width: 11, height: 11, borderRadius: 2, background: COLOR_ESTADO[e] }} />
+                {NOMBRE_ESTADO[e]} ({conteoEstados.get(e)})
+              </span>
+            ))}
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--tc-gray-600)", marginTop: 4 }}>
+            {pintando
+              ? `⏳ ${pintando}`
+              : conteoEstados.size
+                ? "Solo se pintan los elementos con un estado validado por una persona; los demás quedan con su color."
+                : "Todavía no hay estados validados: analice una foto con IA y acepte o corrija las propuestas."}
+          </div>
+        </div>
+      )}
+      {!modoColores && pintando && <p style={{ fontSize: 11.5, margin: "6px 0 0" }}>⏳ {pintando}</p>}
       {notaPintura && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "#8a6d00" }}>{notaPintura}</p>}
       {error && <Notice kind="error" style={{ marginTop: 8 }}>{error}</Notice>}
       {aviso && <Notice kind="warning" style={{ marginTop: 8 }}>{aviso}</Notice>}
@@ -458,8 +515,13 @@ export default function PanelInspeccion({
             alAbrirPunto={elegir}
             verEnModelo={verdeDe?.puntoId === elegido.id}
             alVerEnModelo={(v, l) => setVerdeDe(v ? { puntoId: elegido.id, elementos: l } : null)}
-            coloresActivos={colores}
-            colorPunto={coloresPunto.get(elegido.id)}
+            coloresActivos={modoColores !== null}
+            colorPunto={colores ? coloresPunto.get(elegido.id) : undefined}
+            versionEstados={versionEstados}
+            alCambiarEstados={() => {
+              setVersionEstados((n) => n + 1);
+              if (modoColores === "estados") setVersionColores((n) => n + 1);
+            }}
             alCambiarElementos={alCambiarElementos}
           />
         </div>

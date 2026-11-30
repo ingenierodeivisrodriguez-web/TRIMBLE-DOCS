@@ -7,7 +7,8 @@
 // tabs choose other dates of the point: this panel downloads them (the tabs have no session).
 // «Elementos del modelo» lists the BIM elements the point sees, by IFC GUID (ElementosPunto);
 // «Elementos en la foto» draws them numbered on the photo and «Vistas para la IA» shows the marked
-// views the AI will get (both need the point's rumbo).
+// views the AI will get (both need the point's rumbo); «Analizar con IA» asks the model for the
+// state of each element and a person accepts or corrects it (AnalisisIA).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
@@ -22,6 +23,7 @@ import Comparador360, { type VistaCamara } from "./Comparador360";
 import ElementosPunto from "./ElementosPunto";
 import { type LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import VistasIA from "./VistasIA";
+import AnalisisIA from "./AnalisisIA";
 import { megas, urlParaVisor } from "./imagen";
 import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
@@ -84,6 +86,8 @@ export default function FichaPunto({
   coloresActivos,
   colorPunto,
   alCambiarElementos,
+  versionEstados,
+  alCambiarEstados,
 }: {
   api: I360Api;
   punto: PuntoVista;
@@ -118,6 +122,10 @@ export default function FichaPunto({
   coloresActivos?: boolean;
   colorPunto?: string;
   alCambiarElementos?: (puntoId: string, elementos: RefElemento[]) => void;
+  /** Changes when validated states change (the list shows them). */
+  versionEstados?: number;
+  /** A person validated states from the AI's proposals. */
+  alCambiarEstados?: () => void;
 }) {
   const [capturas, setCapturas] = useState<CapturaVista[] | null>(null);
   const [error, setError] = useState("");
@@ -156,11 +164,13 @@ export default function FichaPunto({
   const [elementosPunto, setElementosPunto] = useState<ElementoPunto[]>([]);
   const [verMarcas, setVerMarcas] = useState(false);
   const [verVistasIA, setVerVistasIA] = useState(false);
+  // «Analizar con IA» needs the marks too.
+  const [quiereMarcasIA, setQuiereMarcasIA] = useState(false);
   const [marcas, setMarcas] = useState<MarcaElemento[] | null>(null);
   const [notaMarcas, setNotaMarcas] = useState("");
   const rumbo = punto.rumboGrados;
   useEffect(() => {
-    if (!(verMarcas || verVistasIA) || rumbo === null || !viewer || !lector) {
+    if (!(verMarcas || verVistasIA || quiereMarcasIA) || rumbo === null || !viewer || !lector) {
       setMarcas(null);
       setNotaMarcas("");
       return;
@@ -198,7 +208,7 @@ export default function FichaPunto({
     return () => {
       vivo = false;
     };
-  }, [verMarcas, verVistasIA, elementosPunto, rumbo, punto.x, punto.y, punto.z, viewer, lector]);
+  }, [verMarcas, verVistasIA, quiereMarcasIA, elementosPunto, rumbo, punto.x, punto.y, punto.z, viewer, lector]);
 
   /** A number clicked on the photo: that element is selected in the 3D model. */
   async function elegirElementoEnModelo(clave: string) {
@@ -676,6 +686,7 @@ export default function FichaPunto({
           alVerEnModelo={(v, l) => alVerEnModelo?.(v, l)}
           coloresActivos={Boolean(coloresActivos)}
           colorPunto={colorPunto}
+          versionEstados={versionEstados ?? 0}
           alCambiarElementos={(id, l) => {
             setElementosPunto(l);
             alCambiarElementos?.(id, l);
@@ -749,6 +760,20 @@ export default function FichaPunto({
           )}
           {verVistasIA && marcas !== null && (
             <VistasIA foto={vista.blob} giro={giroGuardado(vista.capturaId)} marcas={marcas} titulo={vista.titulo} alCerrar={() => setVerVistasIA(false)} />
+          )}
+          {!calib && viewer && lector && capturaDe(vista.capturaId) && (
+            <AnalisisIA
+              api={api}
+              captura={capturaDe(vista.capturaId)!}
+              foto={vista.blob}
+              giro={giroGuardado(vista.capturaId)}
+              marcas={marcas}
+              pedirMarcas={() => setQuiereMarcasIA(true)}
+              puedeEditar={puedeEditar}
+              rumboCalibrado={rumbo !== null}
+              hayElementos={elementosPunto.length > 0}
+              alValidar={() => alCambiarEstados?.()}
+            />
           )}
           {calib && (
             <div style={{ marginTop: 6, padding: 8, border: "1px solid #ff8a80", borderRadius: 6, background: "#fff5f5", fontSize: 12 }}>

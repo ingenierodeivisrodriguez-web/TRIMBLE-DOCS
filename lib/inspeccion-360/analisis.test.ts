@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Caller } from "../propiedades/service";
+import type { ClienteVision, ConfigIA, PeticionVision, RespuestaVision } from "./ia";
+import { analisisDeCaptura, analizarCaptura, asociarElementos, crearPunto, type Ctx, editarPunto, estadoIA, estadosVigentes, guardarConfig, validarResultados, vistaAnalisis } from "./service";
+import { archivosEnMemoria, memoryStore } from "./store";
+import type { Captura } from "./types";
+
+const P = "BUJGfcZ3AEI";
+const ADMIN: Caller = { id: "admin1", name: "Ana Admin", isAdmin: true };
+const LUIS: Caller = { id: "luis2", name: "Luis Inspector", isAdmin: false };
+const MARTA: Caller = { id: "marta3", name: "Marta Lectora", isAdmin: false };
+const AHORA = new Date("2026-11-30T15:00:00Z");
+const M = "h_Bb7AOsKlg";
+const MURO = "0aB3cD4eF5gH6iJ7kL8mN9";
+const PUERTA = "1Zy$Xw_Vu2Ts3Rq4Po5Nm6";
+const ACERO = "2Hh7Gg6Ff5Ee4Dd3Cc2Bb1";
+const VISTA = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64")}`;
+const CONFIG: ConfigIA = { habilitada: true, modelo: "claude-sonnet-5-5", cupoCop: 20_000, trm: 4000, motivo: "" };
+
+type Respuesta = Record<string, unknown>;
+
+/** A fake model: answers what the test says and remembers what it was asked. */
+function iaFalsa(respuesta: (p: PeticionVision) => Partial<RespuestaVision> | Error) {
+  const pedidas: PeticionVision[] = [];
+  const cliente: ClienteVision = {
+    modelo: "claude-sonnet-5-5",
+    async analizar(p) {
+      pedidas.push(p);
+      const r = respuesta(p);
+      if (r instanceof Error) throw r;
+      return { texto: null, modelo: "claude-sonnet-5-5", tokens: [{ modelo: "claude-sonnet-5-5", entrada: 9000, salida: 1500, cacheEscritura: 0, cacheLectura: 0 }], rechazo: null, ...r };
+    },
+  };
+  return { cliente, pedidas };
+}
+
+const elemento = (marca: number, cambios: Respuesta = {}) => ({ marca, vista: 3, visibilidad: "completa", fraccion_visible: 0.9, estado: "en_ejecucion", confianza: 0.85, evidencia: "Mampostería a media altura.", defecto: "", ...cambios });
+
+async function entorno(opciones: { config?: ConfigIA; respuesta?: (p: PeticionVision) => Partial<RespuestaVision> | Error } = {}) {
+  const archivos = archivosEnMemoria();
+  const store = memoryStore(archivos);
+  const ia = iaFalsa(opciones.respuesta ?? (() => ({ texto: JSON.stringify({ vistas: [], elementos: [elemento(1), elemento(2, { estado: "ejecutado_visualmente", confianza: 0.95 })] }) })));
+  const config = opciones.config ?? CONFIG;
+  const ctx = (caller: Caller): Ctx => ({ projectId: P, caller, store, ahora: () => AHORA, deps: { ia: () => ({ config, cliente: config.habilitada ? ia.cliente : null }) } });
+  await guardarConfig(ctx(ADMIN), { codigoProyecto: "mal", editores: ["luis2"], version: 0 });
+  const p = await crearPunto(ctx(ADMIN), { torre: "TR1", piso: "P05", unidad: "APT501", modelId: M, piso3d: [0, 0, 0] });
+  const punto = await editarPunto(ctx(ADMIN), p.id, { version: p.version, rumboGrados: 30 });
+  await asociarElementos(ctx(LUIS), punto.id, {
+    agregar: [
+      { modelId: M, guid: MURO, clase: "IFCWALL", nombre: "Muro medianero", distancia: 2, fuente: "auto" },
+      { modelId: M, guid: PUERTA, clase: "IFCDOOR", nombre: "Puerta P2", distancia: 2.3, fuente: "auto" },
+      { modelId: M, guid: ACERO, clase: "IFCREINFORCINGBAR", nombre: "Refuerzo", distancia: 2, fuente: "auto" },
+    ],
+  });
+  const captura: Captura = {
+    id: "3f1c2a52-2c3e-4d0b-9f0e-6d1f2a3b4c5d", projectId: P, puntoId: punto.id, tomadaEn: "2026-11-30T09:00:00-05:00", observaciones: "", estado: "lista", motivo: "",
+    inspectorId: "luis2", inspectorNombre: "Luis Inspector", creado: AHORA.toISOString(), actualizado: AHORA.toISOString(), actualizadoPor: null, giroGrados: 0, giroPor: null, giroEn: null,
+  };
+  await store.crearCaptura(captura);
+  const pedido = { elementos: [{ modelId: M, guid: MURO, numero: 1 }, { modelId: M, guid: PUERTA, numero: 2 }, { modelId: M, guid: ACERO, numero: 3 }], vistas: Array(8).fill(VISTA) };
+  return { store, archivos, ctx, punto, captura, pedido, ia };
+}
+
+describe("análisis con IA de una foto 360", () => {
+  it("propone un estado por elemento, registra el costo y guarda las vistas que vio la IA", async () => {
+    const e = await entorno();
+    const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    assert.equal(a.estado, "ok");
+    assert.deepEqual(a.resultados.map((r) => [r.numero, r.estadoPropuesto, r.regla]), [
+      [1, "en_ejecucion", "R0"],
+      [2, "ejecutado_visualmente", "R0"],
+      [3, "no_verificable", "R1"],
+    ]);
+    // 9000 × 2 + 1500 × 10 = 33 000 µUSD = USD 0,033 → $ 132 a TRM 4000.
+    assert.equal(a.costoCop, 132);
+    assert.equal(a.creadoPorNombre, "Luis Inspector");
+    assert.equal(e.archivos.contenido.size, 8);
+    assert.equal((await vistaAnalisis(e.ctx(MARTA), a.id, 8)).length, 4);
+    // The reinforcement is not asked to the model; the list goes with numbers and distances.
+    assert.match(e.ia.pedidas[0].texto, /1: Muro medianero \(Muro, a 2 m del trípode\)/);
+    assert.doesNotMatch(e.ia.pedidas[0].texto, /Refuerzo/);
+    assert.equal(e.ia.pedidas[0].imagenes.length, 8);
+    assert.equal((await analisisDeCaptura(e.ctx(MARTA), e.captura.id))[0].resultados.length, 3);
+  });
+
+  it("un retroceso frente al estado validado sale como posible no conformidad", async () => {
+    const e = await entorno({ respuesta: () => ({ texto: JSON.stringify({ vistas: [], elementos: [elemento(1, { estado: "ejecutado_visualmente", confianza: 0.95 }), elemento(2)] }) }) });
+    const primero = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    const muro = primero.resultados.find((r) => r.numero === 1)!;
+    await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "ejecutado_visualmente" }] });
+    const e2 = { ...e, ia: e.ia };
+    e2.ia.cliente.analizar = async () => ({ texto: JSON.stringify({ vistas: [], elementos: [elemento(1, { estado: "no_iniciado", confianza: 0.9 }), elemento(2)] }), modelo: "claude-sonnet-5-5", tokens: [], rechazo: null });
+    const segundo = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    assert.deepEqual([segundo.resultados[0].estadoPropuesto, segundo.resultados[0].regla], ["posible_nc", "R8"]);
+  });
+
+  it("aceptar o corregir deja el estado validado; una propuesta se decide una sola vez y solo los editores deciden", async () => {
+    const e = await entorno();
+    const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    const [muro, puerta] = a.resultados;
+    await assert.rejects(validarResultados(e.ctx(MARTA), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }] }), /administradores del proyecto y los editores/);
+    const r = await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }, { resultadoId: puerta.id, estado: "en_ejecucion", nota: "Falta la hoja" }] });
+    assert.deepEqual(r, { validados: 2, omitidos: 0 });
+    assert.deepEqual(await validarResultados(e.ctx(ADMIN), { decisiones: [{ resultadoId: muro.id, estado: "no_iniciado" }] }), { validados: 0, omitidos: 1 });
+    const vigentes = await estadosVigentes(e.ctx(MARTA));
+    assert.deepEqual(vigentes.map((v) => [v.guid, v.estado, v.fuente]).sort(), [[MURO, "en_ejecucion", "ia_aceptada"], [PUERTA, "en_ejecucion", "ia_corregida"]].sort());
+    const despues = (await analisisDeCaptura(e.ctx(MARTA), e.captura.id))[0].resultados;
+    assert.deepEqual(despues.map((x) => [x.decision, x.estadoFinal, x.decididoPorNombre]).slice(0, 2), [["aceptado", "en_ejecucion", "Luis Inspector"], ["corregido", "en_ejecucion", "Luis Inspector"]]);
+  });
+
+  it("sin cupo o sin IA configurada no se llama al modelo", async () => {
+    const apagada = await entorno({ config: { ...CONFIG, habilitada: false, motivo: "La IA no está configurada en el servidor (falta ANTHROPIC_API_KEY en Vercel)." } });
+    assert.equal((await estadoIA(apagada.ctx(MARTA))).nivel, "deshabilitada");
+    await assert.rejects(analizarCaptura(apagada.ctx(LUIS), apagada.captura.id, apagada.pedido), /ANTHROPIC_API_KEY/);
+
+    const corta = await entorno({ config: { ...CONFIG, cupoCop: 500 } });
+    await analizarCaptura(corta.ctx(LUIS), corta.captura.id, corta.pedido); // $ 132 of $ 500
+    const estado = await estadoIA(corta.ctx(MARTA));
+    assert.equal(estado.nivel, "agotado");
+    assert.equal(estado.gastoCop, 132);
+    await assert.rejects(analizarCaptura(corta.ctx(LUIS), corta.captura.id, corta.pedido), /Se agotó el cupo/);
+    assert.equal(corta.ia.pedidas.length, 1);
+  });
+
+  it("un error del servicio de IA queda registrado sin costo; un rechazo queda registrado y no deja propuestas", async () => {
+    const falla = await entorno({ respuesta: () => new Error("El servicio de IA está ocupado o falló.") });
+    await assert.rejects(analizarCaptura(falla.ctx(LUIS), falla.captura.id, falla.pedido), /ocupado/);
+    const [registro] = await analisisDeCaptura(falla.ctx(LUIS), falla.captura.id);
+    assert.deepEqual([registro.estado, registro.costoCop, registro.resultados.length], ["error", 0, 0]);
+
+    const rechazo = await entorno({ respuesta: () => ({ texto: null, rechazo: "cyber" }) });
+    await assert.rejects(analizarCaptura(rechazo.ctx(LUIS), rechazo.captura.id, rechazo.pedido), /no analizó esta foto/);
+    assert.equal((await analisisDeCaptura(rechazo.ctx(LUIS), rechazo.captura.id))[0].estado, "rechazado");
+  });
+
+  it("pide el rumbo calibrado, elementos del punto y vistas JPEG; quien solo mira no analiza", async () => {
+    const e = await entorno();
+    await assert.rejects(analizarCaptura(e.ctx(MARTA), e.captura.id, e.pedido), /administradores del proyecto y los editores/);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, elementos: [{ modelId: M, guid: "3Zz9Yy8Xx7Ww6Vv5Uu4Tt3", numero: 1 }] }), /Ninguno de esos elementos/);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, vistas: ["data:image/png;base64,AAAA"] }), /JPEG/);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, vistas: ["data:image/jpeg;base64,AAAA"] }), /no es una imagen JPEG/);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, elementos: [{ modelId: M, guid: MURO, numero: 1 }, { modelId: M, guid: PUERTA, numero: 1 }] }), /repetidos/);
+    const sinRumbo = await editarPunto(e.ctx(ADMIN), e.punto.id, { version: e.punto.version, rumboGrados: null });
+    assert.equal(sinRumbo.rumboGrados, null);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido), /Calibre el rumbo/);
+  });
+});

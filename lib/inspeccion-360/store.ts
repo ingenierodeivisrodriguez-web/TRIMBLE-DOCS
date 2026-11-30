@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
-import { CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type Foto, type Punto, type RefElemento } from "./types";
+import type { Estado } from "./estados";
+import { type Analisis, CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type EstadoVigente, type Foto, type Punto, type RefElemento, type ResultadoIA } from "./types";
 
 /**
  * Persistence of Inspección 360°. Two implementations with the same rules: Supabase (tables of
@@ -20,6 +21,8 @@ export interface ArchivosI360 {
   /** The object's bytes, or null when it is not there. */
   leer(ruta: string): Promise<Uint8Array | null>;
   borrar(rutas: string[]): Promise<void>;
+  /** Keeps a JPEG (the views an AI analysis saw). */
+  guardar(ruta: string, datos: Uint8Array): Promise<void>;
 }
 
 /** A save that lost against someone else's: the version it carried is no longer the current one. */
@@ -70,6 +73,17 @@ export interface I360Store {
    * inactive point.
    */
   asociarElementos(projectId: string, puntoId: string, cambios: CambiosElementos, motivo: string, aMano: boolean, quien: { id: string; nombre: string }): Promise<ResultadoAsociacion>;
+  /** Saves an analysis and its results (the analysis first: its cost is never lost). */
+  crearAnalisis(a: Analisis, resultados: ResultadoIA[]): Promise<void>;
+  /** The analyses of a photo (newest first, without the raw answer) and their results. */
+  analisisDeCaptura(projectId: string, capturaId: string): Promise<{ analisis: Analisis[]; resultados: ResultadoIA[] }>;
+  obtenerAnalisis(projectId: string, id: string): Promise<Analisis | null>;
+  /** Pesos spent on AI analyses since `desde` (ISO). */
+  gastoIA(projectId: string, desde: string): Promise<number>;
+  /** Decides results (each one once) and adds the validated states; the decided ones are skipped. */
+  validarResultados(projectId: string, decisiones: { id: string; estado: Estado; nota: string }[], quien: { id: string; nombre: string }): Promise<{ validados: number; omitidos: number }>;
+  /** The last validated state of every element of the project. */
+  estadosVigentes(projectId: string): Promise<EstadoVigente[]>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -137,6 +151,42 @@ const deElemento = (f: Fila): ElementoPunto => ({
 });
 const clave = (e: RefElemento) => `${e.modelId}|${e.guid}`;
 
+const CAMPOS_ANALISIS: Record<keyof Analisis, string> = {
+  id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", modelo: "modelo", versionInstrucciones: "version_instrucciones",
+  estado: "estado", detalle: "detalle", elementos: "elementos", vistas: "vistas", tokensEntrada: "tokens_entrada", tokensSalida: "tokens_salida",
+  tokensCacheEscritura: "tokens_cache_escritura", tokensCacheLectura: "tokens_cache_lectura", costoUsd: "costo_usd", trm: "trm", costoCop: "costo_cop",
+  respuesta: "respuesta", creado: "creado", creadoPor: "creado_por", creadoPorNombre: "creado_por_nombre",
+};
+const CAMPOS_RESULTADO: Record<keyof ResultadoIA, string> = {
+  id: "id", projectId: "project_id", analisisId: "analisis_id", capturaId: "captura_id", puntoId: "punto_id", modelId: "model_id", guid: "ifc_guid",
+  numero: "numero", clase: "clase", nombre: "nombre", estadoIa: "estado_ia", estadoPropuesto: "estado_propuesto", regla: "regla", motivo: "motivo",
+  confianza: "confianza", visibilidad: "visibilidad", fraccionVisible: "fraccion_visible", vista: "vista", evidencia: "evidencia", defecto: "defecto",
+  decision: "decision", estadoFinal: "estado_final", decididoPor: "decidido_por", decididoPorNombre: "decidido_por_nombre", decididoEn: "decidido_en", nota: "nota",
+};
+const deAnalisis = (f: Fila): Analisis => ({
+  id: txt(f.id), projectId: txt(f.project_id), puntoId: txt(f.punto_id), capturaId: txt(f.captura_id), modelo: txt(f.modelo),
+  versionInstrucciones: txt(f.version_instrucciones), estado: f.estado === "error" || f.estado === "rechazado" ? f.estado : "ok", detalle: txt(f.detalle),
+  elementos: num(f.elementos) || 0, vistas: num(f.vistas) || 0, tokensEntrada: num(f.tokens_entrada) || 0, tokensSalida: num(f.tokens_salida) || 0,
+  tokensCacheEscritura: num(f.tokens_cache_escritura) || 0, tokensCacheLectura: num(f.tokens_cache_lectura) || 0, costoUsd: num(f.costo_usd) || 0,
+  trm: num(f.trm) || 0, costoCop: num(f.costo_cop) || 0, respuesta: f.respuesta ?? null, creado: txt(f.creado), creadoPor: txt(f.creado_por),
+  creadoPorNombre: txt(f.creado_por_nombre),
+});
+const deResultado = (f: Fila): ResultadoIA => ({
+  id: txt(f.id), projectId: txt(f.project_id), analisisId: txt(f.analisis_id), capturaId: txt(f.captura_id), puntoId: txt(f.punto_id),
+  modelId: txt(f.model_id), guid: txt(f.ifc_guid), numero: num(f.numero), clase: txt(f.clase), nombre: txt(f.nombre),
+  estadoIa: (nul(f.estado_ia) as ResultadoIA["estadoIa"]) ?? null, estadoPropuesto: txt(f.estado_propuesto) as Estado, regla: txt(f.regla), motivo: txt(f.motivo),
+  confianza: numNul(f.confianza), visibilidad: txt(f.visibilidad), fraccionVisible: numNul(f.fraccion_visible), vista: numNul(f.vista),
+  evidencia: txt(f.evidencia), defecto: txt(f.defecto), decision: f.decision === "aceptado" || f.decision === "corregido" ? f.decision : null,
+  estadoFinal: (nul(f.estado_final) as Estado | null) ?? null, decididoPor: nul(f.decidido_por), decididoPorNombre: txt(f.decidido_por_nombre),
+  decididoEn: nul(f.decidido_en), nota: txt(f.nota),
+});
+const deVigente = (f: Fila): EstadoVigente => ({
+  modelId: txt(f.model_id), guid: txt(f.ifc_guid), estado: txt(f.estado) as Estado,
+  fuente: f.fuente === "ia_aceptada" || f.fuente === "ia_corregida" ? f.fuente : "manual", puntoId: nul(f.punto_id), capturaId: nul(f.captura_id),
+  validadoEn: txt(f.validado_en), validadoPorNombre: txt(f.validado_por_nombre),
+});
+const COLUMNAS_ANALISIS = Object.values(CAMPOS_ANALISIS).filter((c) => c !== "respuesta").join(",");
+
 const deConfig = (f: Fila): ConfigI360 => ({
   codigoProyecto: nul(f.codigo_proyecto), carpetaNombre: txt(f.carpeta_nombre) || CARPETA_INICIAL,
   editores: Array.isArray(f.editores) ? (f.editores as unknown[]).map(String) : [], version: num(f.version),
@@ -185,6 +235,10 @@ function almacenSupabase(): ArchivosI360 | null {
       const res = await call(`/object/authenticated/${BUCKET}/${ruta(r)}`, { method: "GET" }, 120);
       if (!res.ok) return null;
       return new Uint8Array(await res.arrayBuffer());
+    },
+    async guardar(r, datos) {
+      const res = await call(`/object/${BUCKET}/${ruta(r)}`, { method: "POST", body: datos as BodyInit, headers: { "Content-Type": "image/jpeg", "x-upsert": "true" } });
+      if (!res.ok) throw new StoreError(`Supabase Storage no guardó ${r} (${res.status}).`);
     },
     async borrar(rutas) {
       if (rutas.length) await call(`/object/${BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: rutas }), headers: { "Content-Type": "application/json" } });
@@ -320,6 +374,35 @@ function supabaseStore(): I360Store | null {
       });
       return { agregados: Number(r?.agregados) || 0, movidos: Number(r?.movidos) || 0, quitados: Number(r?.quitados) || 0, conflictos: Array.isArray(r?.conflictos) ? r.conflictos : [] };
     },
+    async crearAnalisis(a, resultados) {
+      await json<Fila[]>(`/i360_analisis`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_ANALISIS, a)) });
+      if (resultados.length) await json<Fila[]>(`/i360_resultados_ia`, { method: "POST", headers: ret, body: JSON.stringify(resultados.map((r) => aFila(CAMPOS_RESULTADO, r))) });
+    },
+    async analisisDeCaptura(projectId, capturaId) {
+      const [analisis, resultados] = await Promise.all([
+        all<Fila>(`/i360_analisis?project_id=${eq(projectId)}&captura_id=${eq(capturaId)}&select=${COLUMNAS_ANALISIS}&order=creado.desc`),
+        all<Fila>(`/i360_resultados_ia?project_id=${eq(projectId)}&captura_id=${eq(capturaId)}&select=*&order=numero`),
+      ]);
+      return { analisis: analisis.map(deAnalisis), resultados: resultados.map(deResultado) };
+    },
+    async obtenerAnalisis(projectId, id) {
+      const filas = await json<Fila[]>(`/i360_analisis?project_id=${eq(projectId)}&id=${eq(id)}&select=${COLUMNAS_ANALISIS}`);
+      return filas[0] ? deAnalisis(filas[0]) : null;
+    },
+    async gastoIA(projectId, desde) {
+      const filas = await all<Fila>(`/i360_analisis?project_id=${eq(projectId)}&creado=gte.${encodeURIComponent(desde)}&select=costo_cop`);
+      return filas.reduce((s, f) => s + (Number(f.costo_cop) || 0), 0);
+    },
+    async validarResultados(projectId, decisiones, quien) {
+      const r = await json<{ validados?: number; omitidos?: number }>(`/rpc/i360_validar_resultados`, {
+        method: "POST",
+        body: JSON.stringify({ p_project_id: projectId, p_decisiones: decisiones, p_quien: quien.id, p_quien_nombre: quien.nombre }),
+      });
+      return { validados: Number(r?.validados) || 0, omitidos: Number(r?.omitidos) || 0 };
+    },
+    async estadosVigentes(projectId) {
+      return (await all<Fila>(`/i360_estados_vigentes?project_id=${eq(projectId)}&select=model_id,ifc_guid,estado,fuente,punto_id,captura_id,validado_en,validado_por_nombre`)).map(deVigente);
+    },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
         method: "PATCH",
@@ -360,6 +443,9 @@ export function archivosEnMemoria(): ArchivosI360 & { contenido: Map<string, Uin
     async borrar(rutas) {
       for (const r of rutas) contenido.delete(r);
     },
+    async guardar(r, datos) {
+      contenido.set(r, datos);
+    },
   };
 }
 
@@ -369,6 +455,9 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const capturas = new Map<string, Captura>();
   const fotos = new Map<string, Foto>();
   const elementos: ElementoPunto[] = [];
+  const analisisGuardados: Analisis[] = [];
+  const resultadosGuardados: ResultadoIA[] = [];
+  const estadosGuardados: (EstadoVigente & { projectId: string })[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -500,6 +589,44 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
         });
       }
       return r;
+    },
+    async crearAnalisis(a, resultados) {
+      analisisGuardados.push(copia(a));
+      resultadosGuardados.push(...resultados.map(copia));
+    },
+    async analisisDeCaptura(projectId, capturaId) {
+      return {
+        analisis: analisisGuardados.filter((a) => a.projectId === projectId && a.capturaId === capturaId).sort((a, b) => b.creado.localeCompare(a.creado)).map((a) => ({ ...copia(a), respuesta: null })),
+        resultados: resultadosGuardados.filter((r) => r.projectId === projectId && r.capturaId === capturaId).sort((a, b) => a.numero - b.numero).map(copia),
+      };
+    },
+    async obtenerAnalisis(projectId, id) {
+      const a = analisisGuardados.find((x) => x.projectId === projectId && x.id === id);
+      return a ? { ...copia(a), respuesta: null } : null;
+    },
+    async gastoIA(projectId, desde) {
+      return analisisGuardados.filter((a) => a.projectId === projectId && Date.parse(a.creado) >= Date.parse(desde)).reduce((s, a) => s + a.costoCop, 0);
+    },
+    async validarResultados(projectId, decisiones, quien) {
+      let validados = 0;
+      let omitidos = 0;
+      for (const d of decisiones) {
+        const r = resultadosGuardados.find((x) => x.projectId === projectId && x.id === d.id);
+        if (!r || r.decision) {
+          omitidos++;
+          continue;
+        }
+        const t = ahora();
+        Object.assign(r, { decision: d.estado === r.estadoPropuesto ? "aceptado" : "corregido", estadoFinal: d.estado, decididoPor: quien.id, decididoPorNombre: quien.nombre, decididoEn: t, nota: d.nota });
+        estadosGuardados.push({ projectId, modelId: r.modelId, guid: r.guid, estado: d.estado, fuente: r.decision === "aceptado" ? "ia_aceptada" : "ia_corregida", puntoId: r.puntoId, capturaId: r.capturaId, validadoEn: t, validadoPorNombre: quien.nombre });
+        validados++;
+      }
+      return { validados, omitidos };
+    },
+    async estadosVigentes(projectId) {
+      const vigentes = new Map<string, EstadoVigente>();
+      for (const e of estadosGuardados) if (e.projectId === projectId) vigentes.set(clave(e), (({ projectId: _p, ...resto }) => resto)(copia(e)));
+      return [...vigentes.values()];
     },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const t = ahora();

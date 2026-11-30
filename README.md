@@ -5622,7 +5622,25 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    vistas de 90° alrededor del trípode, con los elementos marcados y numerados, que recibirá la
    IA (Fase A del plan de IA aprobado el 30-11-2026: por elemento, botón por foto, cupo
    mensual). Sirven para revisar que cada número caiga sobre su elemento antes de usar la IA;
-   todavía no se envía nada a ninguna IA. Si las marcas no caen, se recalibra el rumbo.
+   Si las marcas no caen, se recalibra el rumbo.
+   **Estado de los elementos con IA** (Fase B, aprobada el 30-11-2026): con la foto abierta, un
+   editor pulsa **Analizar con IA**. El panel arma las 8 vistas marcadas, el servidor se las
+   manda a Claude (Sonnet 5.5) con la lista numerada de elementos y la IA responde, por número,
+   **no iniciado**, **en ejecución** o **ejecutado visualmente** (o que no puede decidir), con su
+   seguridad, lo que ve y si hay un defecto. Reglas fijas (con pruebas) bajan la propuesta
+   cuando la evidencia no alcanza: **pendiente por revisión** (duda, poca seguridad, se ve poco,
+   «ejecutado» sin evidencia fuerte), **posible no conformidad** (defecto visible o retroceso
+   frente al estado validado) y **no verificable mediante fotografía** (acero de refuerzo,
+   zapatas, pilotes —ni se le preguntan a la IA— o tapado / fuera de la foto). **La IA propone,
+   la persona decide**: cada propuesta se **acepta** o se **corrige** (con nota), una sola vez,
+   y queda como estado validado del elemento con quién y cuándo; también **Aceptar todas las
+   pendientes**. «ver vista n» muestra la vista que vio la IA (quedan guardadas). Se guardan
+   todos los análisis de la foto (también los que fallaron), con el modelo, los tokens y el
+   costo. **Cupo mensual en pesos por proyecto** (variable de Vercel
+   `I360_IA_CUPO_MENSUAL_COP`, por defecto $ 20.000; una foto cuesta unos $ 150 a $ 300): al
+   agotarse no se analiza más hasta el mes siguiente. La lista de elementos muestra el estado
+   validado de cada uno y el resumen por estado; **Colores: Por estado** (arriba) pinta el
+   modelo con el color de cada estado validado, con su leyenda.
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
@@ -5718,13 +5736,28 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   `u = ancho · (0,5 + (yaw + giro) / 2π)`. Las vistas para la IA (`VistasIA.tsx`) se arman en
   el navegador desde la foto ya descargada (leída a 4096 px de ancho): 8 vistas de 90°, 768 px,
   con los contornos y números dibujados. Las cajas salen del visor (`LectorModelo.cajas`).
+- Análisis con IA: bloque 4 de `supabase/inspeccion-360.sql` — `i360_analisis` (una fila por
+  llamada: modelo, versión de instrucciones, estado ok/error/rechazado, tokens, costo en USD y
+  pesos, respuesta cruda), `i360_resultados_ia` (por elemento: estado de la IA, propuesta,
+  regla, motivo, seguridad, visibilidad, vista, evidencia, defecto y la decisión de la persona,
+  que se llena una sola vez), `i360_estados` (historial de estados validados) y la vista
+  `i360_estados_vigentes` (el último de cada elemento); la función `i360_validar_resultados`
+  decide y registra en un solo paso y omite lo que otra persona ya decidió. Las vistas que vio
+  la IA quedan en el bucket `i360-fotos` (`ia/<proyecto>/<análisis>/vista-n.jpg`). Reglas,
+  instrucciones (`i360-estado-v1`) y esquema JSON en `lib/inspeccion-360/estados.ts`; cliente de
+  Claude con imágenes en `lib/inspeccion-360/ia.ts` (misma `ANTHROPIC_API_KEY` y TRM
+  `PRESUPUESTO_IA_TRM` de Presupuesto; `I360_IA_MODELO` cambia el modelo). Rutas:
+  `GET /api/inspeccion-360/ia` (cupo), `GET/POST /api/inspeccion-360/capturas/<id>/analisis`,
+  `GET /api/inspeccion-360/analisis/<id>/vistas/<n>`, `POST /api/inspeccion-360/resultados`
+  (decisiones) y `GET /api/inspeccion-360/estados`. La pantalla es
+  `components/inspeccion-360/AnalisisIA.tsx`. Las fotos van a Anthropic tal como se ven (aún
+  sin difuminar rostros).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 
-**Pendiente**: las fases B (la IA clasifica cada elemento de una foto: no iniciado, en
-ejecución, ejecutado visualmente; las reglas ponen pendiente por revisión, posible no
-conformidad y no verificable; un editor acepta o corrige; colores por estado) y C (comparación
-con la fecha anterior e historial por elemento) del plan de IA; asociar todos los puntos de un
+**Pendiente**: la fase C del plan de IA (comparación con la fecha anterior: avanzó, igual,
+retrocedió; historial por elemento con recortes antes / después); difuminar rostros antes de
+enviar las fotos; asociar todos los puntos de un
 piso de una vez, el recorrido dentro de «Comparar fechas»
 (pasar al vecino con las dos fechas a la vez), la página del menú del proyecto y la unión con
 Control de Obra (fases siguientes del plan).

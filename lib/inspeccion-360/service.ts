@@ -6,9 +6,15 @@ import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
 import { enBogota } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
+import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
+import { claveRef, nombreClase } from "./elementos";
+import { ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, proponer, type RespuestaElemento, SISTEMA, VERSION_INSTRUCCIONES, verificablePorFoto } from "./estados";
+import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import {
   ALTURA_INICIAL_M,
+  Analisis,
+  AnalisisVista,
   AsociacionResponse,
   CARPETA_INICIAL,
   Captura,
@@ -18,13 +24,16 @@ import {
   ElementoPunto,
   ElementosPuntoResponse,
   ElementoUbicado,
+  EstadoIAResponse,
   EstadoResponse,
+  EstadoVigente,
+  ResultadoIA,
   Foto,
   Punto,
   PuntoVista,
   SubidaResponse,
 } from "./types";
-import { validarAlineacion, validarBusquedaElementos, validarCambiosElementos, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
+import { validarAlineacion, validarBusquedaElementos, validarCambiosElementos, validarDecisiones, validarNuevoAnalisis, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
 
 /**
  * Rules of Inspección 360° (first stage, owner's decisions of 26-11-2026):
@@ -48,6 +57,8 @@ export interface DepsI360 {
   /** PUT of the photo to Trimble's signed upload URL (no token, no content type). */
   enviar?: (url: string, datos: Uint8Array) => Promise<number>;
   esperar?: (ms: number) => Promise<void>;
+  /** The AI's settings (Vercel variables) and the model client (null when it is off). */
+  ia?: () => { config: ConfigIA; cliente: ClienteVision | null };
 }
 
 export interface Ctx {
@@ -422,4 +433,211 @@ export async function archivoFoto(ctx: Ctx, fotoId: string): Promise<{ fileId: s
   if (!foto) throw new ServiceError("Esa foto no existe en este proyecto.", 404, "no-existe");
   if (foto.estado !== "en_cde" || !foto.cdeFileId || !foto.cdeVersionId) throw new ServiceError("La foto todavía no está en Trimble Connect.", 409, "no-en-cde");
   return { fileId: foto.cdeFileId, versionId: foto.cdeVersionId, nombre: foto.nombreArchivo };
+}
+
+// ------------------------------------------------------------------ AI analysis of a photo (Fase B)
+
+const SIN_IA: ConfigIA = { habilitada: false, modelo: "", cupoCop: 0, trm: 4000, motivo: "La IA no está configurada en el servidor." };
+/** A photo costs around 150–300 pesos: with less than this left, the month's quota is used up. */
+const COSTO_MINIMO_COP = 400;
+
+function nivelIA(config: ConfigIA, gasto: number, mes: string): EstadoIAResponse {
+  const base = { habilitada: config.habilitada, modelo: config.modelo, cupoCop: config.cupoCop, gastoCop: Math.round(gasto * 100) / 100, mes };
+  if (!config.habilitada) return { ...base, nivel: "deshabilitada", mensaje: config.motivo };
+  if (config.cupoCop - gasto < COSTO_MINIMO_COP) {
+    return { ...base, nivel: "agotado", mensaje: `Se agotó el cupo de IA de este mes (${fmtCop(config.cupoCop)}). Se renueva el primer día del mes siguiente.` };
+  }
+  if (gasto >= 0.8 * config.cupoCop) {
+    return { ...base, nivel: "aviso", mensaje: `Ya se usó el ${Math.floor((gasto / config.cupoCop) * 100)} % del cupo de IA de este mes (${fmtCop(gasto)} de ${fmtCop(config.cupoCop)}).` };
+  }
+  return { ...base, nivel: "ok", mensaje: "" };
+}
+
+/** Whether the AI can be used now, and the month's quota and spending (hora de Colombia). */
+export async function estadoIA(ctx: Ctx): Promise<EstadoIAResponse> {
+  const config = ctx.deps.ia?.().config ?? SIN_IA;
+  const mes = inicioDeMes(ahoraDe(ctx));
+  return nivelIA(config, config.habilitada ? await ctx.store.gastoIA(ctx.projectId, mes.desde) : 0, mes.fecha);
+}
+
+const rutaVista = (projectId: string, analisisId: string, n: number) => `ia/${projectId}/${analisisId}/vista-${n}.jpg`;
+const redondo3 = (v: number) => Math.round(v * 1000) / 1000;
+
+function bytesDeVista(dataUrl: string): Uint8Array {
+  const bytes = new Uint8Array(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64"));
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new ServiceError("Una de las vistas no es una imagen JPEG.", 400, "datos");
+  return bytes;
+}
+
+function vistaDe(a: Analisis, resultados: ResultadoIA[]): AnalisisVista {
+  const { respuesta: _r, ...resto } = a;
+  return { ...resto, resultados: resultados.filter((r) => r.analisisId === a.id).sort((x, y) => x.numero - y.numero) };
+}
+
+/**
+ * Asks the AI for the state of each element of a photo (editors). The panel sends the marked views
+ * and the number of each element on them; the elements must be the point's. The model answers in a
+ * fixed JSON; the evidence rules turn it into proposals; nothing is validated. Every call is logged
+ * with its cost (also the failed ones), and the views are kept to review later what the AI saw.
+ */
+export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown): Promise<AnalisisVista> {
+  await exigirEditor(ctx);
+  const captura = await ctx.store.obtenerCaptura(ctx.projectId, validarId(capturaId));
+  if (!captura) throw new ServiceError("Esa foto no existe en este proyecto.", 404, "no-existe");
+  if (captura.estado !== "lista") throw new ServiceError("Solo se analizan fotos que ya están en el CDE y no están anuladas.", 409, "captura-no-lista");
+  const punto = await ctx.store.obtenerPunto(ctx.projectId, captura.puntoId);
+  if (!punto || punto.estado !== "activo") throw new ServiceError("El punto está inactivo: actívelo antes de analizar sus fotos.", 409, "punto-inactivo");
+  if (punto.rumboGrados === null) throw new ServiceError("Calibre el rumbo del punto antes de analizar: sin él, las marcas no caen sobre los elementos.", 409, "sin-rumbo");
+  const pedido = validarNuevoAnalisis(body);
+  const { activos } = await ctx.store.elementosDePunto(ctx.projectId, punto.id);
+  const delPunto = new Map(activos.map((e) => [claveRef(e), e]));
+  const elementos = pedido.elementos.filter((e) => delPunto.has(claveRef(e))).map((e) => ({ numero: e.numero, el: delPunto.get(claveRef(e))! }));
+  if (!elementos.length) throw new ServiceError("Ninguno de esos elementos está asociado a este punto.", 409, "sin-elementos");
+  const vistas = pedido.vistas.map(bytesDeVista);
+
+  const ia = ctx.deps.ia?.();
+  const config = ia?.config ?? SIN_IA;
+  const mes = inicioDeMes(ahoraDe(ctx));
+  const cupo = nivelIA(config, config.habilitada ? await ctx.store.gastoIA(ctx.projectId, mes.desde) : 0, mes.fecha);
+  if (cupo.nivel === "deshabilitada" || cupo.nivel === "agotado") throw new ServiceError(cupo.mensaje, 409, "ia-no-disponible");
+  if (!ia?.cliente) throw new ServiceError(config.motivo || "La IA no está disponible.", 503, "ia-no-disponible");
+
+  const validados = new Map((await ctx.store.estadosVigentes(ctx.projectId)).map((v) => [claveRef(v), v.estado]));
+  const verificables = elementos.filter((x) => verificablePorFoto(x.el.clase));
+  const analisis: Analisis = {
+    id: randomUUID(),
+    projectId: ctx.projectId,
+    puntoId: punto.id,
+    capturaId: captura.id,
+    modelo: ia.cliente.modelo,
+    versionInstrucciones: VERSION_INSTRUCCIONES,
+    estado: "ok",
+    detalle: "",
+    elementos: elementos.length,
+    vistas: vistas.length,
+    tokensEntrada: 0,
+    tokensSalida: 0,
+    tokensCacheEscritura: 0,
+    tokensCacheLectura: 0,
+    costoUsd: 0,
+    trm: config.trm,
+    costoCop: 0,
+    respuesta: null,
+    creado: ahoraDe(ctx).toISOString(),
+    creadoPor: ctx.caller.id,
+    creadoPorNombre: ctx.caller.name,
+  };
+
+  let respuestas = new Map<number, RespuestaElemento>();
+  if (verificables.length) {
+    let r: RespuestaVision;
+    try {
+      r = await ia.cliente.analizar({
+        sistema: SISTEMA,
+        texto: `Punto ${punto.codigo}. Elementos marcados en las vistas:\n${listaParaIA(verificables.map((x) => ({ numero: x.numero, nombre: x.el.nombre || nombreClase(x.el.clase), claseNombre: nombreClase(x.el.clase), distancia: x.el.distanciaM })))}`,
+        imagenes: pedido.vistas.map((v, i) => ({ etiqueta: `Vista ${i + 1}`, base64: v.slice(v.indexOf(",") + 1) })),
+        esquema: ESQUEMA_RESPUESTA as unknown as Record<string, unknown>,
+        maxTokens: Math.min(16_000, 800 + 220 * verificables.length),
+      });
+    } catch (err) {
+      // Errors of the service are not charged: logged with no cost.
+      await ctx.store.crearAnalisis({ ...analisis, estado: "error", detalle: (err instanceof Error ? err.message : String(err)).slice(0, 2000) }, []).catch(() => {});
+      throw err;
+    }
+    const usd = costoUsd(r.tokens);
+    analisis.modelo = r.modelo;
+    analisis.tokensEntrada = r.tokens.reduce((s, t) => s + t.entrada, 0);
+    analisis.tokensSalida = r.tokens.reduce((s, t) => s + t.salida, 0);
+    analisis.tokensCacheEscritura = r.tokens.reduce((s, t) => s + t.cacheEscritura, 0);
+    analisis.tokensCacheLectura = r.tokens.reduce((s, t) => s + t.cacheLectura, 0);
+    analisis.costoUsd = usd;
+    analisis.costoCop = aCop(usd, config.trm);
+    if (r.rechazo || !r.texto) {
+      const motivo = r.rechazo ?? "sin respuesta";
+      await ctx.store.crearAnalisis({ ...analisis, estado: "rechazado", detalle: `La IA no quiso analizar la foto (${motivo}).` }, []);
+      throw new ServiceError(`La IA no analizó esta foto (${motivo}). No quedó ninguna propuesta.`, 422, "ia-rechazo");
+    }
+    try {
+      analisis.respuesta = JSON.parse(r.texto);
+      respuestas = leerRespuesta(r.texto, verificables.map((x) => x.numero)).elementos;
+    } catch (err) {
+      const mensaje = err instanceof Error ? err.message : String(err);
+      await ctx.store.crearAnalisis({ ...analisis, estado: "error", detalle: mensaje }, []);
+      throw new ServiceError(mensaje, 502, "ia-formato");
+    }
+  }
+
+  const resultados: ResultadoIA[] = elementos.map(({ numero, el }) => {
+    const resp = respuestas.get(numero);
+    const p = proponer(el.clase, resp, validados.get(claveRef(el)) ?? null);
+    const preguntado = verificablePorFoto(el.clase);
+    return {
+      id: randomUUID(),
+      projectId: ctx.projectId,
+      analisisId: analisis.id,
+      capturaId: captura.id,
+      puntoId: punto.id,
+      modelId: el.modelId,
+      guid: el.guid,
+      numero,
+      clase: el.clase,
+      nombre: el.nombre,
+      estadoIa: preguntado ? (resp?.estado ?? null) : null,
+      estadoPropuesto: p.estado,
+      regla: p.regla,
+      motivo: p.motivo.slice(0, 500),
+      confianza: resp ? redondo3(resp.confianza) : null,
+      visibilidad: resp?.visibilidad ?? "",
+      fraccionVisible: resp ? redondo3(resp.fraccionVisible) : null,
+      vista: resp?.vista ?? null,
+      evidencia: resp?.evidencia ?? "",
+      defecto: resp?.defecto ?? "",
+      decision: null,
+      estadoFinal: null,
+      decididoPor: null,
+      decididoPorNombre: "",
+      decididoEn: null,
+      nota: "",
+    };
+  });
+  // The views the AI saw (a failure here does not lose the analysis).
+  await Promise.all(
+    vistas.map((v, i) =>
+      ctx.store.archivos.guardar(rutaVista(ctx.projectId, analisis.id, i + 1), v).catch((err) => console.error("[inspeccion-360] No se guardó una vista del análisis:", err)),
+    ),
+  );
+  await ctx.store.crearAnalisis(analisis, resultados);
+  return vistaDe(analisis, resultados);
+}
+
+/** The AI analyses of a photo, newest first, with their results and decisions. */
+export async function analisisDeCaptura(ctx: Ctx, capturaId: string): Promise<AnalisisVista[]> {
+  const r = await ctx.store.analisisDeCaptura(ctx.projectId, validarId(capturaId));
+  return r.analisis.map((a) => vistaDe(a, r.resultados));
+}
+
+/** One of the views an analysis saw (JPEG). */
+export async function vistaAnalisis(ctx: Ctx, analisisId: string, n: number): Promise<Uint8Array> {
+  if (!Number.isInteger(n) || n < 1 || n > 8) throw new ServiceError("Esa vista no existe.", 404, "no-existe");
+  const a = await ctx.store.obtenerAnalisis(ctx.projectId, validarId(analisisId));
+  if (!a || n > a.vistas) throw new ServiceError("Esa vista no existe.", 404, "no-existe");
+  const bytes = await ctx.store.archivos.leer(rutaVista(ctx.projectId, a.id, n));
+  if (!bytes) throw new ServiceError("Esa vista no quedó guardada.", 404, "no-existe");
+  return bytes;
+}
+
+/** A person accepts or corrects the AI's proposals (editors). Already decided ones are skipped. */
+export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ validados: number; omitidos: number }> {
+  await exigirEditor(ctx);
+  const decisiones = validarDecisiones(body);
+  return ctx.store.validarResultados(
+    ctx.projectId,
+    decisiones.map((d) => ({ id: d.resultadoId, estado: d.estado, nota: d.nota ?? "" })),
+    { id: ctx.caller.id, nombre: ctx.caller.name },
+  );
+}
+
+/** The last validated state of every element of the project. */
+export async function estadosVigentes(ctx: Ctx): Promise<EstadoVigente[]> {
+  return ctx.store.estadosVigentes(ctx.projectId);
 }

@@ -1,6 +1,6 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import { expiresSoon } from "../propiedades/token";
-import type { AsociacionResponse, CambiosElementos, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
+import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -30,6 +30,18 @@ export interface I360Api {
   buscarElementos(elementos: RefElemento[]): Promise<ElementoUbicado[]>;
   /** Every element linked to a point in the project. */
   elementosDelProyecto(): Promise<ElementoDePunto[]>;
+  /** Whether the AI can be used now and the month's quota. */
+  estadoIA(): Promise<EstadoIAResponse>;
+  /** Asks the AI for the state of each element of a photo (marked views + numbers). */
+  analizar(capturaId: string, datos: NuevoAnalisis): Promise<AnalisisVista>;
+  /** The AI analyses of a photo, newest first. */
+  analisis(capturaId: string): Promise<AnalisisVista[]>;
+  /** One of the views an analysis saw. */
+  vistaAnalisis(analisisId: string, n: number): Promise<Blob>;
+  /** Accepts or corrects the AI's proposals. */
+  validar(decisiones: DecisionResultado[]): Promise<{ validados: number; omitidos: number }>;
+  /** The last validated state of every element of the project. */
+  estados(): Promise<EstadoVigente[]>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -64,6 +76,22 @@ async function leerConProgreso(res: Response, alAvanzar?: Progreso): Promise<Blo
 export function i360Api(projectId: string, auth: TokenSource): I360Api {
   const request = createRequester("/api/inspeccion-360", projectId, auth);
   const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+  /** A GET of bytes with the session's token (renewed once if it expired). */
+  async function conToken(url: string, signal?: AbortSignal): Promise<Response> {
+    const send = (token: string) => fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });
+    let token = auth.get();
+    if (auth.refresh && (!token || expiresSoon(token))) token = (await auth.refresh()) || token;
+    let res = await send(token);
+    if (res.status === 401 && auth.refresh) {
+      const fresh = await auth.refresh();
+      if (fresh) res = await send(fresh);
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(body.error ?? `Error ${res.status}`, res.status, body.code);
+    }
+    return res;
+  }
   return {
     estado: () => request<EstadoResponse>("/estado"),
     guardarConfig: (c) => request<ConfigI360>("/config", { method: "PUT", body: JSON.stringify(c) }),
@@ -85,6 +113,15 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     asociar: (puntoId, cambios) => request<AsociacionResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`, json(cambios)),
     buscarElementos: (elementos) => request<ElementoUbicado[]>("/elementos", json({ elementos })),
     elementosDelProyecto: () => request<ElementoDePunto[]>("/elementos"),
+    estadoIA: () => request<EstadoIAResponse>("/ia"),
+    analizar: (capturaId, datos) => request<AnalisisVista>(`/capturas/${encodeURIComponent(capturaId)}/analisis`, json(datos)),
+    analisis: (capturaId) => request<AnalisisVista[]>(`/capturas/${encodeURIComponent(capturaId)}/analisis`),
+    async vistaAnalisis(analisisId, n) {
+      const res = await conToken(`/api/inspeccion-360/analisis/${encodeURIComponent(analisisId)}/vistas/${n}?projectId=${encodeURIComponent(projectId)}`);
+      return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
+    },
+    validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
+    estados: () => request<EstadoVigente[]>("/estados"),
     async foto(fotoId, alAvanzar, signal) {
       const url = `/api/inspeccion-360/fotos/${encodeURIComponent(fotoId)}/contenido?projectId=${encodeURIComponent(projectId)}`;
       const send = (token: string) => fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });

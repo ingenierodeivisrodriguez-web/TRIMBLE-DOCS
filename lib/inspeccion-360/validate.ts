@@ -2,7 +2,8 @@
 import { ServiceError } from "../propiedades/service";
 import { errorSegmento, normalizarSegmento } from "./codigos";
 import { normalizarGiro } from "./comparar";
-import { CambiosElementos, CambiosPunto, ElementoNuevo, MAX_BYTES_FOTO, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, MAX_MINIATURA, NuevaSubida, NuevoPunto, RefElemento, Vec3 } from "./types";
+import { esEstado } from "./estados";
+import { CambiosElementos, CambiosPunto, DecisionResultado, ElementoNuevo, MAX_BYTES_FOTO, MAX_ELEMENTOS_ANALISIS, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, MAX_MINIATURA, MAX_VISTA_IA, NuevaSubida, NuevoAnalisis, NuevoPunto, RefElemento, Vec3 } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID_TRIMBLE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -201,4 +202,38 @@ export function validarCambiosElementos(body: unknown): CambiosElementos {
 
 export function validarBusquedaElementos(body: unknown): RefElemento[] {
   return unicos(lista(objeto(body).elementos, "Elementos", MAX_ELEMENTOS_BUSQUEDA).map(refElemento));
+}
+
+const VISTA_JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+
+/** The elements (by the number drawn on the views) and the marked views of a photo to analyse. */
+export function validarNuevoAnalisis(body: unknown): NuevoAnalisis {
+  const b = objeto(body);
+  const elementos = unicos(
+    lista(b.elementos, "Elementos", MAX_ELEMENTOS_ANALISIS).map((v) => {
+      const r = refElemento(v);
+      const numero = (v as Record<string, unknown>).numero;
+      if (!Number.isInteger(numero) || (numero as number) < 1 || (numero as number) > 9999) throw malo("El número de un elemento no es válido.");
+      return { ...r, numero: numero as number };
+    }),
+  );
+  if (!elementos.length) throw malo("No hay elementos para analizar.");
+  if (new Set(elementos.map((e) => e.numero)).size !== elementos.length) throw malo("Hay números de elemento repetidos.");
+  const vistas = lista(b.vistas, "Vistas", 8).map((v) => {
+    if (typeof v !== "string" || v.length > MAX_VISTA_IA || !VISTA_JPEG.test(v)) throw malo("Una de las vistas no es una imagen JPEG válida o pesa demasiado.");
+    return v;
+  });
+  if (!vistas.length) throw malo("Faltan las vistas de la foto.");
+  return { elementos, vistas };
+}
+
+/** What a person decided on the AI's proposals. */
+export function validarDecisiones(body: unknown): DecisionResultado[] {
+  const l = lista(objeto(body).decisiones, "Decisiones", 500).map((v) => {
+    const o = objeto(v);
+    if (!esEstado(o.estado)) throw malo("Estado no válido.");
+    return { resultadoId: validarId(String(o.resultadoId ?? "")), estado: o.estado, nota: texto(o.nota, "Nota", 1000) };
+  });
+  if (!l.length) throw malo("No hay decisiones para guardar.");
+  return l;
 }

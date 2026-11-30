@@ -251,3 +251,105 @@ export interface ElementoUbicado extends RefElemento {
   fuente: FuenteElemento;
   distanciaM: number | null;
 }
+
+// ------------------------------------------------------------- AI analysis of a photo (Fase B)
+
+/** Largest marked view accepted (JPEG data URL of a 768 px view). */
+export const MAX_VISTA_IA = 700_000;
+/** Most elements one analysis covers. */
+export const MAX_ELEMENTOS_ANALISIS = 300;
+
+export type EstadoAnalisis = "ok" | "error" | "rechazado";
+
+export interface Analisis {
+  id: string;
+  projectId: string;
+  puntoId: string;
+  capturaId: string;
+  modelo: string;
+  versionInstrucciones: string;
+  estado: EstadoAnalisis;
+  detalle: string;
+  elementos: number;
+  vistas: number;
+  tokensEntrada: number;
+  tokensSalida: number;
+  tokensCacheEscritura: number;
+  tokensCacheLectura: number;
+  costoUsd: number;
+  trm: number;
+  costoCop: number;
+  /** The model's raw answer (for audit). */
+  respuesta: unknown | null;
+  creado: string;
+  creadoPor: string;
+  creadoPorNombre: string;
+}
+
+/** One element of an analysis: what the AI said, what the rules proposed and what a person decided. */
+export interface ResultadoIA extends RefElemento {
+  id: string;
+  projectId: string;
+  analisisId: string;
+  capturaId: string;
+  puntoId: string;
+  numero: number;
+  clase: string;
+  nombre: string;
+  /** null when the model was not asked (not verifiable by photo). */
+  estadoIa: import("./estados").EstadoIA | null;
+  estadoPropuesto: import("./estados").Estado;
+  regla: string;
+  motivo: string;
+  confianza: number | null;
+  visibilidad: string;
+  fraccionVisible: number | null;
+  vista: number | null;
+  evidencia: string;
+  defecto: string;
+  decision: "aceptado" | "corregido" | null;
+  estadoFinal: import("./estados").Estado | null;
+  decididoPor: string | null;
+  decididoPorNombre: string;
+  decididoEn: string | null;
+  nota: string;
+}
+
+export interface AnalisisVista extends Omit<Analisis, "respuesta"> {
+  resultados: ResultadoIA[];
+}
+
+/** What the panel sends to analyse a photo: the elements by the number drawn on the views, and the views. */
+export interface NuevoAnalisis {
+  elementos: (RefElemento & { numero: number })[];
+  /** JPEG data URLs, in order (view 1 first). */
+  vistas: string[];
+}
+
+export interface DecisionResultado {
+  resultadoId: string;
+  estado: import("./estados").Estado;
+  nota?: string;
+}
+
+/** The state a person validated last for an element. */
+export interface EstadoVigente extends RefElemento {
+  estado: import("./estados").Estado;
+  fuente: "ia_aceptada" | "ia_corregida" | "manual";
+  puntoId: string | null;
+  capturaId: string | null;
+  validadoEn: string;
+  validadoPorNombre: string;
+}
+
+/** Whether the AI can be used in the project now, and the month's quota. */
+export interface EstadoIAResponse {
+  habilitada: boolean;
+  modelo: string;
+  cupoCop: number;
+  gastoCop: number;
+  /** First day of the month counted (YYYY-MM-DD). */
+  mes: string;
+  nivel: "ok" | "aviso" | "agotado" | "deshabilitada";
+  mensaje: string;
+}

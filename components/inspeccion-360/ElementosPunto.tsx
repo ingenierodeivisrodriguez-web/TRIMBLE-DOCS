@@ -12,8 +12,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { claveRef, esFisico, nombreClase, type Ocupado, planAsociacion, visiblesDesde } from "../../lib/inspeccion-360/elementos";
-import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, type ElementoUbicado, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
+import { ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
+import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, type ElementoUbicado, type EstadoVigente, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
+import { ChipEstado } from "./AnalisisIA";
 import { distanciaSeleccionado, type LectorModelo, leerSeleccion, type Seleccionado, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 
 export const VERDE = "#2E7D32";
@@ -98,6 +100,7 @@ export default function ElementosPunto({
   coloresActivos,
   colorPunto,
   alCambiarElementos,
+  versionEstados = 0,
 }: {
   api: I360Api;
   viewer: WorkspaceAPI.ViewerAPI;
@@ -120,6 +123,8 @@ export default function ElementosPunto({
   colorPunto?: string;
   /** The point's elements as they are now (after loading or any change), in the order of their numbers. */
   alCambiarElementos: (puntoId: string, elementos: ElementoPunto[]) => void;
+  /** Changes when validated states change: they are read again. */
+  versionEstados?: number;
 }) {
   const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
   const [error, setError] = useState("");
@@ -136,6 +141,19 @@ export default function ElementosPunto({
   const ocupado = Boolean(trabajando);
 
   const cargar = useCallback(() => api.elementos(punto.id), [api, punto.id]);
+
+  // The validated state of each element (none until block 4 of the SQL is run: then no chips).
+  const [estados, setEstados] = useState<Map<string, EstadoVigente>>(new Map());
+  useEffect(() => {
+    let vivo = true;
+    api.estados().then(
+      (l) => vivo && setEstados(new Map(l.map((e) => [claveRef(e), e]))),
+      () => {},
+    );
+    return () => {
+      vivo = false;
+    };
+  }, [api, versionEstados]);
 
   useEffect(() => {
     let vivo = true;
@@ -320,6 +338,18 @@ export default function ElementosPunto({
     const g = nombreClase(e.clase);
     grupos.set(g, [...(grupos.get(g) ?? []), e]);
   }
+  // How many of the point's elements are in each validated state.
+  const conEstado = (datos?.elementos ?? []).map((e) => estados.get(claveRef(e))?.estado).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const resumenEstados = conEstado.length
+    ? [
+        ...ESTADOS.map((s) => [s, conEstado.filter((x) => x === s).length] as const)
+          .filter(([, n]) => n > 0)
+          .map(([s, n]) => `${NOMBRE_ESTADO[s]}: ${n}`),
+        (datos?.elementos.length ?? 0) > conEstado.length ? `sin validar: ${(datos?.elementos.length ?? 0) - conEstado.length}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   const resumen = [...grupos.entries()]
     .sort((a, b) => b[1].length - a[1].length)
     .map(([g, l]) => `${g}: ${l.length.toLocaleString("es-CO")}`)
@@ -331,7 +361,13 @@ export default function ElementosPunto({
         <h3 style={{ fontSize: 13, margin: 0, flex: 1 }}>Elementos del modelo{datos ? ` (${datos.elementos.length.toLocaleString("es-CO")})` : ""}</h3>
         {coloresActivos ? (
           <span style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12 }} title="Colores por punto: los elementos de este punto están pintados de este color en el modelo">
-            <span style={{ width: 10, height: 10, borderRadius: 2, background: colorPunto ?? "#bdbdbd" }} /> Color del punto
+            {colorPunto ? (
+              <>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: colorPunto }} /> Color del punto
+              </>
+            ) : (
+              "Colores por estado"
+            )}
           </span>
         ) : (
           <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: datos?.elementos.length ? "pointer" : "default", opacity: datos?.elementos.length ? 1 : 0.5 }} title="Pinta de verde en el modelo los elementos de este punto">
@@ -343,6 +379,7 @@ export default function ElementosPunto({
       <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "var(--tc-gray-600)" }}>
         {datos === null ? "Cargando…" : datos.elementos.length ? resumen : "Este punto todavía no tiene elementos del modelo asociados."}
       </p>
+      {resumenEstados && <p style={{ fontSize: 11.5, margin: "2px 0 0", color: "var(--tc-gray-600)" }}>Estados validados: {resumenEstados}</p>}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
         {editable && (
@@ -444,6 +481,7 @@ export default function ElementosPunto({
                     {e.nombre || nombreClase(e.clase)}
                   </button>
                   {e.distanciaM !== null && <span style={{ color: "var(--tc-gray-500)", fontSize: 11 }}>{e.distanciaM.toLocaleString("es-CO", { maximumFractionDigits: 1 })} m</span>}
+                  {estados.get(claveRef(e)) && <ChipEstado estado={estados.get(claveRef(e))!.estado} pequeno />}
                   <span
                     title={e.fuente === "auto" ? "Asociado automáticamente" : `Agregado a mano por ${e.creadoPorNombre || e.creadoPor}`}
                     style={{ fontSize: 10, padding: "0 4px", borderRadius: 3, background: e.fuente === "auto" ? "#e8f5e9" : "#e3f2fd", color: e.fuente === "auto" ? VERDE : "#1565C0" }}
