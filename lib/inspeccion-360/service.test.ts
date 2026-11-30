@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ClienteTrimble, Respuesta } from "../compras/cde";
 import type { Caller } from "../propiedades/service";
-import { alinearCaptura, anularCaptura, archivoFoto, confirmarSubida, crearPunto, Ctx, editarPunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos } from "./service";
+import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, crearPunto, Ctx, editarPunto, elementosDePunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 
 const P = "BUJGfcZ3AEI";
@@ -357,5 +357,90 @@ describe("alineación de las fotos (giro guardado para todos)", () => {
     const { id } = await fotoLista(e);
     await anularCaptura(e.ctx(ADMIN), id, { motivo: "Foto del punto equivocado" });
     await assert.rejects(alinearCaptura(e.ctx(ADMIN), id, { giro: 10, anterior: 0 }), /anulada/);
+  });
+});
+
+describe("elementos del modelo por punto (IFCGUID)", () => {
+  const G1 = "0aB3cD4eF5gH6iJ7kL8mN9";
+  const G2 = "1Zy$Xw_Vu2Ts3Rq4Po5Nm6";
+  const G3 = "2Hh7Gg6Ff5Ee4Dd3Cc2Bb1";
+  const M = "h_Bb7AOsKlg";
+  const muro = (guid: string, distancia = 2.4, fuente: "auto" | "manual" = "auto") => ({ modelId: M, guid, clase: "IFCWALL", nombre: "Muro básico: Mampostería 12", distancia, fuente });
+
+  async function dosPuntos(e: ReturnType<typeof entorno>) {
+    await conCodigo(e, ["luis2"]);
+    const a = await crearPunto(e.ctx(ADMIN), nuevoPunto);
+    const b = await crearPunto(e.ctx(ADMIN), { ...nuevoPunto, espacio: "Alcoba 1", piso3d: [3, 0.24, 0.05] });
+    return { a, b };
+  }
+
+  it("asocia los elementos al punto y no los repite si se vuelven a mandar", async () => {
+    const e = entorno();
+    const { a } = await dosPuntos(e);
+    const r = await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G1), muro(G2)] });
+    assert.equal(r.agregados, 2);
+    assert.equal(r.elementos.length, 2);
+    assert.equal(r.elementos[0].creadoPorNombre, "Luis Inspector");
+    const otra = await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G1)] });
+    assert.equal(otra.agregados, 0);
+    assert.equal((await elementosDePunto(e.ctx(MARTA), a.id)).elementos.length, 2);
+  });
+
+  it("un elemento queda en un solo punto: el otro punto recibe un conflicto y solo lo pasa si la persona confirma", async () => {
+    const e = entorno();
+    const { a, b } = await dosPuntos(e);
+    await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G1, 3.1)] });
+    const intento = await asociarElementos(e.ctx(LUIS), b.id, { agregar: [muro(G1, 1.2)] });
+    assert.equal(intento.agregados, 0);
+    assert.deepEqual(intento.conflictos.map((c) => [c.guid, c.codigo, c.fuente]), [[G1, a.codigo, "auto"]]);
+    assert.equal((await elementosDePunto(e.ctx(LUIS), a.id)).elementos.length, 1);
+
+    const movido = await asociarElementos(e.ctx(LUIS), b.id, { agregar: [muro(G1, 1.2, "manual")], mover: [{ modelId: M, guid: G1 }] });
+    assert.equal(movido.movidos, 1);
+    assert.equal((await elementosDePunto(e.ctx(LUIS), a.id)).elementos.length, 0);
+    const donde = await buscarElementos(e.ctx(MARTA), { elementos: [{ modelId: M, guid: G1 }, { modelId: M, guid: G2 }] });
+    assert.deepEqual(donde.map((d) => [d.guid, d.codigo, d.fuente]), [[G1, b.codigo, "manual"]]);
+  });
+
+  it("quitar a mano deja historial y el elemento queda como descartado de ese punto", async () => {
+    const e = entorno();
+    const { a } = await dosPuntos(e);
+    await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G1), muro(G2)] });
+    const r = await asociarElementos(e.ctx(LUIS), a.id, { quitar: [{ modelId: M, guid: G2 }] });
+    assert.equal(r.quitados, 1);
+    assert.deepEqual(r.elementos.map((x) => x.guid), [G1]);
+    assert.deepEqual(r.descartados, [{ modelId: M, guid: G2 }]);
+    // Added back by a person: no longer discarded.
+    const otra = await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G2, 2, "manual")] });
+    assert.deepEqual(otra.descartados, []);
+  });
+
+  it("solo los editores cambian la asociación; cualquier miembro la consulta", async () => {
+    const e = entorno();
+    const { a } = await dosPuntos(e);
+    await assert.rejects(asociarElementos(e.ctx(MARTA), a.id, { agregar: [muro(G1)] }), /administradores del proyecto y los editores/);
+    assert.deepEqual((await elementosDePunto(e.ctx(MARTA), a.id)).elementos, []);
+  });
+
+  it("rechaza GUID que no son IFC, listas vacías y puntos que no existen", async () => {
+    const e = entorno();
+    const { a } = await dosPuntos(e);
+    await assert.rejects(asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro("no-es-un-guid")] }), /IFCGUID válido/);
+    await assert.rejects(asociarElementos(e.ctx(LUIS), a.id, { agregar: [] }), /No hay elementos/);
+    await assert.rejects(asociarElementos(e.ctx(LUIS), a.id, { agregar: [{ ...muro(G1), fuente: "ia" }] }), /origen/);
+    await assert.rejects(elementosDePunto(e.ctx(LUIS), "8b0c6a52-2c3e-4d0b-9f0e-6d1f2a3b4c5d"), /no existe/);
+  });
+
+  it("al desactivar un punto suelta sus elementos (quedan en el historial) y no recibe nuevos", async () => {
+    const e = entorno();
+    const { a, b } = await dosPuntos(e);
+    await asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G1), muro(G3)] });
+    await editarPunto(e.ctx(ADMIN), a.id, { version: a.version, estado: "inactivo", motivo: "Se movió el trípode" });
+    assert.deepEqual((await elementosDePunto(e.ctx(LUIS), a.id)).elementos, []);
+    await assert.rejects(asociarElementos(e.ctx(LUIS), a.id, { agregar: [muro(G2)] }), /inactivo/);
+    // The released elements are free for another point.
+    const r = await asociarElementos(e.ctx(LUIS), b.id, { agregar: [muro(G1), muro(G3)] });
+    assert.equal(r.agregados, 2);
+    assert.deepEqual(r.conflictos, []);
   });
 });

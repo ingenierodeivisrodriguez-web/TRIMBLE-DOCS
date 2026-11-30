@@ -1,6 +1,6 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import { expiresSoon } from "../propiedades/token";
-import type { CambiosPunto, CapturaVista, ConfigI360, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, SubidaResponse } from "./types";
+import type { AsociacionResponse, CambiosElementos, CambiosPunto, CapturaVista, ConfigI360, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -22,6 +22,12 @@ export interface I360Api {
   alinear(capturaId: string, giro: number, anterior: number): Promise<CapturaVista>;
   /** The photo's bytes from the CDE (through the server), reporting progress. */
   foto(fotoId: string, alAvanzar?: Progreso, signal?: AbortSignal): Promise<Blob>;
+  /** The model elements a point sees (and the ones a person removed from it). */
+  elementos(puntoId: string): Promise<ElementosPuntoResponse>;
+  /** Adds / removes / moves elements of a point in one step. */
+  asociar(puntoId: string, cambios: CambiosElementos): Promise<AsociacionResponse>;
+  /** Which point sees each of these elements. */
+  buscarElementos(elementos: RefElemento[]): Promise<ElementoUbicado[]>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -73,6 +79,9 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     confirmar: (fotoId) => request<CapturaVista>(`/subidas/${encodeURIComponent(fotoId)}/confirmar`, { method: "POST" }),
     anular: (capturaId, motivo) => request<CapturaVista>(`/capturas/${encodeURIComponent(capturaId)}/anular`, json({ motivo })),
     alinear: (capturaId, giro, anterior) => request<CapturaVista>(`/capturas/${encodeURIComponent(capturaId)}/giro`, { method: "PUT", body: JSON.stringify({ giro, anterior }) }),
+    elementos: (puntoId) => request<ElementosPuntoResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`),
+    asociar: (puntoId, cambios) => request<AsociacionResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`, json(cambios)),
+    buscarElementos: (elementos) => request<ElementoUbicado[]>("/elementos", json({ elementos })),
     async foto(fotoId, alAvanzar, signal) {
       const url = `/api/inspeccion-360/fotos/${encodeURIComponent(fotoId)}/contenido?projectId=${encodeURIComponent(projectId)}`;
       const send = (token: string) => fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });

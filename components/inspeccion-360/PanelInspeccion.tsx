@@ -2,7 +2,8 @@
 
 // The Inspección 360° panel of the 3D viewer: the capture points as icons at the tripod's position,
 // a click on an icon (or on the list) opens the point with its photos by date, and editors create
-// points by clicking the floor where the tripod goes.
+// points by clicking the floor where the tripod goes. A new point gets the model elements it sees
+// by itself; with no point open, selecting an element in the model says which point has it.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
@@ -14,11 +15,19 @@ import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion from "./ConfigInspeccion";
+import { SeleccionEnPuntos } from "./ElementosPunto";
+import { LectorModelo, type SeleccionVisor } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
 import NuevoPunto, { type Toque } from "./NuevoPunto";
 
 type Modo = "lista" | "tomando" | "nuevo" | "config";
+
+function seleccionDe(datos: unknown): SeleccionVisor {
+  if (Array.isArray(datos)) return datos as SeleccionVisor;
+  const dentro = (datos as { data?: unknown } | null)?.data;
+  return Array.isArray(dentro) ? (dentro as SeleccionVisor) : [];
+}
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 
 export default function PanelInspeccion({
@@ -41,6 +50,11 @@ export default function PanelInspeccion({
   const [aviso, setAviso] = useState("");
   // Set when the point was reached walking from another one in the photos.
   const [entrada, setEntrada] = useState<(Entrada & { puntoId: string }) | null>(null);
+  const [seleccion, setSeleccion] = useState<SeleccionVisor>([]);
+  // The point just created: its sheet associates the model elements by itself.
+  const [recienCreado, setRecienCreado] = useState<string | null>(null);
+  // What was read from the loaded models, kept while the panel is open (one read per model version).
+  const [lector] = useState(() => new LectorModelo());
   // Waiting for a click in the model to calibrate a point's rumbo.
   const calibrando = useRef<((lugar: { x: number; y: number; z: number } | null) => void) | null>(null);
   const iconos = useRef(new Map<number, string>());
@@ -65,7 +79,8 @@ export default function PanelInspeccion({
   useEffect(() => {
     recargar();
     leerModelos();
-  }, [recargar, leerModelos]);
+    viewer.getSelection().then((s) => setSeleccion(seleccionDe(s)), () => setSeleccion([]));
+  }, [recargar, leerModelos, viewer]);
 
   // The icons: one per active point whose model is loaded, at the tripod's position.
   useEffect(() => {
@@ -106,6 +121,7 @@ export default function PanelInspeccion({
     () =>
       subscribe((evento, datos) => {
         if (evento === "viewer.onModelStateChanged") leerModelos();
+        if (evento === "viewer.onSelectionChanged") setSeleccion(seleccionDe(datos));
         if (evento === "viewer.onIconPicked") {
           const lista = ((datos as { data?: unknown } | null)?.data ?? datos) as { providedId?: number; id?: number }[] | undefined;
           const primero = Array.isArray(lista) ? lista[0] : undefined;
@@ -260,6 +276,7 @@ export default function PanelInspeccion({
             setToque(null);
             setModo("lista");
             await recargar();
+            setRecienCreado(p.id);
             elegir(p.id);
           }}
         />
@@ -284,6 +301,12 @@ export default function PanelInspeccion({
             }}
             alPedirClicModelo={pedirClicModelo}
             alCancelarClicModelo={cancelarClicModelo}
+            viewer={viewer}
+            lector={lector}
+            seleccion={seleccion}
+            asociarAlAbrir={recienCreado === elegido.id}
+            alTerminarAuto={() => setRecienCreado(null)}
+            alAbrirPunto={elegir}
           />
         </div>
       )}
@@ -293,6 +316,7 @@ export default function PanelInspeccion({
           {estado?.puedeEditar && estado.config.codigoProyecto && (
             <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={empezarPunto}>+ Nuevo punto (clic en el piso)</button>
           )}
+          <SeleccionEnPuntos viewer={viewer} api={api} seleccion={seleccion} alAbrirPunto={elegir} />
           {puntos === null && <p style={{ fontSize: 12 }}>Cargando puntos…</p>}
           {puntos?.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay puntos de captura en este proyecto.</p>}
           {cargados.length === 0 && (puntos?.length ?? 0) > 0 && <Notice kind="info" style={{ marginTop: 8 }}>Cargue un modelo en el visor para ver los puntos como íconos.</Notice>}

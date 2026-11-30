@@ -5,14 +5,18 @@
 // comparison of two dates. In the photo, the neighbouring points appear on the floor (once the
 // point's rumbo is calibrated) and a click walks to them; «← Volver» walks back. The full screen
 // tabs choose other dates of the point: this panel downloads them (the tabs have no session).
+// «Elementos del modelo» lists the BIM elements the point sees, by IFC GUID (ElementosPunto).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { capturasComparables, opcionesFecha, type Pareja, parejaInicial, puedeSer } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import type { CapturaVista, PuntoVista } from "../../lib/inspeccion-360/types";
 import { acceptButton, baseInput, C, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 import Comparador360, { type VistaCamara } from "./Comparador360";
+import ElementosPunto from "./ElementosPunto";
+import type { LectorModelo, SeleccionVisor } from "./modeloVisor";
 import { megas, urlParaVisor } from "./imagen";
 import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
@@ -64,6 +68,12 @@ export default function FichaPunto({
   alIrAPunto,
   alPedirClicModelo,
   alCancelarClicModelo,
+  viewer,
+  lector,
+  seleccion,
+  asociarAlAbrir,
+  alTerminarAuto,
+  alAbrirPunto,
 }: {
   api: I360Api;
   punto: PuntoVista;
@@ -82,6 +92,16 @@ export default function FichaPunto({
   /** Waits for a click in the 3D model (to calibrate the rumbo); null when cancelled. */
   alPedirClicModelo?: () => Promise<{ x: number; y: number; z: number } | null>;
   alCancelarClicModelo?: () => void;
+  /** The 3D viewer and the panel's model reader: without them the model elements are not shown. */
+  viewer?: WorkspaceAPI.ViewerAPI;
+  lector?: LectorModelo;
+  /** What is selected in the 3D viewer now. */
+  seleccion?: SeleccionVisor;
+  /** The point was just created: associate its model elements by itself. */
+  asociarAlAbrir?: boolean;
+  alTerminarAuto?: () => void;
+  /** Opens another point (not walking from a photo). */
+  alAbrirPunto?: (puntoId: string) => void;
 }) {
   const [capturas, setCapturas] = useState<CapturaVista[] | null>(null);
   const [error, setError] = useState("");
@@ -561,6 +581,21 @@ export default function FichaPunto({
             await recargar();
             alCambiar();
           }}
+        />
+      )}
+
+      {viewer && lector && (
+        <ElementosPunto
+          api={api}
+          viewer={viewer}
+          lector={lector}
+          punto={punto}
+          puedeEditar={puedeEditar}
+          modeloCargado={modeloCargado}
+          seleccion={seleccion ?? []}
+          asociarAlAbrir={asociarAlAbrir}
+          alTerminarAuto={alTerminarAuto}
+          alAbrirPunto={(id) => alAbrirPunto?.(id)}
         />
       )}
 

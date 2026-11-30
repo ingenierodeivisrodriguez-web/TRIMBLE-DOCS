@@ -165,3 +165,84 @@ export interface MiembroProyecto {
   nombre: string;
   esAdmin: boolean;
 }
+
+// ------------------------------------------------------------- model elements per point
+
+/** "auto": the panel found it from the tripod; "manual": a person added it. */
+export type FuenteElemento = "auto" | "manual";
+
+/** Most elements one request adds or removes (a point sees a few hundred at most). */
+export const MAX_ELEMENTOS_CAMBIO = 3000;
+/** Most elements one lookup asks for. */
+export const MAX_ELEMENTOS_BUSQUEDA = 5000;
+
+/** A model element: the model's file id (the same in every version) and its 22-char IFC GUID. */
+export interface RefElemento {
+  modelId: string;
+  guid: string;
+}
+
+/** An element linked to a point. Removing it fills quitadoEn: the row stays as history. */
+export interface ElementoPunto extends RefElemento {
+  id: string;
+  projectId: string;
+  puntoId: string;
+  clase: string;
+  nombre: string;
+  /** From the tripod to the element, metres. */
+  distanciaM: number | null;
+  fuente: FuenteElemento;
+  creado: string;
+  creadoPor: string;
+  creadoPorNombre: string;
+  quitadoEn: string | null;
+  quitadoPor: string | null;
+  quitadoMotivo: string;
+  /** Removed by a person: the automatic association of that point leaves it out. */
+  quitadoAMano: boolean;
+}
+
+export interface ElementoNuevo extends RefElemento {
+  clase: string;
+  nombre: string;
+  distancia: number | null;
+  fuente: FuenteElemento;
+}
+
+export interface CambiosElementos {
+  agregar: ElementoNuevo[];
+  quitar: RefElemento[];
+  /** Elements the person agreed to take from the point they are in now. */
+  mover: RefElemento[];
+}
+
+/** An element that is already in another point (it was not moved). */
+export interface ConflictoElemento extends RefElemento {
+  puntoId: string;
+  codigo: string;
+  fuente: FuenteElemento;
+}
+
+export interface ElementosPuntoResponse {
+  /** The point's elements now. */
+  elementos: ElementoPunto[];
+  /** Removed from this point by a person (and not added back). */
+  descartados: RefElemento[];
+}
+
+export interface AsociacionResponse extends ElementosPuntoResponse {
+  agregados: number;
+  movidos: number;
+  quitados: number;
+  conflictos: ConflictoElemento[];
+}
+
+/** Which point sees an element (lookup by GUID). */
+export interface ElementoUbicado extends RefElemento {
+  puntoId: string;
+  codigo: string;
+  clase: string;
+  nombre: string;
+  fuente: FuenteElemento;
+  distanciaM: number | null;
+}

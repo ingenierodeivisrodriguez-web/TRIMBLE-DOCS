@@ -6,20 +6,24 @@ import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
 import { enBogota } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
-import { ConflictoVersion, I360Store, Repetido } from "./store";
+import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import {
   ALTURA_INICIAL_M,
+  AsociacionResponse,
   CARPETA_INICIAL,
   Captura,
   CapturaVista,
   ConfigI360,
+  ElementoPunto,
+  ElementosPuntoResponse,
+  ElementoUbicado,
   EstadoResponse,
   Foto,
   Punto,
   PuntoVista,
   SubidaResponse,
 } from "./types";
-import { validarAlineacion, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
+import { validarAlineacion, validarBusquedaElementos, validarCambiosElementos, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
 
 /**
  * Rules of Inspección 360° (first stage, owner's decisions of 26-11-2026):
@@ -30,6 +34,11 @@ import { validarAlineacion, validarCambiosPunto, validarConfig, validarId, valid
  *   A point's code is never reused.
  * - The photo goes to the CDE (folder Inspección 360 / torre / piso / unidad / punto) with a fixed
  *   name; Supabase only keeps it while it is on its way there.
+ * - Model elements (owner's decisions of 30-11-2026): each point lists the elements it sees, by
+ *   model file and IFC GUID. An element is active in one point only (the database refuses a
+ *   second one); the panel adds what it finds from the tripod, and a person adds, removes or
+ *   moves elements. Moving one from another point needs the person's confirmation; removing
+ *   keeps the row as history, and what a person removed stays out of that point's automatic run.
  */
 
 export interface DepsI360 {
@@ -55,6 +64,7 @@ const CONFIG_INICIAL: ConfigI360 = { codigoProyecto: null, carpetaNombre: CARPET
 export function traducir(err: unknown): unknown {
   if (err instanceof ConflictoVersion) return new ServiceError("Otra persona guardó cambios antes que usted. Se recargaron los datos; revise y vuelva a guardar.", 409, "version-conflict");
   if (err instanceof Repetido) return new ServiceError("Ya existe un punto con ese código en el proyecto.", 409, "codigo-repetido");
+  if (err instanceof PuntoInactivo) return new ServiceError("El punto está inactivo: actívelo antes de asociarle elementos del modelo.", 409, "punto-inactivo");
   if (err instanceof StoreError && err.status === 404) return new ServiceError(err.message, 404, "no-existe");
   return err;
 }
@@ -167,7 +177,51 @@ export async function editarPunto(ctx: Ctx, id: string, body: unknown): Promise<
     cambios.estado = c.estado;
     cambios.motivo = c.estado === "inactivo" ? c.motivo ?? "" : "";
   }
-  return ctx.store.actualizarPunto(ctx.projectId, actual.id, c.version, cambios);
+  const guardado = await ctx.store.actualizarPunto(ctx.projectId, actual.id, c.version, cambios);
+  if (guardado.estado === "inactivo" && actual.estado === "activo") {
+    // An inactive point lets go of its elements so other points can take them (history kept).
+    await ctx.store.soltarElementos(ctx.projectId, actual.id, ctx.caller.name || ctx.caller.id, `Punto desactivado: ${guardado.motivo}`).catch((err) => {
+      if (!(err instanceof StoreError && /inspeccion-360\.sql/.test(err.message))) console.error("[inspeccion-360] No se soltaron los elementos del punto desactivado:", err);
+    });
+  }
+  return guardado;
+}
+
+const porClase = (a: ElementoPunto, b: ElementoPunto) => a.clase.localeCompare(b.clase) || a.nombre.localeCompare(b.nombre) || a.guid.localeCompare(b.guid);
+
+async function puntoExistente(ctx: Ctx, id: string) {
+  const punto = await ctx.store.obtenerPunto(ctx.projectId, validarId(id));
+  if (!punto) throw new ServiceError("Ese punto no existe en este proyecto.", 404, "no-existe");
+  return punto;
+}
+
+/** The model elements a point sees, and the ones a person removed from it. */
+export async function elementosDePunto(ctx: Ctx, puntoId: string): Promise<ElementosPuntoResponse> {
+  const punto = await puntoExistente(ctx, puntoId);
+  const r = await ctx.store.elementosDePunto(ctx.projectId, punto.id);
+  return { elementos: r.activos.sort(porClase), descartados: r.quitadosAMano };
+}
+
+/**
+ * Adds and removes elements of a point (editors). Elements already in another point stay there
+ * unless they come in `mover`; they return as conflicts so the person decides.
+ */
+export async function asociarElementos(ctx: Ctx, puntoId: string, body: unknown): Promise<AsociacionResponse> {
+  await exigirEditor(ctx);
+  const punto = await puntoExistente(ctx, puntoId);
+  const cambios = validarCambiosElementos(body);
+  if (punto.estado !== "activo" && cambios.agregar.length) throw traducir(new PuntoInactivo());
+  const r = await ctx.store.asociarElementos(ctx.projectId, punto.id, cambios, "Quitado a mano", true, { id: ctx.caller.id, nombre: ctx.caller.name });
+  return { ...r, ...(await elementosDePunto(ctx, punto.id)) };
+}
+
+/** Which point sees each of these elements (only the ones that are in a point come back). */
+export async function buscarElementos(ctx: Ctx, body: unknown): Promise<ElementoUbicado[]> {
+  const refs = validarBusquedaElementos(body);
+  if (!refs.length) return [];
+  const [filas, puntos] = await Promise.all([ctx.store.buscarElementos(ctx.projectId, refs), ctx.store.listarPuntos(ctx.projectId)]);
+  const codigo = new Map(puntos.map((p) => [p.id, p.codigo]));
+  return filas.map((e) => ({ modelId: e.modelId, guid: e.guid, puntoId: e.puntoId, codigo: codigo.get(e.puntoId) ?? "", clase: e.clase, nombre: e.nombre, fuente: e.fuente, distanciaM: e.distanciaM }));
 }
 
 function vistaCaptura(ctx: Ctx, c: Captura, f: Foto | undefined, editor: boolean): CapturaVista {

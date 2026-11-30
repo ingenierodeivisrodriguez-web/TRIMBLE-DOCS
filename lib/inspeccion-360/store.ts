@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
-import { CARPETA_INICIAL, type Captura, type ConfigI360, type Foto, type Punto } from "./types";
+import { CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoPunto, type Foto, type Punto, type RefElemento } from "./types";
 
 /**
  * Persistence of Inspección 360°. Two implementations with the same rules: Supabase (tables of
@@ -25,6 +26,16 @@ export interface ArchivosI360 {
 export class ConflictoVersion extends Error {}
 /** A unique value already taken (the point's code). */
 export class Repetido extends Error {}
+/** Elements cannot be added to an inactive point. */
+export class PuntoInactivo extends Error {}
+
+/** What one association change did (SQL function i360_asociar_elementos). */
+export interface ResultadoAsociacion {
+  agregados: number;
+  movidos: number;
+  quitados: number;
+  conflictos: ConflictoElemento[];
+}
 
 export interface I360Store {
   archivos: ArchivosI360;
@@ -47,6 +58,18 @@ export interface I360Store {
   actualizarFoto(projectId: string, id: string, cambios: Partial<Foto>): Promise<Foto>;
   /** File names already used in the project that start with `prefijo`. */
   nombresUsados(projectId: string, prefijo: string): Promise<string[]>;
+  /** The point's elements now, and the ones a person removed from it (history rows). */
+  elementosDePunto(projectId: string, puntoId: string): Promise<{ activos: ElementoPunto[]; quitadosAMano: RefElemento[] }>;
+  /** The active rows of these elements, in whatever point they are. */
+  buscarElementos(projectId: string, refs: RefElemento[]): Promise<ElementoPunto[]>;
+  /**
+   * Adds, removes and moves a point's elements in one step. An element active in another point and
+   * not in `mover` is left there and comes back as a conflict. PuntoInactivo when adding to an
+   * inactive point.
+   */
+  asociarElementos(projectId: string, puntoId: string, cambios: CambiosElementos, motivo: string, aMano: boolean, quien: { id: string; nombre: string }): Promise<ResultadoAsociacion>;
+  /** Removes every active element of a point (it was deactivated); how many. */
+  soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
 
 // -------------------------------------------------------------------- rows
@@ -104,6 +127,14 @@ const deFoto = (f: Fila): Foto => ({
   cdeVersionId: nul(f.cde_version_id), estado: (["subiendo", "en_cde", "error"].includes(txt(f.estado)) ? f.estado : "error") as Foto["estado"],
   error: txt(f.error), creado: txt(f.creado), actualizado: txt(f.actualizado),
 });
+const deElemento = (f: Fila): ElementoPunto => ({
+  id: txt(f.id), projectId: txt(f.project_id), puntoId: txt(f.punto_id), modelId: txt(f.model_id), guid: txt(f.ifc_guid),
+  clase: txt(f.clase), nombre: txt(f.nombre), distanciaM: numNul(f.distancia_m), fuente: f.fuente === "manual" ? "manual" : "auto",
+  creado: txt(f.creado), creadoPor: txt(f.creado_por), creadoPorNombre: txt(f.creado_por_nombre),
+  quitadoEn: nul(f.quitado_en), quitadoPor: nul(f.quitado_por), quitadoMotivo: txt(f.quitado_motivo), quitadoAMano: f.quitado_a_mano === true,
+});
+const clave = (e: RefElemento) => `${e.modelId}|${e.guid}`;
+
 const deConfig = (f: Fila): ConfigI360 => ({
   codigoProyecto: nul(f.codigo_proyecto), carpetaNombre: txt(f.carpeta_nombre) || CARPETA_INICIAL,
   editores: Array.isArray(f.editores) ? (f.editores as unknown[]).map(String) : [], version: num(f.version),
@@ -162,6 +193,10 @@ function almacenSupabase(): ArchivosI360 | null {
 function supabaseStore(): I360Store | null {
   const db = clienteSupabase((status, body, detail) => {
     if (detail.code === "23505") return new Repetido(detail.message ?? "Repetido");
+    // The SQL functions refuse with "i360:<reason>".
+    const motivo = /i360:([a-z-]+)/.exec(detail.message ?? body)?.[1];
+    if (motivo === "punto-inactivo") return new PuntoInactivo();
+    if (motivo === "no-existe") return new StoreError("No se encontró el punto.", 404);
     return faltaTabla(body) || /PGRST204|42703/.test(body) ? new StoreError(SETUP_HINT) : null;
   });
   const archivos = almacenSupabase();
@@ -255,11 +290,52 @@ function supabaseStore(): I360Store | null {
       const cuerpo = { ...aFila(CAMPOS_FOTO, resto), actualizado: new Date().toISOString() };
       return primera(await json<Fila[]>(`/i360_fotos?project_id=${eq(projectId)}&id=${eq(id)}`, { method: "PATCH", headers: ret, body: JSON.stringify(cuerpo) }), deFoto, "la foto");
     },
+    async elementosDePunto(projectId, puntoId) {
+      const filas = (await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&or=(quitado_en.is.null,quitado_a_mano.is.true)&select=*&order=creado`)).map(deElemento);
+      return separar(filas);
+    },
+    async buscarElementos(projectId, refs) {
+      const pedidos = new Set(refs.map(clave));
+      const guids = [...new Set(refs.map((r) => r.guid))];
+      const salida: ElementoPunto[] = [];
+      for (let i = 0; i < guids.length; i += 150) {
+        const filas = await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&quitado_en=is.null&ifc_guid=${enLista(guids.slice(i, i + 150))}&select=*`);
+        salida.push(...filas.map(deElemento).filter((e) => pedidos.has(clave(e))));
+      }
+      return salida;
+    },
+    async asociarElementos(projectId, puntoId, cambios, motivo, aMano, quien) {
+      const r = await json<Partial<ResultadoAsociacion>>(`/rpc/i360_asociar_elementos`, {
+        method: "POST",
+        body: JSON.stringify({
+          p_project_id: projectId, p_punto_id: puntoId, p_agregar: cambios.agregar, p_quitar: cambios.quitar, p_mover: cambios.mover,
+          p_motivo: motivo, p_a_mano: aMano, p_quien: quien.id, p_quien_nombre: quien.nombre,
+        }),
+      });
+      return { agregados: Number(r?.agregados) || 0, movidos: Number(r?.movidos) || 0, quitados: Number(r?.quitados) || 0, conflictos: Array.isArray(r?.conflictos) ? r.conflictos : [] };
+    },
+    async soltarElementos(projectId, puntoId, quien, motivo) {
+      const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ quitado_en: new Date().toISOString(), quitado_por: quien, quitado_motivo: motivo.slice(0, 300), quitado_a_mano: false }),
+      });
+      return filas.length;
+    },
     async nombresUsados(projectId, prefijo) {
       const filas = await json<Fila[]>(`/i360_fotos?project_id=${eq(projectId)}&nombre_archivo=like.${encodeURIComponent(prefijo.replace(/[%_]/g, "\\$&"))}*&select=nombre_archivo`);
       return filas.map((f) => txt(f.nombre_archivo));
     },
   } satisfies I360Store;
+}
+
+/** Active rows, and the elements a person removed that are not active in the point again. */
+function separar(filas: ElementoPunto[]): { activos: ElementoPunto[]; quitadosAMano: RefElemento[] } {
+  const activos = filas.filter((e) => !e.quitadoEn);
+  const enUso = new Set(activos.map(clave));
+  const quitados = new Map<string, RefElemento>();
+  for (const e of filas) if (e.quitadoEn && e.quitadoAMano && !enUso.has(clave(e))) quitados.set(clave(e), { modelId: e.modelId, guid: e.guid });
+  return { activos, quitadosAMano: [...quitados.values()] };
 }
 
 // -------------------------------------------------------------------- memory
@@ -286,6 +362,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const puntos = new Map<string, Punto>();
   const capturas = new Map<string, Captura>();
   const fotos = new Map<string, Foto>();
+  const elementos: ElementoPunto[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -373,6 +450,53 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       const nuevo = { ...f, ...cambios, id, projectId, actualizado: ahora() };
       fotos.set(id, nuevo);
       return copia(nuevo);
+    },
+    async elementosDePunto(projectId, puntoId) {
+      return separar(elementos.filter((e) => e.projectId === projectId && e.puntoId === puntoId).map(copia));
+    },
+    async buscarElementos(projectId, refs) {
+      const pedidos = new Set(refs.map(clave));
+      return elementos.filter((e) => e.projectId === projectId && !e.quitadoEn && pedidos.has(clave(e))).map(copia);
+    },
+    async asociarElementos(projectId, puntoId, cambios, motivo, aMano, quien) {
+      // Same rules as the SQL function, all or nothing (nothing here can fail half-way).
+      const p = puntos.get(puntoId);
+      if (!p || p.projectId !== projectId) throw new StoreError("No se encontró el punto.", 404);
+      if (p.estado !== "activo" && cambios.agregar.length) throw new PuntoInactivo();
+      const t = ahora();
+      const nombre = quien.nombre || quien.id;
+      const r: ResultadoAsociacion = { agregados: 0, movidos: 0, quitados: 0, conflictos: [] };
+      const activo = (ref: RefElemento) => elementos.find((e) => e.projectId === projectId && !e.quitadoEn && clave(e) === clave(ref));
+      for (const q of cambios.quitar) {
+        const e = activo(q);
+        if (!e || e.puntoId !== puntoId) continue;
+        Object.assign(e, { quitadoEn: t, quitadoPor: nombre, quitadoMotivo: motivo.slice(0, 300), quitadoAMano: aMano });
+        r.quitados++;
+      }
+      const mover = new Set(cambios.mover.map(clave));
+      for (const a of cambios.agregar) {
+        const e = activo(a);
+        if (e?.puntoId === puntoId) continue;
+        if (e) {
+          if (!mover.has(clave(a))) {
+            r.conflictos.push({ modelId: a.modelId, guid: a.guid, puntoId: e.puntoId, codigo: puntos.get(e.puntoId)?.codigo ?? "", fuente: e.fuente });
+            continue;
+          }
+          Object.assign(e, { quitadoEn: t, quitadoPor: nombre, quitadoMotivo: `Pasado a ${p.codigo}`, quitadoAMano: false });
+          r.movidos++;
+        } else r.agregados++;
+        elementos.push({
+          id: randomUUID(), projectId, puntoId, modelId: a.modelId, guid: a.guid, clase: a.clase, nombre: a.nombre, distanciaM: a.distancia, fuente: a.fuente,
+          creado: t, creadoPor: quien.id, creadoPorNombre: quien.nombre, quitadoEn: null, quitadoPor: null, quitadoMotivo: "", quitadoAMano: false,
+        });
+      }
+      return r;
+    },
+    async soltarElementos(projectId, puntoId, quien, motivo) {
+      const t = ahora();
+      const suyos = elementos.filter((e) => e.projectId === projectId && e.puntoId === puntoId && !e.quitadoEn);
+      for (const e of suyos) Object.assign(e, { quitadoEn: t, quitadoPor: quien, quitadoMotivo: motivo.slice(0, 300), quitadoAMano: false });
+      return suyos.length;
     },
     async nombresUsados(projectId, prefijo) {
       return [...fotos.values()].filter((f) => f.projectId === projectId && f.nombreArchivo.startsWith(prefijo)).map((f) => f.nombreArchivo);

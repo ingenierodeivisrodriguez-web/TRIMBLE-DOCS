@@ -17,7 +17,7 @@ ambos lugares** para Trimble Connect:
 | **Requisitos BIM (LOIN)** — qué se modela, con qué detalle y con qué información por disciplina y etapa, y (fases siguientes) la auditoría de los modelos contra eso | Menú lateral del proyecto (requisitos y matriz) **y** panel del visor 3D (asociación con los modelos) | `/loin` | `/manifest-loin.json` |
 | **Realidad aumentada** — modelos BIM preparados para verlos desde el celular a escala real, fijos en el punto de un QR (preparar el modelo, crear los QR, verlo en el celular con cortes, transparencia y colorear; guía en `/ra/guia`) | Menú lateral del proyecto (modelos preparados) **y** panel del visor 3D (preparar) | `/ra` | `/manifest-ra.json` |
 | **Publicar entre proyectos** — publicar documentos y carpetas en otro proyecto (carpeta de recepción por proyecto, versiones nuevas copiadas al abrir, cambios del destino nunca pisados, actividad) | Menú lateral del proyecto | `/publicar` | `/manifest-publicar.json` |
-| **Inspección 360°** — puntos de captura de fotos 360° ubicados en el modelo (código, torre, piso, unidad, espacio, zona, coordenadas) y sus fotos por fecha, guardadas en la carpeta «Inspección 360» del CDE (primera etapa: puntos y fotos) | Panel del visor 3D | `/inspeccion-360/visor` | `/manifest-inspeccion-360-visor.json` |
+| **Inspección 360°** — puntos de captura de fotos 360° ubicados en el modelo (código, torre, piso, unidad, espacio, zona, coordenadas), sus fotos por fecha, guardadas en la carpeta «Inspección 360» del CDE, y los elementos del modelo (IFCGUID) que ve cada punto | Panel del visor 3D | `/inspeccion-360/visor` | `/manifest-inspeccion-360-visor.json` |
 | **Flujo de aprobación** — revisión y aprobación de entregables por flujos con título o hito, y copia de lo aprobado a la carpeta destino (fases 0 a 5 en código: configuración, registro, aprobar y rechazar con avisos, copia al destino, trazabilidad y PDF; desde el 06-11-2026 todo en una sola pantalla con panel de detalles, fecha de vencimiento, notas y comentarios; desde el 09-11-2026 quien crea el flujo marca sus archivos y elige el responsable de cada paso, sin carpeta destino, y al aprobar el último paso el responsable decide si pone la versión en una carpeta donde tenga permiso; falta la prueba completa en Trimble real) | Menú lateral del proyecto | `/flujo-aprobacion` | `/manifest-flujo-aprobacion.json` |
 
 Además, **`/bim-apps`** es la página web pública del negocio ("BIM Apps para
@@ -5589,8 +5589,26 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    con **Guardar rumbo** (en `rumbo_grados` del punto, para todos; con control de versión).
    Como todas las fechas de un punto quedan alineadas entre sí con el giro, un rumbo sirve
    para todas. **Ir al punto** también usa el rumbo: el modelo mira hacia donde mira la foto.
-8. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
-   **desactiva** con motivo. Nada se borra.
+8. **Elementos del modelo** (decisión del dueño del 30-11-2026): cada punto guarda los
+   elementos del modelo BIM que ve, por su **IFCGUID** y el archivo del modelo. Al **crear un
+   punto** el panel los asocia solo, y en la ficha **Asociar automáticamente** lo repite: lee
+   de los modelos cargados la caja, la clase, el nombre y el GUID de los elementos, y toma
+   **los que se ven desde el trípode**: del mismo piso, a 8 m o menos y sin un muro, losa o
+   columna en medio. Entran todos los elementos modelados (muros, puertas, ventanas, losas,
+   columnas, vigas, enchapes, aparatos, instalaciones…), no los espacios, vanos, pisos del
+   edificio ni anotaciones. **Un elemento está en un solo punto**: lo que ya tiene otro punto
+   se queda allí, y si este punto lo ve más cerca y allá entró solo, el panel ofrece
+   **Pasarlos a este punto** (la persona decide). **Ver en el modelo** pinta de verde los
+   elementos del punto; **Ver lista** los muestra por clase (clic: lo selecciona en el
+   modelo; ×: lo quita). Para corregir a mano se seleccionan elementos en el modelo (clic o
+   Ctrl + clic) y se usa **Agregar al punto** o **Quitar del punto**; si alguno está en otro
+   punto, pide confirmar antes de pasarlo. Lo que una persona quitó de un punto no vuelve a
+   entrar con la asociación automática de ese punto. Sin un punto abierto, al seleccionar un
+   elemento en el modelo el panel dice **qué punto lo ve** y lo abre. Solo editores cambian la
+   asociación; todos la ven.
+9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
+   **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
+   se borra.
 
 **Cómo funciona**
 
@@ -5648,11 +5666,33 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   `i360-ver-fecha`: la ficha la abre también en el panel (la pestaña sigue al panel, como
   siempre) y avisa el avance o el error con `i360-estado`; si el panel tiene abierta una
   comparación, la foto solo va a la pestaña. Sin cambios en la base: `rumbo_grados` ya existía.
+- Elementos del modelo: bloque 3 de `supabase/inspeccion-360.sql`, tabla
+  `i360_punto_elementos` (punto, `model_id` = archivo del modelo, `ifc_guid` de 22 caracteres,
+  clase, nombre, distancia, fuente `auto`/`manual`, quién y cuándo). El índice único parcial
+  `(project_id, model_id, ifc_guid) where quitado_en is null` hace que **la base misma**
+  impida un elemento activo en dos puntos. Quitar llena `quitado_en`, `quitado_por`,
+  `quitado_motivo` y `quitado_a_mano` (no se borra). Los cambios van por la función
+  `i360_asociar_elementos` (agrega, quita y pasa entre puntos en un solo paso, con un candado
+  por proyecto; lo que está en otro punto y no viene en `mover` vuelve como conflicto).
+  Rutas: `GET/POST /api/inspeccion-360/puntos/<id>/elementos` y
+  `POST /api/inspeccion-360/elementos` (en qué punto está cada GUID). El cálculo de lo que se
+  ve es puro y con pruebas en `lib/inspeccion-360/elementos.ts`: cajas del visor (metros,
+  marco del visor, como los puntos), franja del piso (0,6 m abajo a 3,5 m arriba del piso del
+  trípode), radio 8 m, y rayos del ojo a 15 puntos de cada caja (el más cercano, el centro,
+  las caras y las esquinas); tapan solo las cajas delgadas (≤ 0,8 m) de muros, losas,
+  columnas y cubiertas, porque la caja de un muro en diagonal es mucho más grande que el muro.
+  Una puerta dentro de su muro no queda tapada por él. La lectura del visor
+  (`components/inspeccion-360/modeloVisor.ts`) baja las cajas de cada versión de modelo una
+  vez por sesión y las propiedades solo de lo cercano; el GUID sale como en Propiedades
+  (propiedad IfcGUID o id externo). Si el bloque 3 no se ha corrido, la sección muestra el
+  aviso de ejecutar el SQL y lo demás sigue funcionando.
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 
-**Pendiente**: el recorrido dentro de «Comparar fechas» (pasar al vecino con las dos fechas a la
-vez), la página del menú del proyecto y la unión con Control de Obra (fases siguientes del plan).
+**Pendiente**: fase 2 de los elementos (asociar todos los puntos de un piso de una vez y los
+nombres de los elementos dibujados sobre la foto 360), el recorrido dentro de «Comparar fechas»
+(pasar al vecino con las dos fechas a la vez), la página del menú del proyecto y la unión con
+Control de Obra (fases siguientes del plan).
 
 ## Cómo funciona (común a ambas extensiones)
 

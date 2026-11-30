@@ -1,0 +1,506 @@
+"use client";
+
+// The model elements a 360° point sees, linked by IFC GUID (owner's decisions of 30-11-2026).
+// «Asociar automáticamente» (also run by itself when a point is created) reads the loaded models
+// and keeps what is seen from the tripod: same floor, 8 m at most, not behind a wall. An element is
+// in one point only: what another point already has stays there, and the closer ones are offered
+// to the person to move. A person adds or removes elements selected in the 3D viewer, and «Ver en
+// el modelo» paints the point's elements green.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type * as WorkspaceAPI from "trimble-connect-workspace-api";
+import type { I360Api } from "../../lib/inspeccion-360/client";
+import { claveRef, esFisico, nombreClase, type Ocupado, planAsociacion, visiblesDesde } from "../../lib/inspeccion-360/elementos";
+import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, type ElementoUbicado, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
+import { C, linkButton, message, Notice } from "../presupuesto/ui";
+import { distanciaSeleccionado, type LectorModelo, leerSeleccion, type Seleccionado, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
+
+const VERDE = "#2E7D32";
+const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
+/** Selected elements read at most for adding or removing (the server takes this many per change). */
+const MAX_SELECCION = MAX_ELEMENTOS_CAMBIO;
+
+const ref = (e: RefElemento): RefElemento => ({ modelId: e.modelId, guid: e.guid });
+/** "MAL-TR1-P05-APT501-C01" → "APT501-C01". */
+export const codigoCorto = (codigo: string) => codigo.split("-").slice(-2).join("-");
+const plural = (n: number, uno: string, varios: string) => `${n.toLocaleString("es-CO")} ${n === 1 ? uno : varios}`;
+const lista3 = (codigos: string[]) => {
+  const u = [...new Set(codigos)].map(codigoCorto);
+  return u.length > 3 ? `${u.slice(0, 3).join(", ")} y ${u.length - 3} más` : u.join(", ");
+};
+
+/** Which point sees each of these elements, in batches the server takes. */
+async function buscarTodos(api: I360Api, refs: RefElemento[]): Promise<Map<string, ElementoUbicado>> {
+  const m = new Map<string, ElementoUbicado>();
+  for (let i = 0; i < refs.length; i += MAX_ELEMENTOS_BUSQUEDA) for (const u of await api.buscarElementos(refs.slice(i, i + MAX_ELEMENTOS_BUSQUEDA))) m.set(claveRef(u), u);
+  return m;
+}
+
+export interface SeleccionLeida {
+  elementos: Seleccionado[];
+  sinGuid: number;
+  omitidos: number;
+  /** Where each selected element is (only the ones that are in a point). */
+  ubicados: Map<string, ElementoUbicado>;
+}
+
+/** The elements selected in the 3D viewer and the point each one is in (read again when `version` changes). */
+export function useSeleccionLeida(viewer: WorkspaceAPI.ViewerAPI, api: I360Api, seleccion: SeleccionVisor, version: number) {
+  const [leida, setLeida] = useState<SeleccionLeida | null>(null);
+  const [leyendo, setLeyendo] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const total = seleccion.reduce((n, g) => n + (g.objectRuntimeIds?.length ?? 0), 0);
+    if (!total) {
+      setLeida(null);
+      setError("");
+      return;
+    }
+    let vivo = true;
+    // Selections change in bursts (Ctrl+click): read once they settle.
+    const t = setTimeout(async () => {
+      setLeyendo(true);
+      try {
+        const s = await leerSeleccion(viewer, seleccion, MAX_SELECCION);
+        const ubicados = s.elementos.length ? await buscarTodos(api, s.elementos.map(ref)) : new Map<string, ElementoUbicado>();
+        if (vivo) {
+          setLeida({ ...s, ubicados });
+          setError("");
+        }
+      } catch (err) {
+        if (vivo) setError(message(err));
+      } finally {
+        if (vivo) setLeyendo(false);
+      }
+    }, 350);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [viewer, api, seleccion, version]);
+  return { leida, leyendo, error };
+}
+
+export default function ElementosPunto({
+  api,
+  viewer,
+  lector,
+  punto,
+  puedeEditar,
+  modeloCargado,
+  seleccion,
+  asociarAlAbrir,
+  alTerminarAuto,
+  alAbrirPunto,
+}: {
+  api: I360Api;
+  viewer: WorkspaceAPI.ViewerAPI;
+  lector: LectorModelo;
+  punto: PuntoVista;
+  puedeEditar: boolean;
+  modeloCargado: boolean;
+  /** What is selected in the 3D viewer now. */
+  seleccion: SeleccionVisor;
+  /** The point was just created: associate its elements by itself. */
+  asociarAlAbrir?: boolean;
+  alTerminarAuto?: () => void;
+  /** Opens another point (an element of the selection is there). */
+  alAbrirPunto: (puntoId: string) => void;
+}) {
+  const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
+  const [error, setError] = useState("");
+  const [trabajando, setTrabajando] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [porPasar, setPorPasar] = useState<{ titulo: string; elementos: ElementoNuevo[] } | null>(null);
+  const [verEnModelo, setVerEnModelo] = useState(false);
+  const [notaModelo, setNotaModelo] = useState("");
+  const [verLista, setVerLista] = useState(false);
+  const [version, setVersion] = useState(0);
+  const pintado = useRef<WorkspaceAPI.ObjectSelector | null>(null);
+  const autoHecho = useRef(false);
+  const ojo: Vec3 = [punto.x, punto.y, punto.z];
+  const pisoZ = punto.z - punto.alturaM;
+  const editable = puedeEditar && punto.estado === "activo";
+  const sel = useSeleccionLeida(viewer, api, seleccion, version);
+  const ocupado = Boolean(trabajando);
+
+  const cargar = useCallback(() => api.elementos(punto.id), [api, punto.id]);
+
+  useEffect(() => {
+    let vivo = true;
+    cargar().then(
+      (d) => {
+        if (!vivo) return;
+        setDatos(d);
+        if (asociarAlAbrir && !autoHecho.current && editable && modeloCargado && d.elementos.length === 0) {
+          autoHecho.current = true;
+          asociarAuto();
+        }
+      },
+      (err) => vivo && setError(message(err)),
+    );
+    return () => {
+      vivo = false;
+    };
+    // Only when the point opens: asociarAuto reads the state it needs when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cargar]);
+
+  // «Ver en el modelo»: the point's elements in green (and back to their colour when hidden or leaving).
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      if (pintado.current) {
+        const antes = pintado.current;
+        pintado.current = null;
+        await viewer.setObjectState(antes, { color: "reset" }).catch(() => {});
+      }
+      setNotaModelo("");
+      if (!verEnModelo || !datos?.elementos.length) return;
+      const u = await ubicarElementos(viewer, lector, datos.elementos.map(ref), (t) => !cancelado && setNotaModelo(t));
+      if (cancelado) return;
+      pintado.current = u.selector;
+      await viewer.setObjectState(u.selector, { color: VERDE });
+      setNotaModelo(u.faltan ? `${plural(u.faltan, "elemento no está", "elementos no están")} en los modelos cargados (¿falta cargar un modelo?).` : "");
+    })().catch((err) => !cancelado && setError(`No se pudieron pintar los elementos: ${message(err)}`));
+    return () => {
+      cancelado = true;
+    };
+  }, [viewer, lector, verEnModelo, datos]);
+
+  useEffect(
+    () => () => {
+      if (pintado.current) viewer.setObjectState(pintado.current, { color: "reset" }).catch(() => {});
+    },
+    [viewer],
+  );
+
+  function empezar() {
+    setError("");
+    setAviso("");
+    setPorPasar(null);
+  }
+
+  async function asociarAuto() {
+    empezar();
+    try {
+      setTrabajando("Leyendo el modelo…");
+      const leidos = await lector.alrededor(viewer, ojo, pisoZ, setTrabajando);
+      setTrabajando("Calculando qué se ve desde el trípode…");
+      await new Promise((r) => setTimeout(r, 0));
+      const porClave = new Map(leidos.map((e) => [e.clave, e]));
+      let sinGuid = 0;
+      const vistos: (ElementoNuevo & { distancia: number })[] = [];
+      for (const v of visiblesDesde(ojo, pisoZ, leidos)) {
+        const e = porClave.get(v.clave)!;
+        if (!e.guid) sinGuid++;
+        else vistos.push({ modelId: e.fileId, guid: e.guid, clase: e.clase, nombre: e.nombre || nombreClase(e.clase), distancia: v.distancia, fuente: "auto" });
+      }
+      if (!vistos.length) {
+        setAviso(
+          sinGuid
+            ? `Desde el trípode se ven ${plural(sinGuid, "elemento", "elementos")}, pero sin IFCGUID: no se pueden asociar.`
+            : "Desde este punto no se ve ningún elemento del modelo a 8 m o menos. Revise que el modelo del piso esté cargado.",
+        );
+        return;
+      }
+      setTrabajando("Revisando qué elementos ya están en otros puntos…");
+      const [actual, ubicados] = await Promise.all([cargar(), buscarTodos(api, vistos.map(ref))]);
+      const ocupados = new Map<string, Ocupado>([...ubicados].map(([k, u]) => [k, { puntoId: u.puntoId, codigo: u.codigo, fuente: u.fuente, distanciaM: u.distanciaM }]));
+      const plan = planAsociacion(punto.id, vistos, ocupados, new Set(actual.descartados.map(claveRef)));
+      let d = actual;
+      let agregados = 0;
+      let choques = 0;
+      for (let i = 0; i < plan.nuevos.length; i += MAX_ELEMENTOS_CAMBIO) {
+        setTrabajando(`Guardando ${plural(plan.nuevos.length, "elemento", "elementos")}…`);
+        const r = await api.asociar(punto.id, { agregar: plan.nuevos.slice(i, i + MAX_ELEMENTOS_CAMBIO), quitar: [], mover: [] });
+        agregados += r.agregados;
+        choques += r.conflictos.length;
+        d = r;
+      }
+      setDatos(d);
+      const partes = [agregados ? `Se ${agregados === 1 ? "asoció" : "asociaron"} ${plural(agregados, "elemento que se ve", "elementos que se ven")} desde el trípode.` : "No hubo elementos nuevos para asociar."];
+      if (plan.yaEstan) partes.push(`${plural(plan.yaEstan, "ya estaba", "ya estaban")} en este punto.`);
+      const otros = plan.enOtros + choques;
+      if (otros) partes.push(`${plural(otros, "está", "están")} en otros puntos y se ${otros === 1 ? "queda" : "quedan"} allí.`);
+      if (plan.descartados) partes.push(`${plural(plan.descartados, "elemento quitado", "elementos quitados")} a mano de este punto no se ${plan.descartados === 1 ? "volvió" : "volvieron"} a poner.`);
+      if (sinGuid) partes.push(`${plural(sinGuid, "no tiene", "no tienen")} IFCGUID.`);
+      setAviso(partes.join(" "));
+      if (plan.masCercaAqui.length) {
+        setPorPasar({
+          titulo: `${plural(plan.masCercaAqui.length, "elemento se ve", "elementos se ven")} más cerca desde este punto, pero ${plan.masCercaAqui.length === 1 ? "está" : "están"} en ${lista3(plan.masCercaAqui.map((x) => x.desde.codigo))}.`,
+          elementos: plan.masCercaAqui.map(({ desde: _d, ...e }) => e),
+        });
+      }
+      if (d.elementos.length) setVerEnModelo(true);
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setTrabajando("");
+      alTerminarAuto?.();
+    }
+  }
+
+  async function pasar() {
+    if (!porPasar) return;
+    const elementos = porPasar.elementos;
+    empezar();
+    setTrabajando("Pasando los elementos a este punto…");
+    try {
+      const r = await api.asociar(punto.id, { agregar: elementos, quitar: [], mover: elementos.map(ref) });
+      setDatos(r);
+      setAviso(`Se ${r.movidos === 1 ? "pasó 1 elemento" : `pasaron ${r.movidos.toLocaleString("es-CO")} elementos`} a este punto.`);
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setTrabajando("");
+    }
+  }
+
+  async function agregarSeleccion(lista: Seleccionado[]) {
+    empezar();
+    setTrabajando("Agregando la selección…");
+    try {
+      const agregar: ElementoNuevo[] = lista.map((e) => ({ ...ref(e), clase: e.clase, nombre: e.nombre || nombreClase(e.clase), distancia: distanciaSeleccionado(ojo, e), fuente: "manual" }));
+      const r = await api.asociar(punto.id, { agregar, quitar: [], mover: [] });
+      setDatos(r);
+      setAviso(r.agregados ? `Se ${r.agregados === 1 ? "agregó 1 elemento" : `agregaron ${r.agregados.toLocaleString("es-CO")} elementos`} a este punto.` : "");
+      if (r.conflictos.length) {
+        const choque = new Set(r.conflictos.map(claveRef));
+        setPorPasar({
+          titulo: `${plural(r.conflictos.length, "elemento de la selección ya está", "elementos de la selección ya están")} en ${lista3(r.conflictos.map((c) => c.codigo))}. Un elemento solo puede estar en un punto.`,
+          elementos: agregar.filter((a) => choque.has(claveRef(a))),
+        });
+      }
+      setVerEnModelo(true);
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setTrabajando("");
+    }
+  }
+
+  async function quitar(refs: RefElemento[]) {
+    empezar();
+    setTrabajando("Quitando…");
+    try {
+      const r = await api.asociar(punto.id, { agregar: [], quitar: refs.map(ref), mover: [] });
+      setDatos(r);
+      setAviso(`Se ${r.quitados === 1 ? "quitó 1 elemento" : `quitaron ${r.quitados.toLocaleString("es-CO")} elementos`} de este punto. La asociación automática no ${r.quitados === 1 ? "lo" : "los"} volverá a poner aquí.`);
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setTrabajando("");
+    }
+  }
+
+  async function elegirEnModelo(e: ElementoPunto) {
+    setError("");
+    try {
+      const u = await ubicarElementos(viewer, lector, [ref(e)]);
+      if (!u.encontrados) return setError("Ese elemento no está en los modelos cargados en el visor.");
+      await viewer.setSelection(u.selector, "set");
+      await viewer.setCamera(u.selector, { animationTime: 500 }).catch(() => {});
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  // ------------------------------------------------------------------ what the selection holds
+  const leida = sel.leida;
+  // A floor, a space or an opening selected by mistake is not an element of the point.
+  const noFisicos = leida?.elementos.filter((e) => !esFisico(e.clase)).length ?? 0;
+  const enEste = leida?.elementos.filter((e) => leida.ubicados.get(claveRef(e))?.puntoId === punto.id) ?? [];
+  const enOtros = leida?.elementos.filter((e) => {
+    const u = leida.ubicados.get(claveRef(e));
+    return u && u.puntoId !== punto.id;
+  }) ?? [];
+  const libres = leida?.elementos.filter((e) => !leida.ubicados.has(claveRef(e)) && esFisico(e.clase)) ?? [];
+  const otrosPuntos = [...new Map(enOtros.map((e) => {
+    const u = leida!.ubicados.get(claveRef(e))!;
+    return [u.puntoId, u.codigo] as const;
+  })).entries()];
+
+  const grupos = new Map<string, ElementoPunto[]>();
+  for (const e of datos?.elementos ?? []) {
+    const g = nombreClase(e.clase);
+    grupos.set(g, [...(grupos.get(g) ?? []), e]);
+  }
+  const resumen = [...grupos.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([g, l]) => `${g}: ${l.length.toLocaleString("es-CO")}`)
+    .join(" · ");
+
+  return (
+    <div style={{ marginTop: 10, border: "1px solid #c8e6c9", borderRadius: 6, padding: 8, background: "#f6fbf6" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <h3 style={{ fontSize: 13, margin: 0, flex: 1 }}>Elementos del modelo{datos ? ` (${datos.elementos.length.toLocaleString("es-CO")})` : ""}</h3>
+        <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12, cursor: datos?.elementos.length ? "pointer" : "default", opacity: datos?.elementos.length ? 1 : 0.5 }} title="Pinta de verde en el modelo los elementos de este punto">
+          <input type="checkbox" checked={verEnModelo} disabled={!datos?.elementos.length} onChange={(e) => setVerEnModelo(e.target.checked)} />
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: VERDE }} /> Ver en el modelo
+        </label>
+      </div>
+      <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "var(--tc-gray-600)" }}>
+        {datos === null ? "Cargando…" : datos.elementos.length ? resumen : "Este punto todavía no tiene elementos del modelo asociados."}
+      </p>
+      {notaModelo && <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "#8a6d00" }}>{notaModelo}</p>}
+
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+        {editable && (
+          <button
+            style={{ ...boton, borderColor: VERDE, color: VERDE }}
+            onClick={asociarAuto}
+            disabled={ocupado || !modeloCargado}
+            title={modeloCargado ? "Asocia lo que se ve desde el trípode: del mismo piso, a 8 m o menos, sin muros en medio" : "Cargue el modelo del punto en el visor"}
+          >
+            Asociar automáticamente
+          </button>
+        )}
+        {(datos?.elementos.length ?? 0) > 0 && (
+          <button style={boton} onClick={() => setVerLista((v) => !v)}>
+            {verLista ? "Ocultar lista ▴" : "Ver lista ▾"}
+          </button>
+        )}
+      </div>
+
+      {trabajando && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {trabajando}</p>}
+      {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
+      {aviso && <Notice kind="info" style={{ marginTop: 6 }}>{aviso}</Notice>}
+      {porPasar && (
+        <Notice kind="warning" style={{ marginTop: 6 }}>
+          {porPasar.titulo}
+          {editable ? (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              <button style={{ ...boton, borderColor: C.accept, color: C.accept, background: "#fff" }} onClick={pasar} disabled={ocupado}>
+                Pasarlos a este punto
+              </button>
+              <button style={{ ...boton, background: "#fff" }} onClick={() => setPorPasar(null)} disabled={ocupado}>
+                Dejarlos donde están
+              </button>
+            </div>
+          ) : null}
+        </Notice>
+      )}
+
+      {(leida || sel.leyendo || sel.error) && (
+        <div style={{ marginTop: 8, padding: 6, border: "1px dashed var(--tc-gray-300)", borderRadius: 4, background: "#fff", fontSize: 12 }}>
+          {sel.leyendo && !leida && <span>Leyendo la selección del 3D…</span>}
+          {sel.error && <span style={{ color: "#b3261e" }}>No se pudo leer la selección: {sel.error}</span>}
+          {leida && (
+            <>
+              <b>Selección en el 3D:</b> {plural(leida.elementos.length + leida.sinGuid, "elemento", "elementos")}
+              {[
+                enEste.length ? `${enEste.length} en este punto` : "",
+                enOtros.length ? `${enOtros.length} en ${lista3(otrosPuntos.map(([, c]) => c))}` : "",
+                libres.length ? `${libres.length} sin punto` : "",
+                noFisicos ? `${noFisicos} no ${noFisicos === 1 ? "es elemento" : "son elementos"} (piso, espacio, vano…)` : "",
+                leida.sinGuid ? `${leida.sinGuid} sin IFCGUID` : "",
+              ]
+                .filter(Boolean)
+                .map((t) => ` · ${t}`)
+                .join("")}
+              {leida.omitidos > 0 && <div style={{ color: "#8a6d00" }}>Se leyeron los primeros {MAX_SELECCION.toLocaleString("es-CO")}; el resto se dejó fuera.</div>}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                {editable && libres.length + enOtros.length > 0 && (
+                  <button style={{ ...boton, borderColor: VERDE, color: VERDE }} onClick={() => agregarSeleccion([...libres, ...enOtros])} disabled={ocupado}>
+                    Agregar al punto ({(libres.length + enOtros.length).toLocaleString("es-CO")})
+                  </button>
+                )}
+                {editable && enEste.length > 0 && (
+                  <button style={{ ...boton, color: "#b3261e" }} onClick={() => quitar(enEste)} disabled={ocupado}>
+                    Quitar del punto ({enEste.length.toLocaleString("es-CO")})
+                  </button>
+                )}
+                {otrosPuntos.slice(0, 3).map(([id, codigo]) => (
+                  <button key={id} style={boton} onClick={() => alAbrirPunto(id)} title="Abrir el punto que tiene esos elementos">
+                    Abrir {codigoCorto(codigo)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {editable && !leida && !sel.leyendo && (
+        <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
+          Para corregir a mano, seleccione elementos en el modelo (clic, o Ctrl + clic para varios) y use «Agregar al punto» o «Quitar del punto».
+        </p>
+      )}
+
+      {verLista && datos && datos.elementos.length > 0 && (
+        <div style={{ marginTop: 8, maxHeight: 320, overflowY: "auto", background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4 }}>
+          {[...grupos.entries()].map(([g, l]) => (
+            <div key={g}>
+              <div style={{ fontSize: 11.5, fontWeight: 600, padding: "4px 6px", background: "var(--tc-gray-100)", color: "var(--tc-gray-700)" }}>
+                {g} ({l.length})
+              </div>
+              {l.map((e) => (
+                <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 6px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12 }}>
+                  <button
+                    onClick={() => elegirEnModelo(e)}
+                    title={`Seleccionarlo en el modelo · IFCGUID ${e.guid}`}
+                    style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                  >
+                    {e.nombre || nombreClase(e.clase)}
+                  </button>
+                  {e.distanciaM !== null && <span style={{ color: "var(--tc-gray-500)", fontSize: 11 }}>{e.distanciaM.toLocaleString("es-CO", { maximumFractionDigits: 1 })} m</span>}
+                  <span
+                    title={e.fuente === "auto" ? "Asociado automáticamente" : `Agregado a mano por ${e.creadoPorNombre || e.creadoPor}`}
+                    style={{ fontSize: 10, padding: "0 4px", borderRadius: 3, background: e.fuente === "auto" ? "#e8f5e9" : "#e3f2fd", color: e.fuente === "auto" ? VERDE : "#1565C0" }}
+                  >
+                    {e.fuente === "auto" ? "auto" : "manual"}
+                  </span>
+                  {editable && (
+                    <button onClick={() => quitar([e])} disabled={ocupado} title="Quitar de este punto" style={{ border: "none", background: "transparent", color: "#b3261e", cursor: "pointer", padding: "0 2px", fontSize: 14 }}>
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * With no point open: which point has the elements selected in the 3D viewer, with a button to
+ * open it.
+ */
+export function SeleccionEnPuntos({ viewer, api, seleccion, alAbrirPunto }: { viewer: WorkspaceAPI.ViewerAPI; api: I360Api; seleccion: SeleccionVisor; alAbrirPunto: (puntoId: string) => void }) {
+  const { leida, leyendo, error } = useSeleccionLeida(viewer, api, seleccion, 0);
+  if (!leida && !leyendo && !error) return null;
+  const ubicados = leida ? leida.elementos.map((e) => ({ e, u: leida.ubicados.get(claveRef(e)) })) : [];
+  const conPunto = ubicados.filter((x) => x.u);
+  const sinPunto = ubicados.length - conPunto.length;
+  return (
+    <div style={{ marginTop: 8, padding: 8, border: "1px solid #c8e6c9", borderRadius: 6, background: "#f6fbf6", fontSize: 12 }}>
+      <b>Selección en el 3D</b>
+      {leyendo && !leida && <div>Buscando en qué punto está…</div>}
+      {error && <div style={{ color: "#b3261e" }}>{error}</div>}
+      {leida && (
+        <>
+          {conPunto.slice(0, 6).map(({ e, u }) => (
+            <div key={claveRef(e)} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`IFCGUID ${e.guid}`}>
+                {e.nombre || nombreClase(e.clase)}
+              </span>
+              <button style={boton} onClick={() => alAbrirPunto(u!.puntoId)} title="Abrir el punto que ve este elemento">
+                Lo ve {codigoCorto(u!.codigo)} →
+              </button>
+            </div>
+          ))}
+          {conPunto.length > 6 && <div style={{ marginTop: 4 }}>…y {conPunto.length - 6} más en puntos.</div>}
+          {sinPunto > 0 && <div style={{ marginTop: 4, color: "var(--tc-gray-600)" }}>{plural(sinPunto, "elemento no está", "elementos no están")} en ningún punto.</div>}
+          {leida.sinGuid > 0 && <div style={{ marginTop: 4, color: "var(--tc-gray-600)" }}>{plural(leida.sinGuid, "elemento no tiene", "elementos no tienen")} IFCGUID.</div>}
+        </>
+      )}
+    </div>
+  );
+}

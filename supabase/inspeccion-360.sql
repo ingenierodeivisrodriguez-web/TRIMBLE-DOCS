@@ -171,3 +171,126 @@ $$;
 insert into public.i360_migraciones (bloque, descripcion)
 values (2, 'Giro de alineación de cada foto 360 (comparar fechas), visible para todo el proyecto')
 on conflict (bloque) do nothing;
+
+-- ================================================================ bloque 3: elementos del modelo por punto
+-- Qué elementos del modelo BIM ve cada punto, ligados por su IFCGUID (decisión del dueño del
+-- 30-11-2026). El panel del visor los asocia solo al crear el punto (lo que se ve desde el trípode,
+-- del mismo piso y a 8 m o menos; si dos puntos ven el mismo elemento, queda en el más cercano) y
+-- una persona los agrega o quita a mano.
+-- Un elemento (modelo + GUID) está activo en UN SOLO punto del proyecto: lo garantiza el índice
+-- único parcial. Quitar no borra: llena quitado_en, quién y por qué, y la fila queda de historial.
+-- Lo que alguien quitó a mano de un punto (quitado_a_mano) no vuelve a entrar con la asociación
+-- automática de ese punto. model_id es el archivo del modelo en Trimble Connect (el mismo en todas
+-- sus versiones); ifc_guid, el GUID IFC de 22 caracteres. distancia_m: del trípode al elemento.
+
+create table if not exists public.i360_punto_elementos (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  punto_id           uuid          not null,
+  model_id           text          not null check (char_length(model_id) between 1 and 64),
+  ifc_guid           text          not null check (ifc_guid ~ '^[0-3][0-9A-Za-z_$]{21}$'),
+  clase              text          not null default '' check (char_length(clase) <= 80),
+  nombre             text          not null default '' check (char_length(nombre) <= 200),
+  distancia_m        numeric(7,2)  check (distancia_m >= 0),
+  fuente             text          not null check (fuente in ('auto', 'manual')),
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  creado_por_nombre  text          not null default '',
+  quitado_en         timestamptz,
+  quitado_por        text,
+  quitado_motivo     text          not null default '' check (char_length(quitado_motivo) <= 300),
+  quitado_a_mano     boolean       not null default false,
+  foreign key (project_id, punto_id) references public.i360_puntos (project_id, id),
+  check ((quitado_en is null) = (quitado_por is null))
+);
+create unique index if not exists i360_punto_elementos_unico on public.i360_punto_elementos (project_id, model_id, ifc_guid) where quitado_en is null;
+create index if not exists i360_punto_elementos_punto on public.i360_punto_elementos (project_id, punto_id);
+create index if not exists i360_punto_elementos_guid on public.i360_punto_elementos (project_id, ifc_guid);
+
+alter table public.i360_punto_elementos enable row level security;
+revoke all on public.i360_punto_elementos from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_punto_elementos to service_role;
+
+-- Agrega y quita elementos de un punto en un solo paso (o todo o nada).
+--   p_agregar: [{modelId, guid, clase, nombre, distancia, fuente}]
+--   p_quitar:  [{modelId, guid}] (se marcan quitados con p_motivo; p_a_mano dice si fue una persona)
+--   p_mover:   [{modelId, guid}] que la persona confirmó pasar desde otro punto.
+-- Un elemento que ya está activo en otro punto y no viene en p_mover no se toca: vuelve en
+-- "conflictos" con el punto donde está. Devuelve {agregados, movidos, quitados, conflictos}.
+create or replace function public.i360_asociar_elementos(
+  p_project_id text, p_punto_id uuid, p_agregar jsonb, p_quitar jsonb, p_mover jsonb,
+  p_motivo text, p_a_mano boolean, p_quien text, p_quien_nombre text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_codigo text;
+  v_estado text;
+  e jsonb;
+  v_otro record;
+  v_agregados integer := 0;
+  v_movidos integer := 0;
+  v_quitados integer := 0;
+  v_conflictos jsonb := '[]'::jsonb;
+  v_quien text := coalesce(nullif(btrim(p_quien_nombre), ''), p_quien);
+begin
+  select codigo, estado into v_codigo, v_estado
+    from public.i360_puntos where project_id = p_project_id and id = p_punto_id;
+  if not found then
+    raise exception 'i360:no-existe';
+  end if;
+  if v_estado <> 'activo' and jsonb_array_length(coalesce(p_agregar, '[]'::jsonb)) > 0 then
+    raise exception 'i360:punto-inactivo';
+  end if;
+  -- One change at a time per project: two people moving the same element never cross.
+  perform pg_advisory_xact_lock(hashtext('i360-elementos:' || p_project_id));
+
+  for e in select * from jsonb_array_elements(coalesce(p_quitar, '[]'::jsonb)) loop
+    update public.i360_punto_elementos
+       set quitado_en = now(), quitado_por = v_quien, quitado_motivo = left(coalesce(p_motivo, ''), 300), quitado_a_mano = coalesce(p_a_mano, false)
+     where project_id = p_project_id and punto_id = p_punto_id
+       and model_id = e ->> 'modelId' and ifc_guid = e ->> 'guid' and quitado_en is null;
+    if found then
+      v_quitados := v_quitados + 1;
+    end if;
+  end loop;
+
+  for e in select * from jsonb_array_elements(coalesce(p_agregar, '[]'::jsonb)) loop
+    select pe.id, pe.punto_id, pe.fuente, p.codigo into v_otro
+      from public.i360_punto_elementos pe
+      join public.i360_puntos p on p.project_id = pe.project_id and p.id = pe.punto_id
+     where pe.project_id = p_project_id and pe.model_id = e ->> 'modelId' and pe.ifc_guid = e ->> 'guid' and pe.quitado_en is null;
+    if found then
+      if v_otro.punto_id = p_punto_id then
+        continue;
+      end if;
+      if not (coalesce(p_mover, '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('modelId', e ->> 'modelId', 'guid', e ->> 'guid'))) then
+        v_conflictos := v_conflictos || jsonb_build_array(jsonb_build_object(
+          'modelId', e ->> 'modelId', 'guid', e ->> 'guid', 'puntoId', v_otro.punto_id, 'codigo', v_otro.codigo, 'fuente', v_otro.fuente));
+        continue;
+      end if;
+      update public.i360_punto_elementos
+         set quitado_en = now(), quitado_por = v_quien, quitado_motivo = left('Pasado a ' || v_codigo, 300), quitado_a_mano = false
+       where id = v_otro.id;
+      v_movidos := v_movidos + 1;
+    else
+      v_agregados := v_agregados + 1;
+    end if;
+    insert into public.i360_punto_elementos (id, project_id, punto_id, model_id, ifc_guid, clase, nombre, distancia_m, fuente, creado_por, creado_por_nombre)
+    values (gen_random_uuid(), p_project_id, p_punto_id, e ->> 'modelId', e ->> 'guid', left(coalesce(e ->> 'clase', ''), 80),
+            left(coalesce(e ->> 'nombre', ''), 200), (e ->> 'distancia')::numeric(7,2), e ->> 'fuente', p_quien, coalesce(p_quien_nombre, ''));
+  end loop;
+
+  return jsonb_build_object('agregados', v_agregados, 'movidos', v_movidos, 'quitados', v_quitados, 'conflictos', v_conflictos);
+end;
+$$;
+
+revoke all on function public.i360_asociar_elementos(text, uuid, jsonb, jsonb, jsonb, text, boolean, text, text) from public, anon, authenticated;
+grant execute on function public.i360_asociar_elementos(text, uuid, jsonb, jsonb, jsonb, text, boolean, text, text) to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (3, 'Elementos del modelo (IFCGUID) que ve cada punto 360: un elemento en un solo punto, automático y editable')
+on conflict (bloque) do nothing;

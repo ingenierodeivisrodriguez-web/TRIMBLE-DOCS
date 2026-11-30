@@ -2,7 +2,7 @@
 import { ServiceError } from "../propiedades/service";
 import { errorSegmento, normalizarSegmento } from "./codigos";
 import { normalizarGiro } from "./comparar";
-import { CambiosPunto, MAX_BYTES_FOTO, MAX_MINIATURA, NuevaSubida, NuevoPunto, Vec3 } from "./types";
+import { CambiosElementos, CambiosPunto, ElementoNuevo, MAX_BYTES_FOTO, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, MAX_MINIATURA, NuevaSubida, NuevoPunto, RefElemento, Vec3 } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID_TRIMBLE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -152,4 +152,53 @@ export function validarMotivo(body: unknown): string {
   const motivo = texto(objeto(body).motivo, "Motivo", 1000);
   if (!motivo) throw malo("Escriba el motivo.");
   return motivo;
+}
+
+const GUID_IFC = /^[0-3][0-9A-Za-z_$]{21}$/;
+
+/** Text read from the model (class, name): trimmed and cut to `max`, without control characters. */
+function delModelo(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+}
+
+function refElemento(v: unknown): RefElemento {
+  const o = objeto(v);
+  if (typeof o.modelId !== "string" || !ID_TRIMBLE.test(o.modelId)) throw malo("El modelo de un elemento no es válido.");
+  if (typeof o.guid !== "string" || !GUID_IFC.test(o.guid)) throw malo(`El GUID «${String(o.guid).slice(0, 40)}» no es un IFCGUID válido.`);
+  return { modelId: o.modelId, guid: o.guid };
+}
+
+function lista(v: unknown, campo: string, max: number): unknown[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw malo(`${campo}: debe ser una lista.`);
+  if (v.length > max) throw malo(`${campo}: máximo ${max} elementos por vez.`);
+  return v;
+}
+
+/** One element per model and GUID (the last one wins). */
+function unicos<T extends RefElemento>(l: T[]): T[] {
+  return [...new Map(l.map((e) => [`${e.modelId}|${e.guid}`, e])).values()];
+}
+
+export function validarCambiosElementos(body: unknown): CambiosElementos {
+  const b = objeto(body);
+  const agregar = unicos(
+    lista(b.agregar, "Agregar", MAX_ELEMENTOS_CAMBIO).map((v): ElementoNuevo => {
+      const r = refElemento(v);
+      const o = v as Record<string, unknown>;
+      if (o.fuente !== "auto" && o.fuente !== "manual") throw malo("El origen de un elemento no es válido.");
+      const d = o.distancia;
+      if (d !== undefined && d !== null && (typeof d !== "number" || !Number.isFinite(d) || d < 0 || d > 99999)) throw malo("La distancia de un elemento no es válida.");
+      return { ...r, clase: delModelo(o.clase, 80), nombre: delModelo(o.nombre, 200), distancia: typeof d === "number" ? Math.round(d * 100) / 100 : null, fuente: o.fuente };
+    }),
+  );
+  const quitar = unicos(lista(b.quitar, "Quitar", MAX_ELEMENTOS_CAMBIO).map(refElemento));
+  const mover = unicos(lista(b.mover, "Mover", MAX_ELEMENTOS_CAMBIO).map(refElemento));
+  if (!agregar.length && !quitar.length) throw malo("No hay elementos para agregar ni para quitar.");
+  return { agregar, quitar, mover };
+}
+
+export function validarBusquedaElementos(body: unknown): RefElemento[] {
+  return unicos(lista(objeto(body).elementos, "Elementos", MAX_ELEMENTOS_BUSQUEDA).map(refElemento));
 }
