@@ -384,7 +384,7 @@ export interface HistorialElemento {
 // ------------------------------------------------------------- background plan of a floor's map (bloque 6)
 
 /** Largest plan image accepted (JPEG, after the browser shrinks it). */
-export const MAX_BYTES_PLANO = 3 * 1024 * 1024;
+export const MAX_BYTES_PLANO = Math.round(2.5 * 1024 * 1024);
 
 /** A floor's background plan: the image (in the bucket) and its calibration. */
 export interface PlanoPiso {

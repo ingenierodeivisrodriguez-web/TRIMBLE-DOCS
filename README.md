@@ -5622,7 +5622,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    entre 0,6 m bajo el piso y 1,2 m sobre él; la cámara vuelve sola a donde estaba) o **📄 Cargar
    PDF o imagen** (del PDF se toma la primera página). Sobre el plano salen los puntos del piso
    con la calibración: la vista del visor trae una estimada y un archivo se calibra con
-   **🎯 Calibrar con dos clics** (elegir dos puntos, de entrada los más separados, y hacer clic
+   **🎯 Calibrar con dos clics** (elegir dos puntos de la torre, de entrada los más separados; sirven los de otros pisos porque están uno encima de otro, y hacer clic
    donde está cada uno en el plano; el zoom de 1× a 4× ayuda a afinar). Si los círculos azules caen
    en su sitio, **Guardar plano**. Desde entonces el mapa de ese piso, en el panel y en pantalla
    completa, se dibuja sobre ese plano (la zona de los puntos con margen), con el radar girado según
@@ -5872,7 +5872,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   (`components/inspeccion-360/planoVisor.ts`): caja de sección (milímetros, posición tomada como
   centro), cámara `ortho` con `pitch 0` y `yaw 0` (+Y arriba), `getSnapshot`, y la calibración
   estimada con `orthoSize` como alto visible (por eso la persona la revisa). PDF con `pdfjs-dist`;
-  todo se convierte en el navegador a JPEG de ≤ 3000 px por lado y ≤ 3 MB. Rutas:
+  todo se convierte en el navegador a JPEG de ≤ 3000 px por lado y ≤ 2,5 MB (el límite de Vercel para el envío es 4,5 MB). La calibración estimada usa la cámara que el visor dice haber usado (getCamera). Rutas:
   `GET/POST /api/inspeccion-360/planos?torre=&piso=`, `PUT /api/inspeccion-360/planos/<id>`
   (calibrar, con versión) y `GET /api/inspeccion-360/planos/<id>/imagen`. Pantalla
   `components/inspeccion-360/PlanoPiso.tsx`. Sin el bloque 6, el mapa sigue con el plano aproximado.

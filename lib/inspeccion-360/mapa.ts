@@ -214,3 +214,24 @@ export function proyeccionConFondo(f: Pick<FondoMapa, "ancho" | "alto" | "calibr
     imagen: { x: ox, y: oy, ancho: f.ancho * k, alto: f.alto * k },
   };
 }
+
+/**
+ * Points to calibrate a floor's plan with: the active points of the whole tower. Floors stand one
+ * over the other, so a point of another floor is in the same place on the plan (x, y); the ones of
+ * the floor itself come first. The label says the floor: "P04 · C01".
+ */
+export function puntosParaCalibrar(punto: PuntoVista, puntos: readonly PuntoVista[]): (PuntoMapa & { mismoPiso: boolean })[] {
+  return puntos
+    .filter((p) => p.estado === "activo" && p.torre === punto.torre)
+    .map((p) => ({
+      id: p.id,
+      etiqueta: `${p.piso} · C${String(p.numero).padStart(2, "0")}`,
+      codigo: p.codigo,
+      espacio: p.espacio,
+      x: cm(p.x),
+      y: cm(p.y),
+      conFotos: p.capturas > 0,
+      mismoPiso: p.piso === punto.piso,
+    }))
+    .sort((a, b) => Number(b.mismoPiso) - Number(a.mismoPiso) || a.etiqueta.localeCompare(b.etiqueta));
+}

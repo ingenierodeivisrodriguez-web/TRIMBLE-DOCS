@@ -32,7 +32,7 @@ import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import PlanoPiso from "./PlanoPiso";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
-import { type DatosMapa, limitesDe, type Plano, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
+import { type DatosMapa, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
 
 /** How a point is reached by walking from another one in the photos. */
 export interface Entrada {
@@ -806,7 +806,7 @@ export default function FichaPunto({
           torre={punto.torre}
           piso={punto.piso}
           pisoZ={punto.z - punto.alturaM}
-          puntos={delPiso}
+          puntos={puntosParaCalibrar(punto, puntos)}
           limites={limitesMapa}
           actual={fondo ? { vista: fondo.vista, url: fondo.url } : null}
           alGuardar={() => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, proyeccionSinFondo, puntosDelPiso, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -98,5 +98,15 @@ describe("mapa sobre el plano calibrado", () => {
   it("sin plano, el modelo encajado y el radar con el azimut tal cual", () => {
     const pr = proyeccionSinFondo({ minX: 0, minY: 0, maxX: 20, maxY: 20 }, 220, 10);
     assert.deepEqual([pr.alto, pr.punto(0, 20), pr.angulo(45), pr.imagen], [220, { X: 10, Y: 10 }, 45, null]);
+  });
+});
+
+describe("puntos para calibrar el plano", () => {
+  it("todos los activos de la torre, primero los del piso, con el piso en la etiqueta", () => {
+    const pt = (id: string, numero: number, piso: string, torre = "TR1", estado: "activo" | "inactivo" = "activo") =>
+      ({ id, numero, codigo: id, torre, piso, espacio: "", estado, capturas: 1, x: numero, y: 0 }) as PuntoVista;
+    const actual = pt("a", 1, "P04");
+    const r = puntosParaCalibrar(actual, [pt("b", 2, "P01"), actual, pt("c", 3, "P01", "TR2"), pt("d", 4, "P02", "TR1", "inactivo"), pt("e", 1, "P01")]);
+    assert.deepEqual(r.map((p) => [p.id, p.etiqueta, p.mismoPiso]), [["a", "P04 · C01", true], ["e", "P01 · C01", false], ["b", "P01 · C02", false]]);
   });
 });

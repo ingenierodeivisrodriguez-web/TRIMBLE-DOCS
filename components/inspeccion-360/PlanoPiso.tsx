@@ -57,7 +57,8 @@ export default function PlanoPiso({
   torre: string;
   piso: string;
   pisoZ: number;
-  puntos: PuntoMapa[];
+  /** The tower's active points (its floors stand one over the other: same place on the plan). */
+  puntos: (PuntoMapa & { mismoPiso: boolean })[];
   limites: Limites | null;
   actual: { vista: PlanoVista; url: string } | null;
   alGuardar: () => void;
@@ -79,6 +80,18 @@ export default function PlanoPiso({
   const puntoA = puntos.find((p) => p.id === idA);
   const puntoB = puntos.find((p) => p.id === idB);
   const cambio = !!trabajo && (!!trabajo.nueva || JSON.stringify(trabajo.calibracion) !== JSON.stringify(actual?.vista.calibracion ?? null));
+  // Why «Guardar plano» cannot be pressed now (shown under it).
+  const porQueNo = !trabajo
+    ? ""
+    : ocupado
+      ? ocupado
+      : clic
+        ? "Termine los dos clics de la calibración (o pulse «Cancelar»)."
+        : !trabajo.calibracion
+          ? "Falta calibrar el plano: use «Calibrar con dos clics»."
+          : !cambio
+            ? "No hay cambios que guardar."
+            : "";
 
   async function delVisor() {
     if (!viewer || !limites) return;
@@ -169,16 +182,16 @@ export default function PlanoPiso({
         <>
           <div style={{ marginTop: 8, padding: 6, background: "#f6f8fb", border: "1px solid var(--tc-gray-200)", borderRadius: 6 }}>
             {puntos.length < 2 ? (
-              <span style={{ fontSize: 12 }}>Para calibrar hacen falta dos puntos en este piso.</span>
+              <span style={{ fontSize: 12 }}>Para calibrar hacen falta dos puntos de captura en esta torre.</span>
             ) : (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
                 Calibrar con
                 <select value={idA} onChange={(e) => setIdA(e.target.value)} style={{ fontSize: 12 }} disabled={!!clic}>
-                  {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idB}>{p.etiqueta} {p.espacio}</option>)}
+                  {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idB}>{p.etiqueta} {p.espacio}{p.mismoPiso ? "" : " (otro piso)"}</option>)}
                 </select>
                 y
                 <select value={idB} onChange={(e) => setIdB(e.target.value)} style={{ fontSize: 12 }} disabled={!!clic}>
-                  {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idA}>{p.etiqueta} {p.espacio}</option>)}
+                  {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idA}>{p.etiqueta} {p.espacio}{p.mismoPiso ? "" : " (otro piso)"}</option>)}
                 </select>
                 {clic ? (
                   <button style={boton} onClick={() => setClic(null)}>Cancelar</button>
@@ -190,6 +203,7 @@ export default function PlanoPiso({
             {objetivo && (
               <Notice kind="info" style={{ marginTop: 6 }}>
                 Clic {clic!.paso} de 2: haga clic en el plano exactamente donde está <b>{objetivo.etiqueta}</b> ({objetivo.espacio || "sin espacio"}), es decir, donde va el trípode.
+                {objetivo.mismoPiso ? "" : " Es de otro piso de la torre: como los pisos están uno encima de otro, va en el mismo sitio del plano."}
                 {trabajo.nueva?.origen === "visor" ? " En la vista del visor se ven los íconos de los puntos." : ""} Use el zoom para afinar.
               </Notice>
             )}
@@ -222,7 +236,7 @@ export default function PlanoPiso({
                     const q = aPixel(trabajo.calibracion!, p.x, p.y);
                     return (
                       <g key={p.id}>
-                        <circle cx={q.u} cy={q.v} r={r} fill="#1565C0" stroke="#fff" strokeWidth={r * 0.3} />
+                        <circle cx={q.u} cy={q.v} r={r} fill={p.mismoPiso ? "#1565C0" : "#64B5F6"} stroke="#fff" strokeWidth={r * 0.3} />
                         <text x={q.u + r * 1.4} y={q.v + r * 0.5} fontSize={r * 1.6} fontWeight={700} fill="#0d47a1" stroke="#fff" strokeWidth={r * 0.4} paintOrder="stroke">
                           {p.etiqueta}
                         </text>
@@ -234,11 +248,18 @@ export default function PlanoPiso({
             </div>
           </div>
           <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-            <button style={acceptButton} disabled={!!ocupado || !trabajo.calibracion || !!clic || !cambio} onClick={guardar}>
+            <button
+              style={{ ...acceptButton, ...(porQueNo ? { opacity: 0.45, cursor: "not-allowed" } : {}) }}
+              disabled={!!porQueNo}
+              onClick={guardar}
+              title={porQueNo || "Guarda el plano y su calibración para este piso"}
+            >
               Guardar plano
             </button>
             <button style={boton} onClick={alCerrar}>Cerrar sin guardar</button>
           </div>
+          {porQueNo && <p style={{ fontSize: 12, margin: "4px 0 0", color: "#8a6d00" }}>{ocupado ? `⏳ ${porQueNo}` : porQueNo}</p>}
+          {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
         </>
       )}
     </div>

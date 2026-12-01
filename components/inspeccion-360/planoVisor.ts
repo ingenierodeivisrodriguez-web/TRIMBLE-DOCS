@@ -99,6 +99,8 @@ export async function tomarPlanta(viewer: ViewerAPI, l: Limites, pisoZ: number):
   const antes = await viewer.getCamera();
   let caja = false;
   let foto: string;
+  // What the viewer really used (it may fit the view its own way): the estimate follows it.
+  let usada: { x: number; y: number; orthoSize: number } = { x: cx, y: cy, orthoSize: lado };
   try {
     try {
       // Section box in millimetres around the floor's band (position taken as its centre).
@@ -110,11 +112,13 @@ export async function tomarPlanta(viewer: ViewerAPI, l: Limites, pisoZ: number):
     await viewer.setCamera({ position: { x: cx, y: cy, z: pisoZ + 60 }, pitch: 0, yaw: 0, projectionType: "ortho", orthoSize: lado }, { animationTime: 0 });
     await esperar(1800);
     foto = await viewer.getSnapshot();
+    const c = await viewer.getCamera().catch(() => null);
+    if (c?.position && typeof c.orthoSize === "number" && c.orthoSize > 0) usada = { x: c.position.x, y: c.position.y, orthoSize: c.orthoSize };
   } finally {
     if (caja) await viewer.removeSectionBox().catch(() => {});
     await viewer.setCamera(antes, { animationTime: 0 }).catch(() => {});
   }
   const img = await cargarImagen(foto);
   const jpeg = aJpeg(img, img.naturalWidth, img.naturalHeight);
-  return { ...jpeg, calibracion: calibracionDeVista(cx, cy, lado, jpeg.ancho, jpeg.alto) };
+  return { ...jpeg, calibracion: calibracionDeVista(usada.x, usada.y, usada.orthoSize, jpeg.ancho, jpeg.alto) };
 }
