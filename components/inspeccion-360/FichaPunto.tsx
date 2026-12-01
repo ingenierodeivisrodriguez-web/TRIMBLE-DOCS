@@ -210,6 +210,17 @@ export default function FichaPunto({
     };
   }, [verMarcas, verVistasIA, quiereMarcasIA, elementosPunto, rumbo, punto.x, punto.y, punto.z, viewer, lector]);
 
+  /** The point's photo just before this one (Fase C: the AI compares with it), or null. */
+  function anteriorDe(capturaId: string) {
+    const actual = capturaDe(capturaId);
+    if (!actual) return null;
+    const previa = comparables
+      .filter((c) => Date.parse(c.tomadaEn) < Date.parse(actual.tomadaEn))
+      .sort((a, b) => Date.parse(b.tomadaEn) - Date.parse(a.tomadaEn))[0];
+    if (!previa) return null;
+    return { capturaId: previa.id, tomadaEn: previa.tomadaEn, giro: giroGuardado(previa.id), foto: async () => (await obtener(previa, () => {})).blob };
+  }
+
   /** A number clicked on the photo: that element is selected in the 3D model. */
   async function elegirElementoEnModelo(clave: string) {
     const e = elementosPunto.find((x) => claveRef(x) === clave);
@@ -773,6 +784,8 @@ export default function FichaPunto({
               rumboCalibrado={rumbo !== null}
               hayElementos={elementosPunto.length > 0}
               alValidar={() => alCambiarEstados?.()}
+              anterior={anteriorDe(vista.capturaId)}
+              fechaCaptura={(id) => capturaDe(id)?.tomadaEn ?? null}
             />
           )}
           {calib && (

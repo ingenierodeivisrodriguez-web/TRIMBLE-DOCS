@@ -16,6 +16,7 @@ import { ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, type ElementoUbicado, type EstadoVigente, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import { ChipEstado } from "./AnalisisIA";
+import HistorialElemento from "./HistorialElemento";
 import { distanciaSeleccionado, type LectorModelo, leerSeleccion, type Seleccionado, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 
 export const VERDE = "#2E7D32";
@@ -132,6 +133,8 @@ export default function ElementosPunto({
   const [aviso, setAviso] = useState("");
   const [porPasar, setPorPasar] = useState<{ titulo: string; elementos: ElementoNuevo[] } | null>(null);
   const [verLista, setVerLista] = useState(false);
+  // The element whose history (AI by date, validations) is open in the list.
+  const [historialDe, setHistorialDe] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const autoHecho = useRef(false);
   const ojo: Vec3 = [punto.x, punto.y, punto.z];
@@ -471,7 +474,8 @@ export default function ElementosPunto({
                 {g} ({l.length})
               </div>
               {l.map((e) => (
-                <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 6px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12 }}>
+                <div key={e.id}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 6px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12 }}>
                   <button
                     onClick={() => elegirEnModelo(e)}
                     title={`Seleccionarlo en el modelo · IFCGUID ${e.guid}`}
@@ -488,11 +492,21 @@ export default function ElementosPunto({
                   >
                     {e.fuente === "auto" ? "auto" : "manual"}
                   </span>
+                  <button
+                    onClick={() => setHistorialDe((h) => (h === e.id ? null : e.id))}
+                    title="Historial: lo que vio la IA en cada fecha y lo que se validó"
+                    aria-pressed={historialDe === e.id}
+                    style={{ border: "none", background: historialDe === e.id ? "#f3e5f5" : "transparent", cursor: "pointer", padding: "0 3px", fontSize: 12, borderRadius: 3 }}
+                  >
+                    🕘
+                  </button>
                   {editable && (
                     <button onClick={() => quitar([e])} disabled={ocupado} title="Quitar de este punto" style={{ border: "none", background: "transparent", color: "#b3261e", cursor: "pointer", padding: "0 2px", fontSize: 14 }}>
                       ×
                     </button>
                   )}
+                </div>
+                {historialDe === e.id && <HistorialElemento api={api} elemento={e} />}
                 </div>
               ))}
             </div>

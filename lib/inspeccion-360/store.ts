@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
-import type { Estado } from "./estados";
-import { type Analisis, CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type EstadoVigente, type Foto, type Punto, type RefElemento, type ResultadoIA } from "./types";
+import { type Estado, esCambio } from "./estados";
+import { type Analisis, CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type EstadoValidado, type EstadoVigente, type Foto, type Punto, type RefElemento, type ResultadoIA } from "./types";
 
 /**
  * Persistence of Inspección 360°. Two implementations with the same rules: Supabase (tables of
@@ -84,6 +84,10 @@ export interface I360Store {
   validarResultados(projectId: string, decisiones: { id: string; estado: Estado; nota: string }[], quien: { id: string; nombre: string }): Promise<{ validados: number; omitidos: number }>;
   /** The last validated state of every element of the project. */
   estadosVigentes(projectId: string): Promise<EstadoVigente[]>;
+  /** Every AI result of an element (any photo). */
+  resultadosDeElemento(projectId: string, ref: RefElemento): Promise<ResultadoIA[]>;
+  /** Every validation of an element's state, newest first. */
+  historialEstados(projectId: string, ref: RefElemento): Promise<EstadoValidado[]>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -156,12 +160,14 @@ const CAMPOS_ANALISIS: Record<keyof Analisis, string> = {
   estado: "estado", detalle: "detalle", elementos: "elementos", vistas: "vistas", tokensEntrada: "tokens_entrada", tokensSalida: "tokens_salida",
   tokensCacheEscritura: "tokens_cache_escritura", tokensCacheLectura: "tokens_cache_lectura", costoUsd: "costo_usd", trm: "trm", costoCop: "costo_cop",
   respuesta: "respuesta", creado: "creado", creadoPor: "creado_por", creadoPorNombre: "creado_por_nombre",
+  capturaAnteriorId: "captura_anterior_id", vistasAnteriores: "vistas_anteriores",
 };
 const CAMPOS_RESULTADO: Record<keyof ResultadoIA, string> = {
   id: "id", projectId: "project_id", analisisId: "analisis_id", capturaId: "captura_id", puntoId: "punto_id", modelId: "model_id", guid: "ifc_guid",
   numero: "numero", clase: "clase", nombre: "nombre", estadoIa: "estado_ia", estadoPropuesto: "estado_propuesto", regla: "regla", motivo: "motivo",
   confianza: "confianza", visibilidad: "visibilidad", fraccionVisible: "fraccion_visible", vista: "vista", evidencia: "evidencia", defecto: "defecto",
   decision: "decision", estadoFinal: "estado_final", decididoPor: "decidido_por", decididoPorNombre: "decidido_por_nombre", decididoEn: "decidido_en", nota: "nota",
+  cambio: "cambio",
 };
 const deAnalisis = (f: Fila): Analisis => ({
   id: txt(f.id), projectId: txt(f.project_id), puntoId: txt(f.punto_id), capturaId: txt(f.captura_id), modelo: txt(f.modelo),
@@ -169,7 +175,7 @@ const deAnalisis = (f: Fila): Analisis => ({
   elementos: num(f.elementos) || 0, vistas: num(f.vistas) || 0, tokensEntrada: num(f.tokens_entrada) || 0, tokensSalida: num(f.tokens_salida) || 0,
   tokensCacheEscritura: num(f.tokens_cache_escritura) || 0, tokensCacheLectura: num(f.tokens_cache_lectura) || 0, costoUsd: num(f.costo_usd) || 0,
   trm: num(f.trm) || 0, costoCop: num(f.costo_cop) || 0, respuesta: f.respuesta ?? null, creado: txt(f.creado), creadoPor: txt(f.creado_por),
-  creadoPorNombre: txt(f.creado_por_nombre),
+  creadoPorNombre: txt(f.creado_por_nombre), capturaAnteriorId: nul(f.captura_anterior_id), vistasAnteriores: num(f.vistas_anteriores) || 0,
 });
 const deResultado = (f: Fila): ResultadoIA => ({
   id: txt(f.id), projectId: txt(f.project_id), analisisId: txt(f.analisis_id), capturaId: txt(f.captura_id), puntoId: txt(f.punto_id),
@@ -178,14 +184,16 @@ const deResultado = (f: Fila): ResultadoIA => ({
   confianza: numNul(f.confianza), visibilidad: txt(f.visibilidad), fraccionVisible: numNul(f.fraccion_visible), vista: numNul(f.vista),
   evidencia: txt(f.evidencia), defecto: txt(f.defecto), decision: f.decision === "aceptado" || f.decision === "corregido" ? f.decision : null,
   estadoFinal: (nul(f.estado_final) as Estado | null) ?? null, decididoPor: nul(f.decidido_por), decididoPorNombre: txt(f.decidido_por_nombre),
-  decididoEn: nul(f.decidido_en), nota: txt(f.nota),
+  decididoEn: nul(f.decidido_en), nota: txt(f.nota), cambio: esCambio(f.cambio) ? f.cambio : null,
 });
 const deVigente = (f: Fila): EstadoVigente => ({
   modelId: txt(f.model_id), guid: txt(f.ifc_guid), estado: txt(f.estado) as Estado,
   fuente: f.fuente === "ia_aceptada" || f.fuente === "ia_corregida" ? f.fuente : "manual", puntoId: nul(f.punto_id), capturaId: nul(f.captura_id),
   validadoEn: txt(f.validado_en), validadoPorNombre: txt(f.validado_por_nombre),
 });
-const COLUMNAS_ANALISIS = Object.values(CAMPOS_ANALISIS).filter((c) => c !== "respuesta").join(",");
+const deValidado = (f: Fila): EstadoValidado => ({ ...deVigente(f), nota: txt(f.nota), resultadoId: nul(f.resultado_id) });
+// Every column (works before and after block 5 of the SQL; the raw answer is dropped by the service).
+const COLUMNAS_ANALISIS = "*";
 
 const deConfig = (f: Fila): ConfigI360 => ({
   codigoProyecto: nul(f.codigo_proyecto), carpetaNombre: txt(f.carpeta_nombre) || CARPETA_INICIAL,
@@ -403,6 +411,12 @@ function supabaseStore(): I360Store | null {
     async estadosVigentes(projectId) {
       return (await all<Fila>(`/i360_estados_vigentes?project_id=${eq(projectId)}&select=model_id,ifc_guid,estado,fuente,punto_id,captura_id,validado_en,validado_por_nombre`)).map(deVigente);
     },
+    async resultadosDeElemento(projectId, r) {
+      return (await all<Fila>(`/i360_resultados_ia?project_id=${eq(projectId)}&model_id=${eq(r.modelId)}&ifc_guid=${eq(r.guid)}&select=*`)).map(deResultado);
+    },
+    async historialEstados(projectId, r) {
+      return (await all<Fila>(`/i360_estados?project_id=${eq(projectId)}&model_id=${eq(r.modelId)}&ifc_guid=${eq(r.guid)}&select=*&order=validado_en.desc`)).map(deValidado);
+    },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
         method: "PATCH",
@@ -457,7 +471,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const elementos: ElementoPunto[] = [];
   const analisisGuardados: Analisis[] = [];
   const resultadosGuardados: ResultadoIA[] = [];
-  const estadosGuardados: (EstadoVigente & { projectId: string })[] = [];
+  const estadosGuardados: (EstadoValidado & { projectId: string })[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -618,15 +632,24 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
         }
         const t = ahora();
         Object.assign(r, { decision: d.estado === r.estadoPropuesto ? "aceptado" : "corregido", estadoFinal: d.estado, decididoPor: quien.id, decididoPorNombre: quien.nombre, decididoEn: t, nota: d.nota });
-        estadosGuardados.push({ projectId, modelId: r.modelId, guid: r.guid, estado: d.estado, fuente: r.decision === "aceptado" ? "ia_aceptada" : "ia_corregida", puntoId: r.puntoId, capturaId: r.capturaId, validadoEn: t, validadoPorNombre: quien.nombre });
+        estadosGuardados.push({ projectId, modelId: r.modelId, guid: r.guid, estado: d.estado, fuente: r.decision === "aceptado" ? "ia_aceptada" : "ia_corregida", puntoId: r.puntoId, capturaId: r.capturaId, validadoEn: t, validadoPorNombre: quien.nombre, nota: d.nota, resultadoId: r.id });
         validados++;
       }
       return { validados, omitidos };
     },
     async estadosVigentes(projectId) {
       const vigentes = new Map<string, EstadoVigente>();
-      for (const e of estadosGuardados) if (e.projectId === projectId) vigentes.set(clave(e), (({ projectId: _p, ...resto }) => resto)(copia(e)));
+      for (const e of estadosGuardados) if (e.projectId === projectId) vigentes.set(clave(e), (({ projectId: _p, nota: _n, resultadoId: _r, ...resto }) => resto)(copia(e)));
       return [...vigentes.values()];
+    },
+    async resultadosDeElemento(projectId, r) {
+      return resultadosGuardados.filter((x) => x.projectId === projectId && clave(x) === clave(r)).map(copia);
+    },
+    async historialEstados(projectId, r) {
+      return estadosGuardados
+        .filter((e) => e.projectId === projectId && clave(e) === clave(r))
+        .map((e) => (({ projectId: _p, ...resto }) => resto)(copia(e)))
+        .reverse();
     },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const t = ahora();

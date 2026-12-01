@@ -4,11 +4,11 @@ import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
-import { enBogota } from "./fechas";
+import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
 import { claveRef, nombreClase } from "./elementos";
-import { ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, proponer, type RespuestaElemento, SISTEMA, VERSION_INSTRUCCIONES, verificablePorFoto } from "./estados";
+import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import {
@@ -27,6 +27,7 @@ import {
   EstadoIAResponse,
   EstadoResponse,
   EstadoVigente,
+  HistorialElemento,
   ResultadoIA,
   Foto,
   Punto,
@@ -460,7 +461,8 @@ export async function estadoIA(ctx: Ctx): Promise<EstadoIAResponse> {
   return nivelIA(config, config.habilitada ? await ctx.store.gastoIA(ctx.projectId, mes.desde) : 0, mes.fecha);
 }
 
-const rutaVista = (projectId: string, analisisId: string, n: number) => `ia/${projectId}/${analisisId}/vista-${n}.jpg`;
+const rutaVista = (projectId: string, analisisId: string, n: number, cual: "actual" | "anterior" = "actual") =>
+  `ia/${projectId}/${analisisId}/${cual === "anterior" ? "anterior" : "vista"}-${n}.jpg`;
 const redondo3 = (v: number) => Math.round(v * 1000) / 1000;
 
 function bytesDeVista(dataUrl: string): Uint8Array {
@@ -494,6 +496,16 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
   const elementos = pedido.elementos.filter((e) => delPunto.has(claveRef(e))).map((e) => ({ numero: e.numero, el: delPunto.get(claveRef(e))! }));
   if (!elementos.length) throw new ServiceError("Ninguno de esos elementos está asociado a este punto.", 409, "sin-elementos");
   const vistas = pedido.vistas.map(bytesDeVista);
+  // Fase C: the point's previous photo, with its views made with the same numbers.
+  let anterior: Captura | null = null;
+  let vistasAnteriores: Uint8Array[] = [];
+  if (pedido.anterior) {
+    anterior = await ctx.store.obtenerCaptura(ctx.projectId, pedido.anterior.capturaId);
+    if (!anterior || anterior.puntoId !== punto.id || anterior.estado !== "lista") throw new ServiceError("La foto anterior no es de este punto o ya no está disponible.", 409, "anterior-no-valida");
+    if (Date.parse(anterior.tomadaEn) >= Date.parse(captura.tomadaEn)) throw new ServiceError("La foto anterior debe ser de una fecha más vieja que la que se analiza.", 409, "anterior-no-valida");
+    vistasAnteriores = pedido.anterior.vistas.map(bytesDeVista);
+  }
+  const fechaAnterior = anterior ? fmtFecha(anterior.tomadaEn) : undefined;
 
   const ia = ctx.deps.ia?.();
   const config = ia?.config ?? SIN_IA;
@@ -510,7 +522,7 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
     puntoId: punto.id,
     capturaId: captura.id,
     modelo: ia.cliente.modelo,
-    versionInstrucciones: VERSION_INSTRUCCIONES,
+    versionInstrucciones: anterior ? VERSION_INSTRUCCIONES_COMPARAR : VERSION_INSTRUCCIONES,
     estado: "ok",
     detalle: "",
     elementos: elementos.length,
@@ -526,18 +538,24 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
     creado: ahoraDe(ctx).toISOString(),
     creadoPor: ctx.caller.id,
     creadoPorNombre: ctx.caller.name,
+    // Without comparison these stay out of the row (it works before block 5 of the SQL is run).
+    ...(anterior ? { capturaAnteriorId: anterior.id, vistasAnteriores: vistasAnteriores.length } : {}),
   };
 
   let respuestas = new Map<number, RespuestaElemento>();
   if (verificables.length) {
     let r: RespuestaVision;
     try {
+      const fechas = `Foto actual: ${fmtFechaHora(captura.tomadaEn)}.${anterior ? ` Foto anterior: ${fmtFechaHora(anterior.tomadaEn)}.` : ""}`;
       r = await ia.cliente.analizar({
-        sistema: SISTEMA,
-        texto: `Punto ${punto.codigo}. Elementos marcados en las vistas:\n${listaParaIA(verificables.map((x) => ({ numero: x.numero, nombre: x.el.nombre || nombreClase(x.el.clase), claseNombre: nombreClase(x.el.clase), distancia: x.el.distanciaM })))}`,
-        imagenes: pedido.vistas.map((v, i) => ({ etiqueta: `Vista ${i + 1}`, base64: v.slice(v.indexOf(",") + 1) })),
-        esquema: ESQUEMA_RESPUESTA as unknown as Record<string, unknown>,
-        maxTokens: Math.min(16_000, 800 + 220 * verificables.length),
+        sistema: anterior ? SISTEMA + SISTEMA_COMPARAR : SISTEMA,
+        texto: `Punto ${punto.codigo}. ${fechas} Elementos marcados en las vistas:\n${listaParaIA(verificables.map((x) => ({ numero: x.numero, nombre: x.el.nombre || nombreClase(x.el.clase), claseNombre: nombreClase(x.el.clase), distancia: x.el.distanciaM })))}`,
+        imagenes: [
+          ...pedido.vistas.map((v, i) => ({ etiqueta: anterior ? `Vista ${i + 1} (actual)` : `Vista ${i + 1}`, base64: v.slice(v.indexOf(",") + 1) })),
+          ...(pedido.anterior?.vistas ?? []).map((v, i) => ({ etiqueta: `Vista ${i + 1} (anterior, ${fechaAnterior})`, base64: v.slice(v.indexOf(",") + 1) })),
+        ],
+        esquema: (anterior ? ESQUEMA_COMPARAR : ESQUEMA_RESPUESTA) as unknown as Record<string, unknown>,
+        maxTokens: Math.min(16_000, 800 + (anterior ? 260 : 220) * verificables.length),
       });
     } catch (err) {
       // Errors of the service are not charged: logged with no cost.
@@ -569,7 +587,7 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
 
   const resultados: ResultadoIA[] = elementos.map(({ numero, el }) => {
     const resp = respuestas.get(numero);
-    const p = proponer(el.clase, resp, validados.get(claveRef(el)) ?? null);
+    const p = proponer(el.clase, resp, validados.get(claveRef(el)) ?? null, fechaAnterior);
     const preguntado = verificablePorFoto(el.clase);
     return {
       id: randomUUID(),
@@ -598,12 +616,13 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
       decididoPorNombre: "",
       decididoEn: null,
       nota: "",
+      ...(anterior ? { cambio: preguntado ? (resp?.cambio ?? "no_comparable") : null } : {}),
     };
   });
   // The views the AI saw (a failure here does not lose the analysis).
   await Promise.all(
-    vistas.map((v, i) =>
-      ctx.store.archivos.guardar(rutaVista(ctx.projectId, analisis.id, i + 1), v).catch((err) => console.error("[inspeccion-360] No se guardó una vista del análisis:", err)),
+    [...vistas.map((v, i) => [rutaVista(ctx.projectId, analisis.id, i + 1), v] as const), ...vistasAnteriores.map((v, i) => [rutaVista(ctx.projectId, analisis.id, i + 1, "anterior"), v] as const)].map(([ruta, v]) =>
+      ctx.store.archivos.guardar(ruta, v).catch((err) => console.error("[inspeccion-360] No se guardó una vista del análisis:", err)),
     ),
   );
   await ctx.store.crearAnalisis(analisis, resultados);
@@ -616,12 +635,12 @@ export async function analisisDeCaptura(ctx: Ctx, capturaId: string): Promise<An
   return r.analisis.map((a) => vistaDe(a, r.resultados));
 }
 
-/** One of the views an analysis saw (JPEG). */
-export async function vistaAnalisis(ctx: Ctx, analisisId: string, n: number): Promise<Uint8Array> {
+/** One of the views an analysis saw (JPEG): of the photo analysed, or of the previous one it was compared with. */
+export async function vistaAnalisis(ctx: Ctx, analisisId: string, n: number, cual: "actual" | "anterior" = "actual"): Promise<Uint8Array> {
   if (!Number.isInteger(n) || n < 1 || n > 8) throw new ServiceError("Esa vista no existe.", 404, "no-existe");
   const a = await ctx.store.obtenerAnalisis(ctx.projectId, validarId(analisisId));
-  if (!a || n > a.vistas) throw new ServiceError("Esa vista no existe.", 404, "no-existe");
-  const bytes = await ctx.store.archivos.leer(rutaVista(ctx.projectId, a.id, n));
+  if (!a || n > (cual === "anterior" ? (a.vistasAnteriores ?? 0) : a.vistas)) throw new ServiceError("Esa vista no existe.", 404, "no-existe");
+  const bytes = await ctx.store.archivos.leer(rutaVista(ctx.projectId, a.id, n, cual));
   if (!bytes) throw new ServiceError("Esa vista no quedó guardada.", 404, "no-existe");
   return bytes;
 }
@@ -640,4 +659,35 @@ export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ vali
 /** The last validated state of every element of the project. */
 export async function estadosVigentes(ctx: Ctx): Promise<EstadoVigente[]> {
   return ctx.store.estadosVigentes(ctx.projectId);
+}
+
+/**
+ * The history of an element (Fase C): what the AI saw at each date (newest first), with the date of
+ * the photo it was compared with, and every validation of its state.
+ */
+export async function historialElemento(ctx: Ctx, consulta: { modelId: unknown; guid: unknown }): Promise<HistorialElemento> {
+  const [ref] = validarBusquedaElementos({ elementos: [{ modelId: consulta.modelId, guid: consulta.guid }] });
+  const [resultados, estados] = await Promise.all([ctx.store.resultadosDeElemento(ctx.projectId, ref), ctx.store.historialEstados(ctx.projectId, ref)]);
+  const analisis = new Map<string, Analisis>();
+  for (const id of new Set(resultados.map((r) => r.analisisId))) {
+    const a = await ctx.store.obtenerAnalisis(ctx.projectId, id);
+    if (a) analisis.set(id, a);
+  }
+  const capturas = new Map<string, Captura>();
+  const ids = new Set([...resultados.map((r) => r.capturaId), ...[...analisis.values()].map((a) => a.capturaAnteriorId).filter((x): x is string => Boolean(x))]);
+  for (const id of ids) {
+    const c = await ctx.store.obtenerCaptura(ctx.projectId, id);
+    if (c) capturas.set(id, c);
+  }
+  return {
+    resultados: resultados
+      .map((r) => {
+        const a = analisis.get(r.analisisId);
+        const anteriorId = a?.capturaAnteriorId ?? null;
+        return { ...r, tomadaEn: capturas.get(r.capturaId)?.tomadaEn ?? "", capturaAnteriorId: anteriorId, tomadaEnAnterior: anteriorId ? (capturas.get(anteriorId)?.tomadaEn ?? null) : null, vistasAnteriores: a?.vistasAnteriores ?? 0, creadoAnalisis: a?.creado ?? "" };
+      })
+      .sort((x, y) => y.tomadaEn.localeCompare(x.tomadaEn) || y.creadoAnalisis.localeCompare(x.creadoAnalisis))
+      .map(({ creadoAnalisis: _c, ...r }) => r),
+    estados,
+  };
 }

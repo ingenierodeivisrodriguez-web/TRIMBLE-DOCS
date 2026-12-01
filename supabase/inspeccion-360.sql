@@ -448,3 +448,34 @@ grant execute on function public.i360_validar_resultados(text, jsonb, text, text
 insert into public.i360_migraciones (bloque, descripcion)
 values (4, 'Análisis con IA de las fotos 360: propuesta de estado por elemento, revisión de una persona y estados validados')
 on conflict (bloque) do nothing;
+
+-- ================================================================ bloque 5: comparación con la foto anterior
+-- Fase C del plan de IA (aprobada por el dueño el 30-11-2026): al analizar una foto, la IA recibe
+-- también las 8 vistas de la foto anterior del mismo punto (mismas direcciones y mismos números) y
+-- dice, por elemento, si la obra avanzó, siguió igual, retrocedió o no se puede comparar. Un
+-- retroceso visible pasa a posible no conformidad (regla R10). Las vistas de la foto anterior
+-- quedan en el bucket junto a las otras (ia/<proyecto>/<análisis>/anterior-n.jpg).
+
+alter table public.i360_analisis add column if not exists captura_anterior_id uuid;
+alter table public.i360_analisis add column if not exists vistas_anteriores   integer not null default 0;
+alter table public.i360_resultados_ia add column if not exists cambio text;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'i360_analisis_vistas_anteriores' and conrelid = 'public.i360_analisis'::regclass) then
+    alter table public.i360_analisis add constraint i360_analisis_vistas_anteriores check (vistas_anteriores between 0 and 8);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'i360_analisis_captura_anterior' and conrelid = 'public.i360_analisis'::regclass) then
+    alter table public.i360_analisis add constraint i360_analisis_captura_anterior
+      foreign key (project_id, captura_anterior_id) references public.i360_capturas (project_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'i360_resultados_cambio' and conrelid = 'public.i360_resultados_ia'::regclass) then
+    alter table public.i360_resultados_ia add constraint i360_resultados_cambio
+      check (cambio is null or cambio in ('avanzo', 'igual', 'retrocedio', 'no_comparable'));
+  end if;
+end;
+$$;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (5, 'Comparación con la foto anterior del punto en el análisis con IA (avanzó, igual, retrocedió) e historial por elemento')
+on conflict (bloque) do nothing;

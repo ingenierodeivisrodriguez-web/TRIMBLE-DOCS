@@ -1,6 +1,6 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import { expiresSoon } from "../propiedades/token";
-import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
+import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -36,8 +36,10 @@ export interface I360Api {
   analizar(capturaId: string, datos: NuevoAnalisis): Promise<AnalisisVista>;
   /** The AI analyses of a photo, newest first. */
   analisis(capturaId: string): Promise<AnalisisVista[]>;
-  /** One of the views an analysis saw. */
-  vistaAnalisis(analisisId: string, n: number): Promise<Blob>;
+  /** One of the views an analysis saw (of the photo analysed, or of the previous one). */
+  vistaAnalisis(analisisId: string, n: number, cual?: "actual" | "anterior"): Promise<Blob>;
+  /** What the AI saw of an element at each date, and its validated states. */
+  historial(ref: RefElemento): Promise<HistorialElemento>;
   /** Accepts or corrects the AI's proposals. */
   validar(decisiones: DecisionResultado[]): Promise<{ validados: number; omitidos: number }>;
   /** The last validated state of every element of the project. */
@@ -116,12 +118,13 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     estadoIA: () => request<EstadoIAResponse>("/ia"),
     analizar: (capturaId, datos) => request<AnalisisVista>(`/capturas/${encodeURIComponent(capturaId)}/analisis`, json(datos)),
     analisis: (capturaId) => request<AnalisisVista[]>(`/capturas/${encodeURIComponent(capturaId)}/analisis`),
-    async vistaAnalisis(analisisId, n) {
-      const res = await conToken(`/api/inspeccion-360/analisis/${encodeURIComponent(analisisId)}/vistas/${n}?projectId=${encodeURIComponent(projectId)}`);
+    async vistaAnalisis(analisisId, n, cual = "actual") {
+      const res = await conToken(`/api/inspeccion-360/analisis/${encodeURIComponent(analisisId)}/vistas/${n}?projectId=${encodeURIComponent(projectId)}${cual === "anterior" ? "&cual=anterior" : ""}`);
       return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
     },
     validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
     estados: () => request<EstadoVigente[]>("/estados"),
+    historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),
     async foto(fotoId, alAvanzar, signal) {
       const url = `/api/inspeccion-360/fotos/${encodeURIComponent(fotoId)}/contenido?projectId=${encodeURIComponent(projectId)}`;
       const send = (token: string) => fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal });

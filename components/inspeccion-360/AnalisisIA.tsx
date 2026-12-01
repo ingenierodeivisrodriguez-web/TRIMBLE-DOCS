@@ -3,12 +3,14 @@
 // «Analizar con IA» on a 360° photo (Fase B of the AI plan, owner's decisions of 30-11-2026): the
 // panel makes the 8 marked views (VistasIA), the server asks the model for the state of each
 // numbered element and the evidence rules turn its answer into proposals. Here a person accepts or
-// corrects each proposal: the AI never validates anything by itself (owner's rule 6).
+// corrects each proposal: the AI never validates anything by itself (owner's rule 6). Fase C:
+// with the point's previous photo, the views of both dates go together and the AI also says
+// whether each element moved forward, stayed or went back; before/after views side by side.
 
 import { useEffect, useRef, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
-import { COLOR_ESTADO, ESTADOS, type Estado, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
-import { fmtFechaHora } from "../../lib/inspeccion-360/fechas";
+import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, NOMBRE_CAMBIO, NOMBRE_ESTADO, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
+import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import type { AnalisisVista, CapturaVista, EstadoIAResponse, ResultadoIA } from "../../lib/inspeccion-360/types";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
@@ -26,6 +28,42 @@ export function ChipEstado({ estado, pequeno }: { estado: Estado; pequeno?: bool
   );
 }
 
+export function ChipCambio({ cambio, fecha }: { cambio: Cambio; fecha?: string | null }) {
+  return (
+    <span
+      title={fecha ? `Frente a la foto del ${fmtFecha(fecha)}` : "Frente a la foto anterior"}
+      style={{ display: "inline-flex", alignItems: "center", gap: 3, border: `1px solid ${COLOR_CAMBIO[cambio]}`, color: COLOR_CAMBIO[cambio], fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 3, whiteSpace: "nowrap", background: "#fff" }}
+    >
+      {SIMBOLO_CAMBIO[cambio]} {NOMBRE_CAMBIO[cambio]}
+    </span>
+  );
+}
+
+/** A view the AI saw, and the same view of the previous photo beside it (when there is one). */
+export function VistasLadoALado({ titulo, antes, despues, alCerrar }: { titulo: string; antes: string | null; despues: string; alCerrar: () => void }) {
+  return (
+    <div role="dialog" onClick={alCerrar} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10, cursor: "zoom-out" }}>
+      <div style={{ background: "#fff", borderRadius: 6, padding: 8, maxWidth: antes ? 1200 : 800, width: "100%" }}>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{titulo} (clic para cerrar)</div>
+        <div style={{ display: "grid", gridTemplateColumns: antes ? "1fr 1fr" : "1fr", gap: 6 }}>
+          {antes && (
+            <figure style={{ margin: 0 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={antes} alt="Antes" style={{ width: "100%", display: "block", borderRadius: 4 }} />
+              <figcaption style={{ fontSize: 12, textAlign: "center", color: "#455a64", fontWeight: 600 }}>Antes</figcaption>
+            </figure>
+          )}
+          <figure style={{ margin: 0 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={despues} alt="Después" style={{ width: "100%", display: "block", borderRadius: 4 }} />
+            {antes && <figcaption style={{ fontSize: 12, textAlign: "center", color: "#EF6C00", fontWeight: 600 }}>Después</figcaption>}
+          </figure>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AnalisisIA({
   api,
   captura,
@@ -37,6 +75,8 @@ export default function AnalisisIA({
   rumboCalibrado,
   hayElementos,
   alValidar,
+  anterior,
+  fechaCaptura,
 }: {
   api: I360Api;
   captura: CapturaVista;
@@ -53,6 +93,10 @@ export default function AnalisisIA({
   hayElementos: boolean;
   /** A person validated states (the model's colours by state change). */
   alValidar: () => void;
+  /** The point's previous photo (Fase C): its date, its saved turn and how to get it. */
+  anterior: { capturaId: string; tomadaEn: string; giro: number; foto: () => Promise<Blob> } | null;
+  /** The date of a photo of the point (to say what an analysis compared with). */
+  fechaCaptura: (capturaId: string) => string | null;
 }) {
   const [ia, setIa] = useState<EstadoIAResponse | null>(null);
   const [lista, setLista] = useState<AnalisisVista[] | null>(null);
@@ -61,9 +105,10 @@ export default function AnalisisIA({
   const [error, setError] = useState("");
   const [corrigiendo, setCorrigiendo] = useState<{ id: string; estado: Estado; nota: string } | null>(null);
   const [confirmarTodas, setConfirmarTodas] = useState(false);
-  const [vistaGrande, setVistaGrande] = useState<{ url: string; titulo: string } | null>(null);
+  const [vistaGrande, setVistaGrande] = useState<{ titulo: string; antes: string | null; despues: string } | null>(null);
+  const [comparar, setComparar] = useState(true);
   // Views made in this session, by analysis (no need to download them back).
-  const vistasHechas = useRef(new Map<string, string[]>());
+  const vistasHechas = useRef(new Map<string, { actual: string[]; anterior: string[] }>());
   const esperandoMarcas = useRef(false);
 
   async function cargar() {
@@ -107,13 +152,24 @@ export default function AnalisisIA({
     }
     try {
       const vistas = await hacerVistas(foto, giro, marcas, setTrabajando);
-      setTrabajando("La IA está mirando las 8 vistas (puede tardar hasta un minuto)…");
+      // Fase C: the same views of the previous photo, with the same numbers (smaller: they are only to compare).
+      let vistasAntes: { url: string }[] = [];
+      if (comparar && anterior) {
+        setTrabajando(`Descargando la foto anterior (${fmtFecha(anterior.tomadaEn)})…`);
+        const fotoAntes = await anterior.foto();
+        vistasAntes = await hacerVistas(fotoAntes, anterior.giro, marcas, (t) => setTrabajando(`Foto anterior: ${t}`), 512);
+      }
+      setTrabajando(`La IA está mirando las ${vistasAntes.length ? "16 vistas (8 de cada fecha)" : "8 vistas"} (puede tardar hasta un minuto)…`);
       const elementos = marcas.map((m) => {
         const [modelId, guid] = m.clave.split("|");
         return { modelId, guid, numero: m.numero };
       });
-      const a = await api.analizar(captura.id, { elementos, vistas: vistas.map((v) => v.url) });
-      vistasHechas.current.set(a.id, vistas.map((v) => v.url));
+      const a = await api.analizar(captura.id, {
+        elementos,
+        vistas: vistas.map((v) => v.url),
+        ...(vistasAntes.length && anterior ? { anterior: { capturaId: anterior.capturaId, vistas: vistasAntes.map((v) => v.url) } } : {}),
+      });
+      vistasHechas.current.set(a.id, { actual: vistas.map((v) => v.url), anterior: vistasAntes.map((v) => v.url) });
       setLista((l) => [a, ...(l ?? [])]);
       setElegido(0);
       api.estadoIA().then(setIa, () => {});
@@ -145,12 +201,16 @@ export default function AnalisisIA({
     }
   }
 
+  /** View n that the AI saw, beside the same view of the previous photo when it compared. */
   async function verVista(a: AnalisisVista, n: number) {
     const propias = vistasHechas.current.get(a.id);
-    if (propias?.[n - 1]) return setVistaGrande({ url: propias[n - 1], titulo: `Vista ${n} que vio la IA` });
+    const conAntes = (a.vistasAnteriores ?? 0) >= n;
+    const fechaAntes = a.capturaAnteriorId ? fechaCaptura(a.capturaAnteriorId) : null;
+    const titulo = `Vista ${n} que vio la IA${conAntes && fechaAntes ? ` · ${fmtFecha(fechaAntes)} → ${fmtFecha(captura.tomadaEn)}` : ""}`;
     try {
-      const blob = await api.vistaAnalisis(a.id, n);
-      setVistaGrande({ url: URL.createObjectURL(blob), titulo: `Vista ${n} que vio la IA` });
+      const despues = propias?.actual[n - 1] ?? URL.createObjectURL(await api.vistaAnalisis(a.id, n));
+      const antes = conAntes ? (propias?.anterior[n - 1] ?? URL.createObjectURL(await api.vistaAnalisis(a.id, n, "anterior"))) : null;
+      setVistaGrande({ titulo, antes, despues });
     } catch (err) {
       setError(message(err));
     }
@@ -186,6 +246,12 @@ export default function AnalisisIA({
         </p>
       )}
       {motivoNo && puedeEditar && ia?.habilitada && <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "#8a6d00" }}>{motivoNo}</p>}
+      {puedeEditar && anterior && (
+        <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 11.5, marginTop: 4 }} title="La IA recibe también las 8 vistas de la foto anterior y dice si cada elemento avanzó, siguió igual o retrocedió (cuesta un poco más)">
+          <input type="checkbox" checked={comparar} onChange={(e) => setComparar(e.target.checked)} />
+          Comparar con la foto anterior ({fmtFecha(anterior.tomadaEn)})
+        </label>
+      )}
       {trabajando && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {trabajando}</p>}
       {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
       {lista && lista.length === 0 && !trabajando && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>Esta foto todavía no se ha analizado con IA.</p>}
@@ -210,6 +276,12 @@ export default function AnalisisIA({
             {fmtFechaHora(actual.creado)} por {actual.creadoPorNombre || actual.creadoPor} · {actual.modelo} · {fmtCop(actual.costoCop)}
           </div>
           {actual.estado !== "ok" && <Notice kind="warning" style={{ marginTop: 4 }}>{actual.detalle || "El análisis no terminó."}</Notice>}
+          {actual.estado === "ok" && actual.capturaAnteriorId && (
+            <div style={{ fontSize: 12, marginTop: 4, padding: "4px 6px", background: "#fff", border: "1px solid #e1bee7", borderRadius: 4 }}>
+              <b>Frente a la foto del {fechaCaptura(actual.capturaAnteriorId) ? fmtFecha(fechaCaptura(actual.capturaAnteriorId)!) : "día anterior"}:</b>{" "}
+              {resumenCambios(actual.resultados.map((r) => r.cambio)) || "sin elementos comparados"}
+            </div>
+          )}
           {actual.estado === "ok" && (
             <>
               <p style={{ fontSize: 11.5, margin: "4px 0", color: "var(--tc-gray-600)" }}>
@@ -249,6 +321,8 @@ export default function AnalisisIA({
                     alGuardar={() => corrigiendo && decidir([{ resultadoId: r.id, estado: corrigiendo.estado, nota: corrigiendo.nota }])}
                     alCancelar={() => setCorrigiendo(null)}
                     alVerVista={r.vista ? () => verVista(actual, r.vista!) : undefined}
+                    conAntes={Boolean(r.vista && (actual.vistasAnteriores ?? 0) >= r.vista)}
+                    fechaAntes={actual.capturaAnteriorId ? fechaCaptura(actual.capturaAnteriorId) : null}
                   />
                 ))}
               </div>
@@ -257,15 +331,7 @@ export default function AnalisisIA({
         </div>
       )}
 
-      {vistaGrande && (
-        <div role="dialog" onClick={() => setVistaGrande(null)} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.7)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10, cursor: "zoom-out" }}>
-          <div style={{ background: "#fff", borderRadius: 6, padding: 8, maxWidth: 800, width: "100%" }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{vistaGrande.titulo} (clic para cerrar)</div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={vistaGrande.url} alt={vistaGrande.titulo} style={{ width: "100%", display: "block", borderRadius: 4 }} />
-          </div>
-        </div>
-      )}
+      {vistaGrande && <VistasLadoALado {...vistaGrande} alCerrar={() => setVistaGrande(null)} />}
     </div>
   );
 }
@@ -282,6 +348,8 @@ function Fila({
   alGuardar,
   alCancelar,
   alVerVista,
+  conAntes,
+  fechaAntes,
 }: {
   r: ResultadoIA;
   color?: string;
@@ -294,12 +362,15 @@ function Fila({
   alGuardar: () => void;
   alCancelar: () => void;
   alVerVista?: () => void;
+  conAntes?: boolean;
+  fechaAntes?: string | null;
 }) {
   return (
     <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <span style={{ minWidth: 20, height: 18, borderRadius: 9, background: color ?? "#eee", border: "1px solid #111", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{r.numero}</span>
         <b style={{ flex: 1, minWidth: 120 }}>{r.nombre || r.clase}</b>
+        {r.cambio && <ChipCambio cambio={r.cambio} fecha={fechaAntes} />}
         <ChipEstado estado={r.estadoPropuesto} />
         {r.confianza !== null && <span style={{ fontSize: 11, color: "var(--tc-gray-500)" }} title="Seguridad de la IA">{Math.round(r.confianza * 100)} %</span>}
       </div>
@@ -309,7 +380,7 @@ function Fila({
           «{r.evidencia}»
           {alVerVista && (
             <button onClick={alVerVista} style={{ ...linkButton, fontSize: 11, padding: "0 4px", fontStyle: "normal" }}>
-              ver vista {r.vista}
+              {conAntes ? "ver antes / después" : `ver vista ${r.vista}`}
             </button>
           )}
         </div>

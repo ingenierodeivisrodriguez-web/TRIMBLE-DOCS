@@ -5641,6 +5641,17 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    agotarse no se analiza más hasta el mes siguiente. La lista de elementos muestra el estado
    validado de cada uno y el resumen por estado; **Colores: Por estado** (arriba) pinta el
    modelo con el color de cada estado validado, con su leyenda.
+   **Comparación en el tiempo** (Fase C): si el punto tiene una foto anterior, la casilla
+   **Comparar con la foto anterior (DD-MM-AAAA)** (marcada) hace que el panel arme también las 8
+   vistas de esa foto, en las mismas direcciones (el giro guardado alinea las fechas) y con los
+   mismos números, y la IA dice por elemento si **avanzó**, siguió **igual**, **retrocedió** o
+   **no se puede comparar** (un cambio de luz no cuenta). Un retroceso visible pasa a **posible
+   no conformidad** (regla R10). El análisis muestra el resumen («Frente a la foto del
+   23-11-2026: 2 avanzaron · 7 siguieron igual · 1 retrocedió») y cada elemento **ver antes /
+   después** con las dos vistas lado a lado. En la lista de elementos, **🕘** abre el
+   **historial** del elemento: en cada fecha, lo que propuso la IA, el cambio frente a la foto
+   anterior, lo que se aceptó o corrigió (quién, cuándo, nota), las vistas de antes y después,
+   y el estado vigente. Comparar cuesta un poco más (16 vistas en vez de 8).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
@@ -5752,12 +5763,21 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   (decisiones) y `GET /api/inspeccion-360/estados`. La pantalla es
   `components/inspeccion-360/AnalisisIA.tsx`. Las fotos van a Anthropic tal como se ven (aún
   sin difuminar rostros).
+- Comparación (bloque 5 del SQL): `i360_analisis.captura_anterior_id` y `vistas_anteriores`,
+  `i360_resultados_ia.cambio` (avanzo, igual, retrocedio, no_comparable). Con foto anterior las
+  instrucciones son `i360-comparar-v1` (las de siempre + `SISTEMA_COMPARAR`) y el esquema
+  `ESQUEMA_COMPARAR` exige el cambio; la foto anterior debe ser del mismo punto y más vieja. Sus
+  vistas (512 px) van rotuladas «Vista n (anterior, fecha)» y quedan en el bucket como
+  `anterior-n.jpg` (`GET …/analisis/<id>/vistas/<n>?cual=anterior`). Sin foto anterior el
+  análisis no escribe esas columnas: la Fase B sigue funcionando aunque falte correr el bloque
+  5. Historial: `GET /api/inspeccion-360/elementos/historial?modelId=…&guid=…`
+  (`components/inspeccion-360/HistorialElemento.tsx`).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 
-**Pendiente**: la fase C del plan de IA (comparación con la fecha anterior: avanzó, igual,
-retrocedió; historial por elemento con recortes antes / después); difuminar rostros antes de
-enviar las fotos; asociar todos los puntos de un
+**Pendiente**: difuminar rostros antes de enviar las fotos a la IA; actividades por elemento
+(levante, pañete, estuco, pintura) ligadas a las partidas de Presupuesto y al % de avance;
+análisis por lotes; que una posible no conformidad pase a NC de Control de Obra; asociar todos los puntos de un
 piso de una vez, el recorrido dentro de «Comparar fechas»
 (pasar al vecino con las dos fechas a la vez), la página del menú del proyecto y la unión con
 Control de Obra (fases siguientes del plan).

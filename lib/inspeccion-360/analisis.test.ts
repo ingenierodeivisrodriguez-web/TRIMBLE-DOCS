@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import type { ClienteVision, ConfigIA, PeticionVision, RespuestaVision } from "./ia";
-import { analisisDeCaptura, analizarCaptura, asociarElementos, crearPunto, type Ctx, editarPunto, estadoIA, estadosVigentes, guardarConfig, validarResultados, vistaAnalisis } from "./service";
+import { analisisDeCaptura, analizarCaptura, asociarElementos, crearPunto, type Ctx, editarPunto, estadoIA, estadosVigentes, guardarConfig, historialElemento, validarResultados, vistaAnalisis } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 import type { Captura } from "./types";
 
@@ -144,5 +144,70 @@ describe("análisis con IA de una foto 360", () => {
     const sinRumbo = await editarPunto(e.ctx(ADMIN), e.punto.id, { version: e.punto.version, rumboGrados: null });
     assert.equal(sinRumbo.rumboGrados, null);
     await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido), /Calibre el rumbo/);
+  });
+});
+
+describe("comparación con la foto anterior e historial (Fase C)", () => {
+  async function conAnterior(respuesta?: (p: PeticionVision) => Partial<RespuestaVision> | Error) {
+    const e = await entorno({ respuesta });
+    const anterior: Captura = { ...(await e.store.obtenerCaptura(P, e.captura.id))!, id: "4a2d3b63-3d4f-4e1c-8a1f-7e2a3b4c5d6e", tomadaEn: "2026-11-23T09:00:00-05:00" };
+    await e.store.crearCaptura(anterior);
+    return { ...e, anterior, pedidoC: { ...e.pedido, anterior: { capturaId: anterior.id, vistas: Array(8).fill(VISTA) } } };
+  }
+  const conCambio = (cambios: string[]) => () => ({
+    texto: JSON.stringify({ vistas: [], elementos: cambios.map((c, i) => elemento(i + 1, { cambio: c })) }),
+  });
+
+  it("manda las 8 vistas actuales y las 8 de la foto anterior, guarda el cambio de cada elemento y las vistas de antes", async () => {
+    const e = await conAnterior(conCambio(["avanzo", "igual"]));
+    const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedidoC);
+    assert.equal(a.versionInstrucciones, "i360-comparar-v1");
+    assert.equal(a.capturaAnteriorId, e.anterior.id);
+    assert.equal(a.vistasAnteriores, 8);
+    assert.deepEqual(a.resultados.map((r) => r.cambio), ["avanzo", "igual", null]);
+    const pedida = e.ia.pedidas[0];
+    assert.equal(pedida.imagenes.length, 16);
+    assert.equal(pedida.imagenes[8].etiqueta, "Vista 1 (anterior, 23-11-2026)");
+    assert.match(pedida.sistema, /foto ANTERIOR/);
+    assert.match(pedida.texto, /Foto anterior: 23-11-2026/);
+    assert.equal(e.archivos.contenido.size, 16);
+    assert.equal((await vistaAnalisis(e.ctx(MARTA), a.id, 3, "anterior")).length, 4);
+  });
+
+  it("un retroceso visible frente a la foto anterior sale como posible no conformidad", async () => {
+    const e = await conAnterior(conCambio(["retrocedio", "avanzo"]));
+    const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedidoC);
+    assert.deepEqual([a.resultados[0].estadoPropuesto, a.resultados[0].regla], ["posible_nc", "R10"]);
+    assert.match(a.resultados[0].motivo, /23-11-2026/);
+  });
+
+  it("la foto anterior debe ser del mismo punto y de una fecha más vieja", async () => {
+    const e = await conAnterior();
+    const posterior: Captura = { ...e.anterior, id: "5b3e4c74-4e5a-4f2d-9b2a-8f3b4c5d6e7f", tomadaEn: "2026-12-01T09:00:00-05:00" };
+    await e.store.crearCaptura(posterior);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, anterior: { capturaId: posterior.id, vistas: [VISTA] } }), /fecha más vieja/);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, anterior: { capturaId: "6c4f5d85-5f6b-4a3e-8c3b-9a4c5d6e7f80", vistas: [VISTA] } }), /no es de este punto/);
+  });
+
+  it("sin foto anterior el análisis no lleva cambio (funciona antes de correr el bloque 5)", async () => {
+    const e = await entorno();
+    const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    assert.equal(a.capturaAnteriorId, undefined);
+    assert.equal("cambio" in a.resultados[0], false);
+  });
+
+  it("el historial de un elemento: lo que vio la IA en cada fecha y lo que validó la persona", async () => {
+    const e = await conAnterior(conCambio(["avanzo", "igual"]));
+    const primero = await analizarCaptura(e.ctx(LUIS), e.anterior.id, e.pedido); // the older photo, without comparison
+    await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: primero.resultados[0].id, estado: "en_ejecucion" }] });
+    const segundo = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedidoC);
+    await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: segundo.resultados[0].id, estado: "ejecutado_visualmente", nota: "Terminado" }] });
+    const h = await historialElemento(e.ctx(MARTA), { modelId: M, guid: MURO });
+    assert.deepEqual(h.resultados.map((r) => [r.tomadaEn, r.cambio ?? null, r.tomadaEnAnterior]), [
+      ["2026-11-30T09:00:00-05:00", "avanzo", "2026-11-23T09:00:00-05:00"],
+      ["2026-11-23T09:00:00-05:00", null, null],
+    ]);
+    assert.deepEqual(h.estados.map((x) => [x.estado, x.nota]), [["ejecutado_visualmente", "Terminado"], ["en_ejecucion", ""]]);
+    await assert.rejects(historialElemento(e.ctx(MARTA), { modelId: M, guid: "no-es-guid" }), /IFCGUID válido/);
   });
 });

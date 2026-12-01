@@ -9,7 +9,7 @@ type Params = { params: Promise<{ id: string; n: string }> };
 export async function GET(req: NextRequest, { params }: Params) {
   const { id, n } = await params;
   return handle(req, async (ctx) => {
-    const bytes = await vistaAnalisis(ctx, id, Number(n));
+    const bytes = await vistaAnalisis(ctx, id, Number(n), req.nextUrl.searchParams.get("cual") === "anterior" ? "anterior" : "actual");
     return new Response(bytes as BodyInit, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" } });
   });
 }

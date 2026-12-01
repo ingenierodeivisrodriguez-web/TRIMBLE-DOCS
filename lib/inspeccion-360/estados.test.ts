@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ESQUEMA_RESPUESTA, ESTADOS, leerRespuesta, listaParaIA, NOMBRE_ESTADO, proponer, type RespuestaElemento, verificablePorFoto } from "./estados";
+import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, ESTADOS, leerRespuesta, listaParaIA, NOMBRE_ESTADO, proponer, type RespuestaElemento, resumenCambios, verificablePorFoto } from "./estados";
 
 const r = (cambios: Partial<RespuestaElemento> = {}): RespuestaElemento => ({
   marca: 1,
@@ -98,5 +98,43 @@ describe("estados e instrucciones", () => {
 
   it("la lista para la IA: número, nombre, clase y distancia", () => {
     assert.equal(listaParaIA([{ numero: 7, nombre: "Muro medianero", claseNombre: "Muro", distancia: 2 }]), "7: Muro medianero (Muro, a 2 m del trípode)");
+  });
+});
+
+describe("comparación con la foto anterior (Fase C)", () => {
+  it("un retroceso visible frente a la foto anterior es posible no conformidad", () => {
+    const p = proponer("IFCWALL", r({ estado: "en_ejecucion", cambio: "retrocedio", confianza: 0.8 }), null, "23-11-2026");
+    assert.deepEqual([p.estado, p.regla], ["posible_nc", "R10"]);
+    assert.match(p.motivo, /23-11-2026/);
+  });
+
+  it("con poca seguridad, el retroceso no se propone (queda pendiente por revisión)", () => {
+    assert.equal(proponer("IFCWALL", r({ cambio: "retrocedio", confianza: 0.3 }), null).regla, "R6");
+  });
+
+  it("avanzar o seguir igual no cambia la propuesta", () => {
+    assert.equal(proponer("IFCWALL", r({ cambio: "avanzo" }), null).estado, "en_ejecucion");
+    assert.equal(proponer("IFCWALL", r({ cambio: "igual" }), null).estado, "en_ejecucion");
+  });
+
+  it("lee el cambio de la respuesta; uno desconocido queda como no comparable", () => {
+    const texto = JSON.stringify({ vistas: [], elementos: [
+      { marca: 1, vista: 1, visibilidad: "completa", fraccion_visible: 1, estado: "en_ejecucion", confianza: 0.9, evidencia: "a", defecto: "", cambio: "avanzo" },
+      { marca: 2, vista: 1, visibilidad: "completa", fraccion_visible: 1, estado: "en_ejecucion", confianza: 0.9, evidencia: "a", defecto: "", cambio: "mejoro" },
+    ] });
+    const { elementos } = leerRespuesta(texto, [1, 2]);
+    assert.equal(elementos.get(1)?.cambio, "avanzo");
+    assert.equal(elementos.get(2)?.cambio, "no_comparable");
+  });
+
+  it("el esquema con comparación exige el cambio de cada elemento", () => {
+    assert.ok(ESQUEMA_COMPARAR.properties.elementos.items.required.includes("cambio"));
+    assert.deepEqual(ESQUEMA_COMPARAR.properties.elementos.items.properties.cambio.enum, ["avanzo", "igual", "retrocedio", "no_comparable"]);
+    assert.ok(!(ESQUEMA_RESPUESTA.properties.elementos.items.required as readonly string[]).includes("cambio"));
+  });
+
+  it("resumen del análisis: cuántos avanzaron, siguieron igual, retrocedieron", () => {
+    assert.equal(resumenCambios(["avanzo", "avanzo", "igual", "retrocedio", "no_comparable", null]), "2 avanzaron · 1 siguió igual · 1 retrocedió · 1 no se pudo comparar");
+    assert.equal(resumenCambios([]), "");
   });
 });

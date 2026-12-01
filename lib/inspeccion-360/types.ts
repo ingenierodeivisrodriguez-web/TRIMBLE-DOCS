@@ -281,6 +281,9 @@ export interface Analisis {
   costoCop: number;
   /** The model's raw answer (for audit). */
   respuesta: unknown | null;
+  /** The point's previous photo compared with this one (Fase C; absent without comparison). */
+  capturaAnteriorId?: string | null;
+  vistasAnteriores?: number;
   creado: string;
   creadoPor: string;
   creadoPorNombre: string;
@@ -313,6 +316,8 @@ export interface ResultadoIA extends RefElemento {
   decididoPorNombre: string;
   decididoEn: string | null;
   nota: string;
+  /** Against the previous photo (Fase C; absent without comparison, null when not asked). */
+  cambio?: import("./estados").Cambio | null;
 }
 
 export interface AnalisisVista extends Omit<Analisis, "respuesta"> {
@@ -324,6 +329,8 @@ export interface NuevoAnalisis {
   elementos: (RefElemento & { numero: number })[];
   /** JPEG data URLs, in order (view 1 first). */
   vistas: string[];
+  /** The point's previous photo, with its views made with the same numbers (Fase C). */
+  anterior?: { capturaId: string; vistas: string[] };
 }
 
 export interface DecisionResultado {
@@ -352,4 +359,24 @@ export interface EstadoIAResponse {
   mes: string;
   nivel: "ok" | "aviso" | "agotado" | "deshabilitada";
   mensaje: string;
+}
+
+/** One validation of an element's state (history). */
+export interface EstadoValidado extends EstadoVigente {
+  nota: string;
+  resultadoId: string | null;
+}
+
+/** One AI result of an element, with the dates of its photo and of the photo it was compared with. */
+export interface ResultadoEnHistorial extends ResultadoIA {
+  tomadaEn: string;
+  capturaAnteriorId: string | null;
+  tomadaEnAnterior: string | null;
+  vistasAnteriores: number;
+}
+
+/** The history of an element: what the AI saw at each date and what people validated. */
+export interface HistorialElemento {
+  resultados: ResultadoEnHistorial[];
+  estados: EstadoValidado[];
 }
