@@ -5616,6 +5616,18 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    y qué tan abierto se ve, y gira al mover la foto; necesita el rumbo calibrado. **+** agranda
    el mapa y **×** lo oculta. En la pestaña de una comparación, un clic en un punto lo abre en
    el panel y la pestaña sigue con la comparación.
+   **Plano de fondo calibrado** (bloque 6 del SQL, 01-12-2026): un editor pulsa **🗺 Plano del
+   piso…** debajo del mapa y pone el plano de esa torre y piso de una de dos formas:
+   **📷 Tomar vista de planta del visor 3D** (cámara de planta sobre el piso, el modelo cortado
+   entre 0,6 m bajo el piso y 1,2 m sobre él; la cámara vuelve sola a donde estaba) o **📄 Cargar
+   PDF o imagen** (del PDF se toma la primera página). Sobre el plano salen los puntos del piso
+   con la calibración: la vista del visor trae una estimada y un archivo se calibra con
+   **🎯 Calibrar con dos clics** (elegir dos puntos, de entrada los más separados, y hacer clic
+   donde está cada uno en el plano; el zoom de 1× a 4× ayuda a afinar). Si los círculos azules caen
+   en su sitio, **Guardar plano**. Desde entonces el mapa de ese piso, en el panel y en pantalla
+   completa, se dibuja sobre ese plano (la zona de los puntos con margen), con el radar girado según
+   el plano. Un plano nuevo deja el anterior inactivo en el historial (no se borra); sin plano
+   calibrado se sigue usando el aproximado del modelo.
 8. **Elementos del modelo** (decisión del dueño del 30-11-2026): cada punto guarda los
    elementos del modelo BIM que ve, por su **IFCGUID** y el archivo del modelo. Al **crear un
    punto** el panel los asocia solo, y en la ficha **Asociar automáticamente** lo repite: lee
@@ -5851,6 +5863,19 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   mapa se vuelve a dibujar al girar la foto). La pestaña de pantalla completa recibe el mapa en
   `i360-foto` / `i360-comparar` y sus cambios en `i360-mapa`; la de comparación pide el punto
   con `i360-ir-a-punto`. Sin SQL nuevo.
+- Plano de fondo (bloque 6 de `supabase/inspeccion-360.sql`, tabla `i360_planos`: torre, piso,
+  origen visor/archivo, imagen JPEG en el bucket `i360-fotos` como `planos/<proyecto>/<plano>.jpg`,
+  `calibracion` jsonb, `activo` con índice único parcial por piso, `version`, sin `delete`).
+  Calibración (`lib/inspeccion-360/plano.ts`, con pruebas): similitud de dos puntos con números
+  complejos, `w = a·z + b` con `z = x − i·y` (modelo, y volteada) y `w = u + i·v` (píxeles);
+  `anguloEnImagen` gira el radar y `recorteDe` elige la zona de los puntos. Vista del visor
+  (`components/inspeccion-360/planoVisor.ts`): caja de sección (milímetros, posición tomada como
+  centro), cámara `ortho` con `pitch 0` y `yaw 0` (+Y arriba), `getSnapshot`, y la calibración
+  estimada con `orthoSize` como alto visible (por eso la persona la revisa). PDF con `pdfjs-dist`;
+  todo se convierte en el navegador a JPEG de ≤ 3000 px por lado y ≤ 3 MB. Rutas:
+  `GET/POST /api/inspeccion-360/planos?torre=&piso=`, `PUT /api/inspeccion-360/planos/<id>`
+  (calibrar, con versión) y `GET /api/inspeccion-360/planos/<id>/imagen`. Pantalla
+  `components/inspeccion-360/PlanoPiso.tsx`. Sin el bloque 6, el mapa sigue con el plano aproximado.
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

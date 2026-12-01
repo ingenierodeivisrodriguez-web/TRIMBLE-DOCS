@@ -11,6 +11,8 @@ import { claveRef, nombreClase } from "./elementos";
 import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
+import { leerCalibracion } from "./plano";
+import { MAX_BYTES_PLANO, type NuevoPlano, type PlanoPiso, type PlanoVista } from "./types";
 import type { LecturaPresupuesto } from "../lecturas/presupuesto";
 import { PESO_EN_EJECUCION, PESOS_EN_EJECUCION, Seguimiento, type SeguimientoResponse } from "./seguimiento";
 import {
@@ -741,4 +743,75 @@ export async function seguimiento(ctx: Ctx, consulta: { capturaId?: unknown; pes
   const c = capturas.find((x) => x.id === capturaId);
   if (!c || c.estado !== "lista" || !puntos.some((p) => p.id === c.puntoId)) throw new ServiceError("No se encontró esa foto.", 404, "no-existe");
   return { lineaBase, aviso, pesoEnEjecucion: peso, filas: [s.fila(c)], detalle: s.detalle(c) };
+}
+
+// ---------------------------------------------------------------- background plan of a floor's map (bloque 6)
+
+const CODIGO_LUGAR = /^[A-Z0-9]{2,6}$/;
+
+function lugar(torre: unknown, piso: unknown): { torre: string; piso: string } {
+  if (typeof torre !== "string" || !CODIGO_LUGAR.test(torre) || typeof piso !== "string" || !CODIGO_LUGAR.test(piso)) throw new ServiceError("Torre o piso no válidos.", 400);
+  return { torre, piso };
+}
+
+const vistaPlano = ({ ruta: _r, projectId: _p, ...resto }: PlanoPiso): PlanoVista => resto;
+
+/** The floor's plan in force (any member), or null. */
+export async function planoDePiso(ctx: Ctx, torre: unknown, piso: unknown): Promise<PlanoVista | null> {
+  const l = lugar(torre, piso);
+  const p = await ctx.store.planoActivo(ctx.projectId, l.torre, l.piso);
+  return p ? vistaPlano(p) : null;
+}
+
+/**
+ * { torre, piso, origen, nombreOriginal, imagen, calibracion }: a new plan for a floor (editors). The
+ * image is a JPEG the browser made (a top view of the 3D viewer, or a PDF / image shrunk); the one in
+ * force stays as history, inactive.
+ */
+export async function subirPlano(ctx: Ctx, body: unknown): Promise<PlanoVista> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Partial<Record<keyof NuevoPlano, unknown>>;
+  const l = lugar(o.torre, o.piso);
+  if (o.origen !== "visor" && o.origen !== "archivo") throw new ServiceError("Origen del plano no válido.", 400);
+  const nombre = typeof o.nombreOriginal === "string" ? o.nombreOriginal.trim().slice(0, 200) : "";
+  const prefijo = "data:image/jpeg;base64,";
+  if (typeof o.imagen !== "string" || !o.imagen.startsWith(prefijo)) throw new ServiceError("El plano debe llegar como imagen JPG.", 400, "no-es-jpeg");
+  const datos = new Uint8Array(Buffer.from(o.imagen.slice(prefijo.length), "base64"));
+  if (datos.length > MAX_BYTES_PLANO) throw new ServiceError(`El plano pesa ${(datos.length / 1048576).toFixed(1)} MB: el máximo es ${MAX_BYTES_PLANO / 1048576} MB.`, 400);
+  const cabecera = leerCabeceraJpeg(datos);
+  if (!cabecera || !cabecera.ancho || !cabecera.alto) throw new ServiceError("El archivo no es una imagen JPG.", 400, "no-es-jpeg");
+  const calibracion = o.calibracion === null || o.calibracion === undefined ? null : leerCalibracion(o.calibracion);
+  if (o.calibracion && !calibracion) throw new ServiceError("La calibración del plano no es válida.", 400);
+  const id = randomUUID();
+  const ruta = `planos/${ctx.projectId}/${id}.jpg`;
+  await ctx.store.archivos.guardar(ruta, datos);
+  const t = ahoraDe(ctx).toISOString();
+  const quien = ctx.caller.name || ctx.caller.id;
+  const nuevo = await ctx.store.crearPlano(
+    {
+      id, projectId: ctx.projectId, torre: l.torre, piso: l.piso, origen: o.origen, nombreOriginal: nombre, ruta, ancho: cabecera.ancho, alto: cabecera.alto,
+      tamano: datos.length, calibracion, activo: true, motivo: "", version: 1, creado: t, creadoPor: ctx.caller.id, creadoPorNombre: ctx.caller.name, actualizado: t, actualizadoPor: ctx.caller.id,
+    },
+    `Reemplazado por otro plano el ${fmtFecha(t)} por ${quien}.`,
+  );
+  return vistaPlano(nuevo);
+}
+
+/** { version, calibracion }: calibrates a floor's plan in force again (editors). */
+export async function calibrarPlano(ctx: Ctx, id: string, body: unknown): Promise<PlanoVista> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as { version?: unknown; calibracion?: unknown };
+  if (!Number.isInteger(o.version) || (o.version as number) < 1) throw new ServiceError("Falta la versión del plano.", 400);
+  const calibracion = leerCalibracion(o.calibracion);
+  if (!calibracion) throw new ServiceError("La calibración del plano no es válida.", 400);
+  return vistaPlano(await ctx.store.calibrarPlano(ctx.projectId, validarId(id), o.version as number, calibracion, ctx.caller.id));
+}
+
+/** The plan's image (any member). */
+export async function imagenPlano(ctx: Ctx, id: string): Promise<Uint8Array> {
+  const p = await ctx.store.obtenerPlano(ctx.projectId, validarId(id));
+  if (!p) throw new ServiceError("No se encontró el plano.", 404, "no-existe");
+  const datos = await ctx.store.archivos.leer(p.ruta);
+  if (!datos) throw new ServiceError("La imagen del plano ya no está en el almacenamiento: vuelva a ponerle un plano al piso.", 404, "no-existe");
+  return datos;
 }

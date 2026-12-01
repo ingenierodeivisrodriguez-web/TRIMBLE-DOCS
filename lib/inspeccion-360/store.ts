@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { leerCalibracion } from "./plano";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
 import { type Estado, esCambio } from "./estados";
-import { type Analisis, CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type EstadoValidado, type EstadoVigente, type Foto, type Punto, type RefElemento, type ResultadoIA } from "./types";
+import { type Analisis, CARPETA_INICIAL, type CambiosElementos, type Captura, type ConfigI360, type ConflictoElemento, type ElementoDePunto, type ElementoPunto, type EstadoValidado, type EstadoVigente, type Foto, type Punto, type RefElemento, type ResultadoIA, type PlanoPiso } from "./types";
 
 /**
  * Persistence of Inspección 360°. Two implementations with the same rules: Supabase (tables of
@@ -92,6 +93,13 @@ export interface I360Store {
   estadosValidados(projectId: string): Promise<EstadoValidado[]>;
   /** Every active element of the project, with its name and class. */
   elementosActivos(projectId: string): Promise<ElementoPunto[]>;
+  /** The floor's background plan in force (bloque 6), or null. */
+  planoActivo(projectId: string, torre: string, piso: string): Promise<PlanoPiso | null>;
+  obtenerPlano(projectId: string, id: string): Promise<PlanoPiso | null>;
+  /** Saves a new plan for its floor; the one in force becomes inactive with `motivo` (nothing is deleted). */
+  crearPlano(p: PlanoPiso, motivo: string): Promise<PlanoPiso>;
+  /** Saves a plan's calibration only if it still has `version` (else ConflictoVersion). */
+  calibrarPlano(projectId: string, id: string, version: number, calibracion: import("./plano").Calibracion, quien: string): Promise<PlanoPiso>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -158,6 +166,18 @@ const deElemento = (f: Fila): ElementoPunto => ({
   quitadoEn: nul(f.quitado_en), quitadoPor: nul(f.quitado_por), quitadoMotivo: txt(f.quitado_motivo), quitadoAMano: f.quitado_a_mano === true,
 });
 const clave = (e: RefElemento) => `${e.modelId}|${e.guid}`;
+
+const CAMPOS_PLANO: Record<keyof PlanoPiso, string> = {
+  id: "id", projectId: "project_id", torre: "torre", piso: "piso", origen: "origen", nombreOriginal: "nombre_original", ruta: "ruta",
+  ancho: "ancho", alto: "alto", tamano: "tamano", calibracion: "calibracion", activo: "activo", motivo: "motivo", version: "version",
+  creado: "creado", creadoPor: "creado_por", creadoPorNombre: "creado_por_nombre", actualizado: "actualizado", actualizadoPor: "actualizado_por",
+};
+const dePlano = (f: Fila): PlanoPiso => ({
+  id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), piso: txt(f.piso), origen: f.origen === "visor" ? "visor" : "archivo",
+  nombreOriginal: txt(f.nombre_original), ruta: txt(f.ruta), ancho: num(f.ancho), alto: num(f.alto), tamano: num(f.tamano),
+  calibracion: leerCalibracion(f.calibracion), activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
+  creado: txt(f.creado), creadoPor: txt(f.creado_por), creadoPorNombre: txt(f.creado_por_nombre), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
+});
 
 const CAMPOS_ANALISIS: Record<keyof Analisis, string> = {
   id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", modelo: "modelo", versionInstrucciones: "version_instrucciones",
@@ -427,6 +447,32 @@ function supabaseStore(): I360Store | null {
     async elementosActivos(projectId) {
       return (await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&quitado_en=is.null&select=*&order=punto_id,id`)).map(deElemento);
     },
+    async planoActivo(projectId, torre, piso) {
+      const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&torre=${eq(torre)}&piso=${eq(piso)}&activo=is.true&select=*`);
+      return filas[0] ? dePlano(filas[0]) : null;
+    },
+    async obtenerPlano(projectId, id) {
+      const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&id=${eq(id)}&select=*`);
+      return filas[0] ? dePlano(filas[0]) : null;
+    },
+    async crearPlano(p, motivo) {
+      const t = new Date().toISOString();
+      await json<Fila[]>(`/i360_planos?project_id=${eq(p.projectId)}&torre=${eq(p.torre)}&piso=${eq(p.piso)}&activo=is.true`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ activo: false, motivo: motivo.slice(0, 300), actualizado: t, actualizado_por: p.creadoPor }),
+      });
+      return primera(await json<Fila[]>(`/i360_planos`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_PLANO, p)) }), dePlano, "el plano");
+    },
+    async calibrarPlano(projectId, id, version, calibracion, quien) {
+      const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ calibracion, version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien }),
+      });
+      if (!filas[0]) throw new ConflictoVersion();
+      return dePlano(filas[0]);
+    },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
         method: "PATCH",
@@ -482,6 +528,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const analisisGuardados: Analisis[] = [];
   const resultadosGuardados: ResultadoIA[] = [];
   const estadosGuardados: (EstadoValidado & { projectId: string })[] = [];
+  const planos: PlanoPiso[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -666,6 +713,25 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     },
     async elementosActivos(projectId) {
       return elementos.filter((e) => e.projectId === projectId && !e.quitadoEn).map(copia);
+    },
+    async planoActivo(projectId, torre, piso) {
+      const p = planos.find((x) => x.projectId === projectId && x.torre === torre && x.piso === piso && x.activo);
+      return p ? copia(p) : null;
+    },
+    async obtenerPlano(projectId, id) {
+      const p = planos.find((x) => x.projectId === projectId && x.id === id);
+      return p ? copia(p) : null;
+    },
+    async crearPlano(p, motivo) {
+      for (const x of planos) if (x.projectId === p.projectId && x.torre === p.torre && x.piso === p.piso && x.activo) Object.assign(x, { activo: false, motivo: motivo.slice(0, 300), actualizado: ahora(), actualizadoPor: p.creadoPor });
+      planos.push(copia(p));
+      return copia(p);
+    },
+    async calibrarPlano(projectId, id, version, calibracion, quien) {
+      const p = planos.find((x) => x.projectId === projectId && x.id === id && x.activo);
+      if (!p || p.version !== version) throw new ConflictoVersion();
+      Object.assign(p, { calibracion, version: version + 1, actualizado: ahora(), actualizadoPor: quien });
+      return copia(p);
     },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const t = ahora();

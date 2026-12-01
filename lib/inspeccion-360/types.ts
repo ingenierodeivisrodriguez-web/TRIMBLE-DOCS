@@ -380,3 +380,45 @@ export interface HistorialElemento {
   resultados: ResultadoEnHistorial[];
   estados: EstadoValidado[];
 }
+
+// ------------------------------------------------------------- background plan of a floor's map (bloque 6)
+
+/** Largest plan image accepted (JPEG, after the browser shrinks it). */
+export const MAX_BYTES_PLANO = 3 * 1024 * 1024;
+
+/** A floor's background plan: the image (in the bucket) and its calibration. */
+export interface PlanoPiso {
+  id: string;
+  projectId: string;
+  torre: string;
+  piso: string;
+  /** "visor": a top view of the 3D viewer; "archivo": a PDF or image uploaded. */
+  origen: "visor" | "archivo";
+  nombreOriginal: string;
+  ruta: string;
+  ancho: number;
+  alto: number;
+  tamano: number;
+  calibracion: import("./plano").Calibracion | null;
+  activo: boolean;
+  motivo: string;
+  version: number;
+  creado: string;
+  creadoPor: string;
+  creadoPorNombre: string;
+  actualizado: string;
+  actualizadoPor: string | null;
+}
+
+/** A plan as the browser sees it (without the storage path). */
+export type PlanoVista = Omit<PlanoPiso, "ruta" | "projectId">;
+
+export interface NuevoPlano {
+  torre: string;
+  piso: string;
+  origen: "visor" | "archivo";
+  nombreOriginal?: string;
+  /** "data:image/jpeg;base64,…" */
+  imagen: string;
+  calibracion: import("./plano").Calibracion | null;
+}

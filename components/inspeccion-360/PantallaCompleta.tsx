@@ -14,6 +14,7 @@ import { maxTextura, urlParaVisor } from "./imagen";
 import Visor360, { type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import type { DatosMapa } from "../../lib/inspeccion-360/mapa";
+import { leerCalibracion } from "../../lib/inspeccion-360/plano";
 
 type LadoRecibido = { id?: string; blob?: Blob; ancho?: number | null; fecha?: string; giro?: number; giroPor?: string | null; giroEn?: string | null; giroVisto?: number };
 type Guardado = { giro: number; giroPor: string | null; giroEn: string | null };
@@ -69,6 +70,10 @@ function mapaDe(v: unknown): DatosMapa | null {
   if (!o || typeof o.actualId !== "string" || !Array.isArray(o.puntos) || !l || ![l.minX, l.minY, l.maxX, l.maxY].every(esNumero)) return null;
   const puntos = o.puntos.filter((p) => !!p && typeof p.id === "string" && typeof p.etiqueta === "string" && esNumero(p.x) && esNumero(p.y));
   const plano = o.plano && typeof o.plano === "object" ? { losas: rectsDe(o.plano.losas), muros: rectsDe(o.plano.muros) } : null;
+  // The background plan comes as its image (a blob: URL of the panel may not open in this tab).
+  const f = o.fondo as { blob?: unknown; ancho?: unknown; alto?: unknown; calibracion?: unknown } | null | undefined;
+  const calibracion = f ? leerCalibracion(f.calibracion) : null;
+  const fondo = f && f.blob instanceof Blob && esNumero(f.ancho) && esNumero(f.alto) && calibracion ? { url: "", blob: f.blob, ancho: f.ancho, alto: f.alto, calibracion } : null;
   return {
     titulo: typeof o.titulo === "string" ? o.titulo : "",
     actualId: o.actualId,
@@ -76,6 +81,7 @@ function mapaDe(v: unknown): DatosMapa | null {
     puntos: puntos.map((p) => ({ id: p.id, etiqueta: p.etiqueta, codigo: typeof p.codigo === "string" ? p.codigo : "", espacio: typeof p.espacio === "string" ? p.espacio : "", x: p.x, y: p.y, conFotos: p.conFotos === true })),
     limites: { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY },
     plano,
+    fondo,
   };
 }
 
@@ -116,7 +122,18 @@ export default function PantallaCompleta() {
   const [estadoFecha, setEstadoFecha] = useState<{ texto: string; error: boolean } | null>(null);
   const trayendo = useRef(false);
   // The floor map and where the photo looks (only the map redraws while it turns).
-  const [mapa, setMapa] = useState<DatosMapa | null>(null);
+  const [mapa, setMapaCrudo] = useState<DatosMapa | null>(null);
+  const urlFondo = useRef("");
+  /** Shows a map; its background plan gets a URL of this tab (the previous one is freed). */
+  const setMapa = (m: DatosMapa | null) => {
+    const vieja = urlFondo.current;
+    if (m?.fondo?.blob) {
+      urlFondo.current = URL.createObjectURL(m.fondo.blob);
+      m = { ...m, fondo: { ...m.fondo, url: urlFondo.current } };
+    } else urlFondo.current = "";
+    if (vieja) setTimeout(() => URL.revokeObjectURL(vieja), 5000);
+    setMapaCrudo(m);
+  };
   const canal = useMemo(() => new CanalVista(), []);
   const [tamano, setTamano] = useState({ w: 1600, h: 900 });
   useEffect(() => {

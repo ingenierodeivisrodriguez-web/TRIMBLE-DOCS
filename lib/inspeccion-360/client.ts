@@ -1,7 +1,8 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
+import type { Calibracion } from "./plano";
 import { expiresSoon } from "../propiedades/token";
-import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
+import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -49,6 +50,14 @@ export interface I360Api {
   seguimiento(peso: number, capturaId?: string): Promise<SeguimientoResponse>;
   /** The cuadro with the elements of each point at its latest photo ("modelo") or of every photo ("todo", for Excel). */
   seguimientoCon(peso: number, incluir: "modelo" | "todo"): Promise<SeguimientoResponse>;
+  /** The floor's background plan in force, or null. */
+  plano(torre: string, piso: string): Promise<PlanoVista | null>;
+  /** A new background plan for a floor (editors). */
+  subirPlano(datos: NuevoPlano): Promise<PlanoVista>;
+  /** Calibrates the plan in force again (editors). */
+  calibrarPlano(id: string, version: number, calibracion: Calibracion): Promise<PlanoVista>;
+  /** The plan's image. */
+  imagenPlano(id: string): Promise<Blob>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -129,6 +138,13 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     },
     validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
     estados: () => request<EstadoVigente[]>("/estados"),
+    plano: (torre, piso) => request<PlanoVista | null>(`/planos?torre=${encodeURIComponent(torre)}&piso=${encodeURIComponent(piso)}`),
+    subirPlano: (datos) => request<PlanoVista>("/planos", json(datos)),
+    calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),
+    async imagenPlano(id) {
+      const res = await conToken(`/api/inspeccion-360/planos/${encodeURIComponent(id)}/imagen?projectId=${encodeURIComponent(projectId)}`);
+      return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
+    },
     seguimientoCon: (peso, incluir) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}&incluir=${incluir}`),
     seguimiento: (peso, capturaId) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}${capturaId ? `&capturaId=${encodeURIComponent(capturaId)}` : ""}`),
     historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),

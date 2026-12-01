@@ -30,6 +30,8 @@ import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibrac
 import { abrirPantallaFoto, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
+import PlanoPiso from "./PlanoPiso";
+import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { type DatosMapa, limitesDe, type Plano, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
 
 /** How a point is reached by walking from another one in the photos. */
@@ -162,6 +164,9 @@ export default function FichaPunto({
   const canal = useMemo(() => new CanalVista(), []);
   const [plano, setPlano] = useState<Plano | null | undefined>(undefined);
   const [leyendoPlano, setLeyendoPlano] = useState("");
+  // The floor's background plan (bloque 6): undefined while it is looked up, null when there is none.
+  const [fondo, setFondo] = useState<{ vista: PlanoVista; url: string; blob: Blob } | null | undefined>(undefined);
+  const [editandoPlano, setEditandoPlano] = useState(false);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
   const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla } | null>(null);
 
@@ -253,8 +258,19 @@ export default function FichaPunto({
   const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
   const datosMapa = useMemo<DatosMapa | null>(
-    () => (limitesMapa ? { titulo: `${punto.torre} · ${punto.piso}`, actualId: punto.id, rumbo: rumboVigente, puntos: delPiso, limites: limitesMapa, plano: plano ?? null } : null),
-    [limitesMapa, punto.torre, punto.piso, punto.id, rumboVigente, delPiso, plano],
+    () =>
+      limitesMapa
+        ? {
+            titulo: `${punto.torre} · ${punto.piso}`,
+            actualId: punto.id,
+            rumbo: rumboVigente,
+            puntos: delPiso,
+            limites: limitesMapa,
+            plano: plano ?? null,
+            fondo: fondo?.vista.calibracion ? { url: fondo.url, blob: fondo.blob, ancho: fondo.vista.ancho, alto: fondo.vista.alto, calibracion: fondo.vista.calibracion } : null,
+          }
+        : null,
+    [limitesMapa, punto.torre, punto.piso, punto.id, rumboVigente, delPiso, plano, fondo],
   );
   const paraComparar = (f: FotoLista) => {
     const c = capturaDe(f.capturaId);
@@ -541,7 +557,36 @@ export default function FichaPunto({
 
   // The plan of the floor, read from the loaded models when a photo or a comparison is open.
   const mostrarMapa = Boolean(vista || pareja);
+  // The floor's background plan and its image (looked up once per sheet, and again after saving one).
   useEffect(() => {
+    if (!mostrarMapa || fondo !== undefined) return;
+    let vivo = true;
+    let url = "";
+    (async () => {
+      try {
+        const vista = await api.plano(punto.torre, punto.piso);
+        if (!vista) return vivo && setFondo(null);
+        const blob = await api.imagenPlano(vista.id);
+        url = URL.createObjectURL(blob);
+        if (vivo) setFondo({ vista, url, blob });
+        else URL.revokeObjectURL(url);
+      } catch (err) {
+        // Without block 6 of the SQL (or the image) the map keeps the plan read from the model.
+        console.warn("[inspeccion-360] plano del piso:", err);
+        if (vivo) setFondo(null);
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [mostrarMapa, fondo, api, punto.torre, punto.piso]);
+  useEffect(() => () => {
+    if (fondo) setTimeout(() => URL.revokeObjectURL(fondo.url), 10_000);
+  }, [fondo]);
+
+  useEffect(() => {
+    // The plan read from the model only when the floor has no calibrated background plan.
+    if (fondo === undefined || fondo?.vista.calibracion) return;
     if (!mostrarMapa || !viewer || !lector || !limitesMapa || plano !== undefined) return;
     let vivo = true;
     setLeyendoPlano("Leyendo el plano del piso…");
@@ -555,7 +600,7 @@ export default function FichaPunto({
     return () => {
       vivo = false;
     };
-  }, [mostrarMapa, viewer, lector, limitesMapa, plano, punto.z, punto.alturaM]);
+  }, [mostrarMapa, viewer, lector, limitesMapa, plano, punto.z, punto.alturaM, fondo]);
 
   // The comparison tabs follow the map (the plan arrives after they open).
   useEffect(() => {
@@ -754,6 +799,24 @@ export default function FichaPunto({
         />
       )}
 
+      {editandoPlano && (
+        <PlanoPiso
+          api={api}
+          viewer={viewer}
+          torre={punto.torre}
+          piso={punto.piso}
+          pisoZ={punto.z - punto.alturaM}
+          puntos={delPiso}
+          limites={limitesMapa}
+          actual={fondo ? { vista: fondo.vista, url: fondo.url } : null}
+          alGuardar={() => {
+            setEditandoPlano(false);
+            setFondo(undefined);
+          }}
+          alCerrar={() => setEditandoPlano(false)}
+        />
+      )}
+
       {vista && !pareja && (
         <div style={{ marginTop: 10 }}>
           {volver && (
@@ -778,6 +841,11 @@ export default function FichaPunto({
             alElegirElemento={elegirElementoEnModelo}
           />
           {datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 4 }} cargando={leyendoPlano} />}
+          {datosMapa && puedeEditar && (
+            <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
+              🗺 Plano del piso…
+            </button>
+          )}
           <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
             <button style={boton} onClick={pantallaCompleta}>Pantalla completa ↗</button>
             <button
@@ -920,6 +988,11 @@ export default function FichaPunto({
           )}
           {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
           {comparadas && datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 6 }} cargando={leyendoPlano} />}
+          {comparadas && datosMapa && puedeEditar && (
+            <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
+              🗺 Plano del piso…
+            </button>
+          )}
           <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
             Arrastre la barra blanca hacia los lados para ver antes y después. Al mover una foto, la otra gira con ella.
             {puedeEditar

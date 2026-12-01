@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, puntosDelPiso, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, proyeccionSinFondo, puntosDelPiso, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -79,5 +79,24 @@ describe("mapa en pixeles de pantalla", () => {
 
   it("el sector en pantalla gira con el azimut del modelo", () => {
     assert.equal(sectorEnPantalla(100, 100, 90, 90, 50), "M 100 100 L 135.4 64.6 A 50 50 0 0 0 64.6 64.6 Z");
+  });
+});
+
+describe("mapa sobre el plano calibrado", () => {
+  it("los puntos caen donde la calibración dice y el radar gira con el plano", () => {
+    // 10 px/m, plano girado 90°: el +Y del modelo apunta a la izquierda de la imagen.
+    const f = { ancho: 1000, alto: 1000, calibracion: { a: [0, -10] as [number, number], b: [500, 500] as [number, number] } };
+    const pr = proyeccionConFondo(f, [{ x: 0, y: 0 }, { x: 10, y: 0 }], 200, 10);
+    const a = pr.punto(0, 0);
+    const b = pr.punto(10, 0);
+    // (0,0) → píxel (500, 500); (10,0) → (500, 400): el segundo queda arriba del primero en pantalla.
+    assert.ok(Math.abs(a.X - b.X) < 1e-9 && b.Y < a.Y);
+    assert.equal(Math.round(pr.angulo(90)), 180);
+    assert.ok(pr.imagen && pr.imagen.ancho > 200);
+  });
+
+  it("sin plano, el modelo encajado y el radar con el azimut tal cual", () => {
+    const pr = proyeccionSinFondo({ minX: 0, minY: 0, maxX: 20, maxY: 20 }, 220, 10);
+    assert.deepEqual([pr.alto, pr.punto(0, 20), pr.angulo(45), pr.imagen], [220, { X: 10, Y: 10 }, 45, null]);
   });
 });

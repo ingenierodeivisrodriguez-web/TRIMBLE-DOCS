@@ -7,7 +7,7 @@
 // camera comes through a CanalVista instead of the sheet's state.
 
 import { useEffect, useMemo, useState } from "react";
-import { anguloVisible, azimutDeVista, type DatosMapa, encajar, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
+import { anguloVisible, azimutDeVista, type DatosMapa, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
 import type { VistaFoto } from "./Visor360";
 
 /** Where the photo looks, told to whoever listens (the map), without re-rendering the sheet. */
@@ -57,31 +57,30 @@ export default function MapaPiso({
   const [grande, setGrande] = useState(false);
   useEffect(() => canal.escuchar(setVista), [canal]);
 
-  const { limites: l, puntos, plano, rumbo, actualId } = datos;
-  const w = Math.max(l.maxX - l.minX, 1);
-  const h = Math.max(l.maxY - l.minY, 1);
+  const { limites: l, puntos, plano, rumbo, actualId, fondo: imagenFondo } = datos;
   const W = grande ? Math.round(ancho * 1.7) : ancho;
-  const H = Math.round(Math.min(Math.max((W * h) / w, W * 0.55), W * 1.1));
-  const e = useMemo(() => encajar(l, W, H, 10), [l, W, H]);
-  const rx = (r: [number, number, number, number]) => {
-    const x = e.x(r[0]);
-    const y = e.y(r[3]);
-    return { x, y, width: Math.max(e.x(r[2]) - x, 1), height: Math.max(e.y(r[1]) - y, 1) };
-  };
-  const fondo = useMemo(
-    () => (
+  // Over the calibrated plan when the floor has one; else the model's frame with the plan read from the boxes.
+  const pr = useMemo(() => (imagenFondo ? proyeccionConFondo(imagenFondo, puntos, W) : proyeccionSinFondo(l, W)), [imagenFondo, puntos, l, W]);
+  const H = pr.alto;
+  const fondo = useMemo(() => {
+    if (imagenFondo && pr.imagen) return <image href={imagenFondo.url} x={pr.imagen.x} y={pr.imagen.y} width={pr.imagen.ancho} height={pr.imagen.alto} preserveAspectRatio="none" />;
+    const rx = (r: [number, number, number, number]) => {
+      const a = pr.punto(r[0], r[3]);
+      const b = pr.punto(r[2], r[1]);
+      return { x: a.X, y: a.Y, width: Math.max(b.X - a.X, 1), height: Math.max(b.Y - a.Y, 1) };
+    };
+    return (
       <g shapeRendering="crispEdges">
         {plano?.losas.map((q, i) => <rect key={`l${i}`} {...rx(q)} fill="#e3e7ea" />)}
         {plano?.muros.map((q, i) => <rect key={`m${i}`} {...rx(q)} fill="#455a64" />)}
       </g>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plano, e],
-  );
+    );
+  }, [imagenFondo, plano, pr]);
   const actual = puntos.find((p) => p.id === actualId);
+  const enActual = actual ? pr.punto(actual.x, actual.y) : null;
   const radar =
-    actual && rumbo !== null && vista
-      ? sectorEnPantalla(e.x(actual.x), e.y(actual.y), azimutDeVista(rumbo, vista.yaw), anguloVisible(vista.zoom, aspecto), Math.min(Math.max(Math.min(W, H) * 0.32, 40), 120))
+    enActual && rumbo !== null && vista
+      ? sectorEnPantalla(enActual.X, enActual.Y, pr.angulo(azimutDeVista(rumbo, vista.yaw)), anguloVisible(vista.zoom, aspecto), Math.min(Math.max(Math.min(W, H) * 0.32, 40), 120))
       : null;
 
   const barra: React.CSSProperties = { display: "flex", alignItems: "center", gap: 4, fontSize: 11.5, color: "#37474f", padding: "3px 5px" };
@@ -111,8 +110,7 @@ export default function MapaPiso({
         {puntos.map((p) => {
           const esActual = p.id === actualId;
           const visitable = !esActual && p.conFotos && !!alIr;
-          const cx = e.x(p.x);
-          const cy = e.y(p.y);
+          const { X: cx, Y: cy } = pr.punto(p.x, p.y);
           const r = esActual ? R + 2 : R;
           return (
             <g
@@ -133,9 +131,9 @@ export default function MapaPiso({
           );
         })}
       </svg>
-      {(cargando || !plano || rumbo === null) && (
+      {(cargando || (!plano && !imagenFondo) || rumbo === null) && (
         <div style={{ fontSize: 11, color: "#5f6368", padding: "3px 6px 5px" }}>
-          {cargando ? `⏳ ${cargando}` : !plano ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
+          {cargando ? `⏳ ${cargando}` : !plano && !imagenFondo ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
           {rumbo === null ? "Sin radar: calibre el rumbo del punto." : ""}
         </div>
       )}

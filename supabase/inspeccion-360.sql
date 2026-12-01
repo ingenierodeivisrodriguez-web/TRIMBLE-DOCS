@@ -479,3 +479,44 @@ $$;
 insert into public.i360_migraciones (bloque, descripcion)
 values (5, 'Comparación con la foto anterior del punto en el análisis con IA (avanzó, igual, retrocedió) e historial por elemento')
 on conflict (bloque) do nothing;
+
+-- ================================================================ bloque 6: plano de fondo del mapa de cada piso
+-- Mapa del visor de fotos (aprobado por el dueño el 01-12-2026): cada torre y piso puede tener un
+-- plano de fondo, tomado del visor 3D en vista de planta o cargado como PDF o imagen, con su
+-- calibración (escala, giro y posición) para que los puntos y el radar caigan sobre el dibujo.
+-- La imagen (JPEG) queda en el bucket i360-fotos (planos/<proyecto>/<plano>.jpg). Un plano nunca se
+-- borra: al poner otro, el anterior queda inactivo con su motivo.
+
+create table if not exists public.i360_planos (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  torre              text          not null check (torre ~ '^[A-Z0-9]{2,6}$'),
+  piso               text          not null check (piso ~ '^[A-Z0-9]{2,6}$'),
+  origen             text          not null check (origen in ('visor', 'archivo')),
+  nombre_original    text          not null default '' check (char_length(nombre_original) <= 200),
+  ruta               text          not null check (char_length(ruta) between 1 and 300),
+  ancho              integer       not null check (ancho between 1 and 20000),
+  alto               integer       not null check (alto between 1 and 20000),
+  tamano             integer       not null check (tamano between 1 and 10485760),
+  -- Del modelo (x, y en metros) a la imagen (píxeles): {"a": [re, im], "b": [re, im]}; null sin calibrar.
+  calibracion        jsonb,
+  activo             boolean       not null default true,
+  motivo             text          not null default '' check (char_length(motivo) <= 300),
+  version            integer       not null default 1,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  creado_por_nombre  text          not null default '',
+  actualizado        timestamptz   not null default now(),
+  actualizado_por    text
+);
+create unique index if not exists i360_planos_activo on public.i360_planos (project_id, torre, piso) where activo;
+create index if not exists i360_planos_proyecto on public.i360_planos (project_id, torre, piso, creado desc);
+
+alter table public.i360_planos enable row level security;
+revoke all on public.i360_planos from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_planos to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (6, 'Plano de fondo calibrado del mapa de cada torre y piso (vista de planta del visor 3D o PDF / imagen)')
+on conflict (bloque) do nothing;
