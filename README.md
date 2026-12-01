@@ -5608,8 +5608,8 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    Como todas las fechas de un punto quedan alineadas entre sí con el giro, un rumbo sirve
    para todas. **Ir al punto** también usa el rumbo: el modelo mira hacia donde mira la foto.
    **🗺 Mapa del piso** (01-12-2026): debajo de la foto (y de la comparación) del panel, y
-   sobre la foto en **pantalla completa**, un plano del piso visto desde arriba (losas en gris
-   oscuro, muros en blanco, cortados a 1,2 m sobre el piso, leídos de los modelos cargados en
+   abajo al centro de la foto y de la comparación en **pantalla completa**, un plano del piso visto desde arriba (losas en gris
+   claro, muros en gris oscuro, cortados a 1,2 m sobre el piso, leídos de los modelos cargados en
    el visor) con todos los puntos activos de la misma torre y piso: naranja el punto actual,
    azul los que tienen fotos (clic para ir, igual que en los círculos de la foto, sin el límite
    de 20 m) y gris los que no tienen. El **radar** (cono azul) muestra hacia dónde mira la foto

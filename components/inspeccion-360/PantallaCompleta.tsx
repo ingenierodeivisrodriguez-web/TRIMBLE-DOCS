@@ -341,7 +341,7 @@ export default function PantallaCompleta() {
             aspecto={tamano.w / Math.max(tamano.h, 1)}
             alIr={ir}
             ancho={Math.round(Math.min(300, tamano.w * 0.28))}
-            estilo={{ position: "absolute", left: 12, bottom: 56, zIndex: 200 }}
+            estilo={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 56, zIndex: 200 }}
           />
         )}
         {volver && (
@@ -388,17 +388,8 @@ export default function PantallaCompleta() {
           alElegirFecha={elegirFecha}
           estadoFecha={estadoFecha}
           alMoverCamara={(v) => canal.emitir(v)}
+          encima={mapa && <MapaPiso datos={mapa} canal={canal} aspecto={tamano.w / Math.max(tamano.h - 120, 1)} alIr={irDesdeComparar} ancho={Math.round(Math.min(300, tamano.w * 0.25))} />}
         />
-        {mapa && (
-          <MapaPiso
-            datos={mapa}
-            canal={canal}
-            aspecto={tamano.w / Math.max(tamano.h - 120, 1)}
-            alIr={irDesdeComparar}
-            ancho={Math.round(Math.min(280, tamano.w * 0.25))}
-            estilo={{ position: "absolute", left: 18, top: 64, zIndex: 200 }}
-          />
-        )}
         {aviso && (
           <div style={{ position: "absolute", zIndex: 210, left: "50%", transform: "translateX(-50%)", top: 14, maxWidth: "min(560px, 80vw)", background: "rgba(0,0,0,.8)", color: "#fff", padding: "6px 10px", borderRadius: 4, fontSize: 13 }}>
             {aviso}{" "}

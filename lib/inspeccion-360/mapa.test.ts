@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, limitesDe, MAX_RECTS, planoDelPiso, puntosDelPiso, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, puntosDelPiso, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -67,5 +67,17 @@ describe("radar de la foto", () => {
 
   it("el sector va del punto hacia el azimut, con la y del modelo volteada para el dibujo", () => {
     assert.equal(sectorRadar(1, 2, 0, 90, 4), "M 1 -2 L 3.83 0.83 A 4 4 0 0 0 3.83 -4.83 Z");
+  });
+});
+
+describe("mapa en pixeles de pantalla", () => {
+  it("una sola escala para x y y (sin deformar), centrado y con la y hacia arriba", () => {
+    const e = encajar({ minX: 0, minY: 0, maxX: 20, maxY: 10 }, 216, 216, 8);
+    assert.equal(e.escala, 10);
+    assert.deepEqual([e.x(0), e.y(10), e.x(20), e.y(0)], [8, 58, 208, 158]);
+  });
+
+  it("el sector en pantalla gira con el azimut del modelo", () => {
+    assert.equal(sectorEnPantalla(100, 100, 90, 90, 50), "M 100 100 L 135.4 64.6 A 50 50 0 0 0 64.6 64.6 Z");
   });
 });

@@ -50,6 +50,7 @@ export default function Comparador360({
   despues,
   alto = 300,
   llenar = false,
+  encima,
   division: divisionInicial = 50,
   vista,
   puedeAlinear = false,
@@ -67,6 +68,8 @@ export default function Comparador360({
   alto?: number | string;
   /** Fill the parent's height (full screen): the photos take what the controls leave. */
   llenar?: boolean;
+  /** Drawn over the photos, at the bottom centre (the floor map). */
+  encima?: React.ReactNode;
   /** Where the bar starts (0–100 %). */
   division?: number;
   /** Where the cameras start looking (from another comparison, for full screen). */
@@ -318,6 +321,11 @@ export default function Comparador360({
             <span style={rotuloEstilo("despues")}>{rotulo("despues")}</span>
           )}
         </div>
+        {encima && (
+          <div style={{ position: "absolute", left: "50%", bottom: 12, transform: "translateX(-50%)", zIndex: 8 }} onPointerDown={(ev) => ev.stopPropagation()}>
+            {encima}
+          </div>
+        )}
         {/* The list opens outside the layers cut by the bar, so it is never cut. */}
         {menu && conFechas && (
           <ListaFechas

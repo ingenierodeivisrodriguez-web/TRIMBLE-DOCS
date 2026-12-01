@@ -137,3 +137,28 @@ export function sectorRadar(x: number, y: number, azimut: number, angulo: number
   // Counter-clockwise in the model still looks counter-clockwise on screen: sweep flag 0.
   return `M ${cm(x)} ${cm(-y)} L ${p(a0)} A ${radio} ${radio} 0 ${grande} 0 ${p(a1)} Z`;
 }
+
+/** How the floor fits a W × H px box: one scale for x and y (never stretched), centred, y up. */
+export interface EncajeMapa {
+  escala: number;
+  x: (mx: number) => number;
+  y: (my: number) => number;
+}
+
+export function encajar(l: Limites, ancho: number, alto: number, margen = 8): EncajeMapa {
+  const w = Math.max(l.maxX - l.minX, 1e-6);
+  const h = Math.max(l.maxY - l.minY, 1e-6);
+  const escala = Math.max(Math.min((ancho - 2 * margen) / w, (alto - 2 * margen) / h), 1e-6);
+  const ox = (ancho - w * escala) / 2;
+  const oy = (alto - h * escala) / 2;
+  return { escala, x: (mx) => ox + (mx - l.minX) * escala, y: (my) => oy + (l.maxY - my) * escala };
+}
+
+/** The radar's slice in screen pixels (y down), from (cx, cy), `radio` px toward the model azimuth. */
+export function sectorEnPantalla(cx: number, cy: number, azimut: number, angulo: number, radio: number): string {
+  const a0 = (azimut - angulo / 2) / GRADOS;
+  const a1 = (azimut + angulo / 2) / GRADOS;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const p = (a: number) => `${r1(cx + radio * Math.cos(a))} ${r1(cy - radio * Math.sin(a))}`;
+  return `M ${r1(cx)} ${r1(cy)} L ${p(a0)} A ${r1(radio)} ${r1(radio)} 0 ${angulo > 180 ? 1 : 0} 0 ${p(a1)} Z`;
+}
