@@ -6,7 +6,7 @@ import { ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { getProjectDetails, resolveProjectBaseUrl, TrimbleApiError } from "../trimbleApi";
 import { Ctx, DepsI360, traducir } from "./service";
-import { clienteVisionClaude, configIA } from "./ia";
+import { clienteVision, configIA } from "./ia";
 import { i360Store } from "./store";
 
 export interface RouteContext extends Ctx {
@@ -23,7 +23,7 @@ function depsDe(accessToken: string, projectId: string): DepsI360 {
     },
     ia() {
       const config = configIA(process.env);
-      return { config, cliente: config.habilitada ? clienteVisionClaude(process.env.ANTHROPIC_API_KEY!.trim(), config.modelo) : null };
+      return { config, cliente: clienteVision(process.env, config) };
     },
     async enviar(url, datos) {
       // A Blob without a type: no Content-Type header, as Trimble's signed URL expects. A 60 MB

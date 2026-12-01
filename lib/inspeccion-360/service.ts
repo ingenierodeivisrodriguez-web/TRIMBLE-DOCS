@@ -438,7 +438,7 @@ export async function archivoFoto(ctx: Ctx, fotoId: string): Promise<{ fileId: s
 
 // ------------------------------------------------------------------ AI analysis of a photo (Fase B)
 
-const SIN_IA: ConfigIA = { habilitada: false, modelo: "", cupoCop: 0, trm: 4000, motivo: "La IA no está configurada en el servidor." };
+const SIN_IA: ConfigIA = { habilitada: false, proveedor: null, modelo: "", cupoCop: 0, trm: 4000, motivo: "La IA no está configurada en el servidor." };
 /** A photo costs around 150–300 pesos: with less than this left, the month's quota is used up. */
 const COSTO_MINIMO_COP = 400;
 

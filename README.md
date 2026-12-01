@@ -5756,8 +5756,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   decide y registra en un solo paso y omite lo que otra persona ya decidió. Las vistas que vio
   la IA quedan en el bucket `i360-fotos` (`ia/<proyecto>/<análisis>/vista-n.jpg`). Reglas,
   instrucciones (`i360-estado-v1`) y esquema JSON en `lib/inspeccion-360/estados.ts`; cliente de
-  Claude con imágenes en `lib/inspeccion-360/ia.ts` (misma `ANTHROPIC_API_KEY` y TRM
-  `PRESUPUESTO_IA_TRM` de Presupuesto; `I360_IA_MODELO` cambia el modelo). Rutas:
+  la IA con imágenes en `lib/inspeccion-360/ia.ts`, con Claude o con Gemini (las mismas claves
+  `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` y la TRM `PRESUPUESTO_IA_TRM` de Presupuesto). Con
+  clave de Anthropic usa Claude Sonnet 5.5; solo con la de Gemini usa el modelo Gemini de
+  Presupuesto (`PRESUPUESTO_IA_MODELO`) o `gemini-3.8-flash`, con el respaldo
+  `PRESUPUESTO_IA_MODELO_RESPALDO` si Google falla; `I360_IA_MODELO` (`claude-…` o `gemini-…`)
+  elige el modelo y con él el proveedor. Rutas:
   `GET /api/inspeccion-360/ia` (cupo), `GET/POST /api/inspeccion-360/capturas/<id>/analisis`,
   `GET /api/inspeccion-360/analisis/<id>/vistas/<n>`, `POST /api/inspeccion-360/resultados`
   (decisiones) y `GET /api/inspeccion-360/estados`. La pantalla es

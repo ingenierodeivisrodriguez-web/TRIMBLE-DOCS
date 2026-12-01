@@ -16,7 +16,7 @@ const MURO = "0aB3cD4eF5gH6iJ7kL8mN9";
 const PUERTA = "1Zy$Xw_Vu2Ts3Rq4Po5Nm6";
 const ACERO = "2Hh7Gg6Ff5Ee4Dd3Cc2Bb1";
 const VISTA = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64")}`;
-const CONFIG: ConfigIA = { habilitada: true, modelo: "claude-sonnet-5-5", cupoCop: 20_000, trm: 4000, motivo: "" };
+const CONFIG: ConfigIA = { habilitada: true, proveedor: "anthropic", modelo: "claude-sonnet-5-5", cupoCop: 20_000, trm: 4000, motivo: "" };
 
 type Respuesta = Record<string, unknown>;
 
