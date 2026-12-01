@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lecturaInspeccion360 } from "../lecturas/inspeccion360";
 import { getBearerToken, isValidProjectId } from "../access";
 import { resolveCaller } from "../propiedades/caller";
 import { ServiceError } from "../propiedades/service";
@@ -42,6 +43,7 @@ export async function handle(req: NextRequest, run: (ctx: RouteContext) => Promi
           return (await getProjectDetails(baseUrl, accessToken, otherId)).name ?? "";
         },
         ia: () => clienteIA(),
+        inspeccion360: () => lecturaInspeccion360(),
         iaGestor: process.env.PRESUPUESTO_IA_PROYECTO_GESTOR?.trim() || null,
       },
     });

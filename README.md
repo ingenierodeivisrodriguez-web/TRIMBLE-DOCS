@@ -1525,6 +1525,21 @@ programación, **por los capítulos del presupuesto** (cada actividad reparte su
 valores entre las partidas que hace) o **por responsable** (cuenta de control: el
 paquete con responsable más cercano a cada actividad).
 
+**Con las fotos 360°** (Inspección 360°, Fase 3 aprobada el 01-12-2026): en el corte,
+«Leer el avance de las fotos 360° al …» calcula el % de cada tarea con los estados que una
+persona validó en las fotos 360° tomadas hasta la fecha del corte (Ejecutado visualmente =
+100 %, En ejecución = 25/50/75 % según lo elegido en Inspección 360°, No iniciado = 0 %),
+ponderados por el costo planeado de cada elemento y solo con los elementos medidos; la
+**cobertura** dice qué parte del costo de la tarea se midió. «Revisar N tarea(s) distintas en
+las fotos» abre la lista de las tareas cuyo % difiere del corte (% del corte, % de las fotos,
+elementos medidos, cobertura; en rojo las que bajarían el avance). Vienen marcadas las de
+cobertura ≥ 50 %; la persona marca o desmarca, pulsa «Usar el % de las fotos» y nada se
+guarda hasta «Guardar el avance». Presupuesto solo lee las tablas de Inspección 360°
+(`lib/lecturas/inspeccion360.ts`, GET); ruta `GET /api/presupuesto/avance/fotos?fecha=…&peso=…`,
+cálculo `avanceDeFotos` en `lib/inspeccion-360/seguimiento.ts`, pantalla
+`components/presupuesto/AvanceFotos.tsx`. Las partidas nuevas que no están en la línea base no
+se leen de las fotos.
+
 **En el visor 3D** (panel Presupuesto → *Avance de obra*): se seleccionan
 elementos y se marcan como **ejecutados** un día, en la partida elegida o en
 todas las partidas de esos elementos; si alguno ya estaba ejecutado con otra
@@ -5677,6 +5692,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
     verde al día, azul adelantado, verde oscuro terminado, amarillo sin medir; «Sin programa»
     queda con su color) y pone al ícono de cada punto un aro con el semáforo del punto. Usa el
     mismo peso de «En ejecución» que el cuadro y se repinta al validar estados.
+    **Fase 3** (01-12-2026): en Presupuesto → Avance de obra, cada corte puede **leer el avance
+    de las fotos 360°** a su fecha y la persona elige qué tareas toman ese % (ver la sección de
+    Presupuesto, «Con las fotos 360°»). Una foto anulada no cuenta para el avance.
 
 **Cómo funciona**
 

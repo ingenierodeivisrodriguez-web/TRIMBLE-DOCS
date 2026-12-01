@@ -4,7 +4,10 @@ import { memoriaLectura } from "../lecturas/presupuesto";
 import type { Caller } from "../propiedades/service";
 import type { LineaBaseDatos, TareaBase } from "../presupuesto/types";
 import type { Estado } from "./estados";
-import { aportesPorElemento, type DatosSeguimiento, diaDe, pctDeEstado, Seguimiento, semaforoDe, tablasSeguimiento } from "./seguimiento";
+import { aportesPorElemento, avanceDeFotos, type DatosSeguimiento, diaDe, estadoAlDia, pctDeEstado, Seguimiento, semaforoDe, tablasSeguimiento } from "./seguimiento";
+import { memoriaInspeccion360 } from "../lecturas/inspeccion360";
+import { avanceDeFotos as servicioAvanceFotos } from "../presupuesto/servicioAvance";
+import { memoryStore as presupuestoMemoria } from "../presupuesto/store";
 import { seguimiento } from "./service";
 import { memoryStore } from "./store";
 import type { Captura, ElementoPunto, EstadoValidado, Punto } from "./types";
@@ -183,5 +186,42 @@ describe("servicio del cuadro de seguimiento", () => {
     const r = await seguimiento(ctx, { peso: "75" });
     assert.deepEqual([r.lineaBase, r.aviso, r.pesoEnEjecucion], [{ nombre: "LB aprobada", inicio: "2026-10-05", fin: "2026-10-16" }, "", 75]);
     await assert.rejects(seguimiento(ctx, { capturaId: "00000000-0000-4000-8000-000000000000" }), /No se encontró esa foto/);
+  });
+});
+
+describe("avance de las fotos para un corte de Presupuesto (Fase 3)", () => {
+  const fechas = new Map([C0, C1, C2].map((c) => [c.id, Date.parse(c.tomadaEn)]));
+  const d = datos();
+
+  it("el estado de un elemento al final de un día: el de la última foto tomada hasta ese día", () => {
+    const deA1 = d.estados.filter((e) => e.guid === "A1");
+    assert.deepEqual([estadoAlDia(deA1, fechas, "2026-10-06"), estadoAlDia(deA1, fechas, "2026-10-07")?.estado, estadoAlDia(deA1, fechas, "2026-10-21")?.estado], [null, "ejecutado_visualmente", "no_iniciado"]);
+    // A photo that is not ready (cancelled) does not count.
+    assert.equal(estadoAlDia(deA1, new Map([["c2", fechas.get("c2")!]]), "2026-10-10"), null);
+  });
+
+  it("el % de cada tarea sale de sus elementos medidos, ponderados por su costo planeado, con la cobertura", () => {
+    const al = (dia: string) => avanceDeFotos(BASE, d.elementosPresupuesto, d.estados, fechas, dia, 50);
+    assert.deepEqual(al("2026-10-07"), [
+      { tareaId: "muro", pct: 87.5, medidos: 2, total: 2, cobertura: 100 },
+      { tareaId: "panete", pct: null, medidos: 0, total: 1, cobertura: 0 },
+    ]);
+    assert.deepEqual(al("2026-10-06")[0], { tareaId: "muro", pct: 50, medidos: 1, total: 2, cobertura: 25 });
+    assert.equal(al("2026-10-20")[0].pct, 12.5);
+    assert.equal(avanceDeFotos(BASE, d.elementosPresupuesto, d.estados, fechas, "2026-10-07", 75)[0].pct, 93.75);
+  });
+
+  it("Presupuesto lo lee sin escribir: sin línea base o sin estados avisa; con ellos da las tareas con %", async () => {
+    const P = "BUJGfcZ3AEI";
+    const store = presupuestoMemoria();
+    const ctx = { projectId: P, caller: { id: "u", name: "Ana", isAdmin: false } as Caller, store, deps: { callerIn: async () => { throw new Error("no"); }, projectName: async () => "", inspeccion360: () => memoriaInspeccion360({ [P]: { validaciones: d.estados, fotos: [C0, C1, C2].map((c) => ({ id: c.id, tomadaEn: c.tomadaEn })) } }) } };
+    assert.match((await servicioAvanceFotos(ctx, "2026-10-07", "50")).aviso, /línea base/);
+    await store.crearLineaBase(P, { id: "00000000-0000-4000-8000-000000000001", nombre: "LB", inicio: BASE.inicio, fin: BASE.fin, total: 4000, partidas: 2, datos: BASE }, "Ana");
+    await store.saveElementos(P, "muro", [{ ifcGuid: "A1", modelId: "m1", cantidad: 3, memoria: null }, { ifcGuid: "A2", modelId: "m1", cantidad: 1, memoria: null }], [], "Ana");
+    const r = await servicioAvanceFotos(ctx, "2026-10-07", "50");
+    assert.deepEqual([r.aviso, r.tareas], ["", [{ tareaId: "muro", pct: 87.5, medidos: 2, total: 2, cobertura: 100 }]]);
+    await assert.rejects(servicioAvanceFotos(ctx, "07-10-2026", "50"), /Fecha no válida/);
+    const sinEstados = { ...ctx, deps: { ...ctx.deps, inspeccion360: () => memoriaInspeccion360() } };
+    assert.match((await servicioAvanceFotos(sinEstados, "2026-10-07", null)).aviso, /Todavía no hay estados validados/);
   });
 });

@@ -118,6 +118,8 @@ export interface PresupuestoApi {
   /** Every linked element with the day it was built. */
   elementosEjecucion(): Promise<ElementoEjecucion[]>;
   elementosDe(filter: { itemIds?: string[]; ifcGuids?: string[] }): Promise<ElementoVinculado[]>;
+  /** Each baseline task's % at a date by the states validated in Inspección 360°'s photos. */
+  avanceDeFotos(fecha: string, peso: number): Promise<import("../inspeccion-360/seguimiento").AvanceFotosResponse>;
   guardarElementos(
     itemId: string,
     upsert: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Memoria | null }[],
@@ -199,6 +201,7 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     getLineaBase: (id) => request<{ lineaBase: LineaBase }>(`/avance/lineas-base?id=${encodeURIComponent(id)}`).then((r) => r.lineaBase),
     crearLineaBase: (nombre, datos) => request<{ lineaBase: LineaBaseResumen }>("/avance/lineas-base", send("POST", { nombre, datos })).then((r) => r.lineaBase),
     usarLineaBase: (id) => request<{ lineasBase: LineaBaseResumen[] }>("/avance/lineas-base", send("PUT", { id })).then((r) => r.lineasBase),
+    avanceDeFotos: (fecha, peso) => request(`/avance/fotos?fecha=${encodeURIComponent(fecha)}&peso=${peso}`),
     resumenEjecucion: (hasta) => request<{ items: EjecucionItem[] }>(`/elementos/ejecucion?hasta=${encodeURIComponent(hasta)}`).then((r) => r.items),
     marcarEjecutados: (marcas, fecha) =>
       inBatches(marcas, MAX_ELEMENTS_PER_REQUEST, (lote) => request<{ marcados: number }>("/elementos/ejecucion", send("PUT", { marcas: lote, fecha })).then((r) => r.marcados)),

@@ -124,5 +124,6 @@ export function useAvance(api: PresupuestoApi, abierta: boolean, usuario: string
     usarLineaBase,
     resumenEjecucion: api.resumenEjecucion,
     elementosDe: api.elementosDe,
+    avanceDeFotos: api.avanceDeFotos,
   };
 }

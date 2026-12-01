@@ -8,14 +8,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { COLOR_ESTADO, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
-import { type DetalleElemento, type FilaSeguimiento, PESO_EN_EJECUCION, PESOS_EN_EJECUCION, type Semaforo, SEMAFORO, SEMAFOROS, type SeguimientoResponse, tablasSeguimiento } from "../../lib/inspeccion-360/seguimiento";
+import { type DetalleElemento, type FilaSeguimiento, PESO_EN_EJECUCION, PESOS_EN_EJECUCION, type Semaforo, SEMAFORO, SEMAFOROS, type SeguimientoResponse, tablasSeguimiento, CLAVE_PESO, pesoGuardado } from "../../lib/inspeccion-360/seguimiento";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { linkButton, message, Notice } from "../presupuesto/ui";
 import { codigoCorto } from "./ElementosPunto";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 const select: React.CSSProperties = { fontSize: 12, padding: "2px 4px", fontFamily: "inherit", maxWidth: "100%" };
-const CLAVE_PESO = "i360-seguimiento-peso";
 const pct = (x: number | null) => (x === null ? "—" : `${x.toLocaleString("es-CO", { maximumFractionDigits: 1 })} %`);
 /** "2026-10-07" → "07-10-2026". */
 const dma = (d: string | null) => (d ? d.split("-").reverse().join("-") : "—");
@@ -106,11 +105,7 @@ function Detalle({ api, fila, peso, alAbrirPunto }: { api: I360Api; fila: FilaSe
   );
 }
 
-/** The weight of «En ejecución» chosen last in this browser. */
-export function pesoGuardado(): number {
-  const guardado = Number(typeof window !== "undefined" ? window.localStorage.getItem(CLAVE_PESO) : NaN);
-  return (PESOS_EN_EJECUCION as readonly number[]).includes(guardado) ? guardado : PESO_EN_EJECUCION;
-}
+export { pesoGuardado };
 
 export default function SeguimientoObra({
   api,

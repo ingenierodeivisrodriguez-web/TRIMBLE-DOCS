@@ -43,6 +43,8 @@ export interface Deps {
   iaGestor?: string | null;
   /** The current time (tests fix it). */
   ahora?: () => Date;
+  /** Read-only access to Inspección 360°'s validated states («Leer el avance de las fotos 360°»). */
+  inspeccion360?: () => import("../lecturas/inspeccion360").LecturaInspeccion360;
 }
 
 export interface Ctx {

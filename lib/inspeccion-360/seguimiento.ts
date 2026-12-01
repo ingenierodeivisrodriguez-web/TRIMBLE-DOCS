@@ -27,6 +27,14 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 /** % given to «En ejecución» when nothing else is chosen. */
 export const PESO_EN_EJECUCION = 50;
 export const PESOS_EN_EJECUCION = [25, 50, 75] as const;
+/** Where the browser keeps the weight chosen last (shared by the cuadro, the colours and Presupuesto). */
+export const CLAVE_PESO = "i360-seguimiento-peso";
+
+/** The weight of «En ejecución» chosen last in this browser. */
+export function pesoGuardado(): number {
+  const guardado = Number(typeof window !== "undefined" ? window.localStorage.getItem(CLAVE_PESO) : NaN);
+  return (PESOS_EN_EJECUCION as readonly number[]).includes(guardado) ? guardado : PESO_EN_EJECUCION;
+}
 
 export type Semaforo = "pendiente_por_iniciar" | "atrasado" | "al_dia" | "adelantado" | "terminado" | "sin_medir" | "sin_programa";
 export const SEMAFOROS: Semaforo[] = ["atrasado", "pendiente_por_iniciar", "al_dia", "adelantado", "terminado", "sin_medir", "sin_programa"];
@@ -202,7 +210,8 @@ export class Seguimiento {
   constructor(private readonly d: DatosSeguimiento) {
     this.medidor = d.base ? new Medidor(d.base) : null;
     this.aportes = d.base ? aportesPorElemento(d.base, d.elementosPresupuesto) : new Map();
-    this.fechaCaptura = new Map(d.capturas.map((c) => [c.id, Date.parse(c.tomadaEn)]));
+    // A cancelled photo's validations do not count.
+    this.fechaCaptura = new Map(d.capturas.filter((c) => c.estado === "lista").map((c) => [c.id, Date.parse(c.tomadaEn)]));
     this.puntos = new Map(d.puntos.map((p) => [p.id, p]));
     for (const e of d.estados) {
       const k = `${e.modelId}|${e.guid}`;
@@ -417,4 +426,114 @@ export function tablasSeguimiento(r: Pick<SeguimientoResponse, "lineaBase" | "pe
       ),
     },
   ];
+}
+
+// ---------------------------------------------------------------- Fase 3: the photos' progress for a corte of Presupuesto
+
+/** A validated state, as Presupuesto reads it from Inspección 360°. */
+export interface ValidacionFoto {
+  modelId: string;
+  guid: string;
+  estado: Estado;
+  capturaId: string | null;
+  validadoEn: string;
+}
+
+/**
+ * The state in force for an element at the end of a day: the last one validated from a ready photo
+ * taken by then, or by hand by then. `fechaCaptura`: ready photos only (instant, ms).
+ */
+export function estadoAlDia(validaciones: ValidacionFoto[], fechaCaptura: Map<string, number>, dia: string): ValidacionFoto | null {
+  const fin = Date.parse(`${dia}T23:59:59.999-05:00`);
+  let mejor: { v: ValidacionFoto; cuando: number } | null = null;
+  for (const v of validaciones) {
+    const cuando = v.capturaId ? fechaCaptura.get(v.capturaId) : Date.parse(v.validadoEn);
+    if (cuando === undefined || Number.isNaN(cuando) || cuando > fin) continue;
+    if (!mejor || cuando > mejor.cuando || (cuando === mejor.cuando && v.validadoEn > mejor.v.validadoEn)) mejor = { v, cuando };
+  }
+  return mejor?.v ?? null;
+}
+
+/** What the photos say of a baseline task at a cut date. */
+export interface AvanceTareaFotos {
+  tareaId: string;
+  /** % built of the elements measured in photos, weighted by their planned cost; null: none measured. */
+  pct: number | null;
+  /** Elements of the task with a state that says how much is built. */
+  medidos: number;
+  /** Elements of the task (in its place). */
+  total: number;
+  /** Share of the task's planned cost that was measured, 0 to 100. */
+  cobertura: number;
+}
+
+/**
+ * Each partida task of the baseline, by the photos: for each of its partidas, the elements in the
+ * task's place, weighted by the task's cost of that partida shared by quantity (or by count), as the
+ * cuadro de seguimiento does. Only the measured elements make the %; the coverage says how much of
+ * the task that is. Tasks without elements are left out.
+ */
+export function avanceDeFotos(
+  base: LineaBaseDatos,
+  elementos: ElementoPartida[],
+  validaciones: ValidacionFoto[],
+  fechaCaptura: Map<string, number>,
+  dia: string,
+  pesoEnEjecucion: number,
+): AvanceTareaFotos[] {
+  const porPartida = new Map<string, ElementoPartida[]>();
+  for (const e of elementos) porPartida.set(e.itemId, [...(porPartida.get(e.itemId) ?? []), e]);
+  const porGuid = new Map<string, ValidacionFoto[]>();
+  for (const v of validaciones) porGuid.set(v.guid, [...(porGuid.get(v.guid) ?? []), v]);
+  const pctDe = new Map<string, number | null>();
+  const pctElemento = (guid: string) => {
+    if (!pctDe.has(guid)) pctDe.set(guid, pctDeEstado(estadoAlDia(porGuid.get(guid) ?? [], fechaCaptura, dia)?.estado, pesoEnEjecucion));
+    return pctDe.get(guid)!;
+  };
+  const out: AvanceTareaFotos[] = [];
+  for (const t of base.tareas) {
+    if (t.tipo !== "partida") continue;
+    let peso = 0;
+    let pesoMedido = 0;
+    let ganado = 0;
+    const vistos = new Set<string>();
+    const medidos = new Set<string>();
+    for (const a of asignacionesDe(t)) {
+      const els = (porPartida.get(a.partida) ?? []).filter((e) => cumpleUbicacion(e.memoria, t.ubicacion));
+      if (!els.length) continue;
+      const porCantidad = els.some((e) => (e.cantidad ?? 0) > 0);
+      const w = (e: ElementoPartida) => (porCantidad ? Math.max(e.cantidad ?? 0, 0) : 1);
+      const total = els.reduce((s, e) => s + w(e), 0);
+      if (!(total > 0)) continue;
+      const costo = a.costo > 0 ? a.costo : 1;
+      for (const e of els) {
+        const we = (costo * w(e)) / total;
+        vistos.add(e.ifcGuid);
+        peso += we;
+        const p = pctElemento(e.ifcGuid);
+        if (p === null) continue;
+        medidos.add(e.ifcGuid);
+        pesoMedido += we;
+        ganado += (we * p) / 100;
+      }
+    }
+    if (!vistos.size) continue;
+    out.push({
+      tareaId: t.id,
+      pct: pesoMedido > EPS ? r2(Math.min((ganado / pesoMedido) * 100, 100)) : null,
+      medidos: medidos.size,
+      total: vistos.size,
+      cobertura: peso > EPS ? r2((pesoMedido / peso) * 100) : 0,
+    });
+  }
+  return out;
+}
+
+/** The answer of Presupuesto's «Leer el avance de las fotos 360°». */
+export interface AvanceFotosResponse {
+  fecha: string;
+  pesoEnEjecucion: number;
+  tareas: AvanceTareaFotos[];
+  /** Why there is nothing to propose, when there is nothing. */
+  aviso: string;
 }

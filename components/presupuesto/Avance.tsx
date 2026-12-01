@@ -35,6 +35,8 @@ import { Alternar, compacto, FechaCampo, PERIODOS, useExportar } from "./Program
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit, useVirtual } from "./ui";
 import type { useAvance } from "./useAvance";
+import AvanceFotosDialog, { difierenDeFotos, type LecturaFotos } from "./AvanceFotos";
+import { pesoGuardado } from "../../lib/inspeccion-360/seguimiento";
 
 type Avance = ReturnType<typeof useAvance>;
 
@@ -231,6 +233,11 @@ export function AvanceDialog({ av, res, canEdit, onClose }: { av: Avance; res: P
   const [modelo, setModelo] = useState<{ fecha: string; items: Map<string, number> } | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [confirmar, setConfirmar] = useState<"eliminar" | "modelo" | null>(null);
+  // «Leer el avance de las fotos 360°» (Inspección 360°).
+  const [fotos, setFotos] = useState<LecturaFotos | null>(null);
+  const [leyendoFotos, setLeyendoFotos] = useState(false);
+  const [avisoFotos, setAvisoFotos] = useState("");
+  const [verFotos, setVerFotos] = useState(false);
   const corte = cortes.find((c) => c.id === corteId) ?? null;
   const m = useMemo(() => (base ? new Medidor(base.datos) : null), [base]);
   const filas = useMemo(() => (m && corte ? filasControl(m, corte) : []), [m, corte]);
@@ -332,6 +339,26 @@ export function AvanceDialog({ av, res, canEdit, onClose }: { av: Avance; res: P
       setLeyendo(false);
     }
   }
+
+  async function leerFotos() {
+    if (!corte) return;
+    setLeyendoFotos(true);
+    setError("");
+    setAvisoFotos("");
+    try {
+      const r = await av.avanceDeFotos(corte.fecha, pesoGuardado());
+      setFotos({ fecha: r.fecha, peso: r.pesoEnEjecucion, items: new Map(r.tareas.map((t) => [t.tareaId, t])) });
+      setAvisoFotos(r.aviso);
+      if (r.tareas.length) setVerFotos(true);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setLeyendoFotos(false);
+    }
+  }
+  const fotosVigentes = fotos && corte && fotos.fecha === corte.fecha ? fotos : null;
+  const pctCorte = (id: string) => corte?.partidas[id]?.pct ?? 0;
+  const difierenFotos = difierenDeFotos(fotosVigentes, pctCorte);
 
   // Partidas whose % differs from what the viewer says (only those with linked elements).
   const difierenDelModelo =
@@ -467,6 +494,16 @@ export function AvanceDialog({ av, res, canEdit, onClose }: { av: Avance; res: P
                 </button>
               )}
               {modeloVigente && difierenDelModelo.length === 0 && <span style={{ color: "#1e6b2e" }}>El avance coincide con el modelo.</span>}
+              <button type="button" style={botonSec} disabled={leyendoFotos} onClick={leerFotos} title="Lee los estados validados en las fotos 360° de Inspección 360° tomadas hasta la fecha del corte">
+                {leyendoFotos ? "Leyendo..." : `Leer el avance de las fotos 360° al ${fechaCorta(corte.fecha)}`}
+              </button>
+              {fotosVigentes && difierenFotos.length > 0 && (
+                <button type="button" style={{ ...botonSec, color: "#0b57d0" }} onClick={() => setVerFotos(true)}>
+                  Revisar {difierenFotos.length} tarea(s) distintas en las fotos
+                </button>
+              )}
+              {fotosVigentes && fotosVigentes.items.size > 0 && difierenFotos.length === 0 && <span style={{ color: "#1e6b2e" }}>El avance coincide con las fotos 360°.</span>}
+              {avisoFotos && fotosVigentes && <span style={{ color: "#8a6d00" }}>{avisoFotos}</span>}
             </div>
             <div ref={ref} style={{ flex: 1, minHeight: 0, overflow: "auto", border: `1px solid ${C.border}`, background: "#fff" }}>
               <table style={{ borderCollapse: "collapse", fontSize: 13, tableLayout: "fixed", width: COLUMNAS.reduce((s, c) => s + c.ancho, 0) }}>
@@ -541,6 +578,18 @@ export function AvanceDialog({ av, res, canEdit, onClose }: { av: Avance; res: P
         >
           Se quitará el corte del {fechaCorta(corte.fecha)} con el avance de sus {Object.keys(corte.partidas).length} partida(s). No se borra nada hasta que pulses «Guardar el avance».
         </ConfirmDialog>
+      )}
+      {verFotos && fotosVigentes && corte && (
+        <AvanceFotosDialog
+          fotos={fotosVigentes}
+          tareas={m.porId}
+          pctCorte={pctCorte}
+          editable={editable}
+          onUsar={(cambios) => {
+            for (const c of cambios) setPartida(c.id, (a) => ({ ...a, pct: c.pct }));
+          }}
+          onClose={() => setVerFotos(false)}
+        />
       )}
       {confirmar === "modelo" && corte && (
         <ConfirmDialog
