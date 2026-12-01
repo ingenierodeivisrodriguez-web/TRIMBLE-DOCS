@@ -702,7 +702,9 @@ export async function historialElemento(ctx: Ctx, consulta: { modelId: unknown; 
  * force. With `capturaId`, only that photo's row and its elements. Any member reads it; it writes
  * nothing.
  */
-export async function seguimiento(ctx: Ctx, consulta: { capturaId?: unknown; peso?: unknown }): Promise<SeguimientoResponse> {
+export async function seguimiento(ctx: Ctx, consulta: { capturaId?: unknown; peso?: unknown; incluir?: unknown }): Promise<SeguimientoResponse> {
+  const incluir = consulta.incluir === undefined || consulta.incluir === null || consulta.incluir === "" ? null : consulta.incluir;
+  if (incluir !== null && incluir !== "modelo" && incluir !== "todo") throw new ServiceError("Consulta no válida.", 400);
   const peso = consulta.peso === undefined || consulta.peso === null || consulta.peso === "" ? PESO_EN_EJECUCION : Number(consulta.peso);
   if (!(PESOS_EN_EJECUCION as readonly number[]).includes(peso)) throw new ServiceError("El peso de «En ejecución» debe ser 25, 50 o 75 %.", 400);
   const capturaId = consulta.capturaId === undefined || consulta.capturaId === null || consulta.capturaId === "" ? null : validarId(String(consulta.capturaId));
@@ -726,7 +728,16 @@ export async function seguimiento(ctx: Ctx, consulta: { capturaId?: unknown; pes
   else if (!aviso && !elementosPresupuesto.length) aviso = "Ningún elemento del modelo está vinculado a partidas del Presupuesto: vincúlelos para ver el valor planeado y el valor ganado.";
   const s = new Seguimiento({ puntos, capturas, elementos, estados, base: base?.datos ?? null, elementosPresupuesto, pesoEnEjecucion: peso });
   const lineaBase = base ? { nombre: base.nombre, inicio: base.datos.inicio, fin: base.datos.fin } : null;
-  if (!capturaId) return { lineaBase, aviso, pesoEnEjecucion: peso, filas: s.filas() };
+  if (!capturaId) {
+    const filas = s.filas();
+    if (incluir === "modelo") return { lineaBase, aviso, pesoEnEjecucion: peso, filas, modelo: s.modelo() };
+    if (incluir === "todo") {
+      const detalles: Record<string, ReturnType<Seguimiento["detalle"]>> = {};
+      for (const c of capturas) if (filas.some((f) => f.capturaId === c.id)) detalles[c.id] = s.detalle(c);
+      return { lineaBase, aviso, pesoEnEjecucion: peso, filas, detalles };
+    }
+    return { lineaBase, aviso, pesoEnEjecucion: peso, filas };
+  }
   const c = capturas.find((x) => x.id === capturaId);
   if (!c || c.estado !== "lista" || !puntos.some((p) => p.id === c.puntoId)) throw new ServiceError("No se encontró esa foto.", 404, "no-existe");
   return { lineaBase, aviso, pesoEnEjecucion: peso, filas: [s.fila(c)], detalle: s.detalle(c) };

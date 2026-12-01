@@ -5670,6 +5670,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
     se elija arriba (se recuerda en ese navegador), No iniciado = 0 %; Pendiente por revisión,
     Posible NC, No verificable o sin estado no se miden (cuentan 0 en el valor ganado). Solo
     lee: no escribe en el Presupuesto.
+    **Fase 2** (01-12-2026): **⬇ Excel** descarga las fotos que se ven (con los filtros) en la
+    hoja «Fotos» y sus elementos en la hoja «Elementos», con fechas DD-MM-AAAA. El botón de
+    colores **Semáforo** (junto a «Por punto» y «Por estado») pinta en el modelo cada elemento
+    con su semáforo en la última foto de su punto (rojo atrasado, gris pendiente por iniciar,
+    verde al día, azul adelantado, verde oscuro terminado, amarillo sin medir; «Sin programa»
+    queda con su color) y pone al ícono de cada punto un aro con el semáforo del punto. Usa el
+    mismo peso de «En ejecución» que el cuadro y se repinta al validar estados.
 
 **Cómo funciona**
 
@@ -5803,6 +5810,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   una foto: el último validado desde una foto tomada hasta esa (de cualquier punto), o a mano
   hasta el fin de ese día. Fecha de la foto en hora de Bogotá. Sin SQL nuevo: usa
   `i360_estados` e `i360_punto_elementos` (elementos activos del punto hoy).
+  `incluir=modelo` agrega el semáforo de cada elemento en la última foto de su punto
+  (`Seguimiento.modelo()`, colores `PINTURA_SEMAFORO`) e `incluir=todo` los elementos de
+  cada foto para el Excel (`tablasSeguimiento` → `exportarExcel` de `lib/presupuesto/excel.ts`).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

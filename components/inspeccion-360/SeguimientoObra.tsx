@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { COLOR_ESTADO, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
-import { type DetalleElemento, type FilaSeguimiento, PESO_EN_EJECUCION, PESOS_EN_EJECUCION, type Semaforo, SEMAFORO, SEMAFOROS, type SeguimientoResponse } from "../../lib/inspeccion-360/seguimiento";
+import { type DetalleElemento, type FilaSeguimiento, PESO_EN_EJECUCION, PESOS_EN_EJECUCION, type Semaforo, SEMAFORO, SEMAFOROS, type SeguimientoResponse, tablasSeguimiento } from "../../lib/inspeccion-360/seguimiento";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { linkButton, message, Notice } from "../presupuesto/ui";
 import { codigoCorto } from "./ElementosPunto";
@@ -106,11 +106,29 @@ function Detalle({ api, fila, peso, alAbrirPunto }: { api: I360Api; fila: FilaSe
   );
 }
 
-export default function SeguimientoObra({ api, alVolver, alAbrirPunto }: { api: I360Api; alVolver: () => void; alAbrirPunto: (puntoId: string) => void }) {
-  const [peso, setPeso] = useState<number>(() => {
-    const guardado = Number(typeof window !== "undefined" ? window.localStorage.getItem(CLAVE_PESO) : NaN);
-    return (PESOS_EN_EJECUCION as readonly number[]).includes(guardado) ? guardado : PESO_EN_EJECUCION;
-  });
+/** The weight of «En ejecución» chosen last in this browser. */
+export function pesoGuardado(): number {
+  const guardado = Number(typeof window !== "undefined" ? window.localStorage.getItem(CLAVE_PESO) : NaN);
+  return (PESOS_EN_EJECUCION as readonly number[]).includes(guardado) ? guardado : PESO_EN_EJECUCION;
+}
+
+export default function SeguimientoObra({
+  api,
+  proyecto,
+  peso,
+  alCambiarPeso,
+  alVolver,
+  alAbrirPunto,
+}: {
+  api: I360Api;
+  proyecto: string;
+  peso: number;
+  alCambiarPeso: (peso: number) => void;
+  alVolver: () => void;
+  alAbrirPunto: (puntoId: string) => void;
+}) {
+  const setPeso = alCambiarPeso;
+  const [exportando, setExportando] = useState(false);
   const [datos, setDatos] = useState<SeguimientoResponse | null>(null);
   const [error, setError] = useState("");
   const [torre, setTorre] = useState("");
@@ -163,11 +181,33 @@ export default function SeguimientoObra({ api, alVolver, alAbrirPunto }: { api: 
     return { puntos: ultimas.length, elementos: ultimas.reduce((s, f) => s + f.elementos, 0), bac, pv, ev, pctPlan: bac > 0 ? (pv / bac) * 100 : 0, pctReal: bac > 0 ? (ev / bac) * 100 : null, spi: pv > 0 ? ev / pv : null, conteo };
   }, [filas, torre, piso]);
 
+  /** The photos shown (with the filters) and their elements, as an Excel workbook. */
+  async function exportar() {
+    setExportando(true);
+    setError("");
+    try {
+      const todo = await api.seguimientoCon(peso, "todo");
+      const ids = new Set(visibles.map((f) => f.capturaId));
+      const filasExcel = todo.filas.filter((f) => ids.has(f.capturaId));
+      const { exportarExcel, nombreSeguro } = await import("../../lib/presupuesto/excel");
+      const hoy = new Date();
+      const dos = (n: number) => String(n).padStart(2, "0");
+      await exportarExcel(tablasSeguimiento(todo, filasExcel, todo.detalles ?? {}, proyecto), `${nombreSeguro(`Seguimiento de obra ${proyecto}`)} ${dos(hoy.getDate())}-${dos(hoy.getMonth() + 1)}-${hoy.getFullYear()}.xlsx`);
+    } catch (e) {
+      setError(`No se pudo exportar: ${message(e)}`);
+    } finally {
+      setExportando(false);
+    }
+  }
+
   return (
     <div style={{ marginTop: 8 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
         <b style={{ fontSize: 14, color: "#4a148c" }}>Seguimiento de obra</b>
         <span style={{ display: "flex", gap: 4 }}>
+          <button style={boton} onClick={exportar} disabled={exportando || !visibles.length} title="Descarga en Excel las fotos que se ven (con los filtros) y los elementos de cada una">
+            {exportando ? "⏳ Excel" : "⬇ Excel"}
+          </button>
           <button style={boton} onClick={cargar} title="Volver a calcular con los últimos estados validados">↻</button>
           <button style={boton} onClick={alVolver}>← Volver</button>
         </span>
@@ -208,8 +248,8 @@ export default function SeguimientoObra({ api, alVolver, alAbrirPunto }: { api: 
             value={peso}
             onChange={(e) => {
               const v = Number(e.target.value);
-              setPeso(v);
               window.localStorage.setItem(CLAVE_PESO, String(v));
+              setPeso(v);
             }}
           >
             {PESOS_EN_EJECUCION.map((p) => <option key={p} value={p}>{p} %</option>)}

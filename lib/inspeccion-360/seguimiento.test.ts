@@ -4,7 +4,7 @@ import { memoriaLectura } from "../lecturas/presupuesto";
 import type { Caller } from "../propiedades/service";
 import type { LineaBaseDatos, TareaBase } from "../presupuesto/types";
 import type { Estado } from "./estados";
-import { aportesPorElemento, type DatosSeguimiento, diaDe, pctDeEstado, Seguimiento, semaforoDe } from "./seguimiento";
+import { aportesPorElemento, type DatosSeguimiento, diaDe, pctDeEstado, Seguimiento, semaforoDe, tablasSeguimiento } from "./seguimiento";
 import { seguimiento } from "./service";
 import { memoryStore } from "./store";
 import type { Captura, ElementoPunto, EstadoValidado, Punto } from "./types";
@@ -143,6 +143,26 @@ describe("cuadro de seguimiento por foto", () => {
   });
 });
 
+describe("colores en el modelo y Excel", () => {
+  it("en el modelo, cada elemento con el semáforo de la última foto de su punto", () => {
+    const m = new Seguimiento(datos()).modelo();
+    // The latest photo is c2 (20-10-2026): A1 was validated «no iniciado» there and muros should be done.
+    assert.deepEqual(m.map((x) => [x.guid, x.semaforo]), [["A1", "atrasado"], ["A2", "atrasado"], ["B1", "sin_medir"], ["X1", "sin_programa"]]);
+  });
+
+  it("el Excel lleva una hoja de fotos y otra de elementos, con fechas DD-MM-AAAA y sin pesos donde no hay programa", () => {
+    const s = new Seguimiento(datos());
+    const fila = s.fila(C1);
+    const [fotos, elementos] = tablasSeguimiento({ lineaBase: { nombre: "LB", inicio: "2026-10-05", fin: "2026-10-16" }, pesoEnEjecucion: 50 }, [fila], { c1: s.detalle(C1) }, "Torre Malibú");
+    assert.equal(fotos.subtitulo, "Torre Malibú · Línea base «LB» (05-10-2026 a 16-10-2026) · «En ejecución» vale 50 %");
+    assert.deepEqual(fotos.filas[0].celdas.slice(0, 2), ["07-10-2026 10:00", "MAL-T1-P2-A201-C01"]);
+    assert.deepEqual(fotos.filas[0].celdas.slice(10), [4000, 600, 15, 21.88, 875, 1.458, "Adelantado"]);
+    assert.equal(elementos.filas.length, 4);
+    assert.deepEqual(elementos.filas[0].celdas.slice(6, 10), ["05-10-2026", "09-10-2026", "Ejecutado visualmente", "Esta foto"]);
+    assert.deepEqual(elementos.filas[3].celdas.slice(10), [null, null, null, 0, null, "Sin programa"]);
+  });
+});
+
 describe("servicio del cuadro de seguimiento", () => {
   const P = "BUJGfcZ3AEI";
   const MARTA: Caller = { id: "marta3", name: "Marta Lectora", isAdmin: false };
@@ -153,6 +173,8 @@ describe("servicio del cuadro de seguimiento", () => {
     assert.deepEqual([r.filas, r.lineaBase, r.pesoEnEjecucion], [[], null, 50]);
     assert.match(r.aviso, /línea base vigente/);
     await assert.rejects(seguimiento(ctx, { peso: "60" }), /25, 50 o 75/);
+    await assert.rejects(seguimiento(ctx, { incluir: "otra" }), /Consulta no válida/);
+    assert.deepEqual([(await seguimiento(ctx, { incluir: "modelo" })).modelo, (await seguimiento(ctx, { incluir: "todo" })).detalles], [[], {}]);
   });
 
   it("con la línea base del Presupuesto la nombra; una foto que no existe da 404", async () => {

@@ -47,6 +47,8 @@ export interface I360Api {
   estados(): Promise<EstadoVigente[]>;
   /** The cuadro de seguimiento de obra (with `capturaId`: that photo's elements too). */
   seguimiento(peso: number, capturaId?: string): Promise<SeguimientoResponse>;
+  /** The cuadro with the elements of each point at its latest photo ("modelo") or of every photo ("todo", for Excel). */
+  seguimientoCon(peso: number, incluir: "modelo" | "todo"): Promise<SeguimientoResponse>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -127,6 +129,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     },
     validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
     estados: () => request<EstadoVigente[]>("/estados"),
+    seguimientoCon: (peso, incluir) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}&incluir=${incluir}`),
     seguimiento: (peso, capturaId) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}${capturaId ? `&capturaId=${encodeURIComponent(capturaId)}` : ""}`),
     historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),
     async foto(fotoId, alAvanzar, signal) {

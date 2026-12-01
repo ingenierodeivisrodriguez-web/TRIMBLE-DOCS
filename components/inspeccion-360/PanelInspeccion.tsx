@@ -28,7 +28,8 @@ import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloViso
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
 import NuevoPunto, { type Toque } from "./NuevoPunto";
-import SeguimientoObra from "./SeguimientoObra";
+import SeguimientoObra, { pesoGuardado } from "./SeguimientoObra";
+import { PINTURA_SEMAFORO, type Semaforo, SEMAFORO, SEMAFOROS } from "../../lib/inspeccion-360/seguimiento";
 
 type Modo = "lista" | "tomando" | "nuevo" | "config" | "seguimiento";
 /** The four squares of the «Colores por punto» button. */
@@ -73,7 +74,12 @@ export default function PanelInspeccion({
   const calibrando = useRef<((lugar: { x: number; y: number; z: number } | null) => void) | null>(null);
   const iconos = useRef(new Map<number, string>());
   // «Colores por punto», and the green of one point asked by its sheet.
-  const [modoColores, setModoColores] = useState<"puntos" | "estados" | null>(null);
+  const [modoColores, setModoColores] = useState<"puntos" | "estados" | "semaforo" | null>(null);
+  // «Colores por semáforo»: the weight of «En ejecución» (shared with the cuadro), each point's ring
+  // (its latest photo's traffic light) and how many elements are in each light.
+  const [peso, setPeso] = useState(pesoGuardado);
+  const [anillos, setAnillos] = useState<Map<string, string>>(new Map());
+  const [conteoSemaforo, setConteoSemaforo] = useState<Map<Semaforo, number>>(new Map());
   const colores = modoColores === "puntos";
   const [conteoEstados, setConteoEstados] = useState<Map<Estado, number>>(new Map());
   // Changes each time a person validates states (the sheet's list and the colours read them again).
@@ -130,7 +136,7 @@ export default function PanelInspeccion({
         const elegido = p.id === elegidoId;
         const base = elegido ? ICONOS.elegido : p.capturas ? ICONOS.normal : ICONOS.sinFotos;
         // With «Colores por punto», the icon is ringed with the colour of its elements.
-        const color = colores ? coloresPunto.get(p.id) : undefined;
+        const color = colores ? coloresPunto.get(p.id) : modoColores === "semaforo" ? anillos.get(p.id) : undefined;
         lista.push({ id, iconPath: color ? await iconoConAnillo(base, color) : base, position: { x: p.x, y: p.y, z: p.z }, size: elegido ? 42 : 30 });
       }
       if (cancelado) return;
@@ -140,7 +146,7 @@ export default function PanelInspeccion({
     return () => {
       cancelado = true;
     };
-  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto]);
+  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto, modoColores, anillos]);
 
   // The one painter of the model. Each change queues a job: it puts back the colours it painted
   // before and paints what is asked now (every point in its colour, or one point in green). A job
@@ -209,6 +215,40 @@ export default function PanelInspeccion({
           }
           const faltan = u.noEncontrados + u.sinModelo;
           if (faltan) setNotaPintura(`${faltan.toLocaleString("es-CO")} ${faltan === 1 ? "elemento con estado no está" : "elementos con estado no están"} en los modelos cargados (¿falta cargar un modelo?).`);
+        } else if (modoColores === "semaforo") {
+          setPintando("Calculando el semáforo de cada punto…");
+          const r = await api.seguimientoCon(peso, "modelo");
+          if (!vigente()) return;
+          // Rows come newest first: the first one of each point is its latest photo.
+          const aros = new Map<string, string>();
+          for (const fila of r.filas) if (!aros.has(fila.puntoId)) aros.set(fila.puntoId, PINTURA_SEMAFORO[fila.semaforo] ?? "#B0BEC5");
+          setAnillos(aros);
+          const elementos = r.modelo ?? [];
+          const conteo = new Map<Semaforo, number>();
+          for (const e of elementos) conteo.set(e.semaforo, (conteo.get(e.semaforo) ?? 0) + 1);
+          setConteoSemaforo(conteo);
+          if (r.aviso) setNotaPintura(r.aviso);
+          const pintables = elementos.filter((e) => PINTURA_SEMAFORO[e.semaforo]);
+          setPintando("Buscando los elementos en el modelo…");
+          const u = await lector.mapa.ubicar(viewer, pintables.map((e) => ({ ifcGuid: e.guid, modelId: e.modelId })), (t) => vigente() && setPintando(t));
+          if (!vigente()) return;
+          setPintando("Pintando…");
+          for (const sem of SEMAFOROS) {
+            const color = PINTURA_SEMAFORO[sem];
+            if (!color) continue;
+            const ids = new Map<string, number[]>();
+            for (const e of pintables) {
+              const x = e.semaforo === sem ? u.ubicacion.get(e.guid) : undefined;
+              if (x) ids.set(x.viewerModelId, [...(ids.get(x.viewerModelId) ?? []), x.runtimeId]);
+            }
+            if (!ids.size) continue;
+            const sel = selector(ids);
+            pintados.current.push(sel);
+            await viewer.setObjectState(sel, { color });
+            if (!vigente()) return;
+          }
+          const faltan = u.noEncontrados + u.sinModelo;
+          if (faltan && !r.aviso) setNotaPintura(`${faltan.toLocaleString("es-CO")} ${faltan === 1 ? "elemento no está" : "elementos no están"} en los modelos cargados (¿falta cargar un modelo?).`);
         } else if (verde?.elementos.length) {
           const u = await ubicarElementos(viewer, lector, verde.elementos, (t) => vigente() && setPintando(t));
           if (!vigente()) return;
@@ -225,7 +265,7 @@ export default function PanelInspeccion({
       });
     // coloresPunto changes only when the list of active points does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewer, api, lector, modoColores, verde, versionColores, coloresPunto]);
+  }, [viewer, api, lector, modoColores, verde, versionColores, coloresPunto, modoColores === "semaforo" ? peso : 0]);
 
   // Leaving the panel puts the model's colours back.
   useEffect(
@@ -364,8 +404,8 @@ export default function PanelInspeccion({
 
   return (
     <main style={{ fontFamily: "inherit", padding: 10, fontSize: 13, color: "var(--tc-gray-700)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 150px", minWidth: 0 }}>
           <h1 style={{ fontSize: 15, margin: 0, color: C.header }}>Inspección 360°</h1>
           <div style={{ fontSize: 11.5, color: "var(--tc-gray-500)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{projectName}</div>
         </div>
@@ -373,6 +413,7 @@ export default function PanelInspeccion({
         {([
           ["puntos", "Por punto", PALETA_BOTON, "Pinta en el modelo los elementos de cada punto 360 con un color distinto"],
           ["estados", "Por estado", ESTADOS.slice(0, 4).map((e) => COLOR_ESTADO[e]), "Pinta en el modelo cada elemento con el color de su estado validado"],
+          ["semaforo", "Semáforo", (["atrasado", "al_dia", "adelantado", "sin_medir"] as const).map((x) => PINTURA_SEMAFORO[x]!), "Pinta cada elemento, y el aro de cada punto, con su semáforo frente a la línea base del Presupuesto en la última foto del punto"],
         ] as const).map(([m, texto, paleta, ayuda]) => (
           <button
             key={m}
@@ -440,6 +481,25 @@ export default function PanelInspeccion({
           </div>
         </div>
       )}
+      {modoColores === "semaforo" && (
+        <div style={{ marginTop: 8, padding: 6, border: "1px solid var(--tc-gray-200)", borderRadius: 6, background: "#fff" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            {SEMAFOROS.filter((x) => conteoSemaforo.get(x)).map((x) => (
+              <span key={x} title={SEMAFORO[x].ayuda} style={{ display: "flex", alignItems: "center", gap: 4, border: "1px solid var(--tc-gray-200)", borderRadius: 4, padding: "2px 6px", fontSize: 11.5 }}>
+                <span style={{ width: 11, height: 11, borderRadius: 2, background: PINTURA_SEMAFORO[x] ?? "transparent", border: PINTURA_SEMAFORO[x] ? "none" : "1px dashed #90a4ae" }} />
+                {SEMAFORO[x].texto} ({conteoSemaforo.get(x)})
+              </span>
+            ))}
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--tc-gray-600)", marginTop: 4 }}>
+            {pintando
+              ? `⏳ ${pintando}`
+              : conteoSemaforo.size
+                ? `Cada elemento con su semáforo en la última foto de su punto («En ejecución» = ${peso} %); el aro del ícono es el semáforo del punto. «Sin programa» queda con su color.`
+                : "Ningún punto con fotos tiene elementos asociados todavía."}
+          </div>
+        </div>
+      )}
       {!modoColores && pintando && <p style={{ fontSize: 11.5, margin: "6px 0 0" }}>⏳ {pintando}</p>}
       {notaPintura && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "#8a6d00" }}>{notaPintura}</p>}
       {error && <Notice kind="error" style={{ marginTop: 8 }}>{error}</Notice>}
@@ -467,6 +527,9 @@ export default function PanelInspeccion({
       {modo === "seguimiento" && (
         <SeguimientoObra
           api={api}
+          proyecto={projectName ?? ""}
+          peso={peso}
+          alCambiarPeso={setPeso}
           alVolver={() => setModo("lista")}
           alAbrirPunto={(id) => {
             setModo("lista");
@@ -533,7 +596,7 @@ export default function PanelInspeccion({
             versionEstados={versionEstados}
             alCambiarEstados={() => {
               setVersionEstados((n) => n + 1);
-              if (modoColores === "estados") setVersionColores((n) => n + 1);
+              if (modoColores === "estados" || modoColores === "semaforo") setVersionColores((n) => n + 1);
             }}
             alCambiarElementos={alCambiarElementos}
           />

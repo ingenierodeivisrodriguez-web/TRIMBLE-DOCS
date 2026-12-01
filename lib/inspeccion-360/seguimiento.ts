@@ -14,7 +14,9 @@
 //   in the earned value, and shown apart).
 
 import { asignacionesDe, cumpleUbicacion, fraccionPlaneada, Medidor } from "../presupuesto/avance";
+import type { Tabla } from "../presupuesto/excel";
 import type { LineaBaseDatos, Memoria } from "../presupuesto/types";
+import { NOMBRE_ESTADO } from "./estados";
 import type { Estado } from "./estados";
 import { enBogota } from "./fechas";
 import type { Captura, ElementoPunto, EstadoValidado, Punto } from "./types";
@@ -37,6 +39,25 @@ export const SEMAFORO: Record<Semaforo, { texto: string; color: string; fondo: s
   sin_medir: { texto: "Sin medir", color: "#6d4c00", fondo: "#fff4d6", ayuda: "Ningún elemento tiene un estado validado que diga cuánto va (analice la foto con IA y valide)." },
   sin_programa: { texto: "Sin programa", color: "#616161", fondo: "#eeeeee", ayuda: "Sus elementos no están en partidas de la línea base vigente del Presupuesto." },
 };
+
+/** Paint of each traffic light in the 3D model and on the point icons ("Sin programa" is not painted). */
+export const PINTURA_SEMAFORO: Record<Semaforo, string | null> = {
+  atrasado: "#D32F2F",
+  pendiente_por_iniciar: "#9E9E9E",
+  al_dia: "#43A047",
+  adelantado: "#1E88E5",
+  terminado: "#1B5E20",
+  sin_medir: "#FBC02D",
+  sin_programa: null,
+};
+
+/** An element of a point painted by its traffic light at the point's latest photo. */
+export interface SemaforoModelo {
+  puntoId: string;
+  modelId: string;
+  guid: string;
+  semaforo: Semaforo;
+}
 
 /** A Presupuesto element linked to a partida (only what the cuadro needs). */
 export interface ElementoPartida {
@@ -287,6 +308,17 @@ export class Seguimiento {
   filas(): FilaSeguimiento[] {
     return this.capturas().map((c) => this.fila(c));
   }
+
+  /** The latest photo of each point that has one. */
+  ultimas(): Captura[] {
+    const vistos = new Set<string>();
+    return this.capturas().filter((c) => !vistos.has(c.puntoId) && Boolean(vistos.add(c.puntoId)));
+  }
+
+  /** Every element of a point with photos, with its traffic light at the point's latest photo. */
+  modelo(): SemaforoModelo[] {
+    return this.ultimas().flatMap((c) => this.detalle(c).map((e) => ({ puntoId: c.puntoId, modelId: e.modelId, guid: e.guid, semaforo: e.semaforo })));
+  }
 }
 
 /** What the cuadro shows: the baseline measured against, and its rows (or one photo's elements). */
@@ -298,4 +330,91 @@ export interface SeguimientoResponse {
   filas: FilaSeguimiento[];
   /** Only when one photo was asked for. */
   detalle?: DetalleElemento[];
+  /** Only when asked for the model: the elements of each point at its latest photo. */
+  modelo?: SemaforoModelo[];
+  /** Only when asked for everything (Excel): the elements of each photo, by capture id. */
+  detalles?: Record<string, DetalleElemento[]>;
+}
+
+const FUENTE_TEXTO: Record<FuenteEstado, string> = { esta_foto: "Esta foto", anterior: "Foto anterior", manual: "Validado a mano" };
+/** "2026-10-07" → "07-10-2026". */
+const dma = (d: string | null) => (d ? d.split("-").reverse().join("-") : "");
+const dmaHora = (iso: string) => {
+  const l = enBogota(iso);
+  const dos = (n: number) => String(n).padStart(2, "0");
+  return `${dos(l.dia)}-${dos(l.mes)}-${l.anio} ${dos(l.hora)}:${dos(l.minuto)}`;
+};
+
+/** The cuadro as two Excel sheets: the photos shown, and the elements of each of them. */
+export function tablasSeguimiento(r: Pick<SeguimientoResponse, "lineaBase" | "pesoEnEjecucion">, filas: FilaSeguimiento[], detalles: Record<string, DetalleElemento[]>, proyecto: string): Tabla[] {
+  const sub = [
+    proyecto,
+    r.lineaBase ? `Línea base «${r.lineaBase.nombre}» (${dma(r.lineaBase.inicio)} a ${dma(r.lineaBase.fin)})` : "Sin línea base vigente en el Presupuesto",
+    `«En ejecución» vale ${r.pesoEnEjecucion} %`,
+  ].filter(Boolean).join(" · ");
+  const n = (x: number | null, conCosto: boolean) => (conCosto ? x : null);
+  return [
+    {
+      titulo: "Seguimiento de obra por foto",
+      subtitulo: sub,
+      hoja: "Fotos",
+      columnas: [
+        { header: "Fecha de la foto", width: 17 },
+        { header: "Punto", width: 24 },
+        { header: "Torre", width: 8 },
+        { header: "Piso", width: 8 },
+        { header: "Unidad", width: 10 },
+        { header: "Espacio", width: 18 },
+        { header: "Inspector", width: 18 },
+        { header: "Nº elementos", width: 11, decimales: 0 },
+        { header: "Con estado medible", width: 11, decimales: 0 },
+        { header: "En la línea base", width: 11, decimales: 0 },
+        { header: "Presupuesto (BAC)", width: 16, decimales: 0 },
+        { header: "Valor planeado (PV)", width: 16, decimales: 0 },
+        { header: "% planeado", width: 10, decimales: 1 },
+        { header: "% ejecución", width: 10, decimales: 1 },
+        { header: "Valor ganado (EV)", width: 16, decimales: 0 },
+        { header: "SPI", width: 7, decimales: 2 },
+        { header: "Semáforo", width: 20 },
+      ],
+      filas: filas.map((f) => ({
+        celdas: [
+          dmaHora(f.tomadaEn), f.codigo, f.torre, f.piso, f.unidad, f.espacio, f.inspector, f.elementos, f.medidos, f.conPrograma,
+          n(f.bac, f.bac > 0), n(f.pv, f.bac > 0), n(f.pctPlaneado, f.bac > 0), f.bac > 0 ? f.pctReal : null, n(f.ev, f.bac > 0), f.spi, SEMAFORO[f.semaforo].texto,
+        ],
+      })),
+    },
+    {
+      titulo: "Elementos de cada foto",
+      subtitulo: sub,
+      hoja: "Elementos",
+      columnas: [
+        { header: "Fecha de la foto", width: 17 },
+        { header: "Punto", width: 24 },
+        { header: "Elemento", width: 26 },
+        { header: "Clase", width: 14 },
+        { header: "IFC GUID", width: 24 },
+        { header: "Partida(s)", width: 32 },
+        { header: "Inicio planeado", width: 12 },
+        { header: "Fin planeado", width: 12 },
+        { header: "Estado", width: 22 },
+        { header: "De dónde viene el estado", width: 16 },
+        { header: "Costo planeado", width: 14, decimales: 0 },
+        { header: "Valor planeado (PV)", width: 14, decimales: 0 },
+        { header: "% planeado", width: 10, decimales: 1 },
+        { header: "% ejecución", width: 10, decimales: 1 },
+        { header: "Valor ganado (EV)", width: 14, decimales: 0 },
+        { header: "Semáforo", width: 20 },
+      ],
+      filas: filas.flatMap((f) =>
+        (detalles[f.capturaId] ?? []).map((e) => ({
+          celdas: [
+            dmaHora(f.tomadaEn), f.codigo, e.nombre, e.clase, e.guid, e.partidas, dma(e.inicio), dma(e.fin),
+            e.estado ? NOMBRE_ESTADO[e.estado] : "Sin estado validado", e.fuenteEstado ? FUENTE_TEXTO[e.fuenteEstado] : "",
+            n(e.costo, e.costo > 0), n(e.pv, e.costo > 0), n(e.pctPlaneado, e.costo > 0), e.pctReal, n(e.ev, e.costo > 0), SEMAFORO[e.semaforo].texto,
+          ],
+        })),
+      ),
+    },
+  ];
 }

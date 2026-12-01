@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
-  return handle(req, async (ctx) => NextResponse.json(await seguimiento(ctx, { capturaId: q.get("capturaId"), peso: q.get("peso") })));
+  return handle(req, async (ctx) => NextResponse.json(await seguimiento(ctx, { capturaId: q.get("capturaId"), peso: q.get("peso"), incluir: q.get("incluir") })));
 }
