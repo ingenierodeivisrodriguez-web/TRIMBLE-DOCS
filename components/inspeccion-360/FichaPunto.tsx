@@ -29,6 +29,8 @@ import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
 import { abrirPantallaFoto, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
+import MapaPiso, { CanalVista } from "./MapaPiso";
+import { type DatosMapa, limitesDe, type Plano, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
 
 /** How a point is reached by walking from another one in the photos. */
 export interface Entrada {
@@ -153,6 +155,13 @@ export default function FichaPunto({
   const girosVistos = useRef<Record<string, number>>({});
   // Full screen tabs still open (to stop listening when the panel closes).
   const pantallas = useRef(new Set<() => void>());
+  // The comparison tabs open (they get the floor map when it is read).
+  const ventanasComparar = useRef(new Set<Window>());
+  // The floor map: where the photo looks (only the map redraws), and the plan read from the model
+  // (undefined: not read yet; null: no model loaded).
+  const canal = useMemo(() => new CanalVista(), []);
+  const [plano, setPlano] = useState<Plano | null | undefined>(undefined);
+  const [leyendoPlano, setLeyendoPlano] = useState("");
   // The tab's requests run with this render's functions (the point may have changed since it opened).
   const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla } | null>(null);
 
@@ -240,6 +249,13 @@ export default function FichaPunto({
     [listaVecinos],
   );
   const volver = entrada?.volver;
+  // The floor map: the points of this tower and floor, around them, with this point's rumbo.
+  const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
+  const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
+  const datosMapa = useMemo<DatosMapa | null>(
+    () => (limitesMapa ? { titulo: `${punto.torre} · ${punto.piso}`, actualId: punto.id, rumbo: rumboVigente, puntos: delPiso, limites: limitesMapa, plano: plano ?? null } : null),
+    [limitesMapa, punto.torre, punto.piso, punto.id, rumboVigente, delPiso, plano],
+  );
   const paraComparar = (f: FotoLista) => {
     const c = capturaDe(f.capturaId);
     return { id: f.capturaId, url: f.url, fecha: f.fecha, giro: c?.giroGrados ?? 0, giroPor: c?.giroPor ?? null, giroEn: c?.giroEn ?? null };
@@ -400,6 +416,9 @@ export default function FichaPunto({
       if (d?.tipo === "i360-listo" && !entregado) {
         entregado = true;
         ventana.postMessage(datos, origen);
+      } else if (d?.tipo === "i360-ir-a-punto" && typeof (d as { puntoId?: unknown }).puntoId === "string") {
+        // A point clicked on the comparison tab's map: the panel walks there.
+        acciones.current?.irA((d as { puntoId: string }).puntoId);
       } else if (d?.tipo === "i360-guardar-giro" && typeof d.pedido === "number" && typeof d.capturaId === "string" && typeof d.giro === "number" && typeof d.anterior === "number") {
         const r = await acciones.current?.guardarDesdePantalla(d.capturaId, d.giro, d.anterior);
         if (r && !ventana.closed) ventana.postMessage({ tipo: "i360-giro-guardado", pedido: d.pedido, ...r }, origen);
@@ -413,10 +432,12 @@ export default function FichaPunto({
       }
     };
     window.addEventListener("message", alMensaje);
+    ventanasComparar.current.add(ventana);
     const limpiar = () => {
       window.removeEventListener("message", alMensaje);
       clearInterval(revisar);
       pantallas.current.delete(limpiar);
+      ventanasComparar.current.delete(ventana);
     };
     const revisar = setInterval(() => ventana.closed && limpiar(), 5000);
     pantallas.current.add(limpiar);
@@ -439,11 +460,13 @@ export default function FichaPunto({
   /** Walks to a neighbouring point (or back): its closest date opens looking the same way in the model. */
   function irA(puntoId: string, desde?: VistaFoto) {
     const destino = puntos.find((p) => p.id === puntoId);
-    if (!destino || !vista) return;
-    const v = desde ?? camaraFoto.current;
+    // From the photo, or from the comparison (the «después» date, looking where the comparison looks).
+    const desdeFoto = vista ?? comparadas?.despues ?? null;
+    if (!destino || !desdeFoto) return;
+    const v = desde ?? (vista ? camaraFoto.current : camara.current);
     cancelarCalibracion();
     alIrAPunto(puntoId, {
-      fecha: vista.tomadaEn,
+      fecha: desdeFoto.tomadaEn,
       vista: v ? { yaw: yawEquivalente(v.yaw, punto.rumboGrados, destino.rumboGrados), pitch: 0, zoom: v.zoom } : undefined,
       volver: { puntoId: punto.id, codigo: punto.codigo },
     });
@@ -500,6 +523,7 @@ export default function FichaPunto({
       vista: vistaTab,
       volver: volver ? { puntoId: volver.puntoId, etiqueta: `Volver a ${volver.codigo}` } : null,
       fechas: opcionesFecha(capturas ?? [], [f.capturaId]),
+      mapa: datosMapa,
     };
   }
 
@@ -513,7 +537,31 @@ export default function FichaPunto({
   useEffect(() => {
     if (vista && pantallaFotoAbierta()) enviarAPantallaFoto(datosPantallaFoto(vista, vistaAbrir));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vista, vistaAbrir, marcadores, capturas]);
+  }, [vista, vistaAbrir, marcadores, capturas, datosMapa]);
+
+  // The plan of the floor, read from the loaded models when a photo or a comparison is open.
+  const mostrarMapa = Boolean(vista || pareja);
+  useEffect(() => {
+    if (!mostrarMapa || !viewer || !lector || !limitesMapa || plano !== undefined) return;
+    let vivo = true;
+    setLeyendoPlano("Leyendo el plano del piso…");
+    lector
+      .planta(viewer, punto.z - punto.alturaM, limitesMapa, (t) => vivo && setLeyendoPlano(t))
+      .then(
+        (p) => vivo && setPlano(p),
+        () => vivo && setPlano(null),
+      )
+      .finally(() => vivo && setLeyendoPlano(""));
+    return () => {
+      vivo = false;
+    };
+  }, [mostrarMapa, viewer, lector, limitesMapa, plano, punto.z, punto.alturaM]);
+
+  // The comparison tabs follow the map (the plan arrives after they open).
+  useEffect(() => {
+    if (!datosMapa) return;
+    for (const w of ventanasComparar.current) if (!w.closed) w.postMessage({ tipo: "i360-mapa", mapa: datosMapa }, window.location.origin);
+  }, [datosMapa]);
 
   function empezarCalibracion() {
     setError("");
@@ -573,6 +621,7 @@ export default function FichaPunto({
       division: division.current,
       vista: camara.current,
       puedeAlinear: puedeEditar,
+      mapa: datosMapa,
     });
   }
 
@@ -721,10 +770,14 @@ export default function FichaPunto({
             alElegirMarcador={(id) => irA(id)}
             alClicFoto={calib?.paso === "foto" ? clicCalibracion : undefined}
             marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
-            alMoverCamara={(v) => (camaraFoto.current = v)}
+            alMoverCamara={(v) => {
+              camaraFoto.current = v;
+              canal.emitir(v);
+            }}
             elementos={verMarcas && marcas ? marcas : undefined}
             alElegirElemento={elegirElementoEnModelo}
           />
+          {datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 4 }} cargando={leyendoPlano} />}
           <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
             <button style={boton} onClick={pantallaCompleta}>Pantalla completa ↗</button>
             <button
@@ -855,7 +908,10 @@ export default function FichaPunto({
               alCambiarGiro={(id, g) => (girosVistos.current[id] = g)}
               division={division.current}
               alCambiarDivision={(v) => (division.current = v)}
-              alMoverCamara={(v) => (camara.current = v)}
+              alMoverCamara={(v) => {
+                camara.current = v;
+                canal.emitir(v);
+              }}
             />
           ) : (
             <div style={{ height: 300, background: "#111", color: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, padding: 12, textAlign: "center" }}>
@@ -863,6 +919,7 @@ export default function FichaPunto({
             </div>
           )}
           {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
+          {comparadas && datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 6 }} cargando={leyendoPlano} />}
           <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
             Arrastre la barra blanca hacia los lados para ver antes y después. Al mover una foto, la otra gira con ella.
             {puedeEditar

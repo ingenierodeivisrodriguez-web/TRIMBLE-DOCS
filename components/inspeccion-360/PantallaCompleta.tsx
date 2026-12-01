@@ -6,12 +6,14 @@
 // alignment on the tab's behalf and, when a neighbouring point is clicked in the photo, walks
 // there and sends the new photo.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizarGiro, type OpcionFecha, opcionesFechaDe } from "../../lib/inspeccion-360/comparar";
 import Comparador360, { type FotoComparada, type Lado, type VistaCamara } from "./Comparador360";
 import { BotonFecha, ListaFechas } from "./ElegirFecha";
 import { maxTextura, urlParaVisor } from "./imagen";
 import Visor360, { type MarcadorPunto, type VistaFoto } from "./Visor360";
+import MapaPiso, { CanalVista } from "./MapaPiso";
+import type { DatosMapa } from "../../lib/inspeccion-360/mapa";
 
 type LadoRecibido = { id?: string; blob?: Blob; ancho?: number | null; fecha?: string; giro?: number; giroPor?: string | null; giroEn?: string | null; giroVisto?: number };
 type Guardado = { giro: number; giroPor: string | null; giroEn: string | null };
@@ -37,6 +39,7 @@ type Mensaje = {
   error?: unknown;
   guardado?: Guardado | null;
   lado?: LadoRecibido;
+  mapa?: unknown;
 };
 
 type Contenido =
@@ -55,6 +58,25 @@ const esNumero = (n: unknown): n is number => typeof n === "number" && Number.is
 function marcadoresDe(v: unknown): MarcadorPunto[] {
   if (!Array.isArray(v)) return [];
   return v.filter((m): m is MarcadorPunto => !!m && typeof m.puntoId === "string" && esNumero(m.yaw) && esNumero(m.pitch) && typeof m.etiqueta === "string" && typeof m.detalle === "string");
+}
+
+const rectsDe = (v: unknown) => (Array.isArray(v) ? v.filter((r): r is [number, number, number, number] => Array.isArray(r) && r.length === 4 && r.every(esNumero)) : []);
+
+/** The floor map handed over by the panel (checked: it comes through postMessage). */
+function mapaDe(v: unknown): DatosMapa | null {
+  const o = v as Partial<DatosMapa> | null;
+  const l = o?.limites;
+  if (!o || typeof o.actualId !== "string" || !Array.isArray(o.puntos) || !l || ![l.minX, l.minY, l.maxX, l.maxY].every(esNumero)) return null;
+  const puntos = o.puntos.filter((p) => !!p && typeof p.id === "string" && typeof p.etiqueta === "string" && esNumero(p.x) && esNumero(p.y));
+  const plano = o.plano && typeof o.plano === "object" ? { losas: rectsDe(o.plano.losas), muros: rectsDe(o.plano.muros) } : null;
+  return {
+    titulo: typeof o.titulo === "string" ? o.titulo : "",
+    actualId: o.actualId,
+    rumbo: esNumero(o.rumbo) ? o.rumbo : null,
+    puntos: puntos.map((p) => ({ id: p.id, etiqueta: p.etiqueta, codigo: typeof p.codigo === "string" ? p.codigo : "", espacio: typeof p.espacio === "string" ? p.espacio : "", x: p.x, y: p.y, conFotos: p.conFotos === true })),
+    limites: { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY },
+    plano,
+  };
 }
 
 function volverDe(v: unknown): { puntoId: string; etiqueta: string } | null {
@@ -93,6 +115,16 @@ export default function PantallaCompleta() {
   // Comparison: a date being brought from the panel (one at a time).
   const [estadoFecha, setEstadoFecha] = useState<{ texto: string; error: boolean } | null>(null);
   const trayendo = useRef(false);
+  // The floor map and where the photo looks (only the map redraws while it turns).
+  const [mapa, setMapa] = useState<DatosMapa | null>(null);
+  const canal = useMemo(() => new CanalVista(), []);
+  const [tamano, setTamano] = useState({ w: 1600, h: 900 });
+  useEffect(() => {
+    const medir = () => setTamano({ w: window.innerWidth, h: window.innerHeight });
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, []);
 
   /** Shows what the tab waits for; with no news from the panel for a while, says so. */
   function esperar(texto: string | null) {
@@ -117,7 +149,10 @@ export default function PantallaCompleta() {
           esperar(null);
           setAviso(d.texto);
         } else esperar(fechaPedida.current ? `Foto del ${fechaPedida.current}: ${d.texto}` : d.texto);
+      } else if (d.tipo === "i360-mapa") {
+        setMapa(mapaDe(d.mapa));
       } else if (d.tipo === "i360-foto" && d.blob instanceof Blob) {
+        setMapa(mapaDe(d.mapa));
         const capturaId = typeof d.capturaId === "string" ? d.capturaId : null;
         const datos = { titulo: d.titulo ?? "", giro: giroDe(d.giro), marcadores: marcadoresDe(d.marcadores), volver: volverDe(d.volver), fechas: opcionesFechaDe(d.fechas) };
         const previo = actual.current;
@@ -145,6 +180,10 @@ export default function PantallaCompleta() {
         }
         const codigo = typeof d.codigo === "string" ? d.codigo : "";
         setContenido({ tipo: "comparar", codigo, antes, despues, division, vista: d.vista, puedeAlinear: d.puedeAlinear === true, girosIniciales, fechas: opcionesFechaDe(d.fechas) });
+        setMapa(mapaDe(d.mapa));
+        // The radar starts where the comparison was looking in the panel.
+        const inicial = vistaDe(d.vista);
+        if (inicial) canal.emitir(inicial);
         document.title = `${d.titulo ?? "Comparación 360"} — Inspección 360°`;
       }
     };
@@ -268,6 +307,14 @@ export default function PantallaCompleta() {
     panel.postMessage({ tipo: "i360-ver-fecha", capturaId, vista: camara.current }, window.location.origin);
   }
 
+  /** A point clicked on the comparison's map: the panel walks there (this tab keeps the comparison). */
+  function irDesdeComparar(puntoId: string, etiqueta: string) {
+    const panel = window.opener as Window | null;
+    if (!panel || panel.closed) return setAviso("El panel Inspección 360° que abrió esta pestaña ya no está abierto: para pasar a otro punto, ábralo de nuevo desde el panel.");
+    panel.postMessage({ tipo: "i360-ir-a-punto", puntoId, vista: canal.ultima }, window.location.origin);
+    setAviso(`Se abrió ${etiqueta} en el panel del visor 3D; esta pestaña sigue con la comparación. Para verlo en grande use «Pantalla completa» en el panel.`);
+  }
+
   if (contenido?.tipo === "foto") {
     const volver = contenido.volver;
     const sobre: React.CSSProperties = { position: "absolute", zIndex: 200, fontFamily: "system-ui, sans-serif", fontSize: 13, borderRadius: 4 };
@@ -281,9 +328,22 @@ export default function PantallaCompleta() {
           vista={contenido.vista}
           marcadores={contenido.marcadores}
           alElegirMarcador={(id) => ir(id, contenido.marcadores.find((m) => m.puntoId === id)?.etiqueta ?? "el punto")}
-          alMoverCamara={(v) => (camara.current = v)}
+          alMoverCamara={(v) => {
+            camara.current = v;
+            canal.emitir(v);
+          }}
           alto="100%"
         />
+        {mapa && (
+          <MapaPiso
+            datos={mapa}
+            canal={canal}
+            aspecto={tamano.w / Math.max(tamano.h, 1)}
+            alIr={ir}
+            ancho={Math.round(Math.min(300, tamano.w * 0.28))}
+            estilo={{ position: "absolute", left: 12, bottom: 56, zIndex: 200 }}
+          />
+        )}
         {volver && (
           <button
             onClick={() => ir(volver.puntoId, volver.etiqueta.replace(/^Volver a /, ""))}
@@ -327,7 +387,26 @@ export default function PantallaCompleta() {
           fechas={contenido.fechas}
           alElegirFecha={elegirFecha}
           estadoFecha={estadoFecha}
+          alMoverCamara={(v) => canal.emitir(v)}
         />
+        {mapa && (
+          <MapaPiso
+            datos={mapa}
+            canal={canal}
+            aspecto={tamano.w / Math.max(tamano.h - 120, 1)}
+            alIr={irDesdeComparar}
+            ancho={Math.round(Math.min(280, tamano.w * 0.25))}
+            estilo={{ position: "absolute", left: 18, top: 64, zIndex: 200 }}
+          />
+        )}
+        {aviso && (
+          <div style={{ position: "absolute", zIndex: 210, left: "50%", transform: "translateX(-50%)", top: 14, maxWidth: "min(560px, 80vw)", background: "rgba(0,0,0,.8)", color: "#fff", padding: "6px 10px", borderRadius: 4, fontSize: 13 }}>
+            {aviso}{" "}
+            <button onClick={() => setAviso("")} style={{ marginLeft: 6, background: "transparent", color: "#fff", border: "1px solid #fff", borderRadius: 3, cursor: "pointer" }}>
+              ×
+            </button>
+          </div>
+        )}
       </div>
     );
   }

@@ -7,6 +7,7 @@ import type { ModelSpec, ObjectProperties, ViewerAPI } from "trimble-connect-wor
 import { listModelObjects, readObjectGuids, type ViewerLike } from "../../lib/graficos/viewerReader";
 import { type Caja, cajaDeVisor, claseNormal, claveRef, distanciaACaja, type ElementoModelo, enEntorno, RADIO_M } from "../../lib/inspeccion-360/elementos";
 import type { RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
+import { type Limites, type Plano, planoDelPiso } from "../../lib/inspeccion-360/mapa";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
 import { type PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import { type PropiedadesViewer, readSelection } from "../../lib/propiedades/selection";
@@ -88,6 +89,15 @@ export class LectorModelo {
       }
     }
     return salida;
+  }
+
+  /** The plan of a floor for the photo viewer's map, from the boxes of every loaded model (read once per version). */
+  async planta(viewer: ViewerAPI, pisoZ: number, limites: Limites, avisar: (texto: string) => void): Promise<Plano | null> {
+    const specs = ((await viewer.getModels("loaded").catch(() => [])) ?? []) as ModelSpec[];
+    if (!specs.length) return null;
+    const cajas: Caja[] = [];
+    for (const spec of specs) cajas.push(...(await this.modelo(viewer, spec, avisar)).cajas.values());
+    return planoDelPiso(cajas, pisoZ, limites);
   }
 
   /** The boxes of some stored elements in the loaded models, by model + GUID (the missing ones are left out). */

@@ -5607,6 +5607,15 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    con **Guardar rumbo** (en `rumbo_grados` del punto, para todos; con control de versión).
    Como todas las fechas de un punto quedan alineadas entre sí con el giro, un rumbo sirve
    para todas. **Ir al punto** también usa el rumbo: el modelo mira hacia donde mira la foto.
+   **🗺 Mapa del piso** (01-12-2026): debajo de la foto (y de la comparación) del panel, y
+   sobre la foto en **pantalla completa**, un plano del piso visto desde arriba (losas en gris
+   oscuro, muros en blanco, cortados a 1,2 m sobre el piso, leídos de los modelos cargados en
+   el visor) con todos los puntos activos de la misma torre y piso: naranja el punto actual,
+   azul los que tienen fotos (clic para ir, igual que en los círculos de la foto, sin el límite
+   de 20 m) y gris los que no tienen. El **radar** (cono azul) muestra hacia dónde mira la foto
+   y qué tan abierto se ve, y gira al mover la foto; necesita el rumbo calibrado. **+** agranda
+   el mapa y **×** lo oculta. En la pestaña de una comparación, un clic en un punto lo abre en
+   el panel y la pestaña sigue con la comparación.
 8. **Elementos del modelo** (decisión del dueño del 30-11-2026): cada punto guarda los
    elementos del modelo BIM que ve, por su **IFCGUID** y el archivo del modelo. Al **crear un
    punto** el panel los asocia solo, y en la ficha **Asociar automáticamente** lo repite: lee
@@ -5831,6 +5840,17 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   `incluir=modelo` agrega el semáforo de cada elemento en la última foto de su punto
   (`Seguimiento.modelo()`, colores `PINTURA_SEMAFORO`) e `incluir=todo` los elementos de
   cada foto para el Excel (`tablasSeguimiento` → `exportarExcel` de `lib/presupuesto/excel.ts`).
+- Mapa del piso (`lib/inspeccion-360/mapa.ts`, reglas puras con pruebas; pantalla
+  `components/inspeccion-360/MapaPiso.tsx`): `planoDelPiso` toma de las cajas de todos los
+  modelos cargados (`LectorModelo.planta`, la misma lectura de geometría de la asociación) las
+  losas con su cara de arriba entre 0,4 m bajo y 0,15 m sobre el piso del trípode (más delgadas
+  de 0,6 m y de 1 m² o más) y los muros que corta el plano a 1,2 m (delgados en planta,
+  ≤ 0,8 m), dentro de los puntos del piso más 4 m; a lo sumo 2.500 de cada uno. Radar: azimut
+  = rumbo − yaw y ángulo horizontal según el zoom de Photo Sphere Viewer (90° a 30° en
+  vertical) y la proporción de la pantalla. La cámara llega al mapa por un `CanalVista` (solo el
+  mapa se vuelve a dibujar al girar la foto). La pestaña de pantalla completa recibe el mapa en
+  `i360-foto` / `i360-comparar` y sus cambios en `i360-mapa`; la de comparación pide el punto
+  con `i360-ir-a-punto`. Sin SQL nuevo.
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

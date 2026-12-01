@@ -1,0 +1,139 @@
+// Pure rules of the floor map of the 360° photo viewer: a plan of the floor drawn from the model
+// elements' boxes (a cut at 1.2 m above the floor, as a floor plan), the points of the same tower
+// and floor to walk to with a click, and the "radar": the slice of the floor the photo is looking at,
+// turning with the photo.
+//
+// Conventions (as recorrido.ts): model azimuth in degrees counter-clockwise from +X; photo yaw in
+// radians growing clockwise seen from above, with the photo's alignment turn applied; the rumbo of
+// a point is the azimuth its photos face at yaw 0. So the azimuth looked at is rumbo − yaw.
+
+import type { Caja } from "./elementos";
+import { normalizar360 } from "./recorrido";
+import type { PuntoVista } from "./types";
+
+const GRADOS = 180 / Math.PI;
+
+/** [x0, y0, x1, y1] in metres, viewer frame, x0 ≤ x1 and y0 ≤ y1. */
+export type Rect = [number, number, number, number];
+
+export interface Plano {
+  /** Floors and slabs at the point's floor level. */
+  losas: Rect[];
+  /** Thin elements cut by the plan's plane (walls, columns, railings). */
+  muros: Rect[];
+}
+
+export interface Limites {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Height of the plan's cut above the floor (m). */
+export const CORTE_M = 1.2;
+/** Most rectangles the plan keeps of each kind (the biggest ones). */
+export const MAX_RECTS = 2500;
+/** Margin around the floor's points (m). */
+export const MARGEN_M = 4;
+
+const cm = (n: number) => Math.round(n * 100) / 100;
+
+/** The box around a set of points, with a margin. */
+export function limitesDe(puntos: readonly { x: number; y: number }[], margen = MARGEN_M): Limites | null {
+  if (!puntos.length) return null;
+  const xs = puntos.map((p) => p.x);
+  const ys = puntos.map((p) => p.y);
+  return { minX: Math.min(...xs) - margen, minY: Math.min(...ys) - margen, maxX: Math.max(...xs) + margen, maxY: Math.max(...ys) + margen };
+}
+
+const corta = (c: Caja, l: Limites) => c.max[0] >= l.minX && c.min[0] <= l.maxX && c.max[1] >= l.minY && c.min[1] <= l.maxY;
+const rect = (c: Caja, l: Limites): Rect => [cm(Math.max(c.min[0], l.minX)), cm(Math.max(c.min[1], l.minY)), cm(Math.min(c.max[0], l.maxX)), cm(Math.min(c.max[1], l.maxY))];
+const area = (r: Rect) => (r[2] - r[0]) * (r[3] - r[1]);
+
+/**
+ * The plan of a floor from the boxes of the loaded models, within `limites`:
+ * - slabs: boxes whose top is within 0.4 m below and 0.15 m above the floor, thinner than 0.6 m and
+ *   of 1 m² or more;
+ * - walls: boxes the cut plane (1.2 m above the floor) goes through, thin in plan (0.8 m or less,
+ *   like the walls that hide others in elementos.ts) and at least 0.15 m long. A wall in diagonal has a
+ *   wide box and is left out rather than drawn as a block.
+ */
+export function planoDelPiso(cajas: Iterable<Caja>, pisoZ: number, limites: Limites): Plano {
+  const corte = pisoZ + CORTE_M;
+  const losas: Rect[] = [];
+  const muros: Rect[] = [];
+  for (const c of cajas) {
+    if (!corta(c, limites)) continue;
+    const dx = c.max[0] - c.min[0];
+    const dy = c.max[1] - c.min[1];
+    const dz = c.max[2] - c.min[2];
+    if (c.max[2] >= pisoZ - 0.4 && c.max[2] <= pisoZ + 0.15 && dz < 0.6 && dx * dy >= 1) losas.push(rect(c, limites));
+    else if (c.min[2] <= corte && c.max[2] >= corte && Math.min(dx, dy) <= 0.8 && Math.max(dx, dy) >= 0.15) muros.push(rect(c, limites));
+  }
+  const mayores = (l: Rect[]) => (l.length > MAX_RECTS ? [...l].sort((a, b) => area(b) - area(a)).slice(0, MAX_RECTS) : l);
+  return { losas: mayores(losas), muros: mayores(muros) };
+}
+
+/** A point on the map. */
+export interface PuntoMapa {
+  id: string;
+  /** Short label: C02. */
+  etiqueta: string;
+  codigo: string;
+  espacio: string;
+  x: number;
+  y: number;
+  /** Only points with photos can be walked to. */
+  conFotos: boolean;
+}
+
+/** The active points of the same tower and floor as `punto` (itself included). */
+export function puntosDelPiso(punto: PuntoVista, puntos: readonly PuntoVista[]): PuntoMapa[] {
+  return puntos
+    .filter((p) => p.estado === "activo" && p.torre === punto.torre && p.piso === punto.piso)
+    .map((p) => ({ id: p.id, etiqueta: `C${String(p.numero).padStart(2, "0")}`, codigo: p.codigo, espacio: p.espacio, x: cm(p.x), y: cm(p.y), conFotos: p.capturas > 0 || p.id === punto.id }));
+}
+
+/** Everything the map needs (also handed to the full screen tab). */
+export interface DatosMapa {
+  /** "T1 · P2". */
+  titulo: string;
+  actualId: string;
+  /** The current point's rumbo; null: not calibrated (no radar). */
+  rumbo: number | null;
+  puntos: PuntoMapa[];
+  limites: Limites;
+  /** null while it is read from the model (or when no model is loaded). */
+  plano: Plano | null;
+}
+
+/** The model azimuth the photo looks at (degrees), for a point with that rumbo. */
+export function azimutDeVista(rumbo: number, yaw: number): number {
+  return normalizar360(rumbo - yaw * GRADOS);
+}
+
+/** Photo Sphere Viewer's default fields of view (vertical, degrees) at zoom 0 and 100. */
+const FOV_MAX = 90;
+const FOV_MIN = 30;
+
+/** The horizontal angle the photo shows (degrees) at a zoom level (0–100) and screen aspect (width / height). */
+export function anguloVisible(zoom: number, aspecto: number): number {
+  const z = Math.min(Math.max(Number.isFinite(zoom) ? zoom : 0, 0), 100);
+  const vertical = (FOV_MAX + ((FOV_MIN - FOV_MAX) * z) / 100) / GRADOS;
+  const a = Number.isFinite(aspecto) && aspecto > 0 ? aspecto : 1.6;
+  return Math.min(2 * Math.atan(Math.tan(vertical / 2) * a) * GRADOS, 170);
+}
+
+/**
+ * The radar's slice as an SVG path, in map coordinates (x right, y down: the model's y flipped):
+ * from the point, `radio` metres toward `azimut` ± half of `angulo`.
+ */
+export function sectorRadar(x: number, y: number, azimut: number, angulo: number, radio: number): string {
+  const a0 = (azimut - angulo / 2) / GRADOS;
+  const a1 = (azimut + angulo / 2) / GRADOS;
+  const p = (a: number) => `${cm(x + radio * Math.cos(a))} ${cm(-(y + radio * Math.sin(a)))}`;
+  const grande = angulo > 180 ? 1 : 0;
+  // Counter-clockwise in the model still looks counter-clockwise on screen: sweep flag 0.
+  return `M ${cm(x)} ${cm(-y)} L ${p(a0)} A ${radio} ${radio} 0 ${grande} 0 ${p(a1)} Z`;
+}

@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Caja } from "./elementos";
+import { anguloVisible, azimutDeVista, limitesDe, MAX_RECTS, planoDelPiso, puntosDelPiso, sectorRadar } from "./mapa";
+import type { PuntoVista } from "./types";
+
+const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
+const L = { minX: -5, minY: -5, maxX: 15, maxY: 15 };
+
+describe("plano del piso desde las cajas del modelo", () => {
+  it("la losa del piso, los muros cortados a 1,2 m y nada de lo que no corta o es de otro piso", () => {
+    const p = planoDelPiso(
+      [
+        caja([0, 0, -0.2], [10, 8, 0]), // losa del piso (piso en z 0)
+        caja([0, 0, 0], [10, 0.15, 2.5]), // muro largo
+        caja([3, 3, 0], [3.4, 3.4, 2.5]), // columna
+        caja([1, 1, 0], [3, 2, 0.45]), // mueble bajo: no lo corta el plano
+        caja([0, 0, 2.6], [10, 8, 2.8]), // losa de arriba
+        caja([0, 0, 3], [10, 0.15, 5.5]), // muro del piso de arriba
+        caja([2, 2, 0], [6, 6, 2.5]), // muro en diagonal (caja ancha): se deja por fuera
+        caja([40, 40, 0], [41, 40.1, 2.5]), // fuera de los límites
+      ],
+      0,
+      L,
+    );
+    assert.deepEqual(p, { losas: [[0, 0, 10, 8]], muros: [[0, 0, 10, 0.15], [3, 3, 3.4, 3.4]] });
+  });
+
+  it("recorta lo que sale de los límites y guarda solo los más grandes si son demasiados", () => {
+    assert.deepEqual(planoDelPiso([caja([-20, 0, 0], [20, 0.2, 3])], 0, L).muros, [[-5, 0, 15, 0.2]]);
+    const muchos = Array.from({ length: MAX_RECTS + 10 }, (_, i) => caja([0, i * 0.001, 0], [i === 0 ? 9 : 1, i * 0.001 + 0.1, 3]));
+    const m = planoDelPiso(muchos, 0, L).muros;
+    assert.equal(m.length, MAX_RECTS);
+    assert.equal(m[0][2], 9);
+  });
+
+  it("los límites rodean los puntos con un margen", () => {
+    assert.deepEqual(limitesDe([{ x: 0, y: 0 }, { x: 10, y: 6 }], 2), { minX: -2, minY: -2, maxX: 12, maxY: 8 });
+    assert.equal(limitesDe([]), null);
+  });
+});
+
+describe("puntos del mapa", () => {
+  const pt = (id: string, numero: number, piso: string, extra: Partial<PuntoVista> = {}) =>
+    ({ id, numero, codigo: `MAL-T1-${piso}-A1-C0${numero}`, torre: "T1", piso, espacio: "Sala", estado: "activo", capturas: 1, x: numero, y: 0, ...extra }) as PuntoVista;
+
+  it("los activos de la misma torre y piso; solo los que tienen fotos se pueden visitar", () => {
+    const actual = pt("a", 1, "P2", { capturas: 0 });
+    const r = puntosDelPiso(actual, [actual, pt("b", 2, "P2"), pt("c", 3, "P2", { capturas: 0 }), pt("d", 4, "P3"), pt("e", 5, "P2", { estado: "inactivo" })]);
+    assert.deepEqual(r.map((p) => [p.id, p.etiqueta, p.conFotos]), [["a", "C01", true], ["b", "C02", true], ["c", "C03", false]]);
+  });
+});
+
+describe("radar de la foto", () => {
+  it("mira hacia el rumbo con yaw 0 y gira al lado contrario del yaw (el yaw crece hacia la derecha)", () => {
+    assert.equal(azimutDeVista(90, 0), 90);
+    assert.equal(azimutDeVista(90, Math.PI / 2), 0);
+    assert.equal(azimutDeVista(0, Math.PI / 2), 270);
+  });
+
+  it("el ángulo visible se cierra con el zoom y se abre con pantallas anchas", () => {
+    assert.equal(Math.round(anguloVisible(0, 1)), 90);
+    assert.equal(Math.round(anguloVisible(100, 1)), 30);
+    assert.ok(anguloVisible(0, 2) > 120 && anguloVisible(0, 2) < 130);
+    assert.equal(anguloVisible(0, 100), 170);
+  });
+
+  it("el sector va del punto hacia el azimut, con la y del modelo volteada para el dibujo", () => {
+    assert.equal(sectorRadar(1, 2, 0, 90, 4), "M 1 -2 L 3.83 0.83 A 4 4 0 0 0 3.83 -4.83 Z");
+  });
+});
