@@ -1,9 +1,11 @@
 "use client";
 
-// The background plan of a floor's map (bloque 6, owner's OK of 01-12-2026): an editor takes a top
-// view of the 3D viewer or uploads a PDF / image, checks the floor's points over it and, when they
-// do not fall in place, calibrates it with two clicks (where two known points are on the plan).
-// Nothing is saved until «Guardar plano»; a new plan leaves the previous one as history.
+// The background plan of a floor's map (bloque 6; «Configuración inicial» approved by the owner on
+// 01-12-2026): an editor uploads a PDF / image or takes a top view of the 3D viewer, and calibrates
+// it with two clicks on the plan and the same two spots in the 3D model (corners, columns), or with
+// two capture points of the tower when there are some. A plan may be saved uncalibrated and
+// calibrated later: the photo map uses it only once calibrated. Nothing is saved until «Guardar
+// plano»; a new plan leaves the previous one as history.
 
 import { useMemo, useRef, useState } from "react";
 import type { ViewerAPI } from "trimble-connect-workspace-api";
@@ -16,6 +18,8 @@ import { acceptButton, linkButton, message, Notice } from "../presupuesto/ui";
 import { imagenDeArchivo, tomarPlanta } from "./planoVisor";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
+type Lugar3D = { x: number; y: number; z: number };
+type Px = { u: number; v: number };
 
 interface Trabajo {
   url: string;
@@ -27,6 +31,11 @@ interface Trabajo {
   /** The calibration is the viewer's estimate (to be checked). */
   estimada: boolean;
 }
+
+/** Calibrating: with two spots of the 3D model, or with two capture points. */
+type Calibrando =
+  | { modo: "modelo"; paso: "plano1" | "modelo1" | "plano2" | "modelo2"; p1?: Px; m1?: Lugar3D; p2?: Px }
+  | { modo: "puntos"; paso: 1 | 2; p1?: Px };
 
 /** The two points farthest apart (the best pair to calibrate with). */
 function parInicial(puntos: PuntoMapa[]): [string, string] | null {
@@ -49,6 +58,8 @@ export default function PlanoPiso({
   puntos,
   limites,
   actual,
+  alPedirClicModelo,
+  alCancelarClicModelo,
   alGuardar,
   alCerrar,
 }: {
@@ -56,11 +67,16 @@ export default function PlanoPiso({
   viewer?: ViewerAPI;
   torre: string;
   piso: string;
-  pisoZ: number;
+  /** The floor's level (m); null when the floor has no point yet (a click on its floor gives it). */
+  pisoZ: number | null;
   /** The tower's active points (its floors stand one over the other: same place on the plan). */
   puntos: (PuntoMapa & { mismoPiso: boolean })[];
+  /** Around the floor's points; null without points (the click on the floor centres the view). */
   limites: Limites | null;
   actual: { vista: PlanoVista; url: string } | null;
+  /** Waits for a click in the 3D model (its position, or null if cancelled). */
+  alPedirClicModelo?: () => Promise<Lugar3D | null>;
+  alCancelarClicModelo?: () => void;
   alGuardar: () => void;
   alCerrar: () => void;
 }) {
@@ -73,33 +89,53 @@ export default function PlanoPiso({
   const par = useMemo(() => parInicial(puntos), [puntos]);
   const [idA, setIdA] = useState(par?.[0] ?? "");
   const [idB, setIdB] = useState(par?.[1] ?? "");
-  // Calibrating: which click is next, and the first one.
-  const [clic, setClic] = useState<{ paso: 1 | 2; p1?: { u: number; v: number } } | null>(null);
+  const [cal, setCal] = useState<Calibrando | null>(null);
+  const [esperandoPiso, setEsperandoPiso] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
   const archivo = useRef<HTMLInputElement>(null);
   const puntoA = puntos.find((p) => p.id === idA);
   const puntoB = puntos.find((p) => p.id === idB);
+  const delPiso = puntos.filter((p) => p.mismoPiso);
   const cambio = !!trabajo && (!!trabajo.nueva || JSON.stringify(trabajo.calibracion) !== JSON.stringify(actual?.vista.calibracion ?? null));
-  // Why «Guardar plano» cannot be pressed now (shown under it).
+  // Why «Guardar plano» cannot be pressed now (shown under it). A new plan may be saved uncalibrated.
   const porQueNo = !trabajo
     ? ""
     : ocupado
       ? ocupado
-      : clic
-        ? "Termine los dos clics de la calibración (o pulse «Cancelar»)."
-        : !trabajo.calibracion
-          ? "Falta calibrar el plano: use «Calibrar con dos clics»."
+      : cal || esperandoPiso
+        ? "Termine la calibración (o pulse «Cancelar»)."
+        : !trabajo.calibracion && !trabajo.nueva
+          ? "Falta calibrar el plano."
           : !cambio
             ? "No hay cambios que guardar."
             : "";
 
+  function cancelar() {
+    if (cal?.modo === "modelo" && cal.paso.startsWith("modelo")) alCancelarClicModelo?.();
+    if (esperandoPiso) alCancelarClicModelo?.();
+    setCal(null);
+    setEsperandoPiso(false);
+  }
+
   async function delVisor() {
-    if (!viewer || !limites) return;
+    if (!viewer) return;
     setError("");
-    setClic(null);
+    cancelar();
+    let z = pisoZ;
+    let l = limites;
+    if (z === null || !l) {
+      // A floor without points: one click on its floor gives the level and the centre of the view.
+      if (!alPedirClicModelo) return setError("Para tomar la vista hace falta hacer clic en el piso de ese nivel en el modelo 3D.");
+      setEsperandoPiso(true);
+      const t = await alPedirClicModelo();
+      setEsperandoPiso(false);
+      if (!t) return;
+      z = t.z;
+      l = l ?? { minX: t.x - 20, minY: t.y - 20, maxX: t.x + 20, maxY: t.y + 20 };
+    }
     setOcupado("Tomando la vista de planta en el visor 3D… (la cámara vuelve sola a donde estaba)");
     try {
-      const r = await tomarPlanta(viewer, limites, pisoZ);
+      const r = await tomarPlanta(viewer, l, z);
       setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: r.calibracion, nueva: { origen: "visor", nombre: `Vista de planta del visor 3D (${torre} · ${piso})`, dataUrl: r.dataUrl }, estimada: true });
     } catch (err) {
       setError(`No se pudo tomar la vista del visor: ${message(err)}`);
@@ -111,11 +147,11 @@ export default function PlanoPiso({
   async function deArchivo(f: File | undefined) {
     if (!f) return;
     setError("");
+    cancelar();
     setOcupado(`Preparando ${f.name}…`);
     try {
       const r = await imagenDeArchivo(f);
       setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: null, nueva: { origen: "archivo", nombre: f.name, dataUrl: r.dataUrl }, estimada: false });
-      setClic({ paso: 1 });
     } catch (err) {
       setError(message(err));
     } finally {
@@ -124,25 +160,43 @@ export default function PlanoPiso({
     }
   }
 
-  function clicEnPlano(ev: React.MouseEvent<HTMLDivElement>) {
-    if (!clic || !trabajo || !puntoA || !puntoB) return;
-    const r = ev.currentTarget.getBoundingClientRect();
-    const p = { u: ((ev.clientX - r.left) / r.width) * trabajo.ancho, v: ((ev.clientY - r.top) / r.height) * trabajo.alto };
-    if (clic.paso === 1) return setClic({ paso: 2, p1: p });
-    const c = calibrarConDos(puntoA, clic.p1!, puntoB, p);
-    setClic(null);
+  function terminar(m1: { x: number; y: number }, p1: Px, m2: { x: number; y: number }, p2: Px) {
+    const c = calibrarConDos(m1, p1, m2, p2);
+    setCal(null);
     if (typeof c === "string") return setError(c);
     setError("");
-    setTrabajo({ ...trabajo, calibracion: c, estimada: false });
+    setTrabajo((t) => (t ? { ...t, calibracion: c, estimada: false } : t));
+  }
+
+  /** The model click of a «modelo» calibration step. */
+  async function pedirModelo(siguiente: Calibrando & { modo: "modelo" }) {
+    setCal(siguiente);
+    const m = (await alPedirClicModelo?.()) ?? null;
+    if (!m) return setCal(null);
+    if (siguiente.paso === "modelo1") setCal({ modo: "modelo", paso: "plano2", p1: siguiente.p1, m1: m });
+    else terminar(siguiente.m1!, siguiente.p1!, m, siguiente.p2!);
+  }
+
+  function clicEnPlano(ev: React.MouseEvent<HTMLDivElement>) {
+    if (!cal || !trabajo) return;
+    const r = ev.currentTarget.getBoundingClientRect();
+    const p = { u: ((ev.clientX - r.left) / r.width) * trabajo.ancho, v: ((ev.clientY - r.top) / r.height) * trabajo.alto };
+    if (cal.modo === "puntos") {
+      if (!puntoA || !puntoB) return;
+      if (cal.paso === 1) return setCal({ modo: "puntos", paso: 2, p1: p });
+      return terminar(puntoA, cal.p1!, puntoB, p);
+    }
+    if (cal.paso === "plano1") pedirModelo({ modo: "modelo", paso: "modelo1", p1: p });
+    else if (cal.paso === "plano2") pedirModelo({ modo: "modelo", paso: "modelo2", p1: cal.p1, m1: cal.m1, p2: p });
   }
 
   async function guardar() {
-    if (!trabajo?.calibracion) return;
+    if (!trabajo) return;
     setError("");
     setOcupado("Guardando el plano…");
     try {
       if (trabajo.nueva) await api.subirPlano({ torre, piso, origen: trabajo.nueva.origen, nombreOriginal: trabajo.nueva.nombre, imagen: trabajo.nueva.dataUrl, calibracion: trabajo.calibracion });
-      else if (actual) await api.calibrarPlano(actual.vista.id, actual.vista.version, trabajo.calibracion);
+      else if (actual && trabajo.calibracion) await api.calibrarPlano(actual.vista.id, actual.vista.version, trabajo.calibracion);
       alGuardar();
     } catch (err) {
       setError(message(err));
@@ -154,67 +208,94 @@ export default function PlanoPiso({
   // Marks drawn over the image, in image pixels; about 7 screen px whatever the zoom.
   const anchoVisto = (caja.current?.clientWidth ?? 360) * zoom;
   const r = trabajo ? (trabajo.ancho / Math.max(anchoVisto, 1)) * 7 : 7;
-  const objetivo = clic ? (clic.paso === 1 ? puntoA : puntoB) : null;
+  const marcas: Px[] = cal ? [cal.p1, cal.modo === "modelo" ? cal.p2 : undefined].filter((x): x is Px => !!x) : [];
+  const instruccion = !cal
+    ? ""
+    : cal.modo === "puntos"
+      ? `Clic ${cal.paso} de 2: haga clic en el plano exactamente donde está ${(cal.paso === 1 ? puntoA : puntoB)?.etiqueta ?? ""} (${(cal.paso === 1 ? puntoA : puntoB)?.espacio || "sin espacio"}), donde va el trípode.${(cal.paso === 1 ? puntoA : puntoB)?.mismoPiso === false ? " Es de otro piso de la torre: como los pisos están uno encima de otro, va en el mismo sitio del plano." : ""}`
+      : {
+          plano1: "Sitio 1 de 2: haga clic en el plano sobre un sitio que reconozca también en el modelo (una esquina de muro, una columna).",
+          modelo1: "Sitio 1 de 2: ahora haga clic en ese mismo sitio en el modelo 3D (fuera de este panel).",
+          plano2: "Sitio 2 de 2: haga clic en el plano sobre otro sitio, lo más lejos posible del primero.",
+          modelo2: "Sitio 2 de 2: ahora haga clic en ese mismo sitio en el modelo 3D.",
+        }[cal.paso];
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#fff", overflow: "auto", padding: 10, fontSize: 13, fontFamily: "inherit" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
         <b style={{ flex: 1, fontSize: 14 }}>🗺 Plano del piso {torre} · {piso}</b>
-        <button style={boton} onClick={alCerrar}>Cerrar</button>
+        <button style={boton} onClick={() => { cancelar(); alCerrar(); }}>Cerrar</button>
       </div>
       <p style={{ fontSize: 12, color: "var(--tc-gray-600)", margin: "4px 0 8px" }}>
         {actual
           ? `Plano actual: ${actual.vista.origen === "visor" ? "vista de planta del visor 3D" : actual.vista.nombreOriginal || "archivo cargado"}, puesto por ${actual.vista.creadoPorNombre || "—"} el ${fmtFecha(actual.vista.creado)}${actual.vista.calibracion ? "" : " (sin calibrar)"}.`
-          : "Este piso todavía no tiene plano de fondo: el mapa usa el plano aproximado que sale del modelo."}{" "}
+          : "Este piso todavía no tiene plano."}{" "}
         Al guardar un plano nuevo, el anterior queda en el historial.
       </p>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <button style={boton} disabled={!!ocupado || !viewer || !limites} onClick={delVisor} title="Cámara de planta sobre el piso, con el modelo cortado a 1,2 m; la cámara vuelve a donde estaba">
+        <button style={boton} disabled={!!ocupado || esperandoPiso} onClick={() => archivo.current?.click()}>📄 Cargar PDF o imagen</button>
+        <button style={boton} disabled={!!ocupado || esperandoPiso || !viewer} onClick={delVisor} title="Cámara de planta sobre el piso, con el modelo cortado a 1,2 m; la cámara vuelve a donde estaba">
           📷 Tomar vista de planta del visor 3D
         </button>
-        <button style={boton} disabled={!!ocupado} onClick={() => archivo.current?.click()}>📄 Cargar PDF o imagen</button>
         <input ref={archivo} type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={(e) => deArchivo(e.target.files?.[0])} />
       </div>
+      {esperandoPiso && (
+        <Notice kind="info" style={{ marginTop: 6 }}>
+          Este piso todavía no tiene puntos: haga clic en el modelo 3D sobre el piso (losa) de {piso}, más o menos en el centro, para saber a qué altura cortar la vista.{" "}
+          <button style={boton} onClick={cancelar}>Cancelar</button>
+        </Notice>
+      )}
       {ocupado && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {ocupado}</p>}
       {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
 
       {trabajo && (
         <>
           <div style={{ marginTop: 8, padding: 6, background: "#f6f8fb", border: "1px solid var(--tc-gray-200)", borderRadius: 6 }}>
-            {puntos.length < 2 ? (
-              <span style={{ fontSize: 12 }}>Para calibrar hacen falta dos puntos de captura en esta torre.</span>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Calibrar (escala, giro y posición del plano)</div>
+            {cal ? (
+              <>
+                <Notice kind="info">{instruccion} Use el zoom para afinar.</Notice>
+                <button style={{ ...boton, marginTop: 6 }} onClick={cancelar}>Cancelar</button>
+              </>
             ) : (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
-                Calibrar con
-                <select value={idA} onChange={(e) => setIdA(e.target.value)} style={{ fontSize: 12 }} disabled={!!clic}>
-                  {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idB}>{p.etiqueta} {p.espacio}{p.mismoPiso ? "" : " (otro piso)"}</option>)}
-                </select>
-                y
-                <select value={idB} onChange={(e) => setIdB(e.target.value)} style={{ fontSize: 12 }} disabled={!!clic}>
-                  {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idA}>{p.etiqueta} {p.espacio}{p.mismoPiso ? "" : " (otro piso)"}</option>)}
-                </select>
-                {clic ? (
-                  <button style={boton} onClick={() => setClic(null)}>Cancelar</button>
-                ) : (
-                  <button style={{ ...boton, borderColor: "#E65100", color: "#E65100" }} onClick={() => setClic({ paso: 1 })}>🎯 Calibrar con dos clics</button>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <button
+                    style={{ ...boton, borderColor: "#E65100", color: "#E65100" }}
+                    disabled={!alPedirClicModelo}
+                    onClick={() => setCal({ modo: "modelo", paso: "plano1" })}
+                    title="Dos sitios que se reconozcan en el plano y en el modelo: esquinas de muros, columnas"
+                  >
+                    🎯 Con dos sitios del modelo 3D
+                  </button>
+                  <span style={{ fontSize: 11.5, color: "var(--tc-gray-600)" }}>clic en el plano y luego en el mismo sitio del modelo, dos veces</span>
+                </div>
+                {puntos.length >= 2 && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
+                    <button style={boton} onClick={() => setCal({ modo: "puntos", paso: 1 })}>🎯 Con dos puntos de captura</button>
+                    <select value={idA} onChange={(e) => setIdA(e.target.value)} style={{ fontSize: 12 }}>
+                      {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idB}>{p.etiqueta} {p.espacio}{p.mismoPiso ? "" : " (otro piso)"}</option>)}
+                    </select>
+                    y
+                    <select value={idB} onChange={(e) => setIdB(e.target.value)} style={{ fontSize: 12 }}>
+                      {puntos.map((p) => <option key={p.id} value={p.id} disabled={p.id === idA}>{p.etiqueta} {p.espacio}{p.mismoPiso ? "" : " (otro piso)"}</option>)}
+                    </select>
+                  </div>
                 )}
               </div>
             )}
-            {objetivo && (
-              <Notice kind="info" style={{ marginTop: 6 }}>
-                Clic {clic!.paso} de 2: haga clic en el plano exactamente donde está <b>{objetivo.etiqueta}</b> ({objetivo.espacio || "sin espacio"}), es decir, donde va el trípode.
-                {objetivo.mismoPiso ? "" : " Es de otro piso de la torre: como los pisos están uno encima de otro, va en el mismo sitio del plano."}
-                {trabajo.nueva?.origen === "visor" ? " En la vista del visor se ven los íconos de los puntos." : ""} Use el zoom para afinar.
-              </Notice>
-            )}
-            {!clic && trabajo.calibracion && (
+            {!cal && trabajo.calibracion && (
               <p style={{ fontSize: 12, margin: "6px 0 0", color: trabajo.estimada ? "#8a6d00" : "#1e6b2e" }}>
                 {trabajo.estimada
-                  ? "Calibración estimada desde la cámara del visor: revise que cada círculo azul caiga sobre su punto. Si no caen, use «Calibrar con dos clics»."
-                  : "Los círculos azules muestran dónde quedan los puntos con esta calibración: revise que caigan en su sitio."}
+                  ? "Calibración estimada desde la cámara del visor: revise que los círculos caigan sobre sus puntos; si no, calibre."
+                  : delPiso.length
+                    ? "✓ Calibrado. Los círculos azules muestran dónde quedan los puntos del piso: revise que caigan en su sitio."
+                    : "✓ Calibrado."}
               </p>
             )}
-            {!clic && !trabajo.calibracion && <p style={{ fontSize: 12, margin: "6px 0 0", color: "#8a6d00" }}>Falta calibrar el plano.</p>}
+            {!cal && !trabajo.calibracion && (
+              <p style={{ fontSize: 12, margin: "6px 0 0", color: "#8a6d00" }}>Sin calibrar: puede guardarlo así y calibrarlo después; el mapa de las fotos lo usa cuando esté calibrado.</p>
+            )}
           </div>
 
           <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "6px 0", fontSize: 12 }}>
@@ -226,12 +307,12 @@ export default function PlanoPiso({
             ))}
           </div>
           <div ref={caja} style={{ overflow: "auto", maxHeight: "62vh", border: "1px solid var(--tc-gray-300)", borderRadius: 4, background: "#eceff1" }}>
-            <div onClick={clicEnPlano} style={{ position: "relative", width: `${zoom * 100}%`, cursor: clic ? "crosshair" : "default", lineHeight: 0 }}>
+            <div onClick={clicEnPlano} style={{ position: "relative", width: `${zoom * 100}%`, cursor: cal && (cal.modo === "puntos" || cal.paso.startsWith("plano")) ? "crosshair" : "default", lineHeight: 0 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={trabajo.url} alt={`Plano del piso ${torre} · ${piso}`} style={{ width: "100%", height: "auto", display: "block", userSelect: "none" }} draggable={false} />
               <svg viewBox={`0 0 ${trabajo.ancho} ${trabajo.alto}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
                 {trabajo.calibracion &&
-                  !clic &&
+                  !cal &&
                   puntos.map((p) => {
                     const q = aPixel(trabajo.calibracion!, p.x, p.y);
                     return (
@@ -243,7 +324,14 @@ export default function PlanoPiso({
                       </g>
                     );
                   })}
-                {clic?.p1 && <circle cx={clic.p1.u} cy={clic.p1.v} r={r} fill="none" stroke="#E65100" strokeWidth={r * 0.4} />}
+                {marcas.map((m, i) => (
+                  <g key={i}>
+                    <circle cx={m.u} cy={m.v} r={r} fill="none" stroke="#E65100" strokeWidth={r * 0.4} />
+                    <text x={m.u + r * 1.4} y={m.v + r * 0.5} fontSize={r * 1.6} fontWeight={700} fill="#E65100" stroke="#fff" strokeWidth={r * 0.4} paintOrder="stroke">
+                      {i + 1}
+                    </text>
+                  </g>
+                ))}
               </svg>
             </div>
           </div>
@@ -252,11 +340,11 @@ export default function PlanoPiso({
               style={{ ...acceptButton, ...(porQueNo ? { opacity: 0.45, cursor: "not-allowed" } : {}) }}
               disabled={!!porQueNo}
               onClick={guardar}
-              title={porQueNo || "Guarda el plano y su calibración para este piso"}
+              title={porQueNo || "Guarda el plano para este piso"}
             >
-              Guardar plano
+              {trabajo.calibracion || !trabajo.nueva ? "Guardar plano" : "Guardar plano sin calibrar"}
             </button>
-            <button style={boton} onClick={alCerrar}>Cerrar sin guardar</button>
+            <button style={boton} onClick={() => { cancelar(); alCerrar(); }}>Cerrar sin guardar</button>
           </div>
           {porQueNo && <p style={{ fontSize: 12, margin: "4px 0 0", color: "#8a6d00" }}>{ocupado ? `⏳ ${porQueNo}` : porQueNo}</p>}
           {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}

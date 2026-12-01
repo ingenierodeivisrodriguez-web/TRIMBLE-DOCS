@@ -21,7 +21,9 @@ import { selector } from "../../lib/presupuesto/viewerMap";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
-import ConfigInspeccion from "./ConfigInspeccion";
+import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
+import { pisosDelProyecto, pisosPendientes } from "../../lib/inspeccion-360/mapa";
+import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo } from "./iconoColor";
 import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
@@ -60,6 +62,9 @@ export default function PanelInspeccion({
   const [verInactivos, setVerInactivos] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
+  // The floors' plans (initial configuration): for the notice of what is still to configure.
+  const [planos, setPlanos] = useState<PlanoVista[] | null>(null);
+  const [pestanaConfig, setPestanaConfig] = useState<PestanaConfig>("proyecto");
   // Set when the point was reached walking from another one in the photos.
   const [entrada, setEntrada] = useState<(Entrada & { puntoId: string }) | null>(null);
   const [seleccion, setSeleccion] = useState<SeleccionVisor>([]);
@@ -101,6 +106,8 @@ export default function PanelInspeccion({
       const [e, p] = await Promise.all([api.estado(), api.puntos()]);
       setEstado(e);
       setPuntos(p);
+      // Without block 6 of the SQL there is no list: no notice either.
+      api.planos().then(setPlanos, () => setPlanos(null));
     } catch (err) {
       setError(message(err));
     }
@@ -400,6 +407,7 @@ export default function PanelInspeccion({
   }
   const inactivos = (puntos ?? []).filter((p) => p.estado === "inactivo").length;
   const sinCodigo = estado && !estado.config.codigoProyecto;
+  const pendientes = planos ? pisosPendientes(pisosDelProyecto(puntos ?? [], planos)) : [];
   const sugerencia = elegido ? { torre: elegido.torre, piso: elegido.piso, unidad: elegido.unidad } : null;
 
   return (
@@ -430,8 +438,17 @@ export default function PanelInspeccion({
             {texto}
           </button>
         ))}
-        {estado?.esAdmin && modo !== "config" && (
-          <button style={boton} onClick={() => setModo("config")} title="Configuración (administradores)">⚙</button>
+        {estado?.puedeEditar && modo !== "config" && (
+          <button
+            style={boton}
+            onClick={() => {
+              setPestanaConfig("proyecto");
+              setModo("config");
+            }}
+            title={estado.esAdmin ? "Configuración inicial: proyecto, editores y planos de los pisos" : "Planos de los pisos"}
+          >
+            ⚙
+          </button>
         )}
       </div>
 
@@ -516,6 +533,13 @@ export default function PanelInspeccion({
           api={api}
           config={estado.config}
           hayPuntos={(puntos?.length ?? 0) > 0}
+          esAdmin={estado.esAdmin}
+          pestanaInicial={pestanaConfig}
+          puntos={puntos ?? []}
+          viewer={viewer}
+          alPedirClicModelo={pedirClicModelo}
+          alCancelarClicModelo={cancelarClicModelo}
+          alCambiarPlanos={() => api.planos().then(setPlanos, () => {})}
           alCerrar={() => setModo("lista")}
           alGuardar={() => {
             setModo("lista");
@@ -615,6 +639,21 @@ export default function PanelInspeccion({
           >
             📊 <b>Seguimiento de obra</b> por foto y fecha
           </button>
+          {estado?.puedeEditar && planos && pendientes.length > 0 && (
+            <Notice kind="warning" style={{ marginTop: 6 }}>
+              Configuración pendiente: {pendientes.length === 1 ? "el piso" : `${pendientes.length} pisos`} {pendientes.slice(0, 4).map((p) => `${p.torre} · ${p.piso}`).join(", ")}
+              {pendientes.length > 4 ? "…" : ""} {pendientes.length === 1 ? "tiene" : "tienen"} puntos pero no un plano calibrado.{" "}
+              <button
+                style={{ ...boton, marginLeft: 4 }}
+                onClick={() => {
+                  setPestanaConfig("planos");
+                  setModo("config");
+                }}
+              >
+                Configurar planos
+              </button>
+            </Notice>
+          )}
           <SeleccionEnPuntos viewer={viewer} api={api} seleccion={seleccion} alAbrirPunto={elegir} />
           {puntos === null && <p style={{ fontSize: 12 }}>Cargando puntos…</p>}
           {puntos?.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay puntos de captura en este proyecto.</p>}

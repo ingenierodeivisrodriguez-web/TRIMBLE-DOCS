@@ -96,6 +96,8 @@ export interface I360Store {
   /** The floor's background plan in force (bloque 6), or null. */
   planoActivo(projectId: string, torre: string, piso: string): Promise<PlanoPiso | null>;
   obtenerPlano(projectId: string, id: string): Promise<PlanoPiso | null>;
+  /** Every plan in force of the project (one per floor). */
+  listarPlanos(projectId: string): Promise<PlanoPiso[]>;
   /** Saves a new plan for its floor; the one in force becomes inactive with `motivo` (nothing is deleted). */
   crearPlano(p: PlanoPiso, motivo: string): Promise<PlanoPiso>;
   /** Saves a plan's calibration only if it still has `version` (else ConflictoVersion). */
@@ -451,6 +453,9 @@ function supabaseStore(): I360Store | null {
       const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&torre=${eq(torre)}&piso=${eq(piso)}&activo=is.true&select=*`);
       return filas[0] ? dePlano(filas[0]) : null;
     },
+    async listarPlanos(projectId) {
+      return (await all<Fila>(`/i360_planos?project_id=${eq(projectId)}&activo=is.true&select=*&order=torre,piso`)).map(dePlano);
+    },
     async obtenerPlano(projectId, id) {
       const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&id=${eq(id)}&select=*`);
       return filas[0] ? dePlano(filas[0]) : null;
@@ -717,6 +722,9 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     async planoActivo(projectId, torre, piso) {
       const p = planos.find((x) => x.projectId === projectId && x.torre === torre && x.piso === piso && x.activo);
       return p ? copia(p) : null;
+    },
+    async listarPlanos(projectId) {
+      return planos.filter((x) => x.projectId === projectId && x.activo).map(copia);
     },
     async obtenerPlano(projectId, id) {
       const p = planos.find((x) => x.projectId === projectId && x.id === id);

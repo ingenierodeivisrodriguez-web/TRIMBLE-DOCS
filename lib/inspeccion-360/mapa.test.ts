@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -108,5 +108,20 @@ describe("puntos para calibrar el plano", () => {
     const actual = pt("a", 1, "P04");
     const r = puntosParaCalibrar(actual, [pt("b", 2, "P01"), actual, pt("c", 3, "P01", "TR2"), pt("d", 4, "P02", "TR1", "inactivo"), pt("e", 1, "P01")]);
     assert.deepEqual(r.map((p) => [p.id, p.etiqueta, p.mismoPiso]), [["a", "P04 · C01", true], ["e", "P01 · C01", false], ["b", "P01 · C02", false]]);
+  });
+});
+
+describe("planos de los pisos (configuración inicial)", () => {
+  const pt = (piso: string, estado: "activo" | "inactivo" = "activo") => ({ torre: "TR1", piso, estado }) as PuntoVista;
+  const plano = (piso: string, calibrado: boolean) => ({ torre: "TR1", piso, calibracion: calibrado ? { a: [1, 0], b: [0, 0] } : null }) as never;
+
+  it("junta los pisos con puntos, con plano y agregados a mano, ordenados por torre y piso", () => {
+    const pisos = pisosDelProyecto([pt("P10"), pt("P2"), pt("P2"), pt("P3", "inactivo")], [plano("P2", true), plano("P5", false)], [{ torre: "TR1", piso: "P7" }]);
+    assert.deepEqual(pisos.map((p) => [p.piso, p.puntos, !!p.plano]), [["P2", 2, true], ["P5", 0, true], ["P7", 0, false], ["P10", 1, false]]);
+  });
+
+  it("pendientes: pisos con puntos sin plano calibrado", () => {
+    const pisos = pisosDelProyecto([pt("P1"), pt("P2"), pt("P4")], [plano("P1", true), plano("P2", false)]);
+    assert.deepEqual(pisosPendientes(pisos).map((p) => p.piso), ["P2", "P4"]);
   });
 });

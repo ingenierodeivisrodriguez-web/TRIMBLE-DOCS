@@ -52,6 +52,8 @@ export interface I360Api {
   seguimientoCon(peso: number, incluir: "modelo" | "todo"): Promise<SeguimientoResponse>;
   /** The floor's background plan in force, or null. */
   plano(torre: string, piso: string): Promise<PlanoVista | null>;
+  /** Every floor's plan in force. */
+  planos(): Promise<PlanoVista[]>;
   /** A new background plan for a floor (editors). */
   subirPlano(datos: NuevoPlano): Promise<PlanoVista>;
   /** Calibrates the plan in force again (editors). */
@@ -138,6 +140,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     },
     validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
     estados: () => request<EstadoVigente[]>("/estados"),
+    planos: () => request<PlanoVista[]>("/planos"),
     plano: (torre, piso) => request<PlanoVista | null>(`/planos?torre=${encodeURIComponent(torre)}&piso=${encodeURIComponent(piso)}`),
     subirPlano: (datos) => request<PlanoVista>("/planos", json(datos)),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),

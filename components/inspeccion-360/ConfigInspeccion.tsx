@@ -6,10 +6,42 @@
 import { useEffect, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { normalizarSegmento } from "../../lib/inspeccion-360/codigos";
-import type { ConfigI360 } from "../../lib/inspeccion-360/types";
+import type { ConfigI360, PuntoVista } from "../../lib/inspeccion-360/types";
+import type { ViewerAPI } from "trimble-connect-workspace-api";
+import PlanosPisos from "./PlanosPisos";
+
+export type PestanaConfig = "proyecto" | "planos";
 import { acceptButton, baseInput, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 
-export default function ConfigInspeccion({ api, config, hayPuntos, alGuardar, alCerrar }: { api: I360Api; config: ConfigI360; hayPuntos: boolean; alGuardar: (c: ConfigI360) => void; alCerrar: () => void }) {
+export default function ConfigInspeccion({
+  api,
+  config,
+  hayPuntos,
+  alGuardar,
+  alCerrar,
+  esAdmin = true,
+  pestanaInicial = "proyecto",
+  puntos = [],
+  viewer,
+  alPedirClicModelo,
+  alCancelarClicModelo,
+  alCambiarPlanos,
+}: {
+  api: I360Api;
+  config: ConfigI360;
+  hayPuntos: boolean;
+  alGuardar: (c: ConfigI360) => void;
+  alCerrar: () => void;
+  /** Only administrators see step 1 (the project); editors see the floors' plans. */
+  esAdmin?: boolean;
+  pestanaInicial?: PestanaConfig;
+  puntos?: PuntoVista[];
+  viewer?: ViewerAPI;
+  alPedirClicModelo?: () => Promise<{ x: number; y: number; z: number } | null>;
+  alCancelarClicModelo?: () => void;
+  alCambiarPlanos?: () => void;
+}) {
+  const [pestana, setPestana] = useState<PestanaConfig>(esAdmin ? pestanaInicial : "planos");
   const [codigo, setCodigo] = useState(config.codigoProyecto ?? "");
   const [editores, setEditores] = useState<string[]>(config.editores);
   const [miembros, setMiembros] = useState<{ id: string; nombre: string }[] | null>(null);
@@ -34,7 +66,27 @@ export default function ConfigInspeccion({ api, config, hayPuntos, alGuardar, al
 
   return (
     <div style={{ border: "1px solid var(--tc-gray-300)", borderRadius: 6, padding: 10, marginTop: 8, background: "#fbfcfe" }}>
-      <b style={{ fontSize: 13 }}>Configuración de Inspección 360°</b>
+      <b style={{ fontSize: 13 }}>Configuración inicial de Inspección 360°</b>
+      <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
+        {(esAdmin ? (["proyecto", "planos"] as const) : (["planos"] as const)).map((p, i) => (
+          <button
+            key={p}
+            onClick={() => setPestana(p)}
+            style={{ ...linkButton, fontSize: 12, padding: "4px 10px", border: "1px solid var(--tc-gray-300)", ...(pestana === p ? { background: "#263238", color: "#fff", borderColor: "#263238" } : {}) }}
+          >
+            {esAdmin ? `${i + 1}. ` : ""}{p === "proyecto" ? "Proyecto y editores" : "Planos de los pisos"}
+          </button>
+        ))}
+      </div>
+      {pestana === "planos" && (
+        <>
+          <PlanosPisos api={api} puntos={puntos} viewer={viewer} puedeEditar alPedirClicModelo={alPedirClicModelo} alCancelarClicModelo={alCancelarClicModelo} alCambiar={alCambiarPlanos} />
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <button style={linkButton} onClick={alCerrar}>Cerrar</button>
+          </div>
+        </>
+      )}
+      {pestana === "proyecto" && (<>
       <label style={{ ...labelStyle, marginTop: 8 }}>Código del proyecto (2 a 6 letras o números)</label>
       <input value={codigo} onChange={(e) => setCodigo(e.target.value)} disabled={fijo} placeholder="MAL" maxLength={12} style={{ ...baseInput, width: 120 }} />
       <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0" }}>
@@ -57,6 +109,7 @@ export default function ConfigInspeccion({ api, config, hayPuntos, alGuardar, al
         <button style={linkButton} onClick={alCerrar} disabled={guardando}>Cerrar</button>
         <button style={{ ...acceptButton, padding: "6px 14px", fontSize: 13 }} onClick={guardar} disabled={guardando}>{guardando ? "Guardando…" : "Guardar"}</button>
       </div>
+      </>)}
     </div>
   );
 }

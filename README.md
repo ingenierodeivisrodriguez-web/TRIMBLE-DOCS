@@ -5616,8 +5616,19 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    y qué tan abierto se ve, y gira al mover la foto; necesita el rumbo calibrado. **+** agranda
    el mapa y **×** lo oculta. En la pestaña de una comparación, un clic en un punto lo abre en
    el panel y la pestaña sigue con la comparación.
+   **Configuración inicial: planos de los pisos** (aprobada el 01-12-2026): **⚙** abre la
+   configuración en dos pasos: **1. Proyecto y editores** (administradores) y **2. Planos de los
+   pisos** (administradores y editores). El paso 2 lista cada torre y piso (los que tienen puntos,
+   los que tienen plano y los que se agregan con **+ Agregar piso**, aunque todavía no tengan
+   puntos) con la miniatura del plano y su estado: *Sin plano*, *Sin calibrar* o *Calibrado ✓*.
+   Un plano se puede guardar sin calibrar y calibrarlo después. Se calibra **con dos sitios del
+   modelo 3D** (clic en el plano y luego en el mismo sitio del modelo, dos veces: esquinas de
+   muros, columnas), que sirve aunque el piso no tenga puntos, o **con dos puntos de captura** de
+   la torre. Para tomar la vista del visor en un piso sin puntos se hace clic en su losa en el
+   modelo (da la altura del corte). Si un piso con puntos no tiene plano calibrado, el panel
+   muestra el aviso **Configuración pendiente** con el botón **Configurar planos**.
    **Plano de fondo calibrado** (bloque 6 del SQL, 01-12-2026): un editor pulsa **🗺 Plano del
-   piso…** debajo del mapa y pone el plano de esa torre y piso de una de dos formas:
+   piso…** debajo del mapa (atajo a la misma pantalla) y pone el plano de esa torre y piso de una de dos formas:
    **📷 Tomar vista de planta del visor 3D** (cámara de planta sobre el piso, el modelo cortado
    entre 0,6 m bajo el piso y 1,2 m sobre él; la cámara vuelve sola a donde estaba) o **📄 Cargar
    PDF o imagen** (del PDF se toma la primera página). Sobre el plano salen los puntos del piso
@@ -5873,9 +5884,10 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   centro), cámara `ortho` con `pitch 0` y `yaw 0` (+Y arriba), `getSnapshot`, y la calibración
   estimada con `orthoSize` como alto visible (por eso la persona la revisa). PDF con `pdfjs-dist`;
   todo se convierte en el navegador a JPEG de ≤ 3000 px por lado y ≤ 2,5 MB (el límite de Vercel para el envío es 4,5 MB). La calibración estimada usa la cámara que el visor dice haber usado (getCamera). Rutas:
-  `GET/POST /api/inspeccion-360/planos?torre=&piso=`, `PUT /api/inspeccion-360/planos/<id>`
+  `GET/POST /api/inspeccion-360/planos?torre=&piso=` (sin torre ni piso: todos los planos vigentes), `PUT /api/inspeccion-360/planos/<id>`
   (calibrar, con versión) y `GET /api/inspeccion-360/planos/<id>/imagen`. Pantalla
-  `components/inspeccion-360/PlanoPiso.tsx`. Sin el bloque 6, el mapa sigue con el plano aproximado.
+  `components/inspeccion-360/PlanoPiso.tsx`; lista de pisos `components/inspeccion-360/PlanosPisos.tsx`
+  (`pisosDelProyecto` / `pisosPendientes` en `mapa.ts`). Sin el bloque 6, el mapa sigue con el plano aproximado.
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

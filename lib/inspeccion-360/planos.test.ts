@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
-import { calibrarPlano, type Ctx, imagenPlano, planoDePiso, subirPlano } from "./service";
+import { calibrarPlano, type Ctx, imagenPlano, planoDePiso, planosDelProyecto, subirPlano } from "./service";
 import { memoryStore } from "./store";
 
 const P = "BUJGfcZ3AEI";
@@ -42,6 +42,8 @@ describe("plano de fondo del mapa de un piso", () => {
     const viejo = await subirPlano(ctx(ADMIN, store), { torre: "TR1", piso: "P1", origen: "visor", imagen: jpegDataUrl(), calibracion: null });
     const nuevo = await subirPlano(ctx(ADMIN, store), { torre: "TR1", piso: "P1", origen: "archivo", nombreOriginal: "P1.pdf", imagen: jpegDataUrl(), calibracion: null });
     assert.equal((await planoDePiso(ctx(MARTA, store), "TR1", "P1"))?.id, nuevo.id);
+    await subirPlano(ctx(ADMIN, store), { torre: "TR1", piso: "P04", origen: "archivo", imagen: jpegDataUrl(), calibracion: null });
+    assert.deepEqual((await planosDelProyecto(ctx(MARTA, store))).map((x) => [x.piso, x.id === nuevo.id || x.piso === "P04"]), [["P1", true], ["P04", true]]);
     const guardado = await store.obtenerPlano(P, viejo.id);
     assert.deepEqual([guardado?.activo, guardado?.motivo], [false, "Reemplazado por otro plano el 01-12-2026 por Ana Admin."]);
   });

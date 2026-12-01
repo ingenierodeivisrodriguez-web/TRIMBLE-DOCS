@@ -756,6 +756,11 @@ function lugar(torre: unknown, piso: unknown): { torre: string; piso: string } {
 
 const vistaPlano = ({ ruta: _r, projectId: _p, ...resto }: PlanoPiso): PlanoVista => resto;
 
+/** Every floor's plan in force (any member). */
+export async function planosDelProyecto(ctx: Ctx): Promise<PlanoVista[]> {
+  return (await ctx.store.listarPlanos(ctx.projectId)).map(vistaPlano);
+}
+
 /** The floor's plan in force (any member), or null. */
 export async function planoDePiso(ctx: Ctx, torre: unknown, piso: unknown): Promise<PlanoVista | null> {
   const l = lugar(torre, piso);

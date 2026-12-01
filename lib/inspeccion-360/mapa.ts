@@ -220,7 +220,7 @@ export function proyeccionConFondo(f: Pick<FondoMapa, "ancho" | "alto" | "calibr
  * over the other, so a point of another floor is in the same place on the plan (x, y); the ones of
  * the floor itself come first. The label says the floor: "P04 · C01".
  */
-export function puntosParaCalibrar(punto: PuntoVista, puntos: readonly PuntoVista[]): (PuntoMapa & { mismoPiso: boolean })[] {
+export function puntosParaCalibrar(punto: { torre: string; piso: string }, puntos: readonly PuntoVista[]): (PuntoMapa & { mismoPiso: boolean })[] {
   return puntos
     .filter((p) => p.estado === "activo" && p.torre === punto.torre)
     .map((p) => ({
@@ -234,4 +234,35 @@ export function puntosParaCalibrar(punto: PuntoVista, puntos: readonly PuntoVist
       mismoPiso: p.piso === punto.piso,
     }))
     .sort((a, b) => Number(b.mismoPiso) - Number(a.mismoPiso) || a.etiqueta.localeCompare(b.etiqueta));
+}
+
+/** A floor in «Planos de los pisos»: its active points and its plan in force. */
+export interface PisoConPlano {
+  torre: string;
+  piso: string;
+  puntos: number;
+  plano: import("./types").PlanoVista | null;
+}
+
+/**
+ * The floors to configure: the ones with active points, the ones with a plan and the ones added by
+ * hand (not saved until they get a plan), by tower and floor.
+ */
+export function pisosDelProyecto(puntos: readonly PuntoVista[], planos: readonly import("./types").PlanoVista[], agregados: readonly { torre: string; piso: string }[] = []): PisoConPlano[] {
+  const m = new Map<string, PisoConPlano>();
+  const de = (torre: string, piso: string) => {
+    const k = `${torre}|${piso}`;
+    if (!m.has(k)) m.set(k, { torre, piso, puntos: 0, plano: null });
+    return m.get(k)!;
+  };
+  for (const p of puntos) if (p.estado === "activo") de(p.torre, p.piso).puntos++;
+  for (const p of planos) de(p.torre, p.piso).plano = p;
+  for (const a of agregados) de(a.torre, a.piso);
+  const orden = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true });
+  return [...m.values()].sort((a, b) => orden(a.torre, b.torre) || orden(a.piso, b.piso));
+}
+
+/** Floors with points whose plan is missing or not calibrated (the configuration still to do). */
+export function pisosPendientes(pisos: readonly PisoConPlano[]): PisoConPlano[] {
+  return pisos.filter((p) => p.puntos > 0 && !p.plano?.calibracion);
 }

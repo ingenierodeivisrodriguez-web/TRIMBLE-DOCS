@@ -808,6 +808,8 @@ export default function FichaPunto({
           pisoZ={punto.z - punto.alturaM}
           puntos={puntosParaCalibrar(punto, puntos)}
           limites={limitesMapa}
+          alPedirClicModelo={alPedirClicModelo}
+          alCancelarClicModelo={alCancelarClicModelo}
           actual={fondo ? { vista: fondo.vista, url: fondo.url } : null}
           alGuardar={() => {
             setEditandoPlano(false);
