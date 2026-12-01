@@ -1,6 +1,6 @@
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
-import type { ColumnaMemoria, Medicion, Memoria, ResumenItem } from "../presupuesto/types";
+import type { ColumnaMemoria, LineaBaseDatos, Medicion, Memoria, ResumenItem } from "../presupuesto/types";
 
 /**
  * Read-only access to the budget of Presupuesto, the only source of the
@@ -26,6 +26,10 @@ export interface LecturaPresupuesto {
   columnasMemoria(projectId: string): Promise<ColumnaMemoria[] | null>;
   /** The saved schedule (with its EDT, when there is one). */
   programacion(projectId: string): Promise<{ data: unknown; version: number } | null>;
+  /** The baseline progress is measured against (null: none saved). */
+  lineaBaseVigente(projectId: string): Promise<{ nombre: string; datos: LineaBaseDatos } | null>;
+  /** Every element linked to a partida, with its partida (Inspección 360°'s cuadro de seguimiento). */
+  elementosConPartida(projectId: string): Promise<(ElementoPresupuesto & { itemId: string })[]>;
 }
 
 /** An element linked to a partida in Presupuesto (model_id is the model's file id). */
@@ -79,6 +83,16 @@ export function supabaseLectura(): LecturaPresupuesto | null {
       const rows = await leer<{ data: unknown; version: number }[]>(`/presupuesto_programacion?project_id=${eq(projectId)}&select=data,version`);
       return rows[0] ?? null;
     },
+    async lineaBaseVigente(projectId) {
+      const rows = await leer<{ nombre: string; data: LineaBaseDatos }[]>(`/presupuesto_lineas_base?project_id=${eq(projectId)}&vigente=is.true&select=nombre,data&limit=1`);
+      return rows[0] ? { nombre: rows[0].nombre, datos: rows[0].data } : null;
+    },
+    async elementosConPartida(projectId) {
+      const rows = await leerTodo<{ item_id: string; ifc_guid: string; model_id: string; cantidad: number | string | null; memoria: Memoria | null }>(
+        `/presupuesto_elementos?project_id=${eq(projectId)}&select=item_id,ifc_guid,model_id,cantidad,memoria&order=id.asc`
+      );
+      return rows.map((r) => ({ itemId: r.item_id, ifcGuid: r.ifc_guid, modelId: r.model_id, cantidad: r.cantidad === null ? null : Number(r.cantidad), memoria: r.memoria }));
+    },
   };
 }
 
@@ -94,6 +108,7 @@ export function memoriaLectura(
       elementos?: Record<string, ElementoPresupuesto[]>;
       columnas?: ColumnaMemoria[] | null;
       programacion?: { data: unknown; version: number } | null;
+      lineaBase?: { nombre: string; datos: LineaBaseDatos } | null;
     }
   > = {}
 ): LecturaPresupuesto {
@@ -104,6 +119,9 @@ export function memoriaLectura(
     elementosDePartida: async (p, itemId) => structuredClone(datos[p]?.elementos?.[itemId] ?? []),
     columnasMemoria: async (p) => structuredClone(datos[p]?.columnas ?? null),
     programacion: async (p) => structuredClone(datos[p]?.programacion ?? null),
+    lineaBaseVigente: async (p) => structuredClone(datos[p]?.lineaBase ?? null),
+    elementosConPartida: async (p) =>
+      Object.entries(datos[p]?.elementos ?? {}).flatMap(([itemId, els]) => structuredClone(els).map((e) => ({ ...e, itemId }))),
   };
 }
 

@@ -1,4 +1,5 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
+import type { SeguimientoResponse } from "./seguimiento";
 import { expiresSoon } from "../propiedades/token";
 import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse } from "./types";
 
@@ -44,6 +45,8 @@ export interface I360Api {
   validar(decisiones: DecisionResultado[]): Promise<{ validados: number; omitidos: number }>;
   /** The last validated state of every element of the project. */
   estados(): Promise<EstadoVigente[]>;
+  /** The cuadro de seguimiento de obra (with `capturaId`: that photo's elements too). */
+  seguimiento(peso: number, capturaId?: string): Promise<SeguimientoResponse>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -124,6 +127,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     },
     validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
     estados: () => request<EstadoVigente[]>("/estados"),
+    seguimiento: (peso, capturaId) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}${capturaId ? `&capturaId=${encodeURIComponent(capturaId)}` : ""}`),
     historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),
     async foto(fotoId, alAvanzar, signal) {
       const url = `/api/inspeccion-360/fotos/${encodeURIComponent(fotoId)}/contenido?projectId=${encodeURIComponent(projectId)}`;

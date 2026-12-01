@@ -11,6 +11,8 @@ import { claveRef, nombreClase } from "./elementos";
 import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
+import type { LecturaPresupuesto } from "../lecturas/presupuesto";
+import { PESO_EN_EJECUCION, PESOS_EN_EJECUCION, Seguimiento, type SeguimientoResponse } from "./seguimiento";
 import {
   ALTURA_INICIAL_M,
   Analisis,
@@ -60,6 +62,8 @@ export interface DepsI360 {
   esperar?: (ms: number) => Promise<void>;
   /** The AI's settings (Vercel variables) and the model client (null when it is off). */
   ia?: () => { config: ConfigIA; cliente: ClienteVision | null };
+  /** Read-only access to the Presupuesto of the same project (cuadro de seguimiento). */
+  presupuesto?: () => LecturaPresupuesto;
 }
 
 export interface Ctx {
@@ -690,4 +694,40 @@ export async function historialElemento(ctx: Ctx, consulta: { modelId: unknown; 
       .map(({ creadoAnalisis: _c, ...r }) => r),
     estados,
   };
+}
+
+/**
+ * The cuadro de seguimiento de obra: one row per ready photo with the planned value, the % built and
+ * the earned value of its point's elements at the photo's date, against the Presupuesto's baseline in
+ * force. With `capturaId`, only that photo's row and its elements. Any member reads it; it writes
+ * nothing.
+ */
+export async function seguimiento(ctx: Ctx, consulta: { capturaId?: unknown; peso?: unknown }): Promise<SeguimientoResponse> {
+  const peso = consulta.peso === undefined || consulta.peso === null || consulta.peso === "" ? PESO_EN_EJECUCION : Number(consulta.peso);
+  if (!(PESOS_EN_EJECUCION as readonly number[]).includes(peso)) throw new ServiceError("El peso de «En ejecución» debe ser 25, 50 o 75 %.", 400);
+  const capturaId = consulta.capturaId === undefined || consulta.capturaId === null || consulta.capturaId === "" ? null : validarId(String(consulta.capturaId));
+  const [puntos, capturas, elementos, estados] = await Promise.all([
+    ctx.store.listarPuntos(ctx.projectId),
+    ctx.store.listarCapturas(ctx.projectId),
+    ctx.store.elementosActivos(ctx.projectId),
+    ctx.store.estadosValidados(ctx.projectId),
+  ]);
+  let base: { nombre: string; datos: import("../presupuesto/types").LineaBaseDatos } | null = null;
+  let elementosPresupuesto: Awaited<ReturnType<LecturaPresupuesto["elementosConPartida"]>> = [];
+  let aviso = "";
+  try {
+    const lectura = ctx.deps.presupuesto?.();
+    if (lectura) [base, elementosPresupuesto] = await Promise.all([lectura.lineaBaseVigente(ctx.projectId), lectura.elementosConPartida(ctx.projectId)]);
+  } catch (err) {
+    console.error("[inspeccion-360] seguimiento: no se pudo leer el Presupuesto", err);
+    aviso = "No se pudo leer el Presupuesto de este proyecto: el cuadro muestra los elementos y sus estados, sin valores en pesos.";
+  }
+  if (!aviso && !base) aviso = "El Presupuesto de este proyecto no tiene una línea base vigente: guárdela en Presupuesto → Programación para ver el valor planeado y el valor ganado.";
+  else if (!aviso && !elementosPresupuesto.length) aviso = "Ningún elemento del modelo está vinculado a partidas del Presupuesto: vincúlelos para ver el valor planeado y el valor ganado.";
+  const s = new Seguimiento({ puntos, capturas, elementos, estados, base: base?.datos ?? null, elementosPresupuesto, pesoEnEjecucion: peso });
+  const lineaBase = base ? { nombre: base.nombre, inicio: base.datos.inicio, fin: base.datos.fin } : null;
+  if (!capturaId) return { lineaBase, aviso, pesoEnEjecucion: peso, filas: s.filas() };
+  const c = capturas.find((x) => x.id === capturaId);
+  if (!c || c.estado !== "lista" || !puntos.some((p) => p.id === c.puntoId)) throw new ServiceError("No se encontró esa foto.", 404, "no-existe");
+  return { lineaBase, aviso, pesoEnEjecucion: peso, filas: [s.fila(c)], detalle: s.detalle(c) };
 }

@@ -5655,6 +5655,21 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
+10. **📊 Seguimiento de obra** (menú principal del panel, Fase 1 aprobada el 01-12-2026): una
+    tarjeta por foto, la más reciente primero, medida contra la **línea base vigente del
+    Presupuesto** a la fecha en que se tomó: número de elementos del punto, **valor planeado**
+    (lo que la línea base planeaba tener hecho de esos elementos ese día), **% de ejecución**,
+    **valor ganado**, SPI y **semáforo** (Pendiente por iniciar, Atrasado, Al día, Adelantado,
+    Terminado; «Sin medir» si ningún elemento tiene un estado que diga cuánto va y «Sin
+    programa» si sus elementos no están en partidas de la línea base). Filtros por torre, piso
+    y semáforo, «Solo la última foto de cada punto» (marcado al abrir) y un resumen con la
+    última foto de cada punto. Clic en una tarjeta muestra sus elementos: partida, fechas
+    planeadas, estado vigente a la fecha de la foto (de esa foto, de una anterior o validado a
+    mano), % planeado y ejecutado, PV y EV. El % de un elemento sale del estado que validó una
+    persona: Ejecutado visualmente = 100 %, En ejecución = 25, 50 (por defecto) o 75 % según
+    se elija arriba (se recuerda en ese navegador), No iniciado = 0 %; Pendiente por revisión,
+    Posible NC, No verificable o sin estado no se miden (cuentan 0 en el valor ganado). Solo
+    lee: no escribe en el Presupuesto.
 
 **Cómo funciona**
 
@@ -5776,6 +5791,18 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   análisis no escribe esas columnas: la Fase B sigue funcionando aunque falte correr el bloque
   5. Historial: `GET /api/inspeccion-360/elementos/historial?modelId=…&guid=…`
   (`components/inspeccion-360/HistorialElemento.tsx`).
+- Seguimiento de obra (`lib/inspeccion-360/seguimiento.ts`, reglas puras con pruebas;
+  `GET /api/inspeccion-360/seguimiento?peso=50[&capturaId=…]`, pantalla
+  `components/inspeccion-360/SeguimientoObra.tsx`). Lee el Presupuesto del mismo proyecto
+  solo con GET por `lib/lecturas/presupuesto.ts` (`lineaBaseVigente`, `elementosConPartida`).
+  Costo planeado de un elemento: por cada tarea de la línea base que hace una de sus partidas
+  en su lugar (filtros de ubicación de la EDT), el costo de la tarea en esa partida repartido
+  entre los elementos de la partida en ese lugar por su cantidad (o por conteo si ninguno tiene
+  cantidad); valor planeado = ese costo × la fracción planeada a la fecha (`fraccionPlaneada`
+  y el calendario de la línea base, como el valor ganado de Presupuesto). Estado a la fecha de
+  una foto: el último validado desde una foto tomada hasta esa (de cualquier punto), o a mano
+  hasta el fin de ese día. Fecha de la foto en hora de Bogotá. Sin SQL nuevo: usa
+  `i360_estados` e `i360_punto_elementos` (elementos activos del punto hoy).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

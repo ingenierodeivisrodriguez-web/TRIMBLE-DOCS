@@ -28,8 +28,9 @@ import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloViso
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
 import NuevoPunto, { type Toque } from "./NuevoPunto";
+import SeguimientoObra from "./SeguimientoObra";
 
-type Modo = "lista" | "tomando" | "nuevo" | "config";
+type Modo = "lista" | "tomando" | "nuevo" | "config" | "seguimiento";
 /** The four squares of the «Colores por punto» button. */
 const PALETA_BOTON = ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728"];
 
@@ -333,6 +334,7 @@ export default function PanelInspeccion({
 
   /** Opens a point chosen from the list or the model (not walking from another photo). */
   function elegir(id: string | null) {
+    if (id && modoRef.current === "seguimiento") setModo("lista");
     setVerdeDe(null);
     if (calibrando.current) cancelarClicModelo();
     setEntrada(null);
@@ -462,6 +464,17 @@ export default function PanelInspeccion({
         />
       )}
 
+      {modo === "seguimiento" && (
+        <SeguimientoObra
+          api={api}
+          alVolver={() => setModo("lista")}
+          alAbrirPunto={(id) => {
+            setModo("lista");
+            elegir(id);
+          }}
+        />
+      )}
+
       {modo === "tomando" && (
         <div style={{ marginTop: 8 }}>
           <Notice kind="info">Haga clic en el piso del modelo donde va el trípode.</Notice>
@@ -532,6 +545,13 @@ export default function PanelInspeccion({
           {estado?.puedeEditar && estado.config.codigoProyecto && (
             <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={empezarPunto}>+ Nuevo punto (clic en el piso)</button>
           )}
+          <button
+            style={{ ...boton, display: "block", width: "100%", marginTop: 6, borderColor: "#7e57c2", color: "#4a148c", background: "#faf8ff", textAlign: "left" }}
+            onClick={() => setModo("seguimiento")}
+            title="Valor planeado, % de ejecución, valor ganado y semáforo de cada foto contra la línea base del Presupuesto"
+          >
+            📊 <b>Seguimiento de obra</b> por foto y fecha
+          </button>
           <SeleccionEnPuntos viewer={viewer} api={api} seleccion={seleccion} alAbrirPunto={elegir} />
           {puntos === null && <p style={{ fontSize: 12 }}>Cargando puntos…</p>}
           {puntos?.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay puntos de captura en este proyecto.</p>}

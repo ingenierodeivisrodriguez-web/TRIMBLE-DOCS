@@ -88,6 +88,10 @@ export interface I360Store {
   resultadosDeElemento(projectId: string, ref: RefElemento): Promise<ResultadoIA[]>;
   /** Every validation of an element's state, newest first. */
   historialEstados(projectId: string, ref: RefElemento): Promise<EstadoValidado[]>;
+  /** Every validation of the project (cuadro de seguimiento). */
+  estadosValidados(projectId: string): Promise<EstadoValidado[]>;
+  /** Every active element of the project, with its name and class. */
+  elementosActivos(projectId: string): Promise<ElementoPunto[]>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -417,6 +421,12 @@ function supabaseStore(): I360Store | null {
     async historialEstados(projectId, r) {
       return (await all<Fila>(`/i360_estados?project_id=${eq(projectId)}&model_id=${eq(r.modelId)}&ifc_guid=${eq(r.guid)}&select=*&order=validado_en.desc`)).map(deValidado);
     },
+    async estadosValidados(projectId) {
+      return (await all<Fila>(`/i360_estados?project_id=${eq(projectId)}&select=*&order=validado_en,id`)).map(deValidado);
+    },
+    async elementosActivos(projectId) {
+      return (await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&quitado_en=is.null&select=*&order=punto_id,id`)).map(deElemento);
+    },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
         method: "PATCH",
@@ -650,6 +660,12 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
         .filter((e) => e.projectId === projectId && clave(e) === clave(r))
         .map((e) => (({ projectId: _p, ...resto }) => resto)(copia(e)))
         .reverse();
+    },
+    async estadosValidados(projectId) {
+      return estadosGuardados.filter((e) => e.projectId === projectId).map((e) => (({ projectId: _p, ...resto }) => resto)(copia(e)));
+    },
+    async elementosActivos(projectId) {
+      return elementos.filter((e) => e.projectId === projectId && !e.quitadoEn).map(copia);
     },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const t = ahora();

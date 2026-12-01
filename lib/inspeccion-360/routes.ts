@@ -8,6 +8,7 @@ import { getProjectDetails, resolveProjectBaseUrl, TrimbleApiError } from "../tr
 import { Ctx, DepsI360, traducir } from "./service";
 import { clienteVision, configIA } from "./ia";
 import { i360Store } from "./store";
+import { lecturaPresupuesto } from "../lecturas/presupuesto";
 
 export interface RouteContext extends Ctx {
   /** The caller's Trimble Connect token, for routes that read or write the CDE. */
@@ -25,6 +26,7 @@ function depsDe(accessToken: string, projectId: string): DepsI360 {
       const config = configIA(process.env);
       return { config, cliente: clienteVision(process.env, config) };
     },
+    presupuesto: lecturaPresupuesto,
     async enviar(url, datos) {
       // A Blob without a type: no Content-Type header, as Trimble's signed URL expects. A 60 MB
       // photo gets three minutes.

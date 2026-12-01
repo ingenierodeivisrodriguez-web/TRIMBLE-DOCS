@@ -1,0 +1,301 @@
+// «Seguimiento de obra» (Fase 1, owner's OK of 01-12-2026): one row per 360° photo, with the elements
+// of its point, what the Presupuesto's baseline planned to have built of them by the photo's date
+// (planned value) and what the states a person validated say was built (earned value). Read only:
+// nothing here writes to the Presupuesto or to the model.
+//
+// - An element's planned cost: for each baseline task that does one of its partidas there (by the
+//   task's place in the model), the task's cost of that partida shared among the partida's elements
+//   in that place by their measured quantity (or by count when none is measured).
+// - Planned value at a date: that cost × the share the baseline planned to have done by then.
+// - Its % built at a photo: the last state validated from a photo taken up to that one (this photo
+//   or an earlier one, of any point), or by hand up to that date. Ejecutado visualmente = 100 %,
+//   en ejecución = the weight chosen on screen (50 % by default), no iniciado = 0 %. Pendiente por
+//   revisión, posible no conformidad, no verificable or no state at all: not measured (counted as 0
+//   in the earned value, and shown apart).
+
+import { asignacionesDe, cumpleUbicacion, fraccionPlaneada, Medidor } from "../presupuesto/avance";
+import type { LineaBaseDatos, Memoria } from "../presupuesto/types";
+import type { Estado } from "./estados";
+import { enBogota } from "./fechas";
+import type { Captura, ElementoPunto, EstadoValidado, Punto } from "./types";
+
+const EPS = 1e-9;
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** % given to «En ejecución» when nothing else is chosen. */
+export const PESO_EN_EJECUCION = 50;
+export const PESOS_EN_EJECUCION = [25, 50, 75] as const;
+
+export type Semaforo = "pendiente_por_iniciar" | "atrasado" | "al_dia" | "adelantado" | "terminado" | "sin_medir" | "sin_programa";
+export const SEMAFOROS: Semaforo[] = ["atrasado", "pendiente_por_iniciar", "al_dia", "adelantado", "terminado", "sin_medir", "sin_programa"];
+export const SEMAFORO: Record<Semaforo, { texto: string; color: string; fondo: string; ayuda: string }> = {
+  pendiente_por_iniciar: { texto: "Pendiente por iniciar", color: "#5f6368", fondo: "#f1f3f4", ayuda: "Según la línea base todavía no debía empezar, y no ha empezado." },
+  atrasado: { texto: "Atrasado", color: "#8a1c14", fondo: "#fdecea", ayuda: "Lo ejecutado va por debajo de lo planeado a la fecha de la foto." },
+  al_dia: { texto: "Al día", color: "#1e6b2e", fondo: "#e3f4e6", ayuda: "Lo ejecutado coincide con lo planeado (±0,5 puntos)." },
+  adelantado: { texto: "Adelantado", color: "#0b57d0", fondo: "#e8f0fe", ayuda: "Lo ejecutado va por encima de lo planeado a la fecha de la foto." },
+  terminado: { texto: "Terminado", color: "#1e6b2e", fondo: "#cdebd3", ayuda: "Ejecutado al 100 %." },
+  sin_medir: { texto: "Sin medir", color: "#6d4c00", fondo: "#fff4d6", ayuda: "Ningún elemento tiene un estado validado que diga cuánto va (analice la foto con IA y valide)." },
+  sin_programa: { texto: "Sin programa", color: "#616161", fondo: "#eeeeee", ayuda: "Sus elementos no están en partidas de la línea base vigente del Presupuesto." },
+};
+
+/** A Presupuesto element linked to a partida (only what the cuadro needs). */
+export interface ElementoPartida {
+  itemId: string;
+  ifcGuid: string;
+  modelId: string;
+  cantidad: number | null;
+  memoria: Memoria | null;
+}
+
+/** % built that a state means; null: the state does not say (not measured). */
+export function pctDeEstado(estado: Estado | null | undefined, pesoEnEjecucion: number): number | null {
+  if (estado === "ejecutado_visualmente") return 100;
+  if (estado === "en_ejecucion") return pesoEnEjecucion;
+  if (estado === "no_iniciado") return 0;
+  return null;
+}
+
+/** Ahead, behind, on time, not due yet or done: the % built against the % planned. */
+export function semaforoDe(pctPlaneado: number, pctReal: number | null): Semaforo {
+  if (pctReal === null) return "sin_medir";
+  if (pctReal >= 100 - EPS) return "terminado";
+  if (pctPlaneado <= EPS && pctReal <= EPS) return "pendiente_por_iniciar";
+  if (pctReal > pctPlaneado + 0.5) return "adelantado";
+  if (pctReal < pctPlaneado - 0.5) return "atrasado";
+  return "al_dia";
+}
+
+/** "2026-11-27" in Bogotá of a photo's instant. */
+export function diaDe(iso: string): string {
+  const l = enBogota(iso);
+  return `${l.anio}-${String(l.mes).padStart(2, "0")}-${String(l.dia).padStart(2, "0")}`;
+}
+
+interface Aporte {
+  costo: number;
+  es: number;
+  ef: number;
+  inicio: string;
+  fin: string;
+  partida: string;
+}
+
+/** What the baseline plans of each element (by IFC GUID): its share of each task that does it. */
+export function aportesPorElemento(base: LineaBaseDatos, elementos: ElementoPartida[]): Map<string, Aporte[]> {
+  const porPartida = new Map<string, ElementoPartida[]>();
+  for (const e of elementos) porPartida.set(e.itemId, [...(porPartida.get(e.itemId) ?? []), e]);
+  const descripcion = new Map(base.tareas.map((t) => [t.id, t.descripcion]));
+  const out = new Map<string, Aporte[]>();
+  for (const t of base.tareas) {
+    if (t.tipo !== "partida") continue;
+    for (const a of asignacionesDe(t)) {
+      const els = (porPartida.get(a.partida) ?? []).filter((e) => cumpleUbicacion(e.memoria, t.ubicacion));
+      if (!els.length || !(a.costo > 0)) continue;
+      const porCantidad = els.some((e) => (e.cantidad ?? 0) > 0);
+      const peso = (e: ElementoPartida) => (porCantidad ? Math.max(e.cantidad ?? 0, 0) : 1);
+      const total = els.reduce((s, e) => s + peso(e), 0);
+      if (!(total > 0)) continue;
+      for (const e of els) {
+        const w = peso(e);
+        if (!(w > 0)) continue;
+        const ap: Aporte = { costo: (a.costo * w) / total, es: t.es, ef: t.ef, inicio: t.inicio, fin: t.fin, partida: descripcion.get(a.partida) ?? t.descripcion };
+        out.set(e.ifcGuid, [...(out.get(e.ifcGuid) ?? []), ap]);
+      }
+    }
+  }
+  return out;
+}
+
+export type FuenteEstado = "esta_foto" | "anterior" | "manual";
+
+export interface DetalleElemento {
+  modelId: string;
+  guid: string;
+  clase: string;
+  nombre: string;
+  /** Its partidas in the baseline ("" when none). */
+  partidas: string;
+  /** Planned start and end (earliest / latest of its tasks). */
+  inicio: string | null;
+  fin: string | null;
+  costo: number;
+  pv: number;
+  pctPlaneado: number;
+  estado: Estado | null;
+  fuenteEstado: FuenteEstado | null;
+  /** When that state was validated. */
+  validadoEn: string | null;
+  pctReal: number | null;
+  ev: number;
+  semaforo: Semaforo;
+}
+
+export interface FilaSeguimiento {
+  capturaId: string;
+  puntoId: string;
+  codigo: string;
+  torre: string;
+  piso: string;
+  unidad: string;
+  espacio: string;
+  tomadaEn: string;
+  /** YYYY-MM-DD in Bogotá: the date measured against the baseline. */
+  dia: string;
+  inspector: string;
+  elementos: number;
+  /** With a state that says how much is built. */
+  medidos: number;
+  /** With a planned cost in the baseline. */
+  conPrograma: number;
+  bac: number;
+  pv: number;
+  ev: number;
+  pctPlaneado: number;
+  pctReal: number | null;
+  spi: number | null;
+  semaforo: Semaforo;
+  conteo: Partial<Record<Semaforo, number>>;
+}
+
+export interface DatosSeguimiento {
+  puntos: Punto[];
+  capturas: Captura[];
+  /** Active elements of the points. */
+  elementos: ElementoPunto[];
+  /** Every validation of a state (any order). */
+  estados: EstadoValidado[];
+  base: LineaBaseDatos | null;
+  elementosPresupuesto: ElementoPartida[];
+  pesoEnEjecucion: number;
+}
+
+/** The cuadro: its rows (newest photo first) and, for each photo, its elements. */
+export class Seguimiento {
+  private readonly medidor: Medidor | null;
+  private readonly aportes: Map<string, Aporte[]>;
+  private readonly fechaCaptura: Map<string, number>;
+  private readonly porElemento = new Map<string, EstadoValidado[]>();
+  private readonly porPunto = new Map<string, ElementoPunto[]>();
+  private readonly puntos: Map<string, Punto>;
+
+  constructor(private readonly d: DatosSeguimiento) {
+    this.medidor = d.base ? new Medidor(d.base) : null;
+    this.aportes = d.base ? aportesPorElemento(d.base, d.elementosPresupuesto) : new Map();
+    this.fechaCaptura = new Map(d.capturas.map((c) => [c.id, Date.parse(c.tomadaEn)]));
+    this.puntos = new Map(d.puntos.map((p) => [p.id, p]));
+    for (const e of d.estados) {
+      const k = `${e.modelId}|${e.guid}`;
+      this.porElemento.set(k, [...(this.porElemento.get(k) ?? []), e]);
+    }
+    for (const e of d.elementos) if (!e.quitadoEn) this.porPunto.set(e.puntoId, [...(this.porPunto.get(e.puntoId) ?? []), e]);
+  }
+
+  /** The photos counted: ready ones of points that exist. */
+  private capturas(): Captura[] {
+    return this.d.capturas.filter((c) => c.estado === "lista" && this.puntos.has(c.puntoId)).sort((a, b) => Date.parse(b.tomadaEn) - Date.parse(a.tomadaEn));
+  }
+
+  /** The state in force for an element at a photo (see the header). */
+  estadoEn(ref: { modelId: string; guid: string }, captura: Captura): { estado: Estado; fuente: FuenteEstado; validadoEn: string } | null {
+    const hasta = Date.parse(captura.tomadaEn);
+    // A state validated by hand counts from the end of its day: compare with the photo's day.
+    const finDelDia = Date.parse(`${diaDe(captura.tomadaEn)}T23:59:59.999-05:00`);
+    let mejor: { e: EstadoValidado; cuando: number } | null = null;
+    for (const e of this.porElemento.get(`${ref.modelId}|${ref.guid}`) ?? []) {
+      const deFoto = e.capturaId ? this.fechaCaptura.get(e.capturaId) : undefined;
+      const cuando = e.capturaId ? deFoto : Date.parse(e.validadoEn);
+      if (cuando === undefined || Number.isNaN(cuando)) continue;
+      if (e.capturaId ? cuando > hasta : cuando > finDelDia) continue;
+      if (!mejor || cuando > mejor.cuando || (cuando === mejor.cuando && e.validadoEn > mejor.e.validadoEn)) mejor = { e, cuando };
+    }
+    if (!mejor) return null;
+    const fuente: FuenteEstado = !mejor.e.capturaId ? "manual" : mejor.e.capturaId === captura.id ? "esta_foto" : "anterior";
+    return { estado: mejor.e.estado, fuente, validadoEn: mejor.e.validadoEn };
+  }
+
+  /** Every element of the photo's point, measured at the photo's date. */
+  detalle(captura: Captura): DetalleElemento[] {
+    const dia = diaDe(captura.tomadaEn);
+    const h = this.medidor ? this.medidor.hora(dia) : 0;
+    return (this.porPunto.get(captura.puntoId) ?? []).map((e) => {
+      const aps = this.aportes.get(e.guid) ?? [];
+      const costo = aps.reduce((s, a) => s + a.costo, 0);
+      const pv = aps.reduce((s, a) => s + a.costo * fraccionPlaneada(a, h), 0);
+      const pctPlaneado = costo > EPS ? r2((pv / costo) * 100) : 0;
+      const est = this.estadoEn(e, captura);
+      const pctReal = pctDeEstado(est?.estado, this.d.pesoEnEjecucion);
+      const ev = costo * ((pctReal ?? 0) / 100);
+      return {
+        modelId: e.modelId,
+        guid: e.guid,
+        clase: e.clase,
+        nombre: e.nombre,
+        partidas: [...new Set(aps.map((a) => a.partida))].join(" · "),
+        inicio: aps.length ? aps.map((a) => a.inicio).sort()[0] : null,
+        fin: aps.length ? aps.map((a) => a.fin).sort().at(-1)! : null,
+        costo: r2(costo),
+        pv: r2(pv),
+        pctPlaneado,
+        estado: est?.estado ?? null,
+        fuenteEstado: est?.fuente ?? null,
+        validadoEn: est?.validadoEn ?? null,
+        pctReal,
+        ev: r2(ev),
+        semaforo: costo > EPS ? semaforoDe(pctPlaneado, pctReal) : "sin_programa",
+      };
+    });
+  }
+
+  fila(captura: Captura): FilaSeguimiento {
+    const p = this.puntos.get(captura.puntoId)!;
+    const det = this.detalle(captura);
+    const conCosto = det.filter((x) => x.costo > EPS);
+    const medidos = det.filter((x) => x.pctReal !== null);
+    const bac = conCosto.reduce((s, x) => s + x.costo, 0);
+    const pv = conCosto.reduce((s, x) => s + x.pv, 0);
+    const ev = conCosto.reduce((s, x) => s + x.ev, 0);
+    const pctPlaneado = bac > EPS ? r2((pv / bac) * 100) : 0;
+    const medidosConCosto = conCosto.some((x) => x.pctReal !== null);
+    const pctReal = bac > EPS && medidosConCosto ? r2((ev / bac) * 100) : null;
+    const conteo: Partial<Record<Semaforo, number>> = {};
+    for (const x of det) conteo[x.semaforo] = (conteo[x.semaforo] ?? 0) + 1;
+    return {
+      capturaId: captura.id,
+      puntoId: p.id,
+      codigo: p.codigo,
+      torre: p.torre,
+      piso: p.piso,
+      unidad: p.unidad,
+      espacio: p.espacio,
+      tomadaEn: captura.tomadaEn,
+      dia: diaDe(captura.tomadaEn),
+      inspector: captura.inspectorNombre,
+      elementos: det.length,
+      medidos: medidos.length,
+      conPrograma: conCosto.length,
+      bac: r2(bac),
+      pv: r2(pv),
+      ev: r2(ev),
+      pctPlaneado,
+      pctReal,
+      spi: pv > EPS && pctReal !== null ? Math.round((ev / pv) * 1000) / 1000 : null,
+      semaforo: bac > EPS ? semaforoDe(pctPlaneado, pctReal) : det.length && !medidos.length ? "sin_medir" : "sin_programa",
+      conteo,
+    };
+  }
+
+  filas(): FilaSeguimiento[] {
+    return this.capturas().map((c) => this.fila(c));
+  }
+}
+
+/** What the cuadro shows: the baseline measured against, and its rows (or one photo's elements). */
+export interface SeguimientoResponse {
+  lineaBase: { nombre: string; inicio: string; fin: string } | null;
+  /** Why there are no amounts, when there are none. */
+  aviso: string;
+  pesoEnEjecucion: number;
+  filas: FilaSeguimiento[];
+  /** Only when one photo was asked for. */
+  detalle?: DetalleElemento[];
+}
