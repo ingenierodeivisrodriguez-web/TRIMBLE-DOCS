@@ -5631,7 +5631,8 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    **📷 Tomar la vista del visor 3D** (decisión del dueño del 02-12-2026: se toma **tal cual** la
    dejó la persona en el visor, con su área, orientación, zoom y cortes; la cámara no se mueve) o
    **📄 Cargar PDF o imagen** (del PDF se toma la primera página). Luego la persona **marca el área**
-   arrastrando un rectángulo sobre la imagen (**✂ Usar el área marcada**, o **Usar toda la
+   arrastrando un rectángulo sobre la imagen, o con un clic en una esquina y otro en la opuesta (el
+   botón se activa con un área válida y muestra su tamaño en píxeles) (**✂ Usar el área marcada**, o **Usar toda la
    imagen**; **✂ Recortar** lo repite) y calibra. Sobre el plano salen los puntos con la
    calibración, que se hace con dos sitios del modelo 3D o con
    **🎯 Calibrar con dos clics** (elegir dos puntos de la torre, de entrada los más separados; sirven los de otros pisos porque están uno encima de otro, y hacer clic

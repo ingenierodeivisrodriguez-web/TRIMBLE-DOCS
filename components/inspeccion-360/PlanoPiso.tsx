@@ -88,8 +88,11 @@ export default function PlanoPiso({
   const [idA, setIdA] = useState(par?.[0] ?? "");
   const [idB, setIdB] = useState(par?.[1] ?? "");
   const [cal, setCal] = useState<Calibrando | null>(null);
-  // Choosing the area of a new image: the rectangle dragged on it (image pixels).
-  const [recorte, setRecorte] = useState<{ desde?: Px; hasta?: Px; arrastrando: boolean } | null>(null);
+  // Choosing the area of a new image (image pixels): dragged, or one click on a corner and another
+  // on the opposite one (the rectangle follows the pointer in between).
+  const [recorte, setRecorte] = useState<{ desde?: Px; hasta?: Px; fase: "nada" | "arrastrando" | "segundaEsquina" | "listo" } | null>(null);
+  // Where the pointer went down (screen px): a press that hardly moves is a click, not a drag.
+  const inicioPx = useRef<{ x: number; y: number } | null>(null);
   const caja = useRef<HTMLDivElement>(null);
   const archivo = useRef<HTMLInputElement>(null);
   const puntoA = puntos.find((p) => p.id === idA);
@@ -125,7 +128,7 @@ export default function PlanoPiso({
     try {
       const r = await tomarVistaActual(viewer);
       setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: null, nueva: { origen: "visor", nombre: `Vista del visor 3D (${torre} · ${piso})`, dataUrl: r.dataUrl }, estimada: false });
-      setRecorte({ arrastrando: false });
+      setRecorte({ fase: "nada" });
     } catch (err) {
       setError(`No se pudo tomar la vista del visor: ${message(err)}`);
     } finally {
@@ -135,7 +138,7 @@ export default function PlanoPiso({
 
   /** Keeps only the marked area of the new image (the calibration is done after it). */
   async function usarArea() {
-    if (!trabajo?.nueva || !recorte?.desde || !recorte.hasta) return;
+    if (!trabajo?.nueva || !recorte?.desde || !recorte.hasta || !areaValida) return;
     setOcupado("Recortando el área…");
     try {
       const r = await recortarImagen(trabajo.nueva.dataUrl, { u0: recorte.desde.u, v0: recorte.desde.v, u1: recorte.hasta.u, v1: recorte.hasta.v });
@@ -150,7 +153,7 @@ export default function PlanoPiso({
   }
 
   /** Where the pointer is on the image, in image pixels. */
-  function enImagen(ev: React.MouseEvent<HTMLDivElement>): Px | null {
+  function enImagen(ev: React.MouseEvent<HTMLDivElement> | React.PointerEvent<HTMLDivElement>): Px | null {
     if (!trabajo) return null;
     const r = ev.currentTarget.getBoundingClientRect();
     return { u: Math.min(Math.max(((ev.clientX - r.left) / r.width) * trabajo.ancho, 0), trabajo.ancho), v: Math.min(Math.max(((ev.clientY - r.top) / r.height) * trabajo.alto, 0), trabajo.alto) };
@@ -164,7 +167,7 @@ export default function PlanoPiso({
     try {
       const r = await imagenDeArchivo(f);
       setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: null, nueva: { origen: "archivo", nombre: f.name, dataUrl: r.dataUrl }, estimada: false });
-      setRecorte({ arrastrando: false });
+      setRecorte({ fase: "nada" });
     } catch (err) {
       setError(message(err));
     } finally {
@@ -218,6 +221,10 @@ export default function PlanoPiso({
     }
   }
 
+  const anchoArea = recorte?.desde && recorte.hasta ? Math.round(Math.abs(recorte.hasta.u - recorte.desde.u)) : 0;
+  const altoArea = recorte?.desde && recorte.hasta ? Math.round(Math.abs(recorte.hasta.v - recorte.desde.v)) : 0;
+  const areaValida = recorte?.fase === "listo" && anchoArea >= 10 && altoArea >= 10;
+
   // Marks drawn over the image, in image pixels; about 7 screen px whatever the zoom.
   const anchoVisto = (caja.current?.clientWidth ?? 360) * zoom;
   const r = trabajo ? (trabajo.ancho / Math.max(anchoVisto, 1)) * 7 : 7;
@@ -263,9 +270,19 @@ export default function PlanoPiso({
           {recorte && (
             <div style={{ marginTop: 8, padding: 6, background: "#fff8f0", border: "1px solid #ffcc80", borderRadius: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Área del plano</div>
-              <p style={{ fontSize: 12, margin: 0 }}>Arrastre sobre la imagen para marcar el área que quiere como plano (mantenga el botón del ratón presionado).</p>
+              <p style={{ fontSize: 12, margin: 0 }}>
+                {recorte.fase === "segundaEsquina"
+                  ? "Ahora haga clic en la esquina opuesta del área."
+                  : "Arrastre sobre la imagen para marcar el área que quiere como plano, o haga clic en una esquina y luego en la esquina opuesta."}
+              </p>
+              {areaValida && <p style={{ fontSize: 12, margin: "4px 0 0", color: "#1e6b2e" }}>Área marcada: {anchoArea.toLocaleString("es-CO")} × {altoArea.toLocaleString("es-CO")} px. Si no es la que quiere, vuelva a marcarla.</p>}
               <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                <button style={{ ...boton, borderColor: "#E65100", color: "#E65100" }} disabled={!recorte.desde || !recorte.hasta || recorte.arrastrando || !!ocupado} onClick={usarArea}>
+                <button
+                  style={{ ...boton, borderColor: "#E65100", color: "#E65100", ...(!areaValida || ocupado ? { opacity: 0.45, cursor: "not-allowed" } : {}) }}
+                  disabled={!areaValida || !!ocupado}
+                  onClick={usarArea}
+                  title={areaValida ? "Deja solo el área marcada como plano" : "Primero marque el área sobre la imagen"}
+                >
                   ✂ Usar el área marcada
                 </button>
                 <button style={boton} disabled={!!ocupado} onClick={() => setRecorte(null)}>Usar toda la imagen</button>
@@ -277,7 +294,7 @@ export default function PlanoPiso({
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ flex: 1 }}>Calibrar (escala, giro y posición del plano)</span>
               {trabajo.nueva && !cal && (
-                <button style={{ ...boton, fontWeight: 400 }} onClick={() => setRecorte({ arrastrando: false })}>✂ Recortar</button>
+                <button style={{ ...boton, fontWeight: 400 }} onClick={() => setRecorte({ fase: "nada" })}>✂ Recortar</button>
               )}
             </div>
             {cal ? (
@@ -338,20 +355,41 @@ export default function PlanoPiso({
           <div ref={caja} style={{ overflow: "auto", maxHeight: "62vh", border: "1px solid var(--tc-gray-300)", borderRadius: 4, background: "#eceff1" }}>
             <div
               onClick={clicEnPlano}
-              onMouseDown={(ev) => {
-                if (!recorte) return;
+              onPointerDown={(ev) => {
+                if (!recorte || (ev.pointerType === "mouse" && ev.button !== 0)) return;
                 ev.preventDefault();
                 const p = enImagen(ev);
-                if (p) setRecorte({ desde: p, hasta: p, arrastrando: true });
+                if (!p) return;
+                setError("");
+                if (recorte.fase === "segundaEsquina") {
+                  // Second click of the two-click way: the opposite corner.
+                  inicioPx.current = null;
+                  setRecorte((r) => (r ? { ...r, hasta: p, fase: "listo" } : r));
+                  return;
+                }
+                inicioPx.current = { x: ev.clientX, y: ev.clientY };
+                ev.currentTarget.setPointerCapture?.(ev.pointerId);
+                setRecorte({ desde: p, hasta: p, fase: "arrastrando" });
               }}
-              onMouseMove={(ev) => {
-                if (!recorte?.arrastrando) return;
+              onPointerMove={(ev) => {
+                if (recorte?.fase !== "arrastrando" && recorte?.fase !== "segundaEsquina") return;
                 const p = enImagen(ev);
-                if (p) setRecorte({ ...recorte, hasta: p });
+                if (p) setRecorte((r) => (r && (r.fase === "arrastrando" || r.fase === "segundaEsquina") ? { ...r, hasta: p } : r));
               }}
-              onMouseUp={() => recorte?.arrastrando && setRecorte({ ...recorte, arrastrando: false })}
-              onMouseLeave={() => recorte?.arrastrando && setRecorte({ ...recorte, arrastrando: false })}
-              style={{ position: "relative", width: `${zoom * 100}%`, cursor: recorte || (cal && (cal.modo === "puntos" || cal.paso.startsWith("plano"))) ? "crosshair" : "default", lineHeight: 0 }}
+              onPointerUp={(ev) => {
+                if (recorte?.fase !== "arrastrando") return;
+                const ini = inicioPx.current;
+                inicioPx.current = null;
+                // Hardly moved: it was a click on the first corner; the next click closes the area.
+                const clic = !ini || Math.abs(ev.clientX - ini.x) + Math.abs(ev.clientY - ini.y) < 6;
+                const p = enImagen(ev);
+                setRecorte((r) => (r ? { ...r, hasta: clic ? r.hasta : (p ?? r.hasta), fase: clic ? "segundaEsquina" : "listo" } : r));
+              }}
+              onPointerCancel={() => {
+                inicioPx.current = null;
+                setRecorte((r) => (r ? { fase: "nada" } : r));
+              }}
+              style={{ position: "relative", width: `${zoom * 100}%`, cursor: recorte || (cal && (cal.modo === "puntos" || cal.paso.startsWith("plano"))) ? "crosshair" : "default", lineHeight: 0, touchAction: recorte ? "none" : "auto" }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={trabajo.url} alt={`Plano del piso ${torre} · ${piso}`} style={{ width: "100%", height: "auto", display: "block", userSelect: "none" }} draggable={false} />
