@@ -5640,20 +5640,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    el plano. Un plano nuevo deja el anterior inactivo en el historial (no se borra); sin plano
    calibrado se sigue usando el aproximado del modelo.
 8. **Elementos del modelo** (decisión del dueño del 30-11-2026): cada punto guarda los
-   elementos del modelo BIM que ve, por su **IFCGUID** y el archivo del modelo. Al **crear un
-   punto** el panel los asocia solo, y en la ficha **Asociar automáticamente** lo repite: lee
-   de los modelos cargados la caja, la clase, el nombre y el GUID de los elementos, y toma
-   **los que se ven desde el trípode**: del mismo piso, a 8 m o menos y sin un muro, losa o
-   columna en medio. Entran todos los elementos modelados (muros, puertas, ventanas, losas,
-   columnas, vigas, enchapes, aparatos, instalaciones…), no los espacios, vanos, pisos del
-   edificio ni anotaciones. **Un elemento está en un solo punto**: lo que ya tiene otro punto
-   se queda allí, y si este punto lo ve más cerca y allá entró solo, el panel ofrece
-   **Pasarlos a este punto** (la persona decide). **Ver en el modelo** pinta de verde los
-   elementos del punto; **Ver lista** los muestra por clase (clic: lo selecciona en el
-   modelo; ×: lo quita). Para corregir a mano se seleccionan elementos en el modelo (clic o
-   Ctrl + clic) y se usa **Agregar al punto** o **Quitar del punto**; si alguno está en otro
-   punto, pide confirmar antes de pasarlo. Lo que una persona quitó de un punto no vuelve a
-   entrar con la asociación automática de ese punto. Sin un punto abierto, al seleccionar un
+   elementos del modelo BIM que ve, por su **IFCGUID** y el archivo del modelo. **La asociación
+   es solo manual** (decisión del dueño del 01-12-2026, se quitó «Asociar automáticamente» y la
+   asociación al crear un punto): se seleccionan elementos en el modelo (clic o Ctrl + clic) y se
+   usa **Agregar al punto** o **Quitar del punto**. **Un elemento está en un solo punto**: si
+   alguno de la selección ya está en otro punto, el panel pide confirmar antes de pasarlo
+   (**Pasarlos a este punto**). **Ver en el modelo** pinta de verde los elementos del punto;
+   **Ver lista** los muestra por clase (clic: lo selecciona en el modelo; ×: lo quita). Los
+   elementos que ya estaban asociados automáticamente se conservan. Sin un punto abierto, al seleccionar un
    elemento en el modelo el panel dice **qué punto lo ve** y lo abre. Solo editores cambian la
    asociación; todos la ven.
    **Colores por punto** (botón de arriba, junto a ⚙) pinta los elementos de **cada punto con

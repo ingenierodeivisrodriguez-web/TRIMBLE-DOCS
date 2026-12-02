@@ -82,8 +82,6 @@ export default function FichaPunto({
   viewer,
   lector,
   seleccion,
-  asociarAlAbrir,
-  alTerminarAuto,
   alAbrirPunto,
   verEnModelo,
   alVerEnModelo,
@@ -116,8 +114,6 @@ export default function FichaPunto({
   /** What is selected in the 3D viewer now. */
   seleccion?: SeleccionVisor;
   /** The point was just created: associate its model elements by itself. */
-  asociarAlAbrir?: boolean;
-  alTerminarAuto?: () => void;
   /** Opens another point (not walking from a photo). */
   alAbrirPunto?: (puntoId: string) => void;
   /** The panel paints the model: this point's elements in green, or every point in its colour. */
@@ -784,8 +780,6 @@ export default function FichaPunto({
           puedeEditar={puedeEditar}
           modeloCargado={modeloCargado}
           seleccion={seleccion ?? []}
-          asociarAlAbrir={asociarAlAbrir}
-          alTerminarAuto={alTerminarAuto}
           alAbrirPunto={(id) => alAbrirPunto?.(id)}
           verEnModelo={Boolean(verEnModelo)}
           alVerEnModelo={(v, l) => alVerEnModelo?.(v, l)}

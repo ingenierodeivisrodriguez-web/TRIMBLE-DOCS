@@ -2,8 +2,8 @@
 
 // The Inspección 360° panel of the 3D viewer: the capture points as icons at the tripod's position,
 // a click on an icon (or on the list) opens the point with its photos by date, and editors create
-// points by clicking the floor where the tripod goes. A new point gets the model elements it sees
-// by itself; with no point open, selecting an element in the model says which point has it.
+// points by clicking the floor where the tripod goes. A person links the model elements to a point
+// by hand (owner's decision of 01-12-2026); with no point open, selecting an element in the model says which point has it.
 // «Colores por estado» paints the elements by the state a person validated (AI analysis, Fase B).
 // «Colores por punto» paints each point's elements in a colour of its own (and rings its icon
 // with it). This panel is the only one that paints the model: that, and the green of one point
@@ -68,8 +68,6 @@ export default function PanelInspeccion({
   // Set when the point was reached walking from another one in the photos.
   const [entrada, setEntrada] = useState<(Entrada & { puntoId: string }) | null>(null);
   const [seleccion, setSeleccion] = useState<SeleccionVisor>([]);
-  // The point just created: its sheet associates the model elements by itself.
-  const [recienCreado, setRecienCreado] = useState<string | null>(null);
   // What was read from the loaded models, kept while the panel is open (one read per model version).
   const [lector] = useState(() => new LectorModelo());
   // One colour per active point, in the order of the list (stable while the points do not change).
@@ -581,7 +579,6 @@ export default function PanelInspeccion({
             setToque(null);
             setModo("lista");
             await recargar();
-            setRecienCreado(p.id);
             elegir(p.id);
           }}
         />
@@ -610,8 +607,6 @@ export default function PanelInspeccion({
             viewer={viewer}
             lector={lector}
             seleccion={seleccion}
-            asociarAlAbrir={recienCreado === elegido.id}
-            alTerminarAuto={() => setRecienCreado(null)}
             alAbrirPunto={elegir}
             verEnModelo={verdeDe?.puntoId === elegido.id}
             alVerEnModelo={(v, l) => setVerdeDe(v ? { puntoId: elegido.id, elementos: l } : null)}

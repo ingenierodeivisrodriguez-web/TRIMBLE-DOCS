@@ -1,17 +1,16 @@
 "use client";
 
 // The model elements a 360° point sees, linked by IFC GUID (owner's decisions of 30-11-2026).
-// «Asociar automáticamente» (also run by itself when a point is created) reads the loaded models
-// and keeps what is seen from the tripod: same floor, 8 m at most, not behind a wall. An element is
-// in one point only: what another point already has stays there, and the closer ones are offered
-// to the person to move. A person adds or removes elements selected in the 3D viewer, and «Ver en
+// Owner's decision of 01-12-2026: the association is manual only, the person decides. A person adds
+// or removes elements selected in the 3D viewer. An element is in one point only: one that another
+// point already has is offered to the person to move. «Ver en
 // el modelo» asks the panel to paint the point's elements green (the panel is the only one that
 // paints the model, so this green and «Colores por punto» never undo each other).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
-import { claveRef, esFisico, nombreClase, type Ocupado, planAsociacion, visiblesDesde } from "../../lib/inspeccion-360/elementos";
+import { claveRef, esFisico, nombreClase } from "../../lib/inspeccion-360/elementos";
 import { ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, type ElementoUbicado, type EstadoVigente, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
@@ -93,8 +92,6 @@ export default function ElementosPunto({
   puedeEditar,
   modeloCargado,
   seleccion,
-  asociarAlAbrir,
-  alTerminarAuto,
   alAbrirPunto,
   verEnModelo,
   alVerEnModelo,
@@ -112,8 +109,6 @@ export default function ElementosPunto({
   /** What is selected in the 3D viewer now. */
   seleccion: SeleccionVisor;
   /** The point was just created: associate its elements by itself. */
-  asociarAlAbrir?: boolean;
-  alTerminarAuto?: () => void;
   /** Opens another point (an element of the selection is there). */
   alAbrirPunto: (puntoId: string) => void;
   /** The panel paints this point's elements green. */
@@ -136,7 +131,6 @@ export default function ElementosPunto({
   // The element whose history (AI by date, validations) is open in the list.
   const [historialDe, setHistorialDe] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const autoHecho = useRef(false);
   const ojo: Vec3 = [punto.x, punto.y, punto.z];
   const pisoZ = punto.z - punto.alturaM;
   const editable = puedeEditar && punto.estado === "activo";
@@ -164,18 +158,12 @@ export default function ElementosPunto({
       (d) => {
         if (!vivo) return;
         setDatos(d);
-        if (asociarAlAbrir && !autoHecho.current && editable && modeloCargado && d.elementos.length === 0) {
-          autoHecho.current = true;
-          asociarAuto();
-        }
       },
       (err) => vivo && setError(message(err)),
     );
     return () => {
       vivo = false;
     };
-    // Only when the point opens: asociarAuto reads the state it needs when it runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cargar]);
 
   // The panel paints the model: it needs the point's elements whenever they change.
@@ -188,67 +176,6 @@ export default function ElementosPunto({
     setError("");
     setAviso("");
     setPorPasar(null);
-  }
-
-  async function asociarAuto() {
-    empezar();
-    try {
-      setTrabajando("Leyendo el modelo…");
-      const leidos = await lector.alrededor(viewer, ojo, pisoZ, setTrabajando);
-      setTrabajando("Calculando qué se ve desde el trípode…");
-      await new Promise((r) => setTimeout(r, 0));
-      const porClave = new Map(leidos.map((e) => [e.clave, e]));
-      let sinGuid = 0;
-      const vistos: (ElementoNuevo & { distancia: number })[] = [];
-      for (const v of visiblesDesde(ojo, pisoZ, leidos)) {
-        const e = porClave.get(v.clave)!;
-        if (!e.guid) sinGuid++;
-        else vistos.push({ modelId: e.fileId, guid: e.guid, clase: e.clase, nombre: e.nombre || nombreClase(e.clase), distancia: v.distancia, fuente: "auto" });
-      }
-      if (!vistos.length) {
-        setAviso(
-          sinGuid
-            ? `Desde el trípode se ven ${plural(sinGuid, "elemento", "elementos")}, pero sin IFCGUID: no se pueden asociar.`
-            : "Desde este punto no se ve ningún elemento del modelo a 8 m o menos. Revise que el modelo del piso esté cargado.",
-        );
-        return;
-      }
-      setTrabajando("Revisando qué elementos ya están en otros puntos…");
-      const [actual, ubicados] = await Promise.all([cargar(), buscarTodos(api, vistos.map(ref))]);
-      const ocupados = new Map<string, Ocupado>([...ubicados].map(([k, u]) => [k, { puntoId: u.puntoId, codigo: u.codigo, fuente: u.fuente, distanciaM: u.distanciaM }]));
-      const plan = planAsociacion(punto.id, vistos, ocupados, new Set(actual.descartados.map(claveRef)));
-      let d = actual;
-      let agregados = 0;
-      let choques = 0;
-      for (let i = 0; i < plan.nuevos.length; i += MAX_ELEMENTOS_CAMBIO) {
-        setTrabajando(`Guardando ${plural(plan.nuevos.length, "elemento", "elementos")}…`);
-        const r = await api.asociar(punto.id, { agregar: plan.nuevos.slice(i, i + MAX_ELEMENTOS_CAMBIO), quitar: [], mover: [] });
-        agregados += r.agregados;
-        choques += r.conflictos.length;
-        d = r;
-      }
-      setDatos(d);
-      const partes = [agregados ? `Se ${agregados === 1 ? "asoció" : "asociaron"} ${plural(agregados, "elemento que se ve", "elementos que se ven")} desde el trípode.` : "No hubo elementos nuevos para asociar."];
-      if (plan.yaEstan) partes.push(`${plural(plan.yaEstan, "ya estaba", "ya estaban")} en este punto.`);
-      const otros = plan.enOtros + choques;
-      if (otros) partes.push(`${plural(otros, "está", "están")} en otros puntos y se ${otros === 1 ? "queda" : "quedan"} allí.`);
-      if (plan.descartados) partes.push(`${plural(plan.descartados, "elemento quitado", "elementos quitados")} a mano de este punto no se ${plan.descartados === 1 ? "volvió" : "volvieron"} a poner.`);
-      if (sinGuid) partes.push(`${plural(sinGuid, "no tiene", "no tienen")} IFCGUID.`);
-      setAviso(partes.join(" "));
-      if (plan.masCercaAqui.length) {
-        setPorPasar({
-          titulo: `${plural(plan.masCercaAqui.length, "elemento se ve", "elementos se ven")} más cerca desde este punto, pero ${plan.masCercaAqui.length === 1 ? "está" : "están"} en ${lista3(plan.masCercaAqui.map((x) => x.desde.codigo))}.`,
-          elementos: plan.masCercaAqui.map(({ desde: _d, ...e }) => e),
-        });
-      }
-      if (d.elementos.length) alVerEnModelo(true, d.elementos.map(ref));
-      setVersion((v) => v + 1);
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setTrabajando("");
-      alTerminarAuto?.();
-    }
   }
 
   async function pasar() {
@@ -298,7 +225,7 @@ export default function ElementosPunto({
     try {
       const r = await api.asociar(punto.id, { agregar: [], quitar: refs.map(ref), mover: [] });
       setDatos(r);
-      setAviso(`Se ${r.quitados === 1 ? "quitó 1 elemento" : `quitaron ${r.quitados.toLocaleString("es-CO")} elementos`} de este punto. La asociación automática no ${r.quitados === 1 ? "lo" : "los"} volverá a poner aquí.`);
+      setAviso(`Se ${r.quitados === 1 ? "quitó 1 elemento" : `quitaron ${r.quitados.toLocaleString("es-CO")} elementos`} de este punto.`);
       setVersion((v) => v + 1);
     } catch (err) {
       setError(message(err));
@@ -385,16 +312,6 @@ export default function ElementosPunto({
       {resumenEstados && <p style={{ fontSize: 11.5, margin: "2px 0 0", color: "var(--tc-gray-600)" }}>Estados validados: {resumenEstados}</p>}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-        {editable && (
-          <button
-            style={{ ...boton, borderColor: VERDE, color: VERDE }}
-            onClick={asociarAuto}
-            disabled={ocupado || !modeloCargado}
-            title={modeloCargado ? "Asocia lo que se ve desde el trípode: del mismo piso, a 8 m o menos, sin muros en medio" : "Cargue el modelo del punto en el visor"}
-          >
-            Asociar automáticamente
-          </button>
-        )}
         {(datos?.elementos.length ?? 0) > 0 && (
           <button style={boton} onClick={() => setVerLista((v) => !v)}>
             {verLista ? "Ocultar lista ▴" : "Ver lista ▾"}
