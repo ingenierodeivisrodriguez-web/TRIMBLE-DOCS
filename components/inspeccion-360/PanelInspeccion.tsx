@@ -574,6 +574,7 @@ export default function PanelInspeccion({
           toque={toque}
           puntos={puntos ?? []}
           sugerencia={sugerencia}
+          planos={planos}
           alCancelar={cancelarPunto}
           alGuardar={async (p) => {
             setToque(null);

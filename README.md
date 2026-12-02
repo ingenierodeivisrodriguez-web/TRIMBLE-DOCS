@@ -5625,7 +5625,10 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    modelo 3D** (clic en el plano y luego en el mismo sitio del modelo, dos veces: esquinas de
    muros, columnas), que sirve aunque el piso no tenga puntos, o **con dos puntos de captura** de
    la torre. Si un piso con puntos no tiene plano calibrado, el panel
-   muestra el aviso **Configuración pendiente** con el botón **Configurar planos**.
+   muestra el aviso **Configuración pendiente** con el botón **Configurar planos**. Al crear un
+   punto nuevo, **Piso con plano configurado** despliega los pisos que ya tienen plano y llena Torre
+   y Piso (los campos también sugieren las torres y pisos conocidos); si se escribe un piso sin plano,
+   avisa que se le puede poner después.
    **Plano de fondo calibrado** (bloque 6 del SQL, 01-12-2026): un editor pulsa **🗺 Plano del
    piso…** debajo del mapa (atajo a la misma pantalla) y pone el plano de esa torre y piso de una de dos formas:
    **📷 Tomar la vista del visor 3D** (decisión del dueño del 02-12-2026: se toma **tal cual** la
