@@ -5875,10 +5875,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   Calibración (`lib/inspeccion-360/plano.ts`, con pruebas): similitud de dos puntos con números
   complejos, `w = a·z + b` con `z = x − i·y` (modelo, y volteada) y `w = u + i·v` (píxeles);
   `anguloEnImagen` gira el radar y `recorteDe` elige la zona de los puntos. Vista del visor
-  (`components/inspeccion-360/planoVisor.ts`): caja de sección (milímetros, posición tomada como
-  centro), cámara `ortho` con `pitch 0` y `yaw 0` (+Y arriba), `getSnapshot`, y la calibración
-  estimada con `orthoSize` como alto visible (por eso la persona la revisa). PDF con `pdfjs-dist`;
-  todo se convierte en el navegador a JPEG de ≤ 3000 px por lado y ≤ 2,5 MB (el límite de Vercel para el envío es 4,5 MB). La calibración estimada usa la cámara que el visor dice haber usado (getCamera). Rutas:
+  (`components/inspeccion-360/planoVisor.ts`): `getSnapshot` de la vista tal como la dejó la persona (sin mover la cámara) y
+  `recortarImagen` para el área marcada. PDF con `pdfjs-dist`;
+  todo se convierte en el navegador a JPEG de ≤ 3000 px por lado y ≤ 2,5 MB (el límite de Vercel para el envío es 4,5 MB). Rutas:
   `GET/POST /api/inspeccion-360/planos?torre=&piso=` (sin torre ni piso: todos los planos vigentes), `PUT /api/inspeccion-360/planos/<id>`
   (calibrar, con versión) y `GET /api/inspeccion-360/planos/<id>/imagen`. Pantalla
   `components/inspeccion-360/PlanoPiso.tsx`; lista de pisos `components/inspeccion-360/PlanosPisos.tsx`
