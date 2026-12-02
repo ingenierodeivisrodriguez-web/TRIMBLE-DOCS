@@ -5614,7 +5614,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    azul los que tienen fotos (clic para ir, igual que en los círculos de la foto, sin el límite
    de 20 m) y gris los que no tienen. El **radar** (cono azul) muestra hacia dónde mira la foto
    y qué tan abierto se ve, y gira al mover la foto; necesita el rumbo calibrado. **+** agranda
-   el mapa y **×** lo oculta. En la pestaña de una comparación, un clic en un punto lo abre en
+   el mapa y **×** lo oculta. En pantalla completa el mapa es pequeño (150 px), con 50 % de
+   transparencia (casi opaco con el ratón encima) y se **mueve arrastrando su barra** a cualquier
+   sitio de la ventana; el navegador recuerda dónde se dejó (02-12-2026). En la pestaña de una comparación, un clic en un punto lo abre en
    el panel y la pestaña sigue con la comparación.
    **Configuración inicial: planos de los pisos** (aprobada el 01-12-2026): **⚙** abre la
    configuración en dos pasos: **1. Proyecto y editores** (administradores) y **2. Planos de los

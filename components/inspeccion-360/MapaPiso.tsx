@@ -6,7 +6,7 @@
 // marks and labels are sharp and never stretched. Only the map redraws while the photo turns: the
 // camera comes through a CanalVista instead of the sheet's state.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { anguloVisible, azimutDeVista, type DatosMapa, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
 import type { VistaFoto } from "./Visor360";
 
@@ -30,6 +30,16 @@ const AZUL = "#1565C0";
 const NARANJA = "#E65100";
 const GRIS = "#90A4AE";
 const R = 7;
+/** Where the person left the movable map (shift from its place, px), kept in this browser. */
+const CLAVE_POSICION = "i360-mapa-posicion";
+function posicionGuardada(): { dx: number; dy: number } {
+  try {
+    const o = JSON.parse(window.localStorage.getItem(CLAVE_POSICION) ?? "null") as { dx?: unknown; dy?: unknown } | null;
+    return o && typeof o.dx === "number" && typeof o.dy === "number" && Number.isFinite(o.dx) && Number.isFinite(o.dy) ? { dx: o.dx, dy: o.dy } : { dx: 0, dy: 0 };
+  } catch {
+    return { dx: 0, dy: 0 };
+  }
+}
 
 export default function MapaPiso({
   datos,
@@ -39,6 +49,8 @@ export default function MapaPiso({
   ancho = 240,
   estilo,
   cargando,
+  arrastrable = false,
+  opacidad = 1,
 }: {
   datos: DatosMapa;
   canal: CanalVista;
@@ -51,7 +63,55 @@ export default function MapaPiso({
   estilo?: React.CSSProperties;
   /** Text while the plan is read from the model. */
   cargando?: string;
+  /** Over the photo: moved by dragging its title bar (the place is kept in this browser). */
+  arrastrable?: boolean;
+  /** How opaque it is while the pointer is not over it (0–1). */
+  opacidad?: number;
 }) {
+  const [mov, setMov] = useState<{ dx: number; dy: number }>(() => (arrastrable && typeof window !== "undefined" ? posicionGuardada() : { dx: 0, dy: 0 }));
+  const [encima, setEncima] = useState(false);
+  const tarjeta = useRef<HTMLDivElement>(null);
+  // While dragging: where it started and how far it may go without leaving the window.
+  const arrastre = useRef<{ x: number; y: number; dx: number; dy: number; min: { x: number; y: number }; max: { x: number; y: number } } | null>(null);
+  const [arrastrando, setArrastrando] = useState(false);
+
+  function empezarArrastre(ev: React.PointerEvent<HTMLDivElement>) {
+    if (!arrastrable || (ev.target as HTMLElement).closest("button") || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+    const r = tarjeta.current?.getBoundingClientRect();
+    if (!r) return;
+    ev.preventDefault();
+    ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    arrastre.current = {
+      x: ev.clientX,
+      y: ev.clientY,
+      dx: mov.dx,
+      dy: mov.dy,
+      min: { x: mov.dx - r.left, y: mov.dy - r.top },
+      max: { x: mov.dx + (window.innerWidth - r.right), y: mov.dy + (window.innerHeight - r.bottom) },
+    };
+    setArrastrando(true);
+  }
+  function moverArrastre(ev: React.PointerEvent<HTMLDivElement>) {
+    const a = arrastre.current;
+    if (!a) return;
+    setMov({ dx: Math.min(Math.max(a.dx + ev.clientX - a.x, a.min.x), a.max.x), dy: Math.min(Math.max(a.dy + ev.clientY - a.y, a.min.y), a.max.y) });
+  }
+  function terminarArrastre() {
+    if (!arrastre.current) return;
+    arrastre.current = null;
+    setArrastrando(false);
+    setMov((m) => {
+      try {
+        window.localStorage.setItem(CLAVE_POSICION, JSON.stringify(m));
+      } catch {
+        // Without storage it just is not remembered.
+      }
+      return m;
+    });
+  }
+  const movido: React.CSSProperties = arrastrable
+    ? { transform: `${estilo?.transform ?? ""} translate(${Math.round(mov.dx)}px, ${Math.round(mov.dy)}px)`.trim(), opacity: encima || arrastrando ? 0.95 : opacidad, transition: "opacity .15s" }
+    : {};
   const [vista, setVista] = useState<VistaFoto | undefined>(canal.ultima);
   const [abierto, setAbierto] = useState(true);
   const [grande, setGrande] = useState(false);
@@ -88,14 +148,26 @@ export default function MapaPiso({
 
   if (!abierto) {
     return (
-      <button type="button" onClick={() => setAbierto(true)} style={{ ...botonito, padding: "4px 10px", boxShadow: "0 1px 4px rgba(0,0,0,.3)", ...estilo }} title="Mostrar el mapa del piso">
+      <button type="button" onClick={() => setAbierto(true)} style={{ ...botonito, padding: "4px 10px", boxShadow: "0 1px 4px rgba(0,0,0,.3)", ...estilo, ...movido }} title="Mostrar el mapa del piso">
         🗺 Mapa
       </button>
     );
   }
   return (
-    <div style={{ background: "#fff", border: "1px solid #cfd8dc", borderRadius: 6, boxShadow: "0 2px 10px rgba(0,0,0,.35)", width: W, fontFamily: "system-ui, sans-serif", ...estilo }}>
-      <div style={barra}>
+    <div
+      ref={tarjeta}
+      onPointerEnter={() => setEncima(true)}
+      onPointerLeave={() => setEncima(false)}
+      style={{ background: "#fff", border: "1px solid #cfd8dc", borderRadius: 6, boxShadow: "0 2px 10px rgba(0,0,0,.35)", width: W, fontFamily: "system-ui, sans-serif", ...estilo, ...movido }}
+    >
+      <div
+        style={{ ...barra, ...(arrastrable ? { cursor: arrastrando ? "grabbing" : "grab", touchAction: "none", userSelect: "none" } : {}) }}
+        onPointerDown={empezarArrastre}
+        onPointerMove={moverArrastre}
+        onPointerUp={terminarArrastre}
+        onPointerCancel={terminarArrastre}
+        title={arrastrable ? "Arrastre esta barra para mover el mapa" : undefined}
+      >
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🗺 {datos.titulo}</b>
         <button type="button" style={botonito} onClick={() => setGrande((g) => !g)} title={grande ? "Achicar el mapa" : "Agrandar el mapa"}>
           {grande ? "−" : "+"}
