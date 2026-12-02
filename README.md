@@ -5624,15 +5624,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    Un plano se puede guardar sin calibrar y calibrarlo después. Se calibra **con dos sitios del
    modelo 3D** (clic en el plano y luego en el mismo sitio del modelo, dos veces: esquinas de
    muros, columnas), que sirve aunque el piso no tenga puntos, o **con dos puntos de captura** de
-   la torre. Para tomar la vista del visor en un piso sin puntos se hace clic en su losa en el
-   modelo (da la altura del corte). Si un piso con puntos no tiene plano calibrado, el panel
+   la torre. Si un piso con puntos no tiene plano calibrado, el panel
    muestra el aviso **Configuración pendiente** con el botón **Configurar planos**.
    **Plano de fondo calibrado** (bloque 6 del SQL, 01-12-2026): un editor pulsa **🗺 Plano del
    piso…** debajo del mapa (atajo a la misma pantalla) y pone el plano de esa torre y piso de una de dos formas:
-   **📷 Tomar vista de planta del visor 3D** (cámara de planta sobre el piso, el modelo cortado
-   entre 0,6 m bajo el piso y 1,2 m sobre él; la cámara vuelve sola a donde estaba) o **📄 Cargar
-   PDF o imagen** (del PDF se toma la primera página). Sobre el plano salen los puntos del piso
-   con la calibración: la vista del visor trae una estimada y un archivo se calibra con
+   **📷 Tomar la vista del visor 3D** (decisión del dueño del 02-12-2026: se toma **tal cual** la
+   dejó la persona en el visor, con su área, orientación, zoom y cortes; la cámara no se mueve) o
+   **📄 Cargar PDF o imagen** (del PDF se toma la primera página). Luego la persona **marca el área**
+   arrastrando un rectángulo sobre la imagen (**✂ Usar el área marcada**, o **Usar toda la
+   imagen**; **✂ Recortar** lo repite) y calibra. Sobre el plano salen los puntos con la
+   calibración, que se hace con dos sitios del modelo 3D o con
    **🎯 Calibrar con dos clics** (elegir dos puntos de la torre, de entrada los más separados; sirven los de otros pisos porque están uno encima de otro, y hacer clic
    donde está cada uno en el plano; el zoom de 1× a 4× ayuda a afinar). Si los círculos azules caen
    en su sitio, **Guardar plano**. Desde entonces el mapa de ese piso, en el panel y en pantalla

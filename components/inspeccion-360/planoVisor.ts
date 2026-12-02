@@ -1,11 +1,8 @@
-// A floor's background plan, in the browser: a top view taken from the 3D viewer (orthographic
-// camera looking straight down, the model cut at 1.2 m above the floor), or the first page of a PDF
-// or an image, always turned into a JPEG small enough to send. The viewer's camera and section are
-// put back as they were. Nothing is written in the models (owner's rule 1).
+// A floor's background plan, in the browser: the 3D viewer's view as the person left it, or the
+// first page of a PDF or an image, optionally cropped to the area the person marks, always turned
+// into a JPEG small enough to send. Nothing is written in the models (owner's rule 1).
 
 import type { ViewerAPI } from "trimble-connect-workspace-api";
-import type { Limites } from "../../lib/inspeccion-360/mapa";
-import { type Calibracion, calibracionDeVista } from "../../lib/inspeccion-360/plano";
 import { MAX_BYTES_PLANO } from "../../lib/inspeccion-360/types";
 
 export interface ImagenPlano {
@@ -84,41 +81,29 @@ export async function imagenDeArchivo(archivo: File): Promise<ImagenPlano> {
   }
 }
 
-const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 /**
- * A top view of the floor from the 3D viewer: orthographic camera over the floor's points looking
- * straight down (+Y up in the image, pitch 0 per camara.ts), the model cut between 0.6 m below the
- * floor and 1.2 m above it, and a snapshot. Returns it with the calibration it should have (an
- * estimate: the person checks it). The camera and the section are put back as they were.
+ * The 3D viewer's view exactly as the person left it (owner's decision of 02-12-2026): their area,
+ * orientation, zoom and sections; the camera is not touched. Calibrated afterwards with two spots.
  */
-export async function tomarPlanta(viewer: ViewerAPI, l: Limites, pisoZ: number): Promise<ImagenPlano & { calibracion: Calibracion }> {
-  const cx = (l.minX + l.maxX) / 2;
-  const cy = (l.minY + l.maxY) / 2;
-  const lado = Math.max(l.maxX - l.minX, l.maxY - l.minY) * 1.05;
-  const antes = await viewer.getCamera();
-  let caja = false;
-  let foto: string;
-  // What the viewer really used (it may fit the view its own way): the estimate follows it.
-  let usada: { x: number; y: number; orthoSize: number } = { x: cx, y: cy, orthoSize: lado };
-  try {
-    try {
-      // Section box in millimetres around the floor's band (position taken as its centre).
-      await viewer.addSectionBox({ positionX: cx * 1000, positionY: cy * 1000, positionZ: (pisoZ + 0.3) * 1000, sizeX: lado * 3000, sizeY: lado * 3000, sizeZ: 1800, rotationX: 0, rotationY: 0, rotationZ: 0, rotationW: 1 } as Parameters<ViewerAPI["addSectionBox"]>[0]);
-      caja = true;
-    } catch {
-      // Without a section the top view shows the floor above: the person sees it and can upload a PDF.
-    }
-    await viewer.setCamera({ position: { x: cx, y: cy, z: pisoZ + 60 }, pitch: 0, yaw: 0, projectionType: "ortho", orthoSize: lado }, { animationTime: 0 });
-    await esperar(1800);
-    foto = await viewer.getSnapshot();
-    const c = await viewer.getCamera().catch(() => null);
-    if (c?.position && typeof c.orthoSize === "number" && c.orthoSize > 0) usada = { x: c.position.x, y: c.position.y, orthoSize: c.orthoSize };
-  } finally {
-    if (caja) await viewer.removeSectionBox().catch(() => {});
-    await viewer.setCamera(antes, { animationTime: 0 }).catch(() => {});
-  }
+export async function tomarVistaActual(viewer: ViewerAPI): Promise<ImagenPlano> {
+  const foto = await viewer.getSnapshot();
   const img = await cargarImagen(foto);
-  const jpeg = aJpeg(img, img.naturalWidth, img.naturalHeight);
-  return { ...jpeg, calibracion: calibracionDeVista(usada.x, usada.y, usada.orthoSize, jpeg.ancho, jpeg.alto) };
+  return aJpeg(img, img.naturalWidth, img.naturalHeight);
+}
+
+/** The part of an image the person marked (image pixels), as a new JPEG. */
+export async function recortarImagen(dataUrl: string, r: { u0: number; v0: number; u1: number; v1: number }): Promise<ImagenPlano> {
+  const img = await cargarImagen(dataUrl);
+  const u0 = Math.max(0, Math.round(Math.min(r.u0, r.u1)));
+  const v0 = Math.max(0, Math.round(Math.min(r.v0, r.v1)));
+  const w = Math.min(img.naturalWidth, Math.round(Math.max(r.u0, r.u1))) - u0;
+  const h = Math.min(img.naturalHeight, Math.round(Math.max(r.v0, r.v1))) - v0;
+  if (w < 10 || h < 10) throw new Error("El área marcada es demasiado pequeña.");
+  const lienzo = document.createElement("canvas");
+  lienzo.width = w;
+  lienzo.height = h;
+  const g = lienzo.getContext("2d");
+  if (!g) throw new Error("El navegador no pudo recortar la imagen.");
+  g.drawImage(img, u0, v0, w, h, 0, 0, w, h);
+  return aJpeg(lienzo, w, h);
 }

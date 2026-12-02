@@ -15,7 +15,7 @@ import type { Limites, PuntoMapa } from "../../lib/inspeccion-360/mapa";
 import { aPixel, type Calibracion, calibrarConDos } from "../../lib/inspeccion-360/plano";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { acceptButton, linkButton, message, Notice } from "../presupuesto/ui";
-import { imagenDeArchivo, tomarPlanta } from "./planoVisor";
+import { imagenDeArchivo, recortarImagen, tomarVistaActual } from "./planoVisor";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 type Lugar3D = { x: number; y: number; z: number };
@@ -54,9 +54,7 @@ export default function PlanoPiso({
   viewer,
   torre,
   piso,
-  pisoZ,
   puntos,
-  limites,
   actual,
   alPedirClicModelo,
   alCancelarClicModelo,
@@ -90,7 +88,8 @@ export default function PlanoPiso({
   const [idA, setIdA] = useState(par?.[0] ?? "");
   const [idB, setIdB] = useState(par?.[1] ?? "");
   const [cal, setCal] = useState<Calibrando | null>(null);
-  const [esperandoPiso, setEsperandoPiso] = useState(false);
+  // Choosing the area of a new image: the rectangle dragged on it (image pixels).
+  const [recorte, setRecorte] = useState<{ desde?: Px; hasta?: Px; arrastrando: boolean } | null>(null);
   const caja = useRef<HTMLDivElement>(null);
   const archivo = useRef<HTMLInputElement>(null);
   const puntoA = puntos.find((p) => p.id === idA);
@@ -102,7 +101,9 @@ export default function PlanoPiso({
     ? ""
     : ocupado
       ? ocupado
-      : cal || esperandoPiso
+      : recorte
+        ? "Termine de elegir el área del plano (o use toda la imagen)."
+        : cal
         ? "Termine la calibración (o pulse «Cancelar»)."
         : !trabajo.calibracion && !trabajo.nueva
           ? "Falta calibrar el plano."
@@ -112,36 +113,47 @@ export default function PlanoPiso({
 
   function cancelar() {
     if (cal?.modo === "modelo" && cal.paso.startsWith("modelo")) alCancelarClicModelo?.();
-    if (esperandoPiso) alCancelarClicModelo?.();
     setCal(null);
-    setEsperandoPiso(false);
   }
 
+  /** The 3D viewer's view as the person left it (area, orientation, zoom); then they mark the area. */
   async function delVisor() {
     if (!viewer) return;
     setError("");
     cancelar();
-    let z = pisoZ;
-    let l = limites;
-    if (z === null || !l) {
-      // A floor without points: one click on its floor gives the level and the centre of the view.
-      if (!alPedirClicModelo) return setError("Para tomar la vista hace falta hacer clic en el piso de ese nivel en el modelo 3D.");
-      setEsperandoPiso(true);
-      const t = await alPedirClicModelo();
-      setEsperandoPiso(false);
-      if (!t) return;
-      z = t.z;
-      l = l ?? { minX: t.x - 20, minY: t.y - 20, maxX: t.x + 20, maxY: t.y + 20 };
-    }
-    setOcupado("Tomando la vista de planta en el visor 3D… (la cámara vuelve sola a donde estaba)");
+    setOcupado("Tomando la vista del visor 3D tal como está…");
     try {
-      const r = await tomarPlanta(viewer, l, z);
-      setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: r.calibracion, nueva: { origen: "visor", nombre: `Vista de planta del visor 3D (${torre} · ${piso})`, dataUrl: r.dataUrl }, estimada: true });
+      const r = await tomarVistaActual(viewer);
+      setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: null, nueva: { origen: "visor", nombre: `Vista del visor 3D (${torre} · ${piso})`, dataUrl: r.dataUrl }, estimada: false });
+      setRecorte({ arrastrando: false });
     } catch (err) {
       setError(`No se pudo tomar la vista del visor: ${message(err)}`);
     } finally {
       setOcupado("");
     }
+  }
+
+  /** Keeps only the marked area of the new image (the calibration is done after it). */
+  async function usarArea() {
+    if (!trabajo?.nueva || !recorte?.desde || !recorte.hasta) return;
+    setOcupado("Recortando el área…");
+    try {
+      const r = await recortarImagen(trabajo.nueva.dataUrl, { u0: recorte.desde.u, v0: recorte.desde.v, u1: recorte.hasta.u, v1: recorte.hasta.v });
+      setTrabajo({ ...trabajo, url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: null, estimada: false, nueva: { ...trabajo.nueva, dataUrl: r.dataUrl } });
+      setRecorte(null);
+      setError("");
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  /** Where the pointer is on the image, in image pixels. */
+  function enImagen(ev: React.MouseEvent<HTMLDivElement>): Px | null {
+    if (!trabajo) return null;
+    const r = ev.currentTarget.getBoundingClientRect();
+    return { u: Math.min(Math.max(((ev.clientX - r.left) / r.width) * trabajo.ancho, 0), trabajo.ancho), v: Math.min(Math.max(((ev.clientY - r.top) / r.height) * trabajo.alto, 0), trabajo.alto) };
   }
 
   async function deArchivo(f: File | undefined) {
@@ -152,6 +164,7 @@ export default function PlanoPiso({
     try {
       const r = await imagenDeArchivo(f);
       setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: null, nueva: { origen: "archivo", nombre: f.name, dataUrl: r.dataUrl }, estimada: false });
+      setRecorte({ arrastrando: false });
     } catch (err) {
       setError(message(err));
     } finally {
@@ -178,7 +191,7 @@ export default function PlanoPiso({
   }
 
   function clicEnPlano(ev: React.MouseEvent<HTMLDivElement>) {
-    if (!cal || !trabajo) return;
+    if (!cal || !trabajo || recorte) return;
     const r = ev.currentTarget.getBoundingClientRect();
     const p = { u: ((ev.clientX - r.left) / r.width) * trabajo.ancho, v: ((ev.clientY - r.top) / r.height) * trabajo.alto };
     if (cal.modo === "puntos") {
@@ -233,25 +246,40 @@ export default function PlanoPiso({
         Al guardar un plano nuevo, el anterior queda en el historial.
       </p>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <button style={boton} disabled={!!ocupado || esperandoPiso} onClick={() => archivo.current?.click()}>📄 Cargar PDF o imagen</button>
-        <button style={boton} disabled={!!ocupado || esperandoPiso || !viewer} onClick={delVisor} title="Cámara de planta sobre el piso, con el modelo cortado a 1,2 m; la cámara vuelve a donde estaba">
-          📷 Tomar vista de planta del visor 3D
+        <button style={boton} disabled={!!ocupado} onClick={() => archivo.current?.click()}>📄 Cargar PDF o imagen</button>
+        <button style={boton} disabled={!!ocupado || !viewer} onClick={delVisor} title="Toma la vista del visor 3D tal como está ahora: área, orientación y zoom">
+          📷 Tomar la vista del visor 3D
         </button>
         <input ref={archivo} type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={(e) => deArchivo(e.target.files?.[0])} />
       </div>
-      {esperandoPiso && (
-        <Notice kind="info" style={{ marginTop: 6 }}>
-          Este piso todavía no tiene puntos: haga clic en el modelo 3D sobre el piso (losa) de {piso}, más o menos en el centro, para saber a qué altura cortar la vista.{" "}
-          <button style={boton} onClick={cancelar}>Cancelar</button>
-        </Notice>
-      )}
+      <p style={{ fontSize: 11.5, color: "var(--tc-gray-600)", margin: "4px 0 0" }}>
+        Para tomar la vista del visor: antes deje el modelo 3D como quiere ver el plano (vista de planta, girada y con el zoom que prefiera, con los cortes que quiera). Se toma tal cual y luego marca el área.
+      </p>
       {ocupado && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {ocupado}</p>}
       {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
 
       {trabajo && (
         <>
+          {recorte && (
+            <div style={{ marginTop: 8, padding: 6, background: "#fff8f0", border: "1px solid #ffcc80", borderRadius: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Área del plano</div>
+              <p style={{ fontSize: 12, margin: 0 }}>Arrastre sobre la imagen para marcar el área que quiere como plano (mantenga el botón del ratón presionado).</p>
+              <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                <button style={{ ...boton, borderColor: "#E65100", color: "#E65100" }} disabled={!recorte.desde || !recorte.hasta || recorte.arrastrando || !!ocupado} onClick={usarArea}>
+                  ✂ Usar el área marcada
+                </button>
+                <button style={boton} disabled={!!ocupado} onClick={() => setRecorte(null)}>Usar toda la imagen</button>
+              </div>
+            </div>
+          )}
+          {!recorte && (
           <div style={{ marginTop: 8, padding: 6, background: "#f6f8fb", border: "1px solid var(--tc-gray-200)", borderRadius: 6 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Calibrar (escala, giro y posición del plano)</div>
+            <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ flex: 1 }}>Calibrar (escala, giro y posición del plano)</span>
+              {trabajo.nueva && !cal && (
+                <button style={{ ...boton, fontWeight: 400 }} onClick={() => setRecorte({ arrastrando: false })}>✂ Recortar</button>
+              )}
+            </div>
             {cal ? (
               <>
                 <Notice kind="info">{instruccion} Use el zoom para afinar.</Notice>
@@ -297,6 +325,7 @@ export default function PlanoPiso({
               <p style={{ fontSize: 12, margin: "6px 0 0", color: "#8a6d00" }}>Sin calibrar: puede guardarlo así y calibrarlo después; el mapa de las fotos lo usa cuando esté calibrado.</p>
             )}
           </div>
+          )}
 
           <div style={{ display: "flex", gap: 6, alignItems: "center", margin: "6px 0", fontSize: 12 }}>
             Zoom
@@ -307,12 +336,29 @@ export default function PlanoPiso({
             ))}
           </div>
           <div ref={caja} style={{ overflow: "auto", maxHeight: "62vh", border: "1px solid var(--tc-gray-300)", borderRadius: 4, background: "#eceff1" }}>
-            <div onClick={clicEnPlano} style={{ position: "relative", width: `${zoom * 100}%`, cursor: cal && (cal.modo === "puntos" || cal.paso.startsWith("plano")) ? "crosshair" : "default", lineHeight: 0 }}>
+            <div
+              onClick={clicEnPlano}
+              onMouseDown={(ev) => {
+                if (!recorte) return;
+                ev.preventDefault();
+                const p = enImagen(ev);
+                if (p) setRecorte({ desde: p, hasta: p, arrastrando: true });
+              }}
+              onMouseMove={(ev) => {
+                if (!recorte?.arrastrando) return;
+                const p = enImagen(ev);
+                if (p) setRecorte({ ...recorte, hasta: p });
+              }}
+              onMouseUp={() => recorte?.arrastrando && setRecorte({ ...recorte, arrastrando: false })}
+              onMouseLeave={() => recorte?.arrastrando && setRecorte({ ...recorte, arrastrando: false })}
+              style={{ position: "relative", width: `${zoom * 100}%`, cursor: recorte || (cal && (cal.modo === "puntos" || cal.paso.startsWith("plano"))) ? "crosshair" : "default", lineHeight: 0 }}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={trabajo.url} alt={`Plano del piso ${torre} · ${piso}`} style={{ width: "100%", height: "auto", display: "block", userSelect: "none" }} draggable={false} />
               <svg viewBox={`0 0 ${trabajo.ancho} ${trabajo.alto}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
                 {trabajo.calibracion &&
                   !cal &&
+                  !recorte &&
                   puntos.map((p) => {
                     const q = aPixel(trabajo.calibracion!, p.x, p.y);
                     return (
@@ -324,6 +370,18 @@ export default function PlanoPiso({
                       </g>
                     );
                   })}
+                {recorte?.desde && recorte.hasta && (
+                  <rect
+                    x={Math.min(recorte.desde.u, recorte.hasta.u)}
+                    y={Math.min(recorte.desde.v, recorte.hasta.v)}
+                    width={Math.abs(recorte.hasta.u - recorte.desde.u)}
+                    height={Math.abs(recorte.hasta.v - recorte.desde.v)}
+                    fill="rgba(230,81,0,.12)"
+                    stroke="#E65100"
+                    strokeWidth={r * 0.35}
+                    strokeDasharray={`${r} ${r * 0.6}`}
+                  />
+                )}
                 {marcas.map((m, i) => (
                   <g key={i}>
                     <circle cx={m.u} cy={m.v} r={r} fill="none" stroke="#E65100" strokeWidth={r * 0.4} />
