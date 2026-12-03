@@ -22,7 +22,7 @@ import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
-import { pisosDelProyecto, pisosPendientes } from "../../lib/inspeccion-360/mapa";
+import { franjaDelPiso, pisosDelProyecto, pisosPendientes } from "../../lib/inspeccion-360/mapa";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo } from "./iconoColor";
@@ -64,6 +64,9 @@ export default function PanelInspeccion({
   const [aviso, setAviso] = useState("");
   // The floors' plans (initial configuration): for the notice of what is still to configure.
   const [planos, setPlanos] = useState<PlanoVista[] | null>(null);
+  // A floor isolated in the 3D viewer (only its elements, inside a section box).
+  const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
+  const [aislando, setAislando] = useState("");
   const [pestanaConfig, setPestanaConfig] = useState<PestanaConfig>("proyecto");
   // Set when the point was reached walking from another one in the photos.
   const [entrada, setEntrada] = useState<(Entrada & { puntoId: string }) | null>(null);
@@ -337,6 +340,35 @@ export default function PanelInspeccion({
     [subscribe, viewer, leerModelos, cargados],
   );
 
+  /** Shows only that floor's elements in the 3D viewer, inside a section box. */
+  async function aislarPiso(torre: string, piso: string) {
+    const franja = franjaDelPiso(torre, piso, puntos ?? []);
+    if (!franja) return setError(`${torre} · ${piso} no tiene puntos activos: no se sabe a qué altura está el piso.`);
+    setError("");
+    setAislando(`Buscando los elementos de ${torre} · ${piso}…`);
+    try {
+      const n = await lector.aislarPiso(viewer, franja, setAislando);
+      if (!n) {
+        setAislado(null);
+        setAviso(`No se encontraron elementos del modelo en ${torre} · ${piso} (¿falta cargar el modelo de ese piso?).`);
+      } else setAislado({ torre, piso, elementos: n });
+    } catch (err) {
+      setError(`No se pudo aislar el piso: ${message(err)}`);
+    } finally {
+      setAislando("");
+    }
+  }
+
+  async function mostrarTodo() {
+    setAislando("Mostrando todo el modelo…");
+    try {
+      await lector.mostrarTodo(viewer);
+      setAislado(null);
+    } finally {
+      setAislando("");
+    }
+  }
+
   async function empezarPunto() {
     setError("");
     setToque(null);
@@ -515,6 +547,18 @@ export default function PanelInspeccion({
           </div>
         </div>
       )}
+      {(aislando || aislado) && (
+        <div style={{ marginTop: 8, padding: "5px 8px", border: "1px solid #80deea", borderRadius: 6, background: "#e0f7fa", fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ flex: 1 }}>
+            {aislando ? `⏳ ${aislando}` : `Piso ${aislado!.torre} · ${aislado!.piso} aislado en el modelo: ${aislado!.elementos.toLocaleString("es-CO")} elementos dentro de una caja de sección.`}
+          </span>
+          {aislado && !aislando && (
+            <button style={{ ...boton, fontSize: 11, padding: "2px 7px" }} onClick={mostrarTodo}>
+              Mostrar todo
+            </button>
+          )}
+        </div>
+      )}
       {!modoColores && pintando && <p style={{ fontSize: 11.5, margin: "6px 0 0" }}>⏳ {pintando}</p>}
       {notaPintura && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "#8a6d00" }}>{notaPintura}</p>}
       {error && <Notice kind="error" style={{ marginTop: 8 }}>{error}</Notice>}
@@ -656,7 +700,28 @@ export default function PanelInspeccion({
           {cargados.length === 0 && (puntos?.length ?? 0) > 0 && <Notice kind="info" style={{ marginTop: 8 }}>Cargue un modelo en el visor para ver los puntos como íconos.</Notice>}
           {[...grupos.entries()].map(([grupo, lista]) => (
             <div key={grupo} style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--tc-gray-600)" }}>{grupo}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ flex: 1, fontSize: 12, fontWeight: 600, color: "var(--tc-gray-600)" }}>{grupo}</span>
+                {(() => {
+                  const esEste = aislado?.torre === lista[0].torre && aislado.piso === lista[0].piso;
+                  return (
+                    <button
+                      style={{ ...boton, fontSize: 11, padding: "2px 7px", ...(esEste ? { background: "#00838F", borderColor: "#00838F", color: "#fff" } : {}) }}
+                      disabled={!!aislando || cargados.length === 0}
+                      onClick={() => (esEste ? mostrarTodo() : aislarPiso(lista[0].torre, lista[0].piso))}
+                      title={
+                        cargados.length === 0
+                          ? "Cargue el modelo en el visor"
+                          : esEste
+                            ? "Volver a mostrar todo el modelo"
+                            : `Deja visibles en el modelo 3D solo los elementos de ${lista[0].torre} · ${lista[0].piso}, dentro de una caja de sección`
+                      }
+                    >
+                      {esEste ? "▣ Mostrar todo" : "▣ Aislar piso"}
+                    </button>
+                  );
+                })()}
+              </div>
               {lista.map((p) => (
                 <button
                   key={p.id}

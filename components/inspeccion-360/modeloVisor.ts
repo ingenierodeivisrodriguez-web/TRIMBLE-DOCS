@@ -7,7 +7,7 @@ import type { ModelSpec, ObjectProperties, ViewerAPI } from "trimble-connect-wor
 import { listModelObjects, readObjectGuids, type ViewerLike } from "../../lib/graficos/viewerReader";
 import { type Caja, cajaDeVisor, claseNormal, claveRef, distanciaACaja, type ElementoModelo, enEntorno, RADIO_M } from "../../lib/inspeccion-360/elementos";
 import type { RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
-import { type Limites, type Plano, planoDelPiso } from "../../lib/inspeccion-360/mapa";
+import { enFranja, type FranjaPiso, type Limites, type Plano, planoDelPiso } from "../../lib/inspeccion-360/mapa";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
 import { type PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import { type PropiedadesViewer, readSelection } from "../../lib/propiedades/selection";
@@ -89,6 +89,60 @@ export class LectorModelo {
       }
     }
     return salida;
+  }
+
+  /**
+   * Shows only a floor in the 3D viewer (owner's request of 02-12-2026): the elements of every loaded
+   * model that start within the floor's band are isolated, a section box is put around them (in
+   * millimetres, its position taken as its centre, as for the top view) and the camera fits them.
+   * Nothing is written in the models.
+   */
+  async aislarPiso(viewer: ViewerAPI, franja: FranjaPiso, avisar: (texto: string) => void): Promise<number> {
+    const specs = ((await viewer.getModels("loaded").catch(() => [])) ?? []) as ModelSpec[];
+    if (!specs.length) throw new Error("No hay modelos cargados en el visor: cargue el modelo para aislar el piso.");
+    const porModelo = new Map<string, number[]>();
+    let caja: Caja | null = null;
+    for (const spec of specs) {
+      const m = await this.modelo(viewer, spec, avisar);
+      const ids: number[] = [];
+      for (const [id, c] of m.cajas) {
+        if (!enFranja(c, franja)) continue;
+        ids.push(id);
+        caja = caja
+          ? { min: [Math.min(caja.min[0], c.min[0]), Math.min(caja.min[1], c.min[1]), Math.min(caja.min[2], c.min[2])], max: [Math.max(caja.max[0], c.max[0]), Math.max(caja.max[1], c.max[1]), Math.max(caja.max[2], c.max[2])] }
+          : { min: [...c.min] as Vec3, max: [...c.max] as Vec3 };
+      }
+      if (ids.length) porModelo.set(m.viewerModelId, ids);
+    }
+    const total = [...porModelo.values()].reduce((n, l) => n + l.length, 0);
+    if (!total || !caja) return 0;
+    avisar("Aislando el piso…");
+    await viewer.isolateEntities([...porModelo].map(([modelId, entityIds]) => ({ modelId, entityIds })));
+    await viewer.removeSectionBox().catch(() => {});
+    const z0 = franja.z0 - 0.3;
+    const z1 = franja.z1 - 0.05;
+    await viewer
+      .addSectionBox({
+        positionX: ((caja.min[0] + caja.max[0]) / 2) * 1000,
+        positionY: ((caja.min[1] + caja.max[1]) / 2) * 1000,
+        positionZ: ((z0 + z1) / 2) * 1000,
+        sizeX: (caja.max[0] - caja.min[0] + 0.6) * 1000,
+        sizeY: (caja.max[1] - caja.min[1] + 0.6) * 1000,
+        sizeZ: (z1 - z0) * 1000,
+        rotationX: 0,
+        rotationY: 0,
+        rotationZ: 0,
+        rotationW: 1,
+      } as Parameters<ViewerAPI["addSectionBox"]>[0])
+      .catch(() => {});
+    await viewer.setCamera(selector(porModelo), { animationTime: 600 }).catch(() => {});
+    return total;
+  }
+
+  /** Shows the whole model again: no section box, every object visible. */
+  async mostrarTodo(viewer: ViewerAPI): Promise<void> {
+    await viewer.removeSectionBox().catch(() => {});
+    await viewer.setObjectState(undefined, { visible: "reset" }).catch(() => {});
   }
 
   /** The plan of a floor for the photo viewer's map, from the boxes of every loaded model (read once per version). */

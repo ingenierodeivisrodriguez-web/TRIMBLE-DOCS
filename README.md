@@ -5700,6 +5700,11 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    **historial** del elemento: en cada fecha, lo que propuso la IA, el cambio frente a la foto
    anterior, lo que se aceptó o corrigió (quién, cuándo, nota), las vistas de antes y después,
    y el estado vigente. Comparar cuesta un poco más (16 vistas en vez de 8).
+   **▣ Aislar piso** (02-12-2026): cada grupo de la lista de puntos tiene este botón. Deja
+   visibles en el modelo 3D solo los elementos de esa torre y piso (los que arrancan entre su nivel,
+   el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
+   pone una caja de sección alrededor de ellos y acerca la cámara (`franjaDelPiso` / `enFranja` en
+   `mapa.ts`, `LectorModelo.aislarPiso`). **Mostrar todo** quita la caja y vuelve a mostrar el modelo.
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

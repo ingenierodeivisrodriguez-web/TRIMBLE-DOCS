@@ -266,3 +266,36 @@ export function pisosDelProyecto(puntos: readonly PuntoVista[], planos: readonly
 export function pisosPendientes(pisos: readonly PisoConPlano[]): PisoConPlano[] {
   return pisos.filter((p) => p.puntos > 0 && !p.plano?.calibracion);
 }
+
+/** A floor's height band in the model (m): from its floor up to the next floor of the tower. */
+export interface FranjaPiso {
+  z0: number;
+  z1: number;
+}
+
+/** Storey height used when the tower has no point on a higher floor. */
+export const ALTURA_PISO_M = 3.5;
+
+/**
+ * The band of a floor from its points: its level is the average floor under their tripods, and it
+ * reaches the level of the next floor up of the same tower (or ALTURA_PISO_M above). null without
+ * active points on that floor.
+ */
+export function franjaDelPiso(torre: string, piso: string, puntos: readonly PuntoVista[]): FranjaPiso | null {
+  const nivel = (t: string, p: string) => {
+    const l = puntos.filter((x) => x.estado === "activo" && x.torre === t && x.piso === p).map((x) => x.z - x.alturaM);
+    return l.length ? l.reduce((s, z) => s + z, 0) / l.length : null;
+  };
+  const z0 = nivel(torre, piso);
+  if (z0 === null) return null;
+  const otros = [...new Set(puntos.filter((x) => x.estado === "activo" && x.torre === torre && x.piso !== piso).map((x) => x.piso))]
+    .map((p) => nivel(torre, p))
+    .filter((z): z is number => z !== null && z > z0 + 1.5);
+  const z1 = otros.length ? Math.min(...otros) : z0 + ALTURA_PISO_M;
+  return { z0: cm(z0), z1: cm(z1) };
+}
+
+/** Whether a model element belongs to a floor: it starts within the band (the floor's slab included). */
+export function enFranja(c: Caja, f: FranjaPiso): boolean {
+  return c.min[2] >= f.z0 - 0.5 && c.min[2] < f.z1 - 0.5;
+}

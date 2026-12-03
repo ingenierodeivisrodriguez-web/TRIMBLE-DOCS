@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, encajar, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, encajar, enFranja, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -123,5 +123,24 @@ describe("planos de los pisos (configuración inicial)", () => {
   it("pendientes: pisos con puntos sin plano calibrado", () => {
     const pisos = pisosDelProyecto([pt("P1"), pt("P2"), pt("P4")], [plano("P1", true), plano("P2", false)]);
     assert.deepEqual(pisosPendientes(pisos).map((p) => p.piso), ["P2", "P4"]);
+  });
+});
+
+describe("aislar un piso en el modelo", () => {
+  const pt = (piso: string, z: number) => ({ torre: "TR1", piso, estado: "activo", z, alturaM: 1.5 }) as PuntoVista;
+
+  it("la franja va del piso de sus puntos al piso siguiente de la torre, o 3,5 m sin piso arriba", () => {
+    const puntos = [pt("P01", 1.5), pt("P01", 1.6), pt("P02", 4.5), pt("P03", 7.5)];
+    assert.deepEqual(franjaDelPiso("TR1", "P01", puntos), { z0: 0.05, z1: 3 });
+    assert.deepEqual(franjaDelPiso("TR1", "P03", puntos), { z0: 6, z1: 9.5 });
+    assert.equal(franjaDelPiso("TR1", "P09", puntos), null);
+  });
+
+  it("un elemento es del piso si arranca en su franja (la losa del piso incluida)", () => {
+    const f = { z0: 3, z1: 6 };
+    assert.deepEqual(
+      [caja([0, 0, 2.8], [5, 5, 3]), caja([0, 0, 3], [0.2, 5, 5.8]), caja([0, 0, 5.8], [5, 5, 6]), caja([0, 0, 0], [0.2, 5, 2.8])].map((c) => enFranja(c, f)),
+      [true, true, false, false],
+    );
   });
 });
