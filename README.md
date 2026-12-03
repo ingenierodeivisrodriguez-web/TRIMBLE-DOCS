@@ -5729,6 +5729,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    acciones abiertas en este punto · Ver lista» abre la lista filtrada por ese punto
    (`GET /api/inspeccion-360/acciones`, `filtrarAcciones` / `resumenAcciones` / `tablaAcciones` en
    `acciones.ts`, pantalla `ListaAcciones.tsx`).
+   Mientras la lista está abierta, el **visor 3D muestra un pin por cada acción que se ve**, del color
+   de su prioridad (gris si está cerrada), en el sitio del modelo donde está: un rayo desde el trípode
+   del punto hacia el pin de la foto (azimut = rumbo − yaw, elevación = pitch) hasta el primer elemento
+   que encuentra entre 0,3 y 15 m (sin choque, a 2 m; sin rumbo calibrado, en el trípode). Los pines
+   siguen los filtros; clic en un pin del modelo abre la acción en su foto. Al salir de la lista se
+   quitan (`lib/inspeccion-360/acciones3d.ts`, `LectorModelo.cajasCerca`, `iconoPin`).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

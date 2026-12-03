@@ -16,7 +16,7 @@ import { type I360Api, i360Api } from "../../lib/inspeccion-360/client";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { coloresDePuntos } from "../../lib/inspeccion-360/elementos";
 import { COLOR_ESTADO, type Estado, ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
-import type { EstadoResponse, PuntoVista, RefElemento } from "../../lib/inspeccion-360/types";
+import type { EstadoResponse, PuntoVista, RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
 import { selector } from "../../lib/presupuesto/viewerMap";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
@@ -27,7 +27,10 @@ import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/a
 import { franjaDelPiso, pisosDelProyecto, pisosPendientes } from "../../lib/inspeccion-360/mapa";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
-import { iconoConAnillo } from "./iconoColor";
+import { iconoConAnillo, iconoPin } from "./iconoColor";
+import { posicionAccion } from "../../lib/inspeccion-360/acciones3d";
+import type { AccionDeLista } from "../../lib/inspeccion-360/service";
+import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
 import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
@@ -84,6 +87,10 @@ export default function PanelInspeccion({
   // Waiting for a click in the model to calibrate a point's rumbo.
   const calibrando = useRef<((lugar: { x: number; y: number; z: number } | null) => void) | null>(null);
   const iconos = useRef(new Map<number, string>());
+  // The actions of the open list pinned in the 3D model (by priority colour), and their icons.
+  const [accionesEnModelo, setAccionesEnModelo] = useState<{ accion: AccionDeLista; posicion: Vec3 }[]>([]);
+  const iconosAccion = useRef(new Map<number, AccionDeLista>());
+  const generacionAcciones = useRef(0);
   // «Colores por punto», and the green of one point asked by its sheet.
   const [modoColores, setModoColores] = useState<"puntos" | "estados" | "semaforo" | null>(null);
   // «Colores por semáforo»: the weight of «En ejecución» (shared with the cuadro), each point's ring
@@ -154,14 +161,58 @@ export default function PanelInspeccion({
         const color = colores ? coloresPunto.get(p.id) : modoColores === "semaforo" ? anillos.get(p.id) : undefined;
         lista.push({ id, iconPath: color ? await iconoConAnillo(base, color) : base, position: { x: p.x, y: p.y, z: p.z }, size: elegido ? 42 : 30 });
       }
+      // The actions of the open list, as pins of their colour where they are in the model.
+      const deAcciones = new Map<number, AccionDeLista>();
+      for (const { accion, posicion } of accionesEnModelo) {
+        const id = lista.length + 1;
+        const color = accion.estado === "cerrada" ? "#78909C" : COLOR_PRIORIDAD[accion.prioridad];
+        const icono = await iconoPin(color);
+        if (!icono) continue;
+        deAcciones.set(id, accion);
+        lista.push({ id, iconPath: icono, position: { x: posicion[0], y: posicion[1], z: posicion[2] }, size: 34 });
+      }
       if (cancelado) return;
       iconos.current = mapa;
+      iconosAccion.current = deAcciones;
       if (lista.length) await viewer.addIcon(lista).catch((err) => setAviso(`El visor no mostró los íconos: ${message(err)}`));
     })();
     return () => {
       cancelado = true;
     };
-  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto, modoColores, anillos]);
+  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto, modoColores, anillos, accionesEnModelo]);
+
+  /** Where the list's actions are in the model: a ray from each tripod toward its pin (boxes read once). */
+  async function ponerAccionesEnModelo(lista: AccionDeLista[]) {
+    const gen = ++generacionAcciones.current;
+    const modelosCargados = new Set(cargados.map((m) => m.id));
+    const porPunto = new Map((puntos ?? []).map((p) => [p.id, p]));
+    const cajas = new Map<string, Awaited<ReturnType<typeof lector.cajasCerca>>>();
+    const salida: { accion: AccionDeLista; posicion: Vec3 }[] = [];
+    for (const a of lista) {
+      const p = porPunto.get(a.puntoId);
+      if (!p || p.estado !== "activo" || !modelosCargados.has(p.modelId)) continue;
+      const tripode: Vec3 = [p.x, p.y, p.z];
+      if (!cajas.has(p.id)) cajas.set(p.id, p.rumboGrados === null ? [] : await lector.cajasCerca(viewer, tripode, 16, () => {}).catch(() => []));
+      if (gen !== generacionAcciones.current) return;
+      salida.push({ accion: a, posicion: posicionAccion(tripode, p.rumboGrados, a.yaw, a.pitch, cajas.get(p.id)!) });
+    }
+    if (gen === generacionAcciones.current) setAccionesEnModelo(salida);
+  }
+
+  /** Opens an action on its photo, looking at the pin, with its form open. */
+  function abrirAccion(a: AccionDeLista) {
+    setModo("lista");
+    setVerdeDe(null);
+    setEntrada({ fecha: a.tomadaEn ?? new Date().toISOString(), vista: { yaw: a.yaw, pitch: Math.max(Math.min(a.pitch, 1.2), -1.2), zoom: 30 }, accionId: a.id, puntoId: a.puntoId });
+    setElegidoId(a.puntoId);
+  }
+
+  // Leaving the list of actions takes their pins out of the model.
+  useEffect(() => {
+    if (modo === "acciones") return;
+    generacionAcciones.current++;
+    setAccionesEnModelo((l) => (l.length ? [] : l));
+  }, [modo]);
 
   // The one painter of the model. Each change queues a job: it puts back the colours it painted
   // before and paints what is asked now (every point in its colour, or one point in green). A job
@@ -316,6 +367,12 @@ export default function PanelInspeccion({
         if (evento === "viewer.onIconPicked") {
           const lista = ((datos as { data?: unknown } | null)?.data ?? datos) as { providedId?: number; id?: number }[] | undefined;
           const primero = Array.isArray(lista) ? lista[0] : undefined;
+          const accion = iconosAccion.current.get(primero?.providedId ?? primero?.id ?? -1);
+          if (accion) {
+            if (calibrando.current) cancelarClicModelo();
+            abrirAccion(accion);
+            return;
+          }
           const puntoId = iconos.current.get(primero?.providedId ?? primero?.id ?? -1);
           if (puntoId) {
             if (calibrando.current) cancelarClicModelo();
@@ -607,12 +664,8 @@ export default function PanelInspeccion({
             setModo("lista");
             recargar();
           }}
-          alAbrir={(a) => {
-            setModo("lista");
-            setVerdeDe(null);
-            setEntrada({ fecha: a.tomadaEn ?? new Date().toISOString(), vista: { yaw: a.yaw, pitch: Math.max(Math.min(a.pitch, 1.2), -1.2), zoom: 30 }, accionId: a.id, puntoId: a.puntoId });
-            setElegidoId(a.puntoId);
-          }}
+          alAbrir={abrirAccion}
+          alCambiarVisibles={ponerAccionesEnModelo}
         />
       )}
 

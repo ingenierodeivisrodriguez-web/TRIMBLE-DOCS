@@ -139,6 +139,21 @@ export class LectorModelo {
     return total;
   }
 
+  /** The boxes of every loaded model within `radio` metres (box centre) of a spot (read once per version). */
+  async cajasCerca(viewer: ViewerAPI, centro: Vec3, radio: number, avisar: (texto: string) => void): Promise<Caja[]> {
+    const specs = ((await viewer.getModels("loaded").catch(() => [])) ?? []) as ModelSpec[];
+    const salida: Caja[] = [];
+    for (const spec of specs) {
+      for (const c of (await this.modelo(viewer, spec, avisar)).cajas.values()) {
+        const dx = (c.min[0] + c.max[0]) / 2 - centro[0];
+        const dy = (c.min[1] + c.max[1]) / 2 - centro[1];
+        const dz = (c.min[2] + c.max[2]) / 2 - centro[2];
+        if (dx * dx + dy * dy + dz * dz <= radio * radio) salida.push(c);
+      }
+    }
+    return salida;
+  }
+
   /** Shows the whole model again: no section box, every object visible. */
   async mostrarTodo(viewer: ViewerAPI): Promise<void> {
     await viewer.removeSectionBox().catch(() => {});

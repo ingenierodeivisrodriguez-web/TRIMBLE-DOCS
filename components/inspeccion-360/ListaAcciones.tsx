@@ -42,6 +42,7 @@ export default function ListaAcciones({
   filtroInicial,
   alVolver,
   alAbrir,
+  alCambiarVisibles,
 }: {
   api: I360Api;
   puntos: PuntoVista[];
@@ -49,6 +50,8 @@ export default function ListaAcciones({
   filtroInicial?: Partial<FiltroAcciones>;
   alVolver: () => void;
   alAbrir: (a: AccionDeLista) => void;
+  /** The actions shown (with the filters): the panel pins them in the 3D model. */
+  alCambiarVisibles?: (acciones: AccionDeLista[]) => void;
 }) {
   const [lista, setLista] = useState<AccionDeLista[] | null>(null);
   const [error, setError] = useState("");
@@ -72,6 +75,10 @@ export default function ListaAcciones({
   const lugares = useMemo(() => new Map<string, LugarAccion>(puntos.map((p) => [p.id, { codigo: p.codigo, torre: p.torre, piso: p.piso, espacio: p.espacio }])), [puntos]);
   const visibles = useMemo(() => filtrarAcciones(lista ?? [], f, lugares, hoy), [lista, f, lugares, hoy]);
   const resumen = useMemo(() => resumenAcciones(lista ?? [], hoy), [lista, hoy]);
+  useEffect(() => {
+    alCambiarVisibles?.(visibles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibles]);
   const destinatarios = useMemo(() => [...new Map((lista ?? []).filter((a) => a.destinatarioId).map((a) => [a.destinatarioId!, a.destinatarioNombre || a.destinatarioId!])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [lista]);
   const torres = [...new Set(puntos.map((p) => p.torre))].sort();
   const pisos = [...new Set(puntos.filter((p) => !f.torre || p.torre === f.torre).map((p) => p.piso))].sort();
