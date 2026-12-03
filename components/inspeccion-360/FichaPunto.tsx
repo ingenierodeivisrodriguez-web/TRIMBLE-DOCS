@@ -44,6 +44,8 @@ export interface Entrada {
   vista?: VistaFoto;
   /** The point it came from, for «← Volver». */
   volver?: { puntoId: string; codigo: string };
+  /** An action to open on arrival (from the list of actions). */
+  accionId?: string;
 }
 
 type Calibracion = { paso: "foto" } | { paso: "modelo"; yaw: number; pitch: number } | { paso: "confirmar"; yaw: number; pitch: number; rumbo: number; distancia: number };
@@ -90,6 +92,7 @@ export default function FichaPunto({
   coloresActivos,
   colorPunto,
   alCambiarElementos,
+  alVerAcciones,
   versionEstados,
   alCambiarEstados,
 }: {
@@ -124,6 +127,8 @@ export default function FichaPunto({
   coloresActivos?: boolean;
   colorPunto?: string;
   alCambiarElementos?: (puntoId: string, elementos: RefElemento[]) => void;
+  /** Opens the list of actions on this point. */
+  alVerAcciones?: (puntoId: string) => void;
   /** Changes when validated states change (the list shows them). */
   versionEstados?: number;
   /** A person validated states from the AI's proposals. */
@@ -264,7 +269,8 @@ export default function FichaPunto({
     }),
     [api, punto.id],
   );
-  const acc = useAccionesFoto({ fuente: fuenteAcciones, capturaId: vista?.capturaId ?? null, puedeCrear: puedeEditar, version: versionAcciones });
+  const acc = useAccionesFoto({ fuente: fuenteAcciones, capturaId: vista?.capturaId ?? null, puedeCrear: puedeEditar, version: versionAcciones, abrirAccion: entrada?.accionId ?? null });
+  const accionesAbiertas = acc.lista.filter((a) => !a.anulada && a.estado !== "cerrada");
   // The floor map: the points of this tower and floor, around them, with this point's rumbo.
   const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
@@ -1041,6 +1047,17 @@ export default function FichaPunto({
             <button style={boton} onClick={pantallaCompletaComparar} disabled={!comparadas}>Pantalla completa ↗</button>
             <button style={boton} onClick={cerrarComparacion}>Cerrar comparación</button>
           </div>
+        </div>
+      )}
+
+      {acc.lista.some((a) => !a.anulada) && (
+        <div style={{ marginTop: 10, fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ flex: 1 }}>
+            📍 {accionesAbiertas.length ? `${accionesAbiertas.length} acci${accionesAbiertas.length === 1 ? "ón abierta" : "ones abiertas"} en este punto` : "Las acciones de este punto están cerradas"}
+          </span>
+          {alVerAcciones && (
+            <button style={boton} onClick={() => alVerAcciones(punto.id)}>Ver lista</button>
+          )}
         </div>
       )}
 

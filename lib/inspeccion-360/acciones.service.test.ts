@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
-import { accionesDePunto, anularAccion, crearAccion, type Ctx, editarAccion } from "./service";
+import { accionesDelProyecto, accionesDePunto, anularAccion, crearAccion, type Ctx, editarAccion } from "./service";
 import { memoryStore } from "./store";
 import type { Captura, Punto } from "./types";
 
@@ -29,6 +29,8 @@ describe("acciones sobre las fotos", () => {
     assert.deepEqual([a.titulo, a.yaw, a.pitch, a.version, a.creadoPorNombre, a.permiso], ["Fisura en muro", 0.5, -0.2, 1, "Ana Admin", "todo"]);
     assert.deepEqual((await accionesDePunto(ctx(LUIS), PUNTO)).map((x) => x.permiso), ["estado"]);
     assert.deepEqual((await accionesDePunto(ctx(MARTA), PUNTO)).map((x) => x.permiso), ["nada"]);
+    const todas = await accionesDelProyecto(ctx(LUIS));
+    assert.deepEqual(todas.map((x) => [x.titulo, x.tomadaEn, x.permiso]), [["Fisura en muro", "2026-12-01T10:00:00-05:00", "estado"]]);
   });
 
   it("quien no es editor no crea; la foto debe ser del punto", async () => {

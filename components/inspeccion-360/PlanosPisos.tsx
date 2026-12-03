@@ -108,7 +108,7 @@ export default function PlanosPisos({
 
   return (
     <div style={{ marginTop: 8 }}>
-      <p style={{ fontSize: 12, color: "var(--tc-gray-600)", margin: "0 0 6px" }}>
+      <p style={{ fontSize: 12, color: "var(--tc-gray-500)", margin: "0 0 6px" }}>
         Primero ponga el plano de cada piso y calíbrelo: con él el mapa de las fotos muestra los puntos en su sitio y el radar orientado. Puede cargar un PDF o una imagen del plano arquitectónico, o tomar la vista de planta del modelo 3D.
       </p>
       {planos === null && <p style={{ fontSize: 12 }}>Cargando los planos…</p>}
@@ -116,7 +116,7 @@ export default function PlanosPisos({
       {planos !== null && pisos.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay pisos: agregue el primero abajo.</p>}
       {torres.map((t) => (
         <div key={t} style={{ marginBottom: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-600)", margin: "4px 0" }}>Torre {t}</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-500)", margin: "4px 0" }}>Torre {t}</div>
           {pisos
             .filter((p) => p.torre === t)
             .map((p) => {
@@ -124,7 +124,7 @@ export default function PlanosPisos({
               const k = `${p.torre}|${p.piso}`;
               return (
                 <div key={k} style={{ display: "flex", gap: 8, alignItems: "center", padding: "5px 0", borderBottom: "1px solid var(--tc-gray-100)" }}>
-                  <div style={{ width: 64, height: 48, flex: "0 0 auto", border: "1px solid var(--tc-gray-200)", borderRadius: 3, background: "#f5f7f9", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                  <div style={{ width: 64, height: 48, flex: "0 0 auto", border: "1px solid var(--tc-gray-300)", borderRadius: 3, background: "#f5f7f9", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     {mini ? <img src={mini} alt={`Plano ${p.torre} · ${p.piso}`} style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <span style={{ fontSize: 18, color: "#b0bec5" }}>🗺</span>}
                   </div>

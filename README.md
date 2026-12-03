@@ -5717,7 +5717,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    las otras fechas del punto (están alineadas). Editores crean y cambian todo; el destinatario solo
    el estado; los demás la ven. Nada se borra: **Anular…** con motivo. Con control de versión. La
    pestaña de pantalla completa le pide al panel que guarde (el panel debe seguir abierto). Aún no
-   está en la comparación de fechas (Fase 2: lista, filtros, Excel y vencidas).
+   está en la comparación de fechas.
+   **Fase 2** (03-12-2026): en el menú principal, **📍 Acciones · N abiertas · M vencidas** abre la
+   lista del proyecto con filtros por estado, prioridad, tipo, oficio, destinatario, torre y piso,
+   «Solo vencidas», «Ver anuladas» y búsqueda en título o descripción (vencidas primero, luego por
+   prioridad y vencimiento). Clic en una acción abre su punto en la foto donde se marcó, mirando
+   hacia el pin y con el formulario abierto. **⬇ Excel** descarga las acciones que se ven. Si hay
+   vencidas, el panel muestra el aviso con **Ver vencidas**, y en la ficha de cada punto «📍 N
+   acciones abiertas en este punto · Ver lista» abre la lista filtrada por ese punto
+   (`GET /api/inspeccion-360/acciones`, `filtrarAcciones` / `resumenAcciones` / `tablaAcciones` en
+   `acciones.ts`, pantalla `ListaAcciones.tsx`).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

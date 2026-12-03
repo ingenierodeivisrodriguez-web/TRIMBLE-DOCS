@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { estaVencida, permisoAccion, validarDatosAccion, validarUbicacion } from "./acciones";
+import { type Accion, estaVencida, filtrarAcciones, permisoAccion, resumenAcciones, tablaAcciones, validarDatosAccion, validarUbicacion } from "./acciones";
 
 const base = { titulo: "  Fisura en muro  ", descripcion: "Bajo la ventana", tipo: "no_conformidad", vence: "2026-12-15", destinatarioId: "u7", destinatarioNombre: "Luis", oficio: "mamposteria", prioridad: "alta", estado: "abierta" };
 
@@ -37,5 +37,45 @@ describe("sitio en la foto, permisos y vencimiento", () => {
   it("vencida: pasó la fecha y no está cerrada ni anulada", () => {
     const a = { vence: "2026-12-01", estado: "abierta" as const, anulada: false };
     assert.deepEqual([estaVencida(a, "2026-12-03"), estaVencida({ ...a, estado: "cerrada" }, "2026-12-03"), estaVencida(a, "2026-12-01"), estaVencida({ ...a, vence: null }, "2026-12-03")], [true, false, false, false]);
+  });
+});
+
+describe("lista de acciones del proyecto (Fase 2)", () => {
+  const ac = (id: string, extra: Partial<Accion>): Accion =>
+    ({ id, projectId: "p", puntoId: "p1", capturaId: "c", yaw: 0, pitch: 0, titulo: id, descripcion: "", tipo: "observacion", vence: null, destinatarioId: null, destinatarioNombre: "", oficio: "otro", prioridad: "media", estado: "abierta", anulada: false, motivo: "", version: 1, creado: "2026-12-01T10:00:00Z", creadoPor: "u", creadoPorNombre: "Ana", actualizado: "", actualizadoPor: null, actualizadoPorNombre: "", ...extra }) as Accion;
+  const lugares = new Map([["p1", { codigo: "LAB-TR1-P04-APTO03-C01", torre: "TR1", piso: "P04", espacio: "Sala" }], ["p2", { codigo: "LAB-TR1-P05-APTO01-C01", torre: "TR1", piso: "P05", espacio: "Cocina" }]]);
+  const lista = [
+    ac("baja", { prioridad: "baja" }),
+    ac("critica", { prioridad: "critica", vence: "2026-12-20" }),
+    ac("vencida", { prioridad: "baja", vence: "2026-12-01", destinatarioId: "u7", destinatarioNombre: "Luis" }),
+    ac("cerrada", { estado: "cerrada" }),
+    ac("anulada", { anulada: true, motivo: "Repetida" }),
+    ac("otro piso", { puntoId: "p2", oficio: "electrico", descripcion: "Toma sin tapa" }),
+  ];
+  const hoy = "2026-12-03";
+
+  it("abiertas: las vencidas primero, luego por prioridad; sin cerradas ni anuladas", () => {
+    assert.deepEqual(filtrarAcciones(lista, { estado: "abiertas" }, lugares, hoy).map((a) => a.id), ["vencida", "critica", "otro piso", "baja"]);
+  });
+
+  it("filtra por estado, oficio, destinatario, piso, vencidas y texto sin tildes", () => {
+    const ids = (f: Parameters<typeof filtrarAcciones>[1]) => filtrarAcciones(lista, f, lugares, hoy).map((a) => a.id);
+    assert.deepEqual(ids({ estado: "cerrada" }), ["cerrada"]);
+    assert.deepEqual(ids({ estado: "todas", oficio: "electrico" }), ["otro piso"]);
+    assert.deepEqual(ids({ estado: "todas", destinatarioId: "u7" }), ["vencida"]);
+    assert.deepEqual(ids({ estado: "todas", piso: "P05" }), ["otro piso"]);
+    assert.deepEqual(ids({ estado: "abiertas", soloVencidas: true }), ["vencida"]);
+    assert.deepEqual(ids({ estado: "todas", texto: "TOMA" }), ["otro piso"]);
+    assert.deepEqual(ids({ estado: "todas", incluirAnuladas: true, texto: "anulada" }), ["anulada"]);
+  });
+
+  it("resumen: abiertas y vencidas, sin contar cerradas ni anuladas", () => {
+    assert.deepEqual(resumenAcciones(lista, hoy), { abiertas: 4, vencidas: 1 });
+  });
+
+  it("la hoja de Excel lleva cada acción con su punto y fechas DD-MM-AAAA", () => {
+    const t = tablaAcciones([lista[2]], lugares, hoy, "Laboratorio");
+    assert.equal(t.subtitulo, "Laboratorio · Corte al 03-12-2026");
+    assert.deepEqual(t.filas[0].celdas.slice(4, 12), ["Baja", "Abierta", "01-12-2026", "Sí", "Luis", "LAB-TR1-P04-APTO03-C01", "TR1", "P04"]);
   });
 });

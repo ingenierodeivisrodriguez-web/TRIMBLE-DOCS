@@ -49,7 +49,20 @@ const colorDe = (a: AccionVista) => (a.estado === "cerrada" ? "#78909C" : COLOR_
  * The actions of the photo open: what Visor360 needs (pins, the click that places a new one, the
  * pin under the pointer, the button and the form drawn over it).
  */
-export function useAccionesFoto({ fuente, capturaId, puedeCrear, version = 0 }: { fuente: FuenteAcciones | null; capturaId: string | null; puedeCrear: boolean; version?: number | string }) {
+export function useAccionesFoto({
+  fuente,
+  capturaId,
+  puedeCrear,
+  version = 0,
+  abrirAccion,
+}: {
+  fuente: FuenteAcciones | null;
+  capturaId: string | null;
+  puedeCrear: boolean;
+  version?: number | string;
+  /** An action to open as soon as it is in the list (arriving from the list of actions). */
+  abrirAccion?: string | null;
+}) {
   const [lista, setLista] = useState<AccionVista[]>([]);
   const [ubicando, setUbicando] = useState(false);
   const [abierta, setAbierta] = useState<{ nueva: { yaw: number; pitch: number } } | { id: string } | null>(null);
@@ -67,6 +80,14 @@ export function useAccionesFoto({ fuente, capturaId, puedeCrear, version = 0 }: 
   useEffect(() => {
     recargar();
   }, [recargar, version]);
+
+  // Arriving from the list of actions: its form opens once the photo's actions are read.
+  const [abiertaDesdeLista, setAbiertaDesdeLista] = useState<string | null>(null);
+  useEffect(() => {
+    if (!abrirAccion || abiertaDesdeLista === abrirAccion || !lista.some((a) => a.id === abrirAccion)) return;
+    setAbiertaDesdeLista(abrirAccion);
+    setAbierta({ id: abrirAccion });
+  }, [abrirAccion, abiertaDesdeLista, lista]);
 
   // Esc cancels placing a pin.
   useEffect(() => {

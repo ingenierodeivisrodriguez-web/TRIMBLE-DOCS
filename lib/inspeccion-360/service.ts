@@ -920,3 +920,14 @@ export async function anularAccion(ctx: Ctx, id: string, body: unknown): Promise
   const nueva = await ctx.store.actualizarAccion(ctx.projectId, aid, o.version as number, { anulada: true, motivo: motivo.slice(0, 300), actualizadoPor: ctx.caller.id, actualizadoPorNombre: ctx.caller.name });
   return vistaAccion(ctx, nueva, true);
 }
+
+/** An action of the project's list: also when its photo was taken (to open it there). */
+export type AccionDeLista = AccionVista & { tomadaEn: string | null };
+
+/** Every action of the project (any member), with the date of the photo it was marked on. */
+export async function accionesDelProyecto(ctx: Ctx): Promise<AccionDeLista[]> {
+  const [lista, capturas, c] = await Promise.all([ctx.store.listarAccionesProyecto(ctx.projectId), ctx.store.listarCapturas(ctx.projectId), config(ctx)]);
+  const fecha = new Map(capturas.map((x) => [x.id, x.tomadaEn]));
+  const editor = puedeEditar(ctx, c);
+  return lista.map((a) => ({ ...a, permiso: permisoAccion(a, ctx.caller.id, editor), tomadaEn: fecha.get(a.capturaId) ?? null }));
+}

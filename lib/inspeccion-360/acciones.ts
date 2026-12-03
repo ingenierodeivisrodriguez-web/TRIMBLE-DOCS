@@ -146,3 +146,108 @@ export function permisoAccion(a: Pick<Accion, "destinatarioId" | "anulada">, usu
 export function estaVencida(a: Pick<Accion, "vence" | "estado" | "anulada">, hoy: string): boolean {
   return !a.anulada && a.estado !== "cerrada" && !!a.vence && a.vence < hoy;
 }
+
+// ---------------------------------------------------------------- Fase 2: the list of the project's actions
+
+/** What the list shows. "abiertas": open or in progress. */
+export interface FiltroAcciones {
+  estado: "abiertas" | "todas" | EstadoAccion;
+  tipo?: TipoAccion | "";
+  oficio?: Oficio | "";
+  prioridad?: Prioridad | "";
+  destinatarioId?: string;
+  puntoId?: string;
+  torre?: string;
+  piso?: string;
+  soloVencidas?: boolean;
+  /** Words in the title or the description. */
+  texto?: string;
+  incluirAnuladas?: boolean;
+}
+
+/** Where an action is (its point). */
+export interface LugarAccion {
+  codigo: string;
+  torre: string;
+  piso: string;
+  espacio: string;
+}
+
+const ORDEN_PRIORIDAD: Record<Prioridad, number> = { critica: 0, alta: 1, media: 2, baja: 3 };
+const plegar = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/**
+ * The actions that pass the filter, overdue first, then by priority (critical first), due date
+ * (soonest first, without date last) and creation.
+ */
+export function filtrarAcciones<A extends Accion>(lista: readonly A[], f: FiltroAcciones, lugares: ReadonlyMap<string, LugarAccion>, hoy: string): A[] {
+  const palabras = plegar(f.texto ?? "").split(/\s+/).filter(Boolean);
+  return lista
+    .filter((a) => {
+      if (a.anulada && !f.incluirAnuladas) return false;
+      if (f.estado === "abiertas" ? a.estado === "cerrada" : f.estado !== "todas" && a.estado !== f.estado) return false;
+      if (f.tipo && a.tipo !== f.tipo) return false;
+      if (f.oficio && a.oficio !== f.oficio) return false;
+      if (f.prioridad && a.prioridad !== f.prioridad) return false;
+      if (f.destinatarioId && a.destinatarioId !== f.destinatarioId) return false;
+      if (f.puntoId && a.puntoId !== f.puntoId) return false;
+      const l = lugares.get(a.puntoId);
+      if (f.torre && l?.torre !== f.torre) return false;
+      if (f.piso && l?.piso !== f.piso) return false;
+      if (f.soloVencidas && !estaVencida(a, hoy)) return false;
+      const t = plegar(`${a.titulo} ${a.descripcion}`);
+      return palabras.every((p) => t.includes(p));
+    })
+    .sort(
+      (a, b) =>
+        Number(estaVencida(b, hoy)) - Number(estaVencida(a, hoy)) ||
+        ORDEN_PRIORIDAD[a.prioridad] - ORDEN_PRIORIDAD[b.prioridad] ||
+        (a.vence ?? "9999") .localeCompare(b.vence ?? "9999") ||
+        a.creado.localeCompare(b.creado),
+    );
+}
+
+/** How many are open (or in progress) and how many of them are overdue (cancelled ones not counted). */
+export function resumenAcciones(lista: readonly Accion[], hoy: string): { abiertas: number; vencidas: number } {
+  const vivas = lista.filter((a) => !a.anulada && a.estado !== "cerrada");
+  return { abiertas: vivas.length, vencidas: vivas.filter((a) => estaVencida(a, hoy)).length };
+}
+
+const dmaAccion = (d: string | null) => (d ? d.split("-").reverse().join("-") : "");
+
+/** The list as an Excel sheet (the actions shown, in their order). */
+export function tablaAcciones(lista: readonly Accion[], lugares: ReadonlyMap<string, LugarAccion>, hoy: string, proyecto: string): import("../presupuesto/excel").Tabla {
+  return {
+    titulo: "Acciones de Inspección 360°",
+    subtitulo: [proyecto, `Corte al ${dmaAccion(hoy)}`].filter(Boolean).join(" · "),
+    hoja: "Acciones",
+    columnas: [
+      { header: "Título", width: 32 },
+      { header: "Descripción", width: 40 },
+      { header: "Tipo", width: 15 },
+      { header: "Oficio", width: 16 },
+      { header: "Prioridad", width: 10 },
+      { header: "Estado", width: 12 },
+      { header: "Vence", width: 11 },
+      { header: "Vencida", width: 8 },
+      { header: "Destinatario", width: 22 },
+      { header: "Punto", width: 24 },
+      { header: "Torre", width: 7 },
+      { header: "Piso", width: 7 },
+      { header: "Espacio", width: 18 },
+      { header: "Creada", width: 11 },
+      { header: "Creada por", width: 20 },
+      { header: "Anulada", width: 26 },
+    ],
+    filas: lista.map((a) => {
+      const l = lugares.get(a.puntoId);
+      return {
+        celdas: [
+          a.titulo, a.descripcion, NOMBRE_TIPO[a.tipo], NOMBRE_OFICIO[a.oficio], NOMBRE_PRIORIDAD[a.prioridad], NOMBRE_ESTADO_ACCION[a.estado],
+          dmaAccion(a.vence), estaVencida(a, hoy) ? "Sí" : "", a.destinatarioNombre, l?.codigo ?? "", l?.torre ?? "", l?.piso ?? "", l?.espacio ?? "",
+          dmaAccion(a.creado.slice(0, 10)), a.creadoPorNombre, a.anulada ? `Sí: ${a.motivo}` : "",
+        ],
+      };
+    }),
+  };
+}

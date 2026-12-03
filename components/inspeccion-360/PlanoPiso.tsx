@@ -246,7 +246,7 @@ export default function PlanoPiso({
         <b style={{ flex: 1, fontSize: 14 }}>🗺 Plano del piso {torre} · {piso}</b>
         <button style={boton} onClick={() => { cancelar(); alCerrar(); }}>Cerrar</button>
       </div>
-      <p style={{ fontSize: 12, color: "var(--tc-gray-600)", margin: "4px 0 8px" }}>
+      <p style={{ fontSize: 12, color: "var(--tc-gray-500)", margin: "4px 0 8px" }}>
         {actual
           ? `Plano actual: ${actual.vista.origen === "visor" ? "vista de planta del visor 3D" : actual.vista.nombreOriginal || "archivo cargado"}, puesto por ${actual.vista.creadoPorNombre || "—"} el ${fmtFecha(actual.vista.creado)}${actual.vista.calibracion ? "" : " (sin calibrar)"}.`
           : "Este piso todavía no tiene plano."}{" "}
@@ -259,7 +259,7 @@ export default function PlanoPiso({
         </button>
         <input ref={archivo} type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={(e) => deArchivo(e.target.files?.[0])} />
       </div>
-      <p style={{ fontSize: 11.5, color: "var(--tc-gray-600)", margin: "4px 0 0" }}>
+      <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0" }}>
         Para tomar la vista del visor: antes deje el modelo 3D como quiere ver el plano (vista de planta, girada y con el zoom que prefiera, con los cortes que quiera). Se toma tal cual y luego marca el área.
       </p>
       {ocupado && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {ocupado}</p>}
@@ -290,7 +290,7 @@ export default function PlanoPiso({
             </div>
           )}
           {!recorte && (
-          <div style={{ marginTop: 8, padding: 6, background: "#f6f8fb", border: "1px solid var(--tc-gray-200)", borderRadius: 6 }}>
+          <div style={{ marginTop: 8, padding: 6, background: "#f6f8fb", border: "1px solid var(--tc-gray-300)", borderRadius: 6 }}>
             <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
               <span style={{ flex: 1 }}>Calibrar (escala, giro y posición del plano)</span>
               {trabajo.nueva && !cal && (
@@ -313,7 +313,7 @@ export default function PlanoPiso({
                   >
                     🎯 Con dos sitios del modelo 3D
                   </button>
-                  <span style={{ fontSize: 11.5, color: "var(--tc-gray-600)" }}>clic en el plano y luego en el mismo sitio del modelo, dos veces</span>
+                  <span style={{ fontSize: 11.5, color: "var(--tc-gray-500)" }}>clic en el plano y luego en el mismo sitio del modelo, dos veces</span>
                 </div>
                 {puntos.length >= 2 && (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>

@@ -106,6 +106,8 @@ export interface I360Store {
   /** The actions pinned on a point's photos (bloque 7), oldest first, cancelled ones included. */
   listarAcciones(projectId: string, puntoId: string): Promise<Accion[]>;
   obtenerAccion(projectId: string, id: string): Promise<Accion | null>;
+  /** Every action of the project (Fase 2: the list), cancelled ones included. */
+  listarAccionesProyecto(projectId: string): Promise<Accion[]>;
   crearAccion(a: Accion): Promise<Accion>;
   /** Saves only if the action still has `version` (else ConflictoVersion); the stored one gets version + 1. */
   actualizarAccion(projectId: string, id: string, version: number, cambios: Partial<Accion>): Promise<Accion>;
@@ -475,6 +477,9 @@ function supabaseStore(): I360Store | null {
     async listarAcciones(projectId, puntoId) {
       return (await all<Fila>(`/i360_acciones?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&select=*&order=creado,id`)).map(deAccion);
     },
+    async listarAccionesProyecto(projectId) {
+      return (await all<Fila>(`/i360_acciones?project_id=${eq(projectId)}&select=*&order=creado,id`)).map(deAccion);
+    },
     async obtenerAccion(projectId, id) {
       const filas = await json<Fila[]>(`/i360_acciones?project_id=${eq(projectId)}&id=${eq(id)}&select=*`);
       return filas[0] ? deAccion(filas[0]) : null;
@@ -762,6 +767,9 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     },
     async listarAcciones(projectId, puntoId) {
       return acciones.filter((a) => a.projectId === projectId && a.puntoId === puntoId).map(copia);
+    },
+    async listarAccionesProyecto(projectId) {
+      return acciones.filter((a) => a.projectId === projectId).map(copia);
     },
     async obtenerAccion(projectId, id) {
       const a = acciones.find((x) => x.projectId === projectId && x.id === id);

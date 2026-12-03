@@ -68,7 +68,7 @@ function Detalle({ api, fila, peso, alAbrirPunto }: { api: I360Api; fila: FilaSe
   const orden: Semaforo[] = SEMAFOROS;
   const lista = useMemo(() => [...(detalle ?? [])].sort((a, b) => orden.indexOf(a.semaforo) - orden.indexOf(b.semaforo) || b.costo - a.costo), [detalle, orden]);
   return (
-    <div style={{ marginTop: 6, borderTop: "1px dashed var(--tc-gray-200)", paddingTop: 6 }}>
+    <div style={{ marginTop: 6, borderTop: "1px dashed var(--tc-gray-300)", paddingTop: 6 }}>
       <button style={{ ...boton, marginBottom: 6 }} onClick={() => alAbrirPunto(fila.puntoId)}>Abrir el punto y sus fotos →</button>
       {error && <Notice kind="error">{error}</Notice>}
       {!detalle && !error && <p style={{ fontSize: 12, margin: 0 }}>Cargando elementos…</p>}
@@ -81,7 +81,7 @@ function Detalle({ api, fila, peso, alAbrirPunto }: { api: I360Api; fila: FilaSe
             </span>
             <Chip s={e.semaforo} />
           </div>
-          <div style={{ fontSize: 11, color: "var(--tc-gray-600)" }}>
+          <div style={{ fontSize: 11, color: "var(--tc-gray-500)" }}>
             {e.partidas ? `${e.partidas} · planeado ${dma(e.inicio)} a ${dma(e.fin)}` : "Sin partida en la línea base"}
           </div>
           <div style={{ fontSize: 11, display: "flex", flexWrap: "wrap", gap: "2px 8px", alignItems: "center", marginTop: 2 }}>
@@ -207,7 +207,7 @@ export default function SeguimientoObra({
           <button style={boton} onClick={alVolver}>← Volver</button>
         </span>
       </div>
-      <p style={{ fontSize: 11.5, color: "var(--tc-gray-600)", margin: "4px 0 0" }}>
+      <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0" }}>
         Cada foto contra la línea base del Presupuesto a la fecha en que se tomó.
         {datos?.lineaBase ? ` Línea base: «${datos.lineaBase.nombre}» (${dma(datos.lineaBase.inicio)} a ${dma(datos.lineaBase.fin)}).` : ""}
       </p>
@@ -257,7 +257,7 @@ export default function SeguimientoObra({
 
       {datos && resumen.puntos > 0 && (
         <div style={{ marginTop: 8, padding: 8, border: "1px solid #d1c4e9", borderRadius: 6, background: "#faf8ff" }}>
-          <div style={{ fontSize: 11.5, color: "var(--tc-gray-600)", marginBottom: 4 }}>
+          <div style={{ fontSize: 11.5, color: "var(--tc-gray-500)", marginBottom: 4 }}>
             Última foto de {resumen.puntos} {resumen.puntos === 1 ? "punto" : "puntos"} · {resumen.elementos} elementos
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
@@ -280,7 +280,7 @@ export default function SeguimientoObra({
       {datos && filas.length > 0 && visibles.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Ninguna foto cumple los filtros.</p>}
 
       {visibles.map((f) => (
-        <div key={f.capturaId} style={{ marginTop: 8, padding: 8, borderWidth: "1px 1px 1px 4px", borderStyle: "solid", borderColor: `${Array(3).fill(abierta === f.capturaId ? "#7e57c2" : "var(--tc-gray-200)").join(" ")} ${SEMAFORO[f.semaforo].color}`, borderRadius: 6, background: "#fff" }}>
+        <div key={f.capturaId} style={{ marginTop: 8, padding: 8, borderWidth: "1px 1px 1px 4px", borderStyle: "solid", borderColor: `${Array(3).fill(abierta === f.capturaId ? "#7e57c2" : "var(--tc-gray-300)").join(" ")} ${SEMAFORO[f.semaforo].color}`, borderRadius: 6, background: "#fff" }}>
           <button
             onClick={() => setAbierta(abierta === f.capturaId ? null : f.capturaId)}
             style={{ display: "block", width: "100%", textAlign: "left", border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit" }}

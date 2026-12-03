@@ -22,6 +22,8 @@ import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
+import ListaAcciones, { hoyBogota } from "./ListaAcciones";
+import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/acciones";
 import { franjaDelPiso, pisosDelProyecto, pisosPendientes } from "../../lib/inspeccion-360/mapa";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
@@ -33,7 +35,7 @@ import NuevoPunto, { type Toque } from "./NuevoPunto";
 import SeguimientoObra, { pesoGuardado } from "./SeguimientoObra";
 import { PINTURA_SEMAFORO, type Semaforo, SEMAFORO, SEMAFOROS } from "../../lib/inspeccion-360/seguimiento";
 
-type Modo = "lista" | "tomando" | "nuevo" | "config" | "seguimiento";
+type Modo = "lista" | "tomando" | "nuevo" | "config" | "seguimiento" | "acciones";
 /** The four squares of the «Colores por punto» button. */
 const PALETA_BOTON = ["#1F77B4", "#FF7F0E", "#2CA02C", "#D62728"];
 
@@ -68,6 +70,9 @@ export default function PanelInspeccion({
   const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
   const [aislando, setAislando] = useState("");
   const [pestanaConfig, setPestanaConfig] = useState<PestanaConfig>("proyecto");
+  // The project's actions (Fase 2): how many are open and overdue, and the list's starting filter.
+  const [resumenAcc, setResumenAcc] = useState<{ abiertas: number; vencidas: number } | null>(null);
+  const [filtroAcciones, setFiltroAcciones] = useState<Partial<FiltroAcciones> | undefined>(undefined);
   // Set when the point was reached walking from another one in the photos.
   const [entrada, setEntrada] = useState<(Entrada & { puntoId: string }) | null>(null);
   const [seleccion, setSeleccion] = useState<SeleccionVisor>([]);
@@ -109,6 +114,8 @@ export default function PanelInspeccion({
       setPuntos(p);
       // Without block 6 of the SQL there is no list: no notice either.
       api.planos().then(setPlanos, () => setPlanos(null));
+      // Without block 7 there are no actions: no counts either.
+      api.accionesProyecto().then((l) => setResumenAcc(resumenAcciones(l, hoyBogota())), () => setResumenAcc(null));
     } catch (err) {
       setError(message(err));
     }
@@ -590,6 +597,25 @@ export default function PanelInspeccion({
         />
       )}
 
+      {modo === "acciones" && (
+        <ListaAcciones
+          api={api}
+          puntos={puntos ?? []}
+          proyecto={projectName ?? ""}
+          filtroInicial={filtroAcciones}
+          alVolver={() => {
+            setModo("lista");
+            recargar();
+          }}
+          alAbrir={(a) => {
+            setModo("lista");
+            setVerdeDe(null);
+            setEntrada({ fecha: a.tomadaEn ?? new Date().toISOString(), vista: { yaw: a.yaw, pitch: Math.max(Math.min(a.pitch, 1.2), -1.2), zoom: 30 }, accionId: a.id, puntoId: a.puntoId });
+            setElegidoId(a.puntoId);
+          }}
+        />
+      )}
+
       {modo === "seguimiento" && (
         <SeguimientoObra
           api={api}
@@ -663,6 +689,10 @@ export default function PanelInspeccion({
               if (modoColores === "estados" || modoColores === "semaforo") setVersionColores((n) => n + 1);
             }}
             alCambiarElementos={alCambiarElementos}
+            alVerAcciones={(id) => {
+              setFiltroAcciones({ estado: "todas", puntoId: id });
+              setModo("acciones");
+            }}
           />
         </div>
       )}
@@ -679,6 +709,32 @@ export default function PanelInspeccion({
           >
             📊 <b>Seguimiento de obra</b> por foto y fecha
           </button>
+          <button
+            style={{ ...boton, display: "block", width: "100%", marginTop: 6, borderColor: "#E65100", color: "#BF360C", background: "#fff8f2", textAlign: "left" }}
+            onClick={() => {
+              setFiltroAcciones(undefined);
+              setModo("acciones");
+            }}
+            title="Las acciones marcadas sobre las fotos: filtros, vencidas y Excel"
+          >
+            📍 <b>Acciones</b>
+            {resumenAcc ? ` · ${resumenAcc.abiertas} abierta${resumenAcc.abiertas === 1 ? "" : "s"}` : ""}
+            {resumenAcc && resumenAcc.vencidas > 0 && <b style={{ color: "#b3261e" }}> · {resumenAcc.vencidas} vencida{resumenAcc.vencidas === 1 ? "" : "s"}</b>}
+          </button>
+          {resumenAcc && resumenAcc.vencidas > 0 && (
+            <Notice kind="warning" style={{ marginTop: 6 }}>
+              {resumenAcc.vencidas === 1 ? "Hay 1 acción vencida" : `Hay ${resumenAcc.vencidas} acciones vencidas`} (pasó su fecha y no está cerrada).{" "}
+              <button
+                style={{ ...boton, marginLeft: 4 }}
+                onClick={() => {
+                  setFiltroAcciones({ estado: "abiertas", soloVencidas: true });
+                  setModo("acciones");
+                }}
+              >
+                Ver vencidas
+              </button>
+            </Notice>
+          )}
           {estado?.puedeEditar && planos && pendientes.length > 0 && (
             <Notice kind="warning" style={{ marginTop: 6 }}>
               Configuración pendiente: {pendientes.length === 1 ? "el piso" : `${pendientes.length} pisos`} {pendientes.slice(0, 4).map((p) => `${p.torre} · ${p.piso}`).join(", ")}
