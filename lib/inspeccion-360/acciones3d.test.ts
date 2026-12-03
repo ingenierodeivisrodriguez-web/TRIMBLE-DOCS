@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { direccionAccion, posicionAccion, posicionDeAccion, posicionEnPlanta, rayoCaja } from "./acciones3d";
+import { dentroDelRango, direccionAccion, hastaElBorde, plantaDesdeFoto, posicionAccion, posicionDeAccion, posicionEnPlanta, rayoCaja, sitioDesdeMapa } from "./acciones3d";
 import type { Caja } from "./elementos";
 
 const cerca = (a: number[], b: number[], tol = 1e-6) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= tol, `${a} ≠ ${b}`));
@@ -40,5 +40,38 @@ describe("acción ubicada en el mapa del piso", () => {
     cerca(posicionDeAccion([0, 0, 1.5], 0, { yaw: 0, pitch: 0, plantaX: -2, plantaY: 1 }, cajas), [-2, 1, 1.5]);
     cerca(posicionDeAccion([0, 0, 1.5], 0, { yaw: 0, pitch: 0, plantaX: null, plantaY: null }, cajas), [2.95, 0, 1.5]);
     cerca(posicionDeAccion([0, 0, 1.5], null, { yaw: 0, pitch: 0, plantaX: 1, plantaY: 1 }, cajas), [1, 1, 1.5]);
+  });
+});
+
+describe("la foto, el mapa y el visor 3D muestran el mismo sitio", () => {
+  const rango = { minX: -4, minY: -4, maxX: 4, maxY: 4 };
+
+  it("un rayo que sale por la ventana se queda en el borde del mapa", () => {
+    assert.equal(hastaElBorde([0, 0, 1.5], [1, 0, 0], rango), 4);
+    assert.equal(hastaElBorde([0, 0, 1.5], [1, 0, 0], null), Infinity);
+    // sin choque iría a 2 m; con un muro a 10 m, el borde del mapa (4 m) manda
+    cerca(posicionAccion([0, 0, 1.5], 0, 0, 0, [caja([10, -1, 0], [10.2, 1, 3])], rango), [3.95, 0, 1.5]);
+    cerca(posicionAccion([3, 0, 1.5], 0, 0, 0, [], rango), [3.95, 0, 1.5]);
+  });
+
+  it("un sitio del mapa nunca queda fuera de su área", () => {
+    assert.deepEqual(dentroDelRango({ x: 9, y: -9 }, rango), { x: 4, y: -4 });
+    cerca(posicionEnPlanta([0, 0, 1.5], { x: 9, y: 0 }, 0, rango), [4, 0, 1.5]);
+  });
+
+  it("al mover el pin en el mapa, el pin de la foto mira hacia allí a la misma altura", () => {
+    const s = sitioDesdeMapa([0, 0, 1.5], 90, { x: 2, y: 0 }, 2.5, rango);
+    assert.deepEqual(s.planta, { x: 2, y: 0 });
+    // rumbo 90 (yaw 0 mira a +Y); +X queda a la derecha: yaw = π/2
+    cerca([s.yaw!, s.pitch!], [Math.PI / 2, Math.atan2(1, 2)]);
+    // y el visor 3D lo pone en el mismo punto
+    cerca(posicionDeAccion([0, 0, 1.5], 90, { yaw: s.yaw!, pitch: s.pitch!, plantaX: 2, plantaY: 0 }, [], rango), [2, 0, 2.5]);
+    assert.deepEqual(sitioDesdeMapa([0, 0, 1.5], null, { x: 2, y: 0 }, 1.5, rango), { planta: { x: 2, y: 0 }, yaw: null, pitch: null });
+  });
+
+  it("al mover el pin en la foto, el del mapa gira a la misma distancia sin salir del área", () => {
+    cerca(Object.values(plantaDesdeFoto([0, 0, 1.5], 90, 0, { x: 2, y: 0 }, rango)!), [0, 2]);
+    cerca(Object.values(plantaDesdeFoto([0, 0, 1.5], 90, 0, { x: 6, y: 0 }, rango)!), [0, 4]);
+    assert.equal(plantaDesdeFoto([0, 0, 1.5], 90, 0, null, rango), null);
   });
 });

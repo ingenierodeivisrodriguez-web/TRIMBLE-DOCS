@@ -36,7 +36,7 @@ import PlanoPiso from "./PlanoPiso";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { type AccionMapa, type DatosMapa, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
 import { COLOR_PRIORIDAD, NOMBRE_ESTADO_ACCION } from "../../lib/inspeccion-360/acciones";
-import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
+import { plantaDesdeFoto, posicionDeAccion, sitioDesdeMapa } from "../../lib/inspeccion-360/acciones3d";
 
 /** How a point is reached by walking from another one in the photos. */
 export interface Entrada {
@@ -175,7 +175,7 @@ export default function FichaPunto({
   // Actions pinned on the photos (bloque 7): read again when the full screen tab changes one.
   const [versionAcciones, setVersionAcciones] = useState(0);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
-  const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion } | null>(null);
+  const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion; ubicarDesdeMapa: typeof ubicarDesdeMapa; moverEnFoto: typeof moverEnFoto } | null>(null);
 
   const comparables = useMemo(() => capturasComparables(capturas ?? []), [capturas]);
   const capturaDe = (id: string) => capturas?.find((c) => c.id === id);
@@ -267,6 +267,7 @@ export default function FichaPunto({
       crear: (d) => api.crearAccion(punto.id, d),
       editar: (id, c) => api.editarAccion(id, c),
       anular: (id, v, m) => api.anularAccion(id, v, m),
+      mover: (id, v, p) => acciones.current!.moverEnFoto(id, v, p),
       miembros: () => api.miembros(),
     }),
     [api, punto.id],
@@ -278,9 +279,13 @@ export default function FichaPunto({
     () => (comparadas ? { antes: marcasEn(comparadas.antes.capturaId), despues: marcasEn(comparadas.despues.capturaId) } : undefined),
     [marcasEn, comparadas],
   );
+  // The floor map: the points of this tower and floor, around them, with this point's rumbo.
+  const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
+  const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
   // The point's actions on the floor map: where the person placed them, else worked out from the photo
-  // against the loaded model (the same spot the 3D viewer gives them).
+  // against the loaded model (the same spot the 3D viewer gives them), never outside the map.
   const [accionesMapa, setAccionesMapa] = useState<AccionMapa[]>([]);
+  const posiciones = useRef(new Map<string, Vec3>());
   const listaAcciones = acc.lista;
   useEffect(() => {
     const vigentes = listaAcciones.filter((a) => !a.anulada);
@@ -290,9 +295,12 @@ export default function FichaPunto({
       const faltan = rumboVigente !== null && vigentes.some((a) => a.plantaX === null || a.plantaY === null);
       const cajas = faltan && viewer && lector ? await lector.cajasCerca(viewer, tripode, 16, () => {}).catch(() => []) : [];
       if (!vivo) return;
+      const nuevas = new Map<string, Vec3>();
       setAccionesMapa(
         vigentes.map((a) => {
-          const [x, y] = posicionDeAccion(tripode, rumboVigente, a, cajas);
+          const pos = posicionDeAccion(tripode, rumboVigente, a, cajas, limitesMapa);
+          nuevas.set(a.id, pos);
+          const [x, y] = pos;
           return {
             id: a.id,
             version: a.version,
@@ -305,25 +313,42 @@ export default function FichaPunto({
           };
         }),
       );
+      posiciones.current = nuevas;
     })();
     return () => {
       vivo = false;
     };
-  }, [listaAcciones, rumboVigente, punto.x, punto.y, punto.z, viewer, lector, puedeEditar]);
-  /** An action's pin dropped on the floor map: saved, then the actions are read again. */
+  }, [listaAcciones, rumboVigente, punto.x, punto.y, punto.z, viewer, lector, puedeEditar, limitesMapa]);
+  /**
+   * An action's pin dropped on the floor map: that spot (inside the map) and the photo's pin turned to
+   * look at it at the same height, saved together; then the actions are read again.
+   */
+  async function ubicarDesdeMapa(id: string, version: number, planta: { x: number; y: number }) {
+    const tripode: Vec3 = [punto.x, punto.y, punto.z];
+    const s = sitioDesdeMapa(tripode, rumboVigente, planta, posiciones.current.get(id)?.[2] ?? punto.z, limitesMapa);
+    const r = await api.ubicarAccion(id, version, { planta: s.planta, ...(s.yaw !== null && s.pitch !== null ? { yaw: s.yaw, pitch: s.pitch } : {}) });
+    setVersionAcciones((v) => v + 1);
+    return r;
+  }
+  /** The photo's pin moved: the map's spot follows (same distance in the new direction, inside the map). */
+  async function moverEnFoto(id: string, version: number, p: { yaw: number; pitch: number }) {
+    const a = listaAcciones.find((x) => x.id === id);
+    const actual = a && a.plantaX !== null && a.plantaY !== null ? { x: a.plantaX, y: a.plantaY } : null;
+    const planta = plantaDesdeFoto([punto.x, punto.y, punto.z], rumboVigente, p.yaw, actual, limitesMapa);
+    const r = await api.ubicarAccion(id, version, { yaw: p.yaw, pitch: p.pitch, ...(actual ? { planta } : {}) });
+    setVersionAcciones((v) => v + 1);
+    return r;
+  }
+  /** An action's pin dropped on the floor map here: saved, or the error text. */
   async function moverAccion(id: string, version: number, planta: { x: number; y: number }): Promise<string | null> {
     try {
-      await api.ubicarAccion(id, version, planta);
-      setVersionAcciones((v) => v + 1);
+      await ubicarDesdeMapa(id, version, planta);
       return null;
     } catch (err) {
       if ((err as { code?: string } | null)?.code === "version-conflict") setVersionAcciones((v) => v + 1);
       return message(err);
     }
   }
-  // The floor map: the points of this tower and floor, around them, with this point's rumbo.
-  const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
-  const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
   const datosMapa = useMemo<DatosMapa | null>(
     () =>
       limitesMapa
@@ -391,16 +416,17 @@ export default function FichaPunto({
   /** An action asked from a full screen tab (single photo or comparison): done here; this list follows. */
   async function atenderAccion(op: string, datos: unknown): Promise<{ resultado?: unknown; error?: string; codigo?: string }> {
       try {
-        const o = (datos ?? {}) as { id?: string; cambios?: CambiosAccion; version?: number; motivo?: string; planta?: { x: number; y: number } | null };
+        const o = (datos ?? {}) as { id?: string; cambios?: CambiosAccion; version?: number; motivo?: string; planta?: { x: number; y: number } | null; yaw?: number; pitch?: number };
         let resultado: unknown;
         if (op === "listar") resultado = await api.acciones(punto.id);
         else if (op === "miembros") resultado = await api.miembros();
         else if (op === "crear") resultado = await api.crearAccion(punto.id, datos as NuevaAccion);
         else if (op === "editar" && o.id && o.cambios) resultado = await api.editarAccion(o.id, o.cambios);
         else if (op === "anular" && o.id && typeof o.version === "number") resultado = await api.anularAccion(o.id, o.version, o.motivo ?? "");
-        else if (op === "ubicar" && o.id && typeof o.version === "number" && o.planta !== undefined) resultado = await api.ubicarAccion(o.id, o.version, o.planta);
+        else if (op === "ubicar" && o.id && typeof o.version === "number" && o.planta) resultado = await acciones.current!.ubicarDesdeMapa(o.id, o.version, o.planta);
+        else if (op === "mover" && o.id && typeof o.version === "number" && typeof o.yaw === "number" && typeof o.pitch === "number") resultado = await acciones.current!.moverEnFoto(o.id, o.version, { yaw: o.yaw, pitch: o.pitch });
         else return { error: "Pedido no válido." };
-        if (op !== "listar" && op !== "miembros") setVersionAcciones((v) => v + 1);
+        if (op !== "listar" && op !== "miembros" && op !== "ubicar" && op !== "mover") setVersionAcciones((v) => v + 1);
         return { resultado };
       } catch (err) {
         return { error: message(err), codigo: (err as { code?: string } | null)?.code };
@@ -622,7 +648,7 @@ export default function FichaPunto({
       setCargando(null);
     }
   }
-  acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion };
+  acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion, ubicarDesdeMapa, moverEnFoto };
 
   /** What the single photo full screen tab shows: the photo, its turn, the neighbours and «Volver». */
   function datosPantallaFoto(f: FotoLista, vistaTab: VistaFoto | undefined) {

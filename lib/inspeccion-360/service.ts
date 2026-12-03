@@ -909,23 +909,26 @@ export async function editarAccion(ctx: Ctx, id: string, body: unknown): Promise
 }
 
 /**
- * { version, planta: {x, y} | null }: where the action is on the floor map (editors), so the 3D viewer
- * puts it there; null goes back to the spot worked out from the photo.
+ * { version, planta?: {x, y} | null, yaw?, pitch? }: where the action is on the floor map and/or on the
+ * photo (editors), kept together by the browser so the photo, the map and the 3D viewer show the same
+ * spot; planta null goes back to the spot worked out from the photo.
  */
 export async function ubicarAccionEnPlanta(ctx: Ctx, id: string, body: unknown): Promise<AccionVista> {
   await exigirEditor(ctx);
   const aid = validarId(id);
-  const o = (body ?? {}) as { version?: unknown; planta?: unknown };
+  const o = (body ?? {}) as { version?: unknown; planta?: unknown; yaw?: unknown; pitch?: unknown };
   if (!Number.isInteger(o.version) || (o.version as number) < 1) throw new ServiceError("Falta la versión de la acción.", 400);
   const a = await ctx.store.obtenerAccion(ctx.projectId, aid);
   if (!a) throw new ServiceError("No se encontró la acción.", 404, "no-existe");
   if (a.anulada) throw new ServiceError("La acción está anulada: ya no se cambia.", 403, "sin-permiso");
   const punto = await ctx.store.obtenerPunto(ctx.projectId, a.puntoId);
   if (!punto) throw new ServiceError("No se encontró el punto de la acción.", 404, "no-existe");
-  const planta = invalida(() => validarPlanta(o.planta === undefined ? {} : o.planta, punto));
+  if (o.planta === undefined && o.yaw === undefined && o.pitch === undefined) throw new ServiceError("Falta el sitio de la acción.", 400);
+  const planta = o.planta === undefined ? undefined : invalida(() => validarPlanta(o.planta, punto));
+  const sitio = o.yaw === undefined && o.pitch === undefined ? undefined : invalida(() => validarUbicacion(o));
   const nueva = await ctx.store.actualizarAccion(ctx.projectId, aid, o.version as number, {
-    plantaX: planta?.x ?? null,
-    plantaY: planta?.y ?? null,
+    ...(planta === undefined ? {} : { plantaX: planta?.x ?? null, plantaY: planta?.y ?? null }),
+    ...(sitio ?? {}),
     actualizadoPor: ctx.caller.id,
     actualizadoPorNombre: ctx.caller.name,
   });

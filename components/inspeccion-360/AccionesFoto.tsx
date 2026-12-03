@@ -33,6 +33,8 @@ export interface FuenteAcciones {
   crear(datos: NuevaAccion): Promise<AccionVista>;
   editar(id: string, cambios: CambiosAccion): Promise<AccionVista>;
   anular(id: string, version: number, motivo: string): Promise<AccionVista>;
+  /** The pin moved to another spot of the photo (the floor map's spot follows). */
+  mover(id: string, version: number, p: { yaw: number; pitch: number }): Promise<AccionVista>;
   miembros(): Promise<{ id: string; nombre: string }[]>;
 }
 
@@ -65,6 +67,8 @@ export function useAccionesFoto({
 }) {
   const [lista, setLista] = useState<AccionVista[]>([]);
   const [ubicando, setUbicando] = useState(false);
+  // An action whose pin is being moved: the next click on the photo is its new spot.
+  const [moviendo, setMoviendo] = useState<AccionVista | null>(null);
   const [abierta, setAbierta] = useState<{ nueva: { yaw: number; pitch: number; capturaId?: string } } | { id: string } | null>(null);
   const [error, setError] = useState("");
 
@@ -89,13 +93,17 @@ export function useAccionesFoto({
     setAbierta({ id: abrirAccion });
   }, [abrirAccion, abiertaDesdeLista, lista]);
 
-  // Esc cancels placing a pin.
+  // Esc cancels placing or moving a pin.
   useEffect(() => {
-    if (!ubicando) return;
-    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setUbicando(false);
+    if (!ubicando && !moviendo) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setUbicando(false);
+      setMoviendo(null);
+    };
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [ubicando]);
+  }, [ubicando, moviendo]);
 
   const hoy = hoyBogota();
   /** The pins as seen on a photo (fainter when marked on another date). */
@@ -129,6 +137,16 @@ export function useAccionesFoto({
 
   const capa = (
     <>
+      {moviendo && (
+        <button
+          type="button"
+          onClick={() => setMoviendo(null)}
+          title="Cancelar (Esc)"
+          style={{ position: "absolute", right: 10, bottom: 90, zIndex: 41, padding: "5px 10px", borderRadius: 18, border: "2px solid #fff", background: "#E65100", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer", boxShadow: "0 2px 8px rgba(0,0,0,.45)", fontFamily: "inherit" }}
+        >
+          ✥ Clic en el nuevo sitio de «{moviendo.titulo.slice(0, 40)}» · Esc cancela
+        </button>
+      )}
       {puedeCrear && fuente && capturaId && (
         <button
           type="button"
@@ -177,6 +195,12 @@ export function useAccionesFoto({
             setAbierta(null);
           }}
           alConflicto={recargar}
+          alMover={(a) => {
+            setAbierta(null);
+            setUbicando(false);
+            setError("");
+            setMoviendo(a);
+          }}
         />
       )}
     </>
@@ -186,16 +210,29 @@ export function useAccionesFoto({
     marcas: marcasConNueva,
     /** The pins on a given photo (the comparison draws both of its photos). */
     marcasEn: (foto: string | null) => conNueva(marcasPara(foto)),
-    pinCursor: ubicando,
-    /** The click on the photo that places the new action (only while placing). */
-    alClicFoto: ubicando
+    pinCursor: ubicando || !!moviendo,
+    /** The click on the photo that places the new action, or the new spot of the one being moved. */
+    alClicFoto: moviendo
+      ? (p: { yaw: number; pitch: number }) => {
+          const a = moviendo;
+          setMoviendo(null);
+          if (!fuente) return;
+          fuente.mover(a.id, a.version, p).then(
+            (nueva) => setLista((l) => l.map((x) => (x.id === nueva.id ? nueva : x))),
+            (err) => {
+              setError(message(err));
+              if ((err as { code?: string }).code === "version-conflict") recargar();
+            },
+          );
+        }
+      : ubicando
       ? (p: { yaw: number; pitch: number }, foto?: string) => {
           setUbicando(false);
           setAbierta({ nueva: { yaw: p.yaw, pitch: p.pitch, capturaId: foto } });
         }
       : undefined,
     alElegirAccion: (id: string) => {
-      if (id === "__nueva") return;
+      if (id === "__nueva" || moviendo) return;
       setUbicando(false);
       setAbierta({ id });
     },
@@ -213,8 +250,10 @@ function FormAccion({
   alCerrar,
   alGuardar,
   alConflicto,
+  alMover,
 }: {
   fuente: FuenteAcciones;
+  alMover?: (a: AccionVista) => void;
   accion: AccionVista | null;
   nueva: { yaw: number; pitch: number } | null;
   capturaId: string | null;
@@ -367,6 +406,11 @@ function FormAccion({
         <div style={{ display: "flex", gap: 6, marginTop: 10, alignItems: "center" }}>
           {accion && todo && (
             <button style={{ ...boton, borderColor: "#b3261e", color: "#b3261e" }} onClick={() => setAnulando(true)} disabled={guardando}>Anular…</button>
+          )}
+          {accion && todo && alMover && (
+            <button style={boton} onClick={() => alMover(accion)} disabled={guardando} title="Mover el pin a otro sitio de la foto (el mapa y el visor 3D lo siguen)">
+              ✥ Mover pin
+            </button>
           )}
           <span style={{ flex: 1 }} />
           <button style={boton} onClick={alCerrar} disabled={guardando}>{todo || soloEstado ? "Cancelar" : "Cerrar"}</button>

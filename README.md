@@ -5742,6 +5742,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    y el visor 3D lo pone ahí, con la altura según el pitch de la foto entre piso y techo
    (`posicionEnPlanta`). Un pin ubicado a mano lleva un punto de color en el centro. No se acepta un
    sitio a más de 40 m del punto (`validarPlanta`, `PUT /api/inspeccion-360/acciones/<id>/planta`).
+   **Un solo sitio para la foto, el mapa y el 3D**: al arrastrar el pin en el mapa, el pin de la foto
+   gira para mirar hacia allí a la misma altura (`sitioDesdeMapa`); con **✥ Mover pin** (en el
+   formulario de la acción) y un clic en la foto, el pin de la foto cambia de sitio y el del mapa gira a
+   la misma distancia (`plantaDesdeFoto`); los dos se guardan juntos. Ningún pin sale del área del mapa
+   del piso (los puntos del piso con 4 m de margen): el rayo que sale por una ventana se queda en el
+   borde (`hastaElBorde`, `dentroDelRango`), igual en el mapa y en el visor 3D.
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

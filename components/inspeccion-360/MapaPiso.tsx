@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { anguloVisible, azimutDeVista, type DatosMapa, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
 import type { VistaFoto } from "./Visor360";
+import { dentroDelRango } from "../../lib/inspeccion-360/acciones3d";
 
 /** Where the photo looks, told to whoever listens (the map), without re-rendering the sheet. */
 export class CanalVista {
@@ -186,7 +187,7 @@ export default function MapaPiso({
     setPinEnVuelo(null);
     const accion = datos.acciones?.find((x) => x.id === a.id);
     if (!p || !accion || !alMoverAccion) return;
-    const m = pr.modelo(p.X, p.Y);
+    const m = dentroDelRango(pr.modelo(p.X, p.Y), datos.limites);
     const sitio = { x: Math.round(m.x * 1000) / 1000, y: Math.round(m.y * 1000) / 1000 };
     setSoltadas((s) => new Map(s).set(a.id, sitio));
     alMoverAccion(a.id, accion.version, sitio).then(

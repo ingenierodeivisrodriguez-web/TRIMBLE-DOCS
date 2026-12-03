@@ -74,4 +74,15 @@ describe("acciones sobre las fotos", () => {
     const c = await ubicarAccionEnPlanta(ctx(ADMIN), a.id, { version: 2, planta: null });
     assert.deepEqual([c.plantaX, c.plantaY], [null, null]);
   });
+
+  it("mueve el pin de la foto y el sitio del mapa juntos, o solo uno", async () => {
+    const { ctx } = await preparar();
+    const a = await crearAccion(ctx(ADMIN), PUNTO, nueva);
+    const b = await ubicarAccionEnPlanta(ctx(ADMIN), a.id, { version: 1, yaw: 1.2, pitch: 0.1, planta: { x: 11, y: 22 } });
+    assert.deepEqual([b.yaw, b.pitch, b.plantaX, b.plantaY], [1.2, 0.1, 11, 22]);
+    const c = await ubicarAccionEnPlanta(ctx(ADMIN), a.id, { version: 2, yaw: -0.5, pitch: 0 });
+    assert.deepEqual([c.yaw, c.pitch, c.plantaX], [-0.5, 0, 11]);
+    await assert.rejects(ubicarAccionEnPlanta(ctx(ADMIN), a.id, { version: 3 }), /Falta el sitio/);
+    await assert.rejects(ubicarAccionEnPlanta(ctx(ADMIN), a.id, { version: 3, yaw: 0, pitch: 3 }), /no es válido/);
+  });
 });

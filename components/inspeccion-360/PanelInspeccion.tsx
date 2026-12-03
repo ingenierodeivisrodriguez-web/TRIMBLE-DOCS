@@ -24,7 +24,7 @@ import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
 import ListaAcciones, { hoyBogota } from "./ListaAcciones";
 import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/acciones";
-import { franjaDelPiso, pisosDelProyecto, pisosPendientes } from "../../lib/inspeccion-360/mapa";
+import { franjaDelPiso, limitesDe, pisosDelProyecto, pisosPendientes, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo, iconoPin } from "./iconoColor";
@@ -195,7 +195,9 @@ export default function PanelInspeccion({
       const enMapa = a.plantaX !== null && a.plantaY !== null;
       if (!enMapa && !cajas.has(p.id)) cajas.set(p.id, p.rumboGrados === null ? [] : await lector.cajasCerca(viewer, tripode, 16, () => {}).catch(() => []));
       if (gen !== generacionAcciones.current) return;
-      salida.push({ accion: a, posicion: posicionDeAccion(tripode, p.rumboGrados, a, cajas.get(p.id) ?? []) });
+      // The same area as the point's floor map: the pin never leaves it.
+      const rango = limitesDe(puntosDelPiso(p, puntos ?? []));
+      salida.push({ accion: a, posicion: posicionDeAccion(tripode, p.rumboGrados, a, cajas.get(p.id) ?? [], rango) });
     }
     if (gen === generacionAcciones.current) setAccionesEnModelo(salida);
   }

@@ -63,8 +63,8 @@ export interface I360Api {
   crearAccion(puntoId: string, datos: NuevaAccion): Promise<AccionVista>;
   editarAccion(id: string, cambios: CambiosAccion): Promise<AccionVista>;
   anularAccion(id: string, version: number, motivo: string): Promise<AccionVista>;
-  /** Where the action is on the floor map (null: back to the spot worked out from the photo). */
-  ubicarAccion(id: string, version: number, planta: { x: number; y: number } | null): Promise<AccionVista>;
+  /** Where the action is on the floor map (null: back to the spot worked out from the photo) and/or on the photo. */
+  ubicarAccion(id: string, version: number, sitio: { planta?: { x: number; y: number } | null; yaw?: number; pitch?: number }): Promise<AccionVista>;
   /** A new background plan for a floor (editors). */
   subirPlano(datos: NuevoPlano): Promise<PlanoVista>;
   /** Calibrates the plan in force again (editors). */
@@ -157,7 +157,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     crearAccion: (puntoId, datos) => request<AccionVista>(`/puntos/${encodeURIComponent(puntoId)}/acciones`, json(datos)),
     editarAccion: (id, cambios) => request<AccionVista>(`/acciones/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(cambios) }),
     anularAccion: (id, version, motivo) => request<AccionVista>(`/acciones/${encodeURIComponent(id)}/anular`, json({ version, motivo })),
-    ubicarAccion: (id, version, planta) => request<AccionVista>(`/acciones/${encodeURIComponent(id)}/planta`, { method: "PUT", body: JSON.stringify({ version, planta }) }),
+    ubicarAccion: (id, version, sitio) => request<AccionVista>(`/acciones/${encodeURIComponent(id)}/planta`, { method: "PUT", body: JSON.stringify({ version, ...sitio }) }),
     plano: (torre, piso) => request<PlanoVista | null>(`/planos?torre=${encodeURIComponent(torre)}&piso=${encodeURIComponent(piso)}`),
     subirPlano: (datos) => request<PlanoVista>("/planos", json(datos)),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),

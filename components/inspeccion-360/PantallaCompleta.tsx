@@ -292,6 +292,7 @@ export default function PantallaCompleta() {
       crear: (datos) => pedirAccion("crear", datos),
       editar: (id, cambios) => pedirAccion("editar", { id, cambios }),
       anular: (id, version, motivo) => pedirAccion("anular", { id, version, motivo }),
+      mover: (id, version, p) => pedirAccion("mover", { id, version, yaw: p.yaw, pitch: p.pitch }),
       miembros: () => pedirAccion("miembros"),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
