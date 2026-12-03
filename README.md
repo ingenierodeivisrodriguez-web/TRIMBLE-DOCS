@@ -5716,8 +5716,10 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    y vencimiento); clic en el pin la abre para verla o cambiarla. El pin sale también, más tenue, en
    las otras fechas del punto (están alineadas). Editores crean y cambian todo; el destinatario solo
    el estado; los demás la ven. Nada se borra: **Anular…** con motivo. Con control de versión. La
-   pestaña de pantalla completa le pide al panel que guarde (el panel debe seguir abierto). Aún no
-   está en la comparación de fechas.
+   pestaña de pantalla completa le pide al panel que guarde (el panel debe seguir abierto). También
+   en la **comparación de fechas** (panel y pantalla completa, 03-12-2026): las dos fotos muestran los
+   pines (normales en la foto donde se marcó cada acción, tenues en la otra) y la nueva acción queda en
+   la foto del lado donde se hizo el clic.
    **Fase 2** (03-12-2026): en el menú principal, **📍 Acciones · N abiertas · M vencidas** abre la
    lista del proyecto con filtros por estado, prioridad, tipo, oficio, destinatario, torre y piso,
    «Solo vencidas», «Ver anuladas» y búsqueda en título o descripción (vencidas primero, luego por

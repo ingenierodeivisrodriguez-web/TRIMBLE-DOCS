@@ -48,7 +48,7 @@ type Mensaje = {
 
 type Contenido =
   | { tipo: "foto"; capturaId: string | null; url: string; titulo: string; giro: number; marcadores: MarcadorPunto[]; vista?: VistaFoto; volver: { puntoId: string; etiqueta: string } | null; fechas: OpcionFecha[]; puedeCrearAcciones: boolean; versionAcciones: number }
-  | { tipo: "comparar"; codigo: string; antes: FotoComparada; despues: FotoComparada; division: number; vista?: VistaCamara; puedeAlinear: boolean; girosIniciales: Record<string, number>; fechas: OpcionFecha[] };
+  | { tipo: "comparar"; codigo: string; antes: FotoComparada; despues: FotoComparada; division: number; vista?: VistaCamara; puedeAlinear: boolean; girosIniciales: Record<string, number>; fechas: OpcionFecha[]; puedeCrearAcciones: boolean };
 
 function ladoValido(l: LadoRecibido | undefined): l is LadoRecibido & { id: string; blob: Blob; fecha: string } {
   return !!l && typeof l.id === "string" && l.blob instanceof Blob && typeof l.fecha === "string";
@@ -208,7 +208,7 @@ export default function PantallaCompleta() {
           if (typeof l.giroVisto === "number" && giroDe(l.giroVisto) !== f.giro) girosIniciales[f.id] = giroDe(l.giroVisto);
         }
         const codigo = typeof d.codigo === "string" ? d.codigo : "";
-        setContenido({ tipo: "comparar", codigo, antes, despues, division, vista: d.vista, puedeAlinear: d.puedeAlinear === true, girosIniciales, fechas: opcionesFechaDe(d.fechas) });
+        setContenido({ tipo: "comparar", codigo, antes, despues, division, vista: d.vista, puedeAlinear: d.puedeAlinear === true, girosIniciales, fechas: opcionesFechaDe(d.fechas), puedeCrearAcciones: (d.acciones as { puedeCrear?: unknown } | undefined)?.puedeCrear === true });
         setMapa(mapaDe(d.mapa));
         // The radar starts where the comparison was looking in the panel.
         const inicial = vistaDe(d.vista);
@@ -284,12 +284,18 @@ export default function PantallaCompleta() {
     [],
   );
   const esFoto = contenido?.tipo === "foto";
+  const esComparar = contenido?.tipo === "comparar";
   const acc = useAccionesFoto({
-    fuente: esFoto ? fuenteAcciones : null,
-    capturaId: esFoto ? contenido.capturaId : null,
-    puedeCrear: esFoto && contenido.puedeCrearAcciones,
-    version: esFoto ? `${contenido.capturaId}|${contenido.versionAcciones}` : "",
+    fuente: esFoto || esComparar ? fuenteAcciones : null,
+    capturaId: esFoto ? contenido.capturaId : esComparar ? contenido.despues.id : null,
+    puedeCrear: (esFoto || esComparar) && contenido.puedeCrearAcciones,
+    version: esFoto ? `${contenido.capturaId}|${contenido.versionAcciones}` : esComparar ? `c|${contenido.antes.id}|${contenido.despues.id}` : "",
   });
+  const { marcasEn } = acc;
+  const accionesComparadas = useMemo(
+    () => (contenido?.tipo === "comparar" ? { antes: marcasEn(contenido.antes.id), despues: marcasEn(contenido.despues.id) } : undefined),
+    [marcasEn, contenido],
+  );
 
   /** Asks the panel to save a photo's turn, and shows the turn now saved. */
   async function guardarGiro(capturaId: string, giro: number, anterior: number): Promise<void> {
@@ -450,6 +456,11 @@ export default function PantallaCompleta() {
           alElegirFecha={elegirFecha}
           estadoFecha={estadoFecha}
           alMoverCamara={(v) => canal.emitir(v)}
+          acciones={accionesComparadas}
+          alElegirAccion={acc.alElegirAccion}
+          pinCursor={acc.pinCursor}
+          alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? contenido.antes.id : contenido.despues.id) : undefined}
+          capa={acc.capa}
           encima={mapa && <MapaPiso datos={mapa} canal={canal} aspecto={tamano.w / Math.max(tamano.h - 120, 1)} alIr={irDesdeComparar} ancho={Math.round(Math.min(150, tamano.w * 0.125))} arrastrable opacidad={0.5} />}
         />
         {aviso && (

@@ -65,7 +65,7 @@ export function useAccionesFoto({
 }) {
   const [lista, setLista] = useState<AccionVista[]>([]);
   const [ubicando, setUbicando] = useState(false);
-  const [abierta, setAbierta] = useState<{ nueva: { yaw: number; pitch: number } } | { id: string } | null>(null);
+  const [abierta, setAbierta] = useState<{ nueva: { yaw: number; pitch: number; capturaId?: string } } | { id: string } | null>(null);
   const [error, setError] = useState("");
 
   const recargar = useCallback(async () => {
@@ -98,8 +98,9 @@ export function useAccionesFoto({
   }, [ubicando]);
 
   const hoy = hoyBogota();
-  const marcas = useMemo<MarcaAccion[]>(
-    () =>
+  /** The pins as seen on a photo (fainter when marked on another date). */
+  const marcasPara = useCallback(
+    (foto: string | null): MarcaAccion[] =>
       lista
         .filter((a) => !a.anulada)
         .map((a) => ({
@@ -107,16 +108,21 @@ export function useAccionesFoto({
           yaw: a.yaw,
           pitch: a.pitch,
           color: colorDe(a),
-          tenue: a.capturaId !== capturaId,
-          detalle: `${a.titulo} · ${NOMBRE_ESTADO_ACCION[a.estado]}${a.vence ? ` · vence ${dma(a.vence)}${estaVencida(a, hoy) ? " (vencida)" : ""}` : ""}${a.capturaId !== capturaId ? " · marcada en otra fecha" : ""}`,
+          tenue: a.capturaId !== foto,
+          detalle: `${a.titulo} · ${NOMBRE_ESTADO_ACCION[a.estado]}${a.vence ? ` · vence ${dma(a.vence)}${estaVencida(a, hoy) ? " (vencida)" : ""}` : ""}${a.capturaId !== foto ? " · marcada en otra fecha" : ""}`,
         })),
-    [lista, capturaId, hoy],
+    [lista, hoy],
   );
+  const marcas = useMemo(() => marcasPara(capturaId), [marcasPara, capturaId]);
   // The spot of the new action stays pinned while its form is open.
   const nuevaAbierta = abierta && "nueva" in abierta ? abierta.nueva : null;
   const marcasConNueva = useMemo<MarcaAccion[]>(
     () => (nuevaAbierta ? [...marcas, { id: "__nueva", yaw: nuevaAbierta.yaw, pitch: nuevaAbierta.pitch, color: "#E65100", tenue: false, detalle: "Nueva acción (sin guardar)" }] : marcas),
     [marcas, nuevaAbierta],
+  );
+  const conNueva = useCallback(
+    (l: MarcaAccion[]) => (nuevaAbierta ? [...l, { id: "__nueva", yaw: nuevaAbierta.yaw, pitch: nuevaAbierta.pitch, color: "#E65100", tenue: false, detalle: "Nueva acción (sin guardar)" }] : l),
+    [nuevaAbierta],
   );
 
   const actual = abierta && "id" in abierta ? lista.find((a) => a.id === abierta.id) ?? null : null;
@@ -164,7 +170,7 @@ export function useAccionesFoto({
           fuente={fuente}
           accion={actual}
           nueva={"nueva" in abierta ? abierta.nueva : null}
-          capturaId={capturaId}
+          capturaId={"nueva" in abierta ? (abierta.nueva.capturaId ?? capturaId) : capturaId}
           alCerrar={() => setAbierta(null)}
           alGuardar={(a) => {
             setLista((l) => (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a]));
@@ -178,12 +184,14 @@ export function useAccionesFoto({
 
   return {
     marcas: marcasConNueva,
+    /** The pins on a given photo (the comparison draws both of its photos). */
+    marcasEn: (foto: string | null) => conNueva(marcasPara(foto)),
     pinCursor: ubicando,
     /** The click on the photo that places the new action (only while placing). */
     alClicFoto: ubicando
-      ? (p: { yaw: number; pitch: number }) => {
+      ? (p: { yaw: number; pitch: number }, foto?: string) => {
           setUbicando(false);
-          setAbierta({ nueva: p });
+          setAbierta({ nueva: { yaw: p.yaw, pitch: p.pitch, capturaId: foto } });
         }
       : undefined,
     alElegirAccion: (id: string) => {

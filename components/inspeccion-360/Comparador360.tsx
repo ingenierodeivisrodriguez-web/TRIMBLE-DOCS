@@ -8,11 +8,12 @@
 
 import "@photo-sphere-viewer/core/index.css";
 import type { Viewer as VisorPSV } from "@photo-sphere-viewer/core";
+import type { MarkerConfig, MarkersPlugin } from "@photo-sphere-viewer/markers-plugin";
 import { useEffect, useRef, useState } from "react";
 import { borrarGiroLocal, divisionConTecla, divisionDesdePuntero, giroEnRadianes, giroInicial, leerGiroLocal, motivoFechaNo, normalizarGiro, type OpcionFecha } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { BotonFecha, ListaFechas } from "./ElegirFecha";
-import { LANG } from "./Visor360";
+import { htmlPin, LANG, type MarcaAccion } from "./Visor360";
 
 export interface FotoComparada {
   /** The capture's id: the turn is saved under it. */
@@ -51,6 +52,11 @@ export default function Comparador360({
   alto = 300,
   llenar = false,
   encima,
+  acciones,
+  alElegirAccion,
+  pinCursor = false,
+  alClicFoto,
+  capa,
   division: divisionInicial = 50,
   vista,
   puedeAlinear = false,
@@ -70,6 +76,15 @@ export default function Comparador360({
   llenar?: boolean;
   /** Drawn over the photos, at the bottom centre (the floor map). */
   encima?: React.ReactNode;
+  /** Actions pinned on each photo (bloque 7); a click on one opens it. */
+  acciones?: { antes: MarcaAccion[]; despues: MarcaAccion[] };
+  alElegirAccion?: (id: string) => void;
+  /** While placing an action: a small pin follows the pointer. */
+  pinCursor?: boolean;
+  /** A click on a photo while placing an action: which side and where. */
+  alClicFoto?: (lado: Lado, p: { yaw: number; pitch: number }) => void;
+  /** Drawn over the photos (the «Nueva acción» button and its form). */
+  capa?: React.ReactNode;
   /** Where the bar starts (0–100 %). */
   division?: number;
   /** Where the cameras start looking (from another comparison, for full screen). */
@@ -116,15 +131,19 @@ export default function Comparador360({
   const hayPendiente = puedeAlinear && (pendiente(antes) || pendiente(despues));
   const delNavegador = (f: FotoComparada) => puedeAlinear && f.giro === 0 && giros[f.id] === undefined && local(f) !== 0;
 
-  const props = useRef({ antes, despues, vista, alMoverCamara, gA, gD });
-  props.current = { antes, despues, vista, alMoverCamara, gA, gD };
+  const props = useRef({ antes, despues, vista, alMoverCamara, gA, gD, alElegirAccion, alClicFoto });
+  props.current = { antes, despues, vista, alMoverCamara, gA, gD, alElegirAccion, alClicFoto };
+  const marcasAntes = useRef<MarkersPlugin | null>(null);
+  const marcasDespues = useRef<MarkersPlugin | null>(null);
+  const [listos, setListos] = useState(false);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
 
   // Both viewers, created once; then each photo change only swaps the panorama (the camera stays).
   useEffect(() => {
     let cancelado = false;
     (async () => {
       try {
-        const { Viewer } = await import("@photo-sphere-viewer/core");
+        const [{ Viewer }, { MarkersPlugin: Marcas }] = await Promise.all([import("@photo-sphere-viewer/core"), import("@photo-sphere-viewer/markers-plugin")]);
         if (cancelado || !capaAntes.current || !capaDespues.current) return;
         const { antes: a, despues: d, vista: v, gA: ga, gD: gd } = props.current;
         const crear = (contenedor: HTMLDivElement, url: string, giroGrados: number) =>
@@ -140,9 +159,22 @@ export default function Comparador360({
             touchmoveTwoFingers: false,
             mousewheelCtrlKey: false,
             lang: LANG,
+            plugins: [[Marcas, {}]],
           });
         visorAntes.current = crear(capaAntes.current, a.url, ga);
         visorDespues.current = crear(capaDespues.current, d.url, gd);
+        // The actions' pins and the click that places a new one, on each side.
+        for (const [visor, lado, ref] of [[visorAntes.current, "antes", marcasAntes], [visorDespues.current, "despues", marcasDespues]] as const) {
+          const plugin = visor.getPlugin<MarkersPlugin>(Marcas);
+          ref.current = plugin;
+          plugin.addEventListener("select-marker", ({ marker }) => {
+            if (typeof marker.id === "string" && marker.id.startsWith("a:") && marker.id !== "a:__nueva") props.current.alElegirAccion?.(marker.id.slice(2));
+          });
+          visor.addEventListener("click", ({ data }) => {
+            if (!data.rightclick) props.current.alClicFoto?.(lado, { yaw: data.yaw, pitch: data.pitch });
+          });
+        }
+        setListos(true);
         cargadas.current = { antes: a.url, despues: d.url };
 
         // Moving either photo moves the other. PSV fires the event synchronously inside rotate()/zoom(),
@@ -233,6 +265,24 @@ export default function Comparador360({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gD, despues.id]);
 
+  // The actions' pins on both photos (the frames are aligned: the same spot on each).
+  useEffect(() => {
+    if (!listos) return;
+    const poner = (plugin: MarkersPlugin | null, lista: MarcaAccion[]) =>
+      plugin?.setMarkers(
+        lista.map<MarkerConfig>((a) => ({
+          id: `a:${a.id}`,
+          position: { yaw: a.yaw, pitch: a.pitch },
+          html: htmlPin(a.color, a.tenue),
+          size: { width: 30, height: 40 },
+          anchor: "bottom center",
+          tooltip: { content: a.detalle.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), position: "top center" },
+        })),
+      );
+    poner(marcasAntes.current, pinCursor ? [] : acciones?.antes ?? []);
+    poner(marcasDespues.current, pinCursor ? [] : acciones?.despues ?? []);
+  }, [listos, acciones, pinCursor]);
+
   function moverBarra(v: number) {
     setDivision(v);
     alCambiarDivision?.(v);
@@ -301,8 +351,24 @@ export default function Comparador360({
     <div style={llenar ? { display: "flex", flexDirection: "column", height: "100%" } : undefined}>
       <div
         ref={marco}
+        className={pinCursor ? "i360-pin" : undefined}
+        onMouseMove={(ev) => {
+          if (!pinCursor) return;
+          const r = ev.currentTarget.getBoundingClientRect();
+          setCursor({ x: ev.clientX - r.left, y: ev.clientY - r.top });
+        }}
+        onMouseLeave={() => setCursor(null)}
         style={{ position: "relative", width: "100%", ...(llenar ? { flex: "1 1 auto", minHeight: 0 } : { height: alto }), background: "#111", borderRadius: 4, overflow: "hidden", userSelect: "none" }}
       >
+        {pinCursor && <style>{".i360-pin, .i360-pin * { cursor: none !important; }"}</style>}
+        {pinCursor && cursor && (
+          <div
+            aria-hidden
+            style={{ position: "absolute", left: cursor.x - 12, top: cursor.y - 32, width: 24, height: 32, pointerEvents: "none", zIndex: 30 }}
+            dangerouslySetInnerHTML={{ __html: htmlPin("#E65100").replace('width="30" height="40"', 'width="24" height="32"') }}
+          />
+        )}
+        {capa && <div onPointerDown={(ev) => ev.stopPropagation()}>{capa}</div>}
         <div ref={capaAntes} style={{ position: "absolute", inset: 0 }} />
         <div ref={capaDespues} style={{ position: "absolute", inset: 0, clipPath: `inset(0 0 0 ${division}%)` }} />
 

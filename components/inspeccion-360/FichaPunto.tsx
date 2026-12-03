@@ -173,7 +173,7 @@ export default function FichaPunto({
   // Actions pinned on the photos (bloque 7): read again when the full screen tab changes one.
   const [versionAcciones, setVersionAcciones] = useState(0);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
-  const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla } | null>(null);
+  const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion } | null>(null);
 
   const comparables = useMemo(() => capturasComparables(capturas ?? []), [capturas]);
   const capturaDe = (id: string) => capturas?.find((c) => c.id === id);
@@ -269,8 +269,13 @@ export default function FichaPunto({
     }),
     [api, punto.id],
   );
-  const acc = useAccionesFoto({ fuente: fuenteAcciones, capturaId: vista?.capturaId ?? null, puedeCrear: puedeEditar, version: versionAcciones, abrirAccion: entrada?.accionId ?? null });
+  const acc = useAccionesFoto({ fuente: fuenteAcciones, capturaId: vista?.capturaId ?? comparadas?.despues.capturaId ?? null, puedeCrear: puedeEditar, version: versionAcciones, abrirAccion: entrada?.accionId ?? null });
   const accionesAbiertas = acc.lista.filter((a) => !a.anulada && a.estado !== "cerrada");
+  const { marcasEn } = acc;
+  const accionesComparadas = useMemo(
+    () => (comparadas ? { antes: marcasEn(comparadas.antes.capturaId), despues: marcasEn(comparadas.despues.capturaId) } : undefined),
+    [marcasEn, comparadas],
+  );
   // The floor map: the points of this tower and floor, around them, with this point's rumbo.
   const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
@@ -332,7 +337,13 @@ export default function FichaPunto({
 
   // Actions asked from the full screen tab (it has no Trimble session): done here, then this list follows.
   useEffect(() => {
-    alPedirAccionDesdePantalla(async (op, datos) => {
+    alPedirAccionDesdePantalla((op, datos) => atenderAccion(op, datos));
+    return () => alPedirAccionDesdePantalla(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, punto.id]);
+
+  /** An action asked from a full screen tab (single photo or comparison): done here; this list follows. */
+  async function atenderAccion(op: string, datos: unknown): Promise<{ resultado?: unknown; error?: string; codigo?: string }> {
       try {
         const o = (datos ?? {}) as { id?: string; cambios?: CambiosAccion; version?: number; motivo?: string };
         let resultado: unknown;
@@ -347,9 +358,7 @@ export default function FichaPunto({
       } catch (err) {
         return { error: message(err), codigo: (err as { code?: string } | null)?.code };
       }
-    });
-    return () => alPedirAccionDesdePantalla(null);
-  }, [api, punto.id]);
+  }
 
   // A neighbour clicked in the full screen tab walks from this point; a date chosen there opens.
   useEffect(() => {
@@ -470,6 +479,10 @@ export default function FichaPunto({
       if (d?.tipo === "i360-listo" && !entregado) {
         entregado = true;
         ventana.postMessage(datos, origen);
+      } else if (d?.tipo === "i360-accion" && typeof d.pedido === "number" && typeof (d as { op?: unknown }).op === "string") {
+        // An action asked from the comparison tab: done here, the answer goes back.
+        const r = (await acciones.current?.atenderAccion((d as { op: string }).op, (d as { datos?: unknown }).datos)) ?? { error: "El panel ya no muestra este punto." };
+        if (!ventana.closed) ventana.postMessage({ tipo: "i360-accion-hecha", pedido: d.pedido, ...r }, origen);
       } else if (d?.tipo === "i360-ir-a-punto" && typeof (d as { puntoId?: unknown }).puntoId === "string") {
         // A point clicked on the comparison tab's map: the panel walks there.
         acciones.current?.irA((d as { puntoId: string }).puntoId);
@@ -562,7 +575,7 @@ export default function FichaPunto({
       setCargando(null);
     }
   }
-  acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla };
+  acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion };
 
   /** What the single photo full screen tab shows: the photo, its turn, the neighbours and «Volver». */
   function datosPantallaFoto(f: FotoLista, vistaTab: VistaFoto | undefined) {
@@ -706,6 +719,7 @@ export default function FichaPunto({
       vista: camara.current,
       puedeAlinear: puedeEditar,
       mapa: datosMapa,
+      acciones: { puedeCrear: puedeEditar, version: versionAcciones },
     });
   }
 
@@ -1020,6 +1034,11 @@ export default function FichaPunto({
               alCambiarGiro={(id, g) => (girosVistos.current[id] = g)}
               division={division.current}
               alCambiarDivision={(v) => (division.current = v)}
+              acciones={accionesComparadas}
+              alElegirAccion={acc.alElegirAccion}
+              pinCursor={acc.pinCursor}
+              alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? comparadas.antes.capturaId : comparadas.despues.capturaId) : undefined}
+              capa={acc.capa}
               alMoverCamara={(v) => {
                 camara.current = v;
                 canal.emitir(v);
