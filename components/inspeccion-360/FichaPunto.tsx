@@ -34,7 +34,9 @@ import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import PlanoPiso from "./PlanoPiso";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
-import { type DatosMapa, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
+import { type AccionMapa, type DatosMapa, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
+import { COLOR_PRIORIDAD, NOMBRE_ESTADO_ACCION } from "../../lib/inspeccion-360/acciones";
+import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
 
 /** How a point is reached by walking from another one in the photos. */
 export interface Entrada {
@@ -276,6 +278,49 @@ export default function FichaPunto({
     () => (comparadas ? { antes: marcasEn(comparadas.antes.capturaId), despues: marcasEn(comparadas.despues.capturaId) } : undefined),
     [marcasEn, comparadas],
   );
+  // The point's actions on the floor map: where the person placed them, else worked out from the photo
+  // against the loaded model (the same spot the 3D viewer gives them).
+  const [accionesMapa, setAccionesMapa] = useState<AccionMapa[]>([]);
+  const listaAcciones = acc.lista;
+  useEffect(() => {
+    const vigentes = listaAcciones.filter((a) => !a.anulada);
+    let vivo = true;
+    (async () => {
+      const tripode: Vec3 = [punto.x, punto.y, punto.z];
+      const faltan = rumboVigente !== null && vigentes.some((a) => a.plantaX === null || a.plantaY === null);
+      const cajas = faltan && viewer && lector ? await lector.cajasCerca(viewer, tripode, 16, () => {}).catch(() => []) : [];
+      if (!vivo) return;
+      setAccionesMapa(
+        vigentes.map((a) => {
+          const [x, y] = posicionDeAccion(tripode, rumboVigente, a, cajas);
+          return {
+            id: a.id,
+            version: a.version,
+            x,
+            y,
+            color: a.estado === "cerrada" ? "#78909C" : COLOR_PRIORIDAD[a.prioridad],
+            detalle: `${a.titulo} · ${NOMBRE_ESTADO_ACCION[a.estado]}`,
+            ubicada: a.plantaX !== null && a.plantaY !== null,
+            movible: puedeEditar && a.permiso === "todo",
+          };
+        }),
+      );
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [listaAcciones, rumboVigente, punto.x, punto.y, punto.z, viewer, lector, puedeEditar]);
+  /** An action's pin dropped on the floor map: saved, then the actions are read again. */
+  async function moverAccion(id: string, version: number, planta: { x: number; y: number }): Promise<string | null> {
+    try {
+      await api.ubicarAccion(id, version, planta);
+      setVersionAcciones((v) => v + 1);
+      return null;
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code === "version-conflict") setVersionAcciones((v) => v + 1);
+      return message(err);
+    }
+  }
   // The floor map: the points of this tower and floor, around them, with this point's rumbo.
   const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
@@ -290,9 +335,10 @@ export default function FichaPunto({
             limites: limitesMapa,
             plano: plano ?? null,
             fondo: fondo?.vista.calibracion ? { url: fondo.url, blob: fondo.blob, ancho: fondo.vista.ancho, alto: fondo.vista.alto, calibracion: fondo.vista.calibracion } : null,
+            acciones: accionesMapa,
           }
         : null,
-    [limitesMapa, punto.torre, punto.piso, punto.id, rumboVigente, delPiso, plano, fondo],
+    [limitesMapa, punto.torre, punto.piso, punto.id, rumboVigente, delPiso, plano, fondo, accionesMapa],
   );
   const paraComparar = (f: FotoLista) => {
     const c = capturaDe(f.capturaId);
@@ -345,13 +391,14 @@ export default function FichaPunto({
   /** An action asked from a full screen tab (single photo or comparison): done here; this list follows. */
   async function atenderAccion(op: string, datos: unknown): Promise<{ resultado?: unknown; error?: string; codigo?: string }> {
       try {
-        const o = (datos ?? {}) as { id?: string; cambios?: CambiosAccion; version?: number; motivo?: string };
+        const o = (datos ?? {}) as { id?: string; cambios?: CambiosAccion; version?: number; motivo?: string; planta?: { x: number; y: number } | null };
         let resultado: unknown;
         if (op === "listar") resultado = await api.acciones(punto.id);
         else if (op === "miembros") resultado = await api.miembros();
         else if (op === "crear") resultado = await api.crearAccion(punto.id, datos as NuevaAccion);
         else if (op === "editar" && o.id && o.cambios) resultado = await api.editarAccion(o.id, o.cambios);
         else if (op === "anular" && o.id && typeof o.version === "number") resultado = await api.anularAccion(o.id, o.version, o.motivo ?? "");
+        else if (op === "ubicar" && o.id && typeof o.version === "number" && o.planta !== undefined) resultado = await api.ubicarAccion(o.id, o.version, o.planta);
         else return { error: "Pedido no válido." };
         if (op !== "listar" && op !== "miembros") setVersionAcciones((v) => v + 1);
         return { resultado };
@@ -898,7 +945,7 @@ export default function FichaPunto({
           >
             {!calib && acc.capa}
           </Visor360>
-          {datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 4 }} cargando={leyendoPlano} />}
+          {datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 4 }} cargando={leyendoPlano} alMoverAccion={puedeEditar ? moverAccion : undefined} />}
           {datosMapa && puedeEditar && (
             <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
               🗺 Plano del piso…
@@ -1050,7 +1097,7 @@ export default function FichaPunto({
             </div>
           )}
           {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
-          {comparadas && datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 6 }} cargando={leyendoPlano} />}
+          {comparadas && datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 6 }} cargando={leyendoPlano} alMoverAccion={puedeEditar ? moverAccion : undefined} />}
           {comparadas && datosMapa && puedeEditar && (
             <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
               🗺 Plano del piso…

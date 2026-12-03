@@ -41,6 +41,12 @@ export function aPixel(c: Calibracion, x: number, y: number): { u: number; v: nu
   return { u: w[0], v: w[1] };
 }
 
+/** Back: the model point (m) at a pixel of the image. */
+export function dePixel(c: Calibracion, u: number, v: number): { x: number; y: number } {
+  const q = div(sub([u, v], c.b), c.a);
+  return { x: q[0], y: -q[1] };
+}
+
 /** Pixels per metre. */
 export function escalaDe(c: Calibracion): number {
   return Math.hypot(c.a[0], c.a[1]);

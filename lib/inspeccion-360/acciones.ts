@@ -59,6 +59,9 @@ export interface Accion extends DatosAccion {
   capturaId: string;
   yaw: number;
   pitch: number;
+  /** Where the person placed it on the floor map (model x, y in metres; bloque 8), or null: worked out from the photo. */
+  plantaX: number | null;
+  plantaY: number | null;
   anulada: boolean;
   motivo: string;
   version: number;
@@ -130,6 +133,22 @@ export function validarUbicacion(v: unknown): { yaw: number; pitch: number } {
   if (yaw > Math.PI) yaw -= 2 * Math.PI;
   if (yaw <= -Math.PI) yaw += 2 * Math.PI;
   return { yaw: Math.round(yaw * 1e6) / 1e6, pitch: Math.round((o.pitch as number) * 1e6) / 1e6 };
+}
+
+/** Farther than this from the point's tripod (m), a spot on the floor map is not taken. */
+export const MAX_PLANTA_M = 40;
+
+/**
+ * A spot on the floor map (model x, y in metres) near the tripod, or null to go back to the spot worked
+ * out from the photo.
+ */
+export function validarPlanta(v: unknown, tripode: { x: number; y: number }): { x: number; y: number } | null {
+  if (v === null) return null;
+  const o = (v ?? {}) as { x?: unknown; y?: unknown };
+  const n = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+  if (!n(o.x) || !n(o.y)) return malo("El sitio marcado en el mapa no es válido.");
+  if (Math.hypot(o.x - tripode.x, o.y - tripode.y) > MAX_PLANTA_M) return malo(`El sitio marcado en el mapa está a más de ${MAX_PLANTA_M} m del punto: póngalo dentro del espacio de la foto.`);
+  return { x: Math.round(o.x * 1000) / 1000, y: Math.round(o.y * 1000) / 1000 };
 }
 
 /**

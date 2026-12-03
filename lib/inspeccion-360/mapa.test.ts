@@ -144,3 +144,15 @@ describe("aislar un piso en el modelo", () => {
     );
   });
 });
+
+describe("del mapa en pantalla al modelo (arrastrar una acción)", () => {
+  it("modelo() deshace punto() con y sin plano de fondo", () => {
+    const vuelta = (pr: ReturnType<typeof proyeccionSinFondo>) => {
+      const s = pr.punto(6.5, 13.25);
+      const m = pr.modelo(s.X, s.Y);
+      assert.ok(Math.abs(m.x - 6.5) < 1e-9 && Math.abs(m.y - 13.25) < 1e-9, `${m.x}, ${m.y}`);
+    };
+    vuelta(proyeccionSinFondo({ minX: 0, minY: 0, maxX: 20, maxY: 30 }, 220, 10));
+    vuelta(proyeccionConFondo({ ancho: 1000, alto: 800, calibracion: { a: [8, 6], b: [300, 400] } }, [{ x: 0, y: 0 }, { x: 10, y: 5 }], 200, 10));
+  });
+});

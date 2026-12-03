@@ -28,7 +28,7 @@ import { franjaDelPiso, pisosDelProyecto, pisosPendientes } from "../../lib/insp
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo, iconoPin } from "./iconoColor";
-import { posicionAccion } from "../../lib/inspeccion-360/acciones3d";
+import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
 import type { AccionDeLista } from "../../lib/inspeccion-360/service";
 import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
 import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
@@ -192,9 +192,10 @@ export default function PanelInspeccion({
       const p = porPunto.get(a.puntoId);
       if (!p || p.estado !== "activo" || !modelosCargados.has(p.modelId)) continue;
       const tripode: Vec3 = [p.x, p.y, p.z];
-      if (!cajas.has(p.id)) cajas.set(p.id, p.rumboGrados === null ? [] : await lector.cajasCerca(viewer, tripode, 16, () => {}).catch(() => []));
+      const enMapa = a.plantaX !== null && a.plantaY !== null;
+      if (!enMapa && !cajas.has(p.id)) cajas.set(p.id, p.rumboGrados === null ? [] : await lector.cajasCerca(viewer, tripode, 16, () => {}).catch(() => []));
       if (gen !== generacionAcciones.current) return;
-      salida.push({ accion: a, posicion: posicionAccion(tripode, p.rumboGrados, a.yaw, a.pitch, cajas.get(p.id)!) });
+      salida.push({ accion: a, posicion: posicionDeAccion(tripode, p.rumboGrados, a, cajas.get(p.id) ?? []) });
     }
     if (gen === generacionAcciones.current) setAccionesEnModelo(salida);
   }

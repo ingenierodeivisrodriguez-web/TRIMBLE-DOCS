@@ -43,6 +43,17 @@ describe("plano tomado del visor 3D", () => {
   });
 });
 
+describe("de la imagen al modelo", () => {
+  it("dePixel deshace aPixel con cualquier giro y escala", async () => {
+    const { dePixel } = await import("./plano");
+    const c = { a: [3, -4] as [number, number], b: [120, 80] as [number, number] };
+    const p = aPixel(c, 7.5, -2.25);
+    const m = dePixel(c, p.u, p.v);
+    cerca(m.x, 7.5);
+    cerca(m.y, -2.25);
+  });
+});
+
 describe("datos del navegador y recorte del mapa", () => {
   it("solo acepta una calibración con números y escala razonable", () => {
     assert.deepEqual(leerCalibracion({ a: [2, 0], b: [1, 1] }), { a: [2, 0], b: [1, 1] });

@@ -5735,6 +5735,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    que encuentra entre 0,3 y 15 m (sin choque, a 2 m; sin rumbo calibrado, en el trípode). Los pines
    siguen los filtros; clic en un pin del modelo abre la acción en su foto. Al salir de la lista se
    quitan (`lib/inspeccion-360/acciones3d.ts`, `LectorModelo.cajasCerca`, `iconoPin`).
+   **Acciones en el mapa del radar** (bloque 8 del SQL, 03-12-2026): el mapa del piso (en la ficha, en
+   la comparación y en las pestañas de pantalla completa) muestra las acciones del punto como pines de
+   su color, en el sitio calculado. Cuando el rayo cae fuera del espacio real, un editor **arrastra el
+   pin en el mapa** hasta donde está; se guarda x, y del modelo (`planta_x`, `planta_y`, con versión)
+   y el visor 3D lo pone ahí, con la altura según el pitch de la foto entre piso y techo
+   (`posicionEnPlanta`). Un pin ubicado a mano lleva un punto de color en el centro. No se acepta un
+   sitio a más de 40 m del punto (`validarPlanta`, `PUT /api/inspeccion-360/acciones/<id>/planta`).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

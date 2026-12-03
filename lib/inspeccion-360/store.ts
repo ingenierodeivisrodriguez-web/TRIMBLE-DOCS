@@ -179,7 +179,7 @@ const deElemento = (f: Fila): ElementoPunto => ({
 const clave = (e: RefElemento) => `${e.modelId}|${e.guid}`;
 
 const CAMPOS_ACCION: Record<keyof Accion, string> = {
-  id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", yaw: "yaw", pitch: "pitch", titulo: "titulo",
+  id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", yaw: "yaw", pitch: "pitch", plantaX: "planta_x", plantaY: "planta_y", titulo: "titulo",
   descripcion: "descripcion", tipo: "tipo", vence: "vence", destinatarioId: "destinatario_id", destinatarioNombre: "destinatario_nombre",
   oficio: "oficio", prioridad: "prioridad", estado: "estado", anulada: "anulada", motivo: "motivo", version: "version", creado: "creado",
   creadoPor: "creado_por", creadoPorNombre: "creado_por_nombre", actualizado: "actualizado", actualizadoPor: "actualizado_por",
@@ -187,6 +187,7 @@ const CAMPOS_ACCION: Record<keyof Accion, string> = {
 };
 const deAccion = (f: Fila): Accion => ({
   id: txt(f.id), projectId: txt(f.project_id), puntoId: txt(f.punto_id), capturaId: txt(f.captura_id), yaw: num(f.yaw), pitch: num(f.pitch),
+  plantaX: numNul(f.planta_x), plantaY: numNul(f.planta_y),
   titulo: txt(f.titulo), descripcion: txt(f.descripcion), tipo: txt(f.tipo) as Accion["tipo"], vence: f.vence ? txt(f.vence).slice(0, 10) : null,
   destinatarioId: nul(f.destinatario_id), destinatarioNombre: txt(f.destinatario_nombre), oficio: txt(f.oficio) as Accion["oficio"],
   prioridad: txt(f.prioridad) as Accion["prioridad"], estado: txt(f.estado) as Accion["estado"], anulada: f.anulada === true, motivo: txt(f.motivo),
@@ -485,7 +486,10 @@ function supabaseStore(): I360Store | null {
       return filas[0] ? deAccion(filas[0]) : null;
     },
     async crearAccion(a) {
-      return primera(await json<Fila[]>(`/i360_acciones`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_ACCION, a)) }), deAccion, "la acción");
+      // Without a spot on the map the columns of bloque 8 are left out (it works before that block is run).
+      const { plantaX, plantaY, ...resto } = a;
+      const fila = aFila(CAMPOS_ACCION, plantaX === null || plantaY === null ? resto : a);
+      return primera(await json<Fila[]>(`/i360_acciones`, { method: "POST", headers: ret, body: JSON.stringify(fila) }), deAccion, "la acción");
     },
     async actualizarAccion(projectId, id, version, cambios) {
       const { id: _i, projectId: _p, puntoId: _pu, capturaId: _c, version: _v, creado: _cr, creadoPor: _cp, creadoPorNombre: _cn, ...resto } = cambios;

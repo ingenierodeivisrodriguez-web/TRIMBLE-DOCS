@@ -4,7 +4,8 @@
 // of the same tower and floor (a click walks to one) and the radar, the slice of the floor the photo
 // looks at, turning with the photo. Drawn in screen pixels with one scale for x and y, so the point
 // marks and labels are sharp and never stretched. Only the map redraws while the photo turns: the
-// camera comes through a CanalVista instead of the sheet's state.
+// camera comes through a CanalVista instead of the sheet's state. The actions of the point show as
+// pins of their colour; an editor drags one to where it really is, and the 3D viewer puts it there.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { anguloVisible, azimutDeVista, type DatosMapa, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
@@ -51,6 +52,7 @@ export default function MapaPiso({
   cargando,
   arrastrable = false,
   opacidad = 1,
+  alMoverAccion,
 }: {
   datos: DatosMapa;
   canal: CanalVista;
@@ -67,6 +69,8 @@ export default function MapaPiso({
   arrastrable?: boolean;
   /** How opaque it is while the pointer is not over it (0–1). */
   opacidad?: number;
+  /** An action's pin dropped on the map (model x, y): saved; an error text when it could not be. */
+  alMoverAccion?: (id: string, version: number, p: { x: number; y: number }) => Promise<string | null>;
 }) {
   const [mov, setMov] = useState<{ dx: number; dy: number }>(() => (arrastrable && typeof window !== "undefined" ? posicionGuardada() : { dx: 0, dy: 0 }));
   const [encima, setEncima] = useState(false);
@@ -112,6 +116,13 @@ export default function MapaPiso({
   const movido: React.CSSProperties = arrastrable
     ? { transform: `${estilo?.transform ?? ""} translate(${Math.round(mov.dx)}px, ${Math.round(mov.dy)}px)`.trim(), opacity: encima || arrastrando ? 0.95 : opacidad, transition: "opacity .15s" }
     : {};
+  // An action's pin being dragged (map px), the ones dropped and not yet back from the panel (model m), and the last error.
+  const lienzo = useRef<SVGSVGElement>(null);
+  const arrastrePin = useRef<{ id: string; x0: number; y0: number; movio: boolean } | null>(null);
+  const [pinEnVuelo, setPinEnVuelo] = useState<{ id: string; X: number; Y: number } | null>(null);
+  const [soltadas, setSoltadas] = useState<Map<string, { x: number; y: number }>>(() => new Map());
+  const [errorPin, setErrorPin] = useState("");
+  useEffect(() => setSoltadas((m) => (m.size ? new Map() : m)), [datos.acciones]);
   const [vista, setVista] = useState<VistaFoto | undefined>(canal.ultima);
   const [abierto, setAbierto] = useState(true);
   const [grande, setGrande] = useState(false);
@@ -142,6 +153,55 @@ export default function MapaPiso({
     enActual && rumbo !== null && vista
       ? sectorEnPantalla(enActual.X, enActual.Y, pr.angulo(azimutDeVista(rumbo, vista.yaw)), anguloVisible(vista.zoom, aspecto), Math.min(Math.max(Math.min(W, H) * 0.32, 40), 120))
       : null;
+
+  /** The pointer as a spot of the map (px), kept inside it. */
+  function enMapa(ev: React.PointerEvent): { X: number; Y: number } | null {
+    const r = lienzo.current?.getBoundingClientRect();
+    if (!r || !r.width || !r.height) return null;
+    return { X: Math.min(Math.max(((ev.clientX - r.left) * W) / r.width, 0), W), Y: Math.min(Math.max(((ev.clientY - r.top) * H) / r.height, 0), H) };
+  }
+  function tomarPin(ev: React.PointerEvent<SVGGElement>, id: string) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    arrastrePin.current = { id, x0: ev.clientX, y0: ev.clientY, movio: false };
+    setErrorPin("");
+  }
+  function moverPin(ev: React.PointerEvent<SVGGElement>) {
+    const a = arrastrePin.current;
+    if (!a) return;
+    ev.stopPropagation();
+    if (!a.movio && Math.hypot(ev.clientX - a.x0, ev.clientY - a.y0) < 3) return;
+    a.movio = true;
+    const p = enMapa(ev);
+    if (p) setPinEnVuelo({ id: a.id, ...p });
+  }
+  function soltarPin(ev: React.PointerEvent<SVGGElement>) {
+    const a = arrastrePin.current;
+    arrastrePin.current = null;
+    if (!a) return;
+    ev.stopPropagation();
+    const p = a.movio ? enMapa(ev) : null;
+    setPinEnVuelo(null);
+    const accion = datos.acciones?.find((x) => x.id === a.id);
+    if (!p || !accion || !alMoverAccion) return;
+    const m = pr.modelo(p.X, p.Y);
+    const sitio = { x: Math.round(m.x * 1000) / 1000, y: Math.round(m.y * 1000) / 1000 };
+    setSoltadas((s) => new Map(s).set(a.id, sitio));
+    alMoverAccion(a.id, accion.version, sitio).then(
+      (error) => {
+        if (!error) return;
+        setErrorPin(error);
+        setSoltadas((s) => {
+          const n = new Map(s);
+          n.delete(a.id);
+          return n;
+        });
+      },
+      () => undefined,
+    );
+  }
 
   const barra: React.CSSProperties = { display: "flex", alignItems: "center", gap: 4, fontSize: 11.5, color: "#37474f", padding: "3px 5px" };
   const botonito: React.CSSProperties = { border: "1px solid #cfd8dc", background: "#fff", borderRadius: 3, fontSize: 12, lineHeight: "15px", padding: "0 6px", cursor: "pointer", fontFamily: "inherit" };
@@ -176,7 +236,7 @@ export default function MapaPiso({
           ×
         </button>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: "block", background: "#fafbfc", borderTop: "1px solid #eceff1", borderRadius: "0 0 6px 6px" }} role="img" aria-label={`Mapa del piso ${datos.titulo}`}>
+      <svg ref={lienzo} viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: "block", background: "#fafbfc", borderTop: "1px solid #eceff1", borderRadius: "0 0 6px 6px" }} role="img" aria-label={`Mapa del piso ${datos.titulo}`}>
         {fondo}
         {radar && <path d={radar} fill="rgba(0,172,193,.30)" stroke="#00838F" strokeWidth={1.5} strokeLinejoin="round" />}
         {puntos.map((p) => {
@@ -202,7 +262,34 @@ export default function MapaPiso({
             </g>
           );
         })}
+        {datos.acciones?.map((a) => {
+          const enVuelo = pinEnVuelo?.id === a.id ? pinEnVuelo : null;
+          const soltada = soltadas.get(a.id);
+          const { X, Y } = enVuelo ?? pr.punto(soltada?.x ?? a.x, soltada?.y ?? a.y);
+          const movible = a.movible && !!alMoverAccion;
+          return (
+            <g
+              key={`a:${a.id}`}
+              transform={`translate(${X - 7} ${Y - 19}) scale(${14 / 30})`}
+              onPointerDown={movible ? (ev) => tomarPin(ev, a.id) : undefined}
+              onPointerMove={movible ? moverPin : undefined}
+              onPointerUp={movible ? soltarPin : undefined}
+              onPointerCancel={movible ? soltarPin : undefined}
+              style={{ cursor: movible ? (enVuelo ? "grabbing" : "grab") : "default", touchAction: "none", opacity: soltada ? 0.7 : 1 }}
+            >
+              <title>{`${a.detalle}${a.ubicada ? " · ubicada en el mapa" : ""}${movible ? " — arrastre el pin hasta su sitio real en el espacio" : ""}`}</title>
+              <path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z" fill={a.color} stroke="#fff" strokeWidth={3} />
+              <circle cx={15} cy={14.5} r={5} fill="#fff" />
+              {a.ubicada && <circle cx={15} cy={14.5} r={2.4} fill={a.color} />}
+            </g>
+          );
+        })}
       </svg>
+      {errorPin && (
+        <div style={{ fontSize: 11, color: "#b3261e", padding: "3px 6px 5px" }} role="alert">
+          {errorPin}
+        </div>
+      )}
       {(cargando || (!plano && !imagenFondo) || rumbo === null) && (
         <div style={{ fontSize: 11, color: "#5f6368", padding: "3px 6px 5px" }}>
           {cargando ? `⏳ ${cargando}` : !plano && !imagenFondo ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}

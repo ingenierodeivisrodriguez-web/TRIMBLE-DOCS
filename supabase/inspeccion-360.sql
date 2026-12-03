@@ -565,3 +565,23 @@ grant select, insert, update on public.i360_acciones to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (7, 'Acciones marcadas sobre las fotos 360 (título, tipo, vencimiento, destinatario, oficio, prioridad y estado)')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 8 · Sitio de cada acción en el mapa del piso (03-12-2026)
+-- La persona arrastra el pin de la acción en el mapa del radar hasta donde está en el espacio; el visor
+-- 3D lo pone ahí. x, y en metros del modelo; sin valor, el sitio se calcula desde la foto.
+-- Se puede ejecutar varias veces.
+-- =====================================================================================================
+alter table public.i360_acciones add column if not exists planta_x double precision;
+alter table public.i360_acciones add column if not exists planta_y double precision;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'i360_acciones_planta') then
+    alter table public.i360_acciones add constraint i360_acciones_planta
+      check ((planta_x is null) = (planta_y is null) and (planta_x is null or (abs(planta_x) < 1e7 and abs(planta_y) < 1e7)));
+  end if;
+end $$;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (8, 'Sitio de cada acción en el mapa del piso (planta_x, planta_y)')
+on conflict (bloque) do nothing;

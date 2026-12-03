@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Accion, AccionInvalida, permisoAccion, validarDatosAccion, validarUbicacion } from "./acciones";
+import { type Accion, AccionInvalida, permisoAccion, validarDatosAccion, validarPlanta, validarUbicacion } from "./acciones";
 import { buscarEnCarpeta, type Carpeta, type ClienteTrimble, crearCarpeta, estadoSubida, explicarEstado, iniciarSubida as iniciarSubidaCde, leerCarpeta } from "../compras/cde";
 import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
@@ -865,6 +865,8 @@ export async function crearAccion(ctx: Ctx, puntoId: string, body: unknown): Pro
   const a = await ctx.store.crearAccion({
     ...datos,
     ...sitio,
+    plantaX: null,
+    plantaY: null,
     id: randomUUID(),
     projectId: ctx.projectId,
     puntoId: pid,
@@ -904,6 +906,30 @@ export async function editarAccion(ctx: Ctx, id: string, body: unknown): Promise
   }
   const nueva = await ctx.store.actualizarAccion(ctx.projectId, aid, o.version as number, { ...datos, actualizadoPor: ctx.caller.id, actualizadoPorNombre: ctx.caller.name });
   return vistaAccion(ctx, nueva, editor);
+}
+
+/**
+ * { version, planta: {x, y} | null }: where the action is on the floor map (editors), so the 3D viewer
+ * puts it there; null goes back to the spot worked out from the photo.
+ */
+export async function ubicarAccionEnPlanta(ctx: Ctx, id: string, body: unknown): Promise<AccionVista> {
+  await exigirEditor(ctx);
+  const aid = validarId(id);
+  const o = (body ?? {}) as { version?: unknown; planta?: unknown };
+  if (!Number.isInteger(o.version) || (o.version as number) < 1) throw new ServiceError("Falta la versión de la acción.", 400);
+  const a = await ctx.store.obtenerAccion(ctx.projectId, aid);
+  if (!a) throw new ServiceError("No se encontró la acción.", 404, "no-existe");
+  if (a.anulada) throw new ServiceError("La acción está anulada: ya no se cambia.", 403, "sin-permiso");
+  const punto = await ctx.store.obtenerPunto(ctx.projectId, a.puntoId);
+  if (!punto) throw new ServiceError("No se encontró el punto de la acción.", 404, "no-existe");
+  const planta = invalida(() => validarPlanta(o.planta === undefined ? {} : o.planta, punto));
+  const nueva = await ctx.store.actualizarAccion(ctx.projectId, aid, o.version as number, {
+    plantaX: planta?.x ?? null,
+    plantaY: planta?.y ?? null,
+    actualizadoPor: ctx.caller.id,
+    actualizadoPorNombre: ctx.caller.name,
+  });
+  return vistaAccion(ctx, nueva, true);
 }
 
 /** { version, motivo }: cancels an action (editors); it stays, cancelled, with the reason. */

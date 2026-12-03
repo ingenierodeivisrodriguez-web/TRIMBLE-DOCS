@@ -8,7 +8,7 @@
 // a point is the azimuth its photos face at yaw 0. So the azimuth looked at is rumbo − yaw.
 
 import type { Caja } from "./elementos";
-import { anguloEnImagen, aPixel, recorteDe } from "./plano";
+import { anguloEnImagen, aPixel, dePixel, recorteDe } from "./plano";
 import { normalizar360 } from "./recorrido";
 import type { PuntoVista } from "./types";
 
@@ -109,6 +109,24 @@ export interface DatosMapa {
   plano: Plano | null;
   /** The floor's calibrated background plan (bloque 6); when there is one, it replaces `plano`. */
   fondo?: FondoMapa | null;
+  /** The actions of this point's photos, where they are on the floor (bloque 8). */
+  acciones?: AccionMapa[];
+}
+
+/** An action on the floor map: the person may drag it to where it really is (then the 3D viewer puts it there). */
+export interface AccionMapa {
+  id: string;
+  version: number;
+  /** Model x, y (m). */
+  x: number;
+  y: number;
+  color: string;
+  /** Tooltip text. */
+  detalle: string;
+  /** Placed by a person on the map (else worked out from the photo). */
+  ubicada: boolean;
+  /** The caller may move it (editors). */
+  movible: boolean;
 }
 
 /** The model azimuth the photo looks at (degrees), for a point with that rumbo. */
@@ -180,6 +198,8 @@ export interface FondoMapa {
 export interface Proyeccion {
   alto: number;
   punto: (x: number, y: number) => { X: number; Y: number };
+  /** Back: a spot of the map (px) as a model point (m). */
+  modelo: (X: number, Y: number) => { x: number; y: number };
   /** A model azimuth as an angle on screen (degrees counter-clockwise, y up). */
   angulo: (azimut: number) => number;
   /** Where the background image is drawn (px), when there is one. */
@@ -192,7 +212,17 @@ const altoPara = (ancho: number, proporcion: number) => Math.round(Math.min(Math
 export function proyeccionSinFondo(l: Limites, ancho: number, margen = 10): Proyeccion {
   const alto = altoPara(ancho, Math.max(l.maxY - l.minY, 1) / Math.max(l.maxX - l.minX, 1));
   const e = encajar(l, ancho, alto, margen);
-  return { alto, punto: (x, y) => ({ X: e.x(x), Y: e.y(y) }), angulo: (az) => az, imagen: null };
+  const w = Math.max(l.maxX - l.minX, 1e-6);
+  const h = Math.max(l.maxY - l.minY, 1e-6);
+  const ox = (ancho - w * e.escala) / 2;
+  const oy = (alto - h * e.escala) / 2;
+  return {
+    alto,
+    punto: (x, y) => ({ X: e.x(x), Y: e.y(y) }),
+    modelo: (X, Y) => ({ x: l.minX + (X - ox) / e.escala, y: l.maxY - (Y - oy) / e.escala }),
+    angulo: (az) => az,
+    imagen: null,
+  };
 }
 
 /** The map's projection over a calibrated plan: the part of the image around the floor's points. */
@@ -210,6 +240,7 @@ export function proyeccionConFondo(f: Pick<FondoMapa, "ancho" | "alto" | "calibr
       const p = aPixel(f.calibracion, x, y);
       return { X: ox + p.u * k, Y: oy + p.v * k };
     },
+    modelo: (X, Y) => dePixel(f.calibracion, (X - ox) / k, (Y - oy) / k),
     angulo: (az) => anguloEnImagen(f.calibracion, az),
     imagen: { x: ox, y: oy, ancho: f.ancho * k, alto: f.alto * k },
   };

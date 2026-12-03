@@ -40,6 +40,32 @@ export function rayoCaja(o: Vec3, d: Vec3, c: Caja): number | null {
   return t0 >= 0 ? t0 : t1;
 }
 
+/** Below and above the tripod (m) a pin placed on the floor map may go (about the floor and the ceiling). */
+export const BAJO_TRIPODE_M = 1.4;
+export const SOBRE_TRIPODE_M = 1.6;
+
+/**
+ * The pin of an action placed on the floor map: that x, y; the height follows the photo's pitch at that
+ * distance, kept between the floor and the ceiling.
+ */
+export function posicionEnPlanta(tripode: Vec3, planta: { x: number; y: number }, pitch: number): Vec3 {
+  const d = Math.hypot(planta.x - tripode[0], planta.y - tripode[1]);
+  const p = Math.max(Math.min(pitch, 1.4), -1.4);
+  const z = tripode[2] + Math.min(Math.max(d * Math.tan(p), -BAJO_TRIPODE_M), SOBRE_TRIPODE_M);
+  return [planta.x, planta.y, z].map((v) => Math.round(v * 1000) / 1000) as Vec3;
+}
+
+/** Where an action is in the model: its spot on the floor map when the person placed it, else from the photo. */
+export function posicionDeAccion(
+  tripode: Vec3,
+  rumboGrados: number | null,
+  a: { yaw: number; pitch: number; plantaX: number | null; plantaY: number | null },
+  cajas: Iterable<Caja>,
+): Vec3 {
+  if (a.plantaX !== null && a.plantaY !== null) return posicionEnPlanta(tripode, { x: a.plantaX, y: a.plantaY }, a.pitch);
+  return posicionAccion(tripode, rumboGrados, a.yaw, a.pitch, cajas);
+}
+
 /**
  * The pin's place in the model: the nearest element the ray from the tripod meets between
  * MIN_DISTANCIA_M and MAX_DISTANCIA_M (a little before its face), or DISTANCIA_SIN_CHOQUE_M along the

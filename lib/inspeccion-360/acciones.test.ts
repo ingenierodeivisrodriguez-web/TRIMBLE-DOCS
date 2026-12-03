@@ -79,3 +79,13 @@ describe("lista de acciones del proyecto (Fase 2)", () => {
     assert.deepEqual(t.filas[0].celdas.slice(4, 12), ["Baja", "Abierta", "01-12-2026", "Sí", "Luis", "LAB-TR1-P04-APTO03-C01", "TR1", "P04"]);
   });
 });
+
+describe("sitio de la acción en el mapa", () => {
+  it("acepta x, y cerca del trípode, null para volver al sitio de la foto, y rechaza lo demás", async () => {
+    const { validarPlanta, MAX_PLANTA_M } = await import("./acciones");
+    assert.deepEqual(validarPlanta({ x: 1.23456, y: -2 }, { x: 0, y: 0 }), { x: 1.235, y: -2 });
+    assert.equal(validarPlanta(null, { x: 0, y: 0 }), null);
+    assert.throws(() => validarPlanta({ x: "1", y: 2 }, { x: 0, y: 0 }), /no es válido/);
+    assert.throws(() => validarPlanta({ x: MAX_PLANTA_M + 1, y: 0 }, { x: 0, y: 0 }), /más de/);
+  });
+});

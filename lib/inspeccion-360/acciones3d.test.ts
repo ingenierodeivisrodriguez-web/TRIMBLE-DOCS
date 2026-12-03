@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { direccionAccion, posicionAccion, rayoCaja } from "./acciones3d";
+import { direccionAccion, posicionAccion, posicionDeAccion, posicionEnPlanta, rayoCaja } from "./acciones3d";
 import type { Caja } from "./elementos";
 
 const cerca = (a: number[], b: number[], tol = 1e-6) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= tol, `${a} ≠ ${b}`));
@@ -24,5 +24,21 @@ describe("posición 3D de una acción", () => {
     cerca(posicionAccion([0, 0, 1.5], 0, 0, 0, cajas), [2.95, 0, 1.5]);
     cerca(posicionAccion([0, 0, 1.5], 180, 0, 0, cajas), [-2, 0, 1.5]);
     assert.deepEqual(posicionAccion([1, 2, 3], null, 0.4, 0.1, cajas), [1, 2, 3]);
+  });
+});
+
+describe("acción ubicada en el mapa del piso", () => {
+  it("toma la x, y del mapa; la altura sigue el pitch de la foto sin pasar del piso ni del techo", () => {
+    cerca(posicionEnPlanta([0, 0, 1.5], { x: 3, y: 4 }, 0), [3, 4, 1.5]);
+    cerca(posicionEnPlanta([0, 0, 1.5], { x: 1, y: 0 }, Math.PI / 4), [1, 0, 2.5]);
+    cerca(posicionEnPlanta([0, 0, 1.5], { x: 5, y: 0 }, Math.PI / 4), [5, 0, 3.1]);
+    cerca(posicionEnPlanta([0, 0, 1.5], { x: 5, y: 0 }, -Math.PI / 4), [5, 0, 0.1]);
+  });
+
+  it("con sitio en el mapa manda el mapa; sin él, el rayo desde la foto", () => {
+    const cajas = [caja([3, -1, 0], [3.2, 1, 3])];
+    cerca(posicionDeAccion([0, 0, 1.5], 0, { yaw: 0, pitch: 0, plantaX: -2, plantaY: 1 }, cajas), [-2, 1, 1.5]);
+    cerca(posicionDeAccion([0, 0, 1.5], 0, { yaw: 0, pitch: 0, plantaX: null, plantaY: null }, cajas), [2.95, 0, 1.5]);
+    cerca(posicionDeAccion([0, 0, 1.5], null, { yaw: 0, pitch: 0, plantaX: 1, plantaY: 1 }, cajas), [1, 1, 1.5]);
   });
 });

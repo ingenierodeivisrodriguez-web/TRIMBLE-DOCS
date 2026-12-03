@@ -85,6 +85,11 @@ function mapaDe(v: unknown): DatosMapa | null {
     limites: { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY },
     plano,
     fondo,
+    acciones: Array.isArray(o.acciones)
+      ? o.acciones
+          .filter((a) => !!a && typeof a.id === "string" && esNumero(a.version) && esNumero(a.x) && esNumero(a.y) && typeof a.color === "string" && /^#[0-9A-Fa-f]{6}$/.test(a.color))
+          .map((a) => ({ id: a.id, version: a.version, x: a.x, y: a.y, color: a.color, detalle: typeof a.detalle === "string" ? a.detalle : "", ubicada: a.ubicada === true, movible: a.movible === true }))
+      : [],
   };
 }
 
@@ -272,6 +277,15 @@ export default function PantallaCompleta() {
     if (typeof r.error === "string" && r.error) throw Object.assign(new Error(r.error), { code: textoDe(r.codigo) ?? undefined });
     return r.resultado as T;
   }
+  /** An action's pin dropped on the floor map: the panel saves it and sends the map again. */
+  async function moverAccion(id: string, version: number, planta: { x: number; y: number }): Promise<string | null> {
+    try {
+      await pedirAccion("ubicar", { id, version, planta });
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "No se pudo guardar el sitio de la acción.";
+    }
+  }
   const fuenteAcciones = useMemo<FuenteAcciones>(
     () => ({
       listar: () => pedirAccion("listar"),
@@ -410,6 +424,7 @@ export default function PantallaCompleta() {
             estilo={{ position: "absolute", left: "50%", transform: "translateX(-50%)", bottom: 56, zIndex: 200 }}
             arrastrable
             opacidad={0.5}
+            alMoverAccion={moverAccion}
           />
         )}
         {volver && (
@@ -461,7 +476,7 @@ export default function PantallaCompleta() {
           pinCursor={acc.pinCursor}
           alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? contenido.antes.id : contenido.despues.id) : undefined}
           capa={acc.capa}
-          encima={mapa && <MapaPiso datos={mapa} canal={canal} aspecto={tamano.w / Math.max(tamano.h - 120, 1)} alIr={irDesdeComparar} ancho={Math.round(Math.min(150, tamano.w * 0.125))} arrastrable opacidad={0.5} />}
+          encima={mapa && <MapaPiso datos={mapa} canal={canal} aspecto={tamano.w / Math.max(tamano.h - 120, 1)} alIr={irDesdeComparar} ancho={Math.round(Math.min(150, tamano.w * 0.125))} arrastrable opacidad={0.5} alMoverAccion={moverAccion} />}
         />
         {aviso && (
           <div style={{ position: "absolute", zIndex: 210, left: "50%", transform: "translateX(-50%)", top: 14, maxWidth: "min(560px, 80vw)", background: "rgba(0,0,0,.8)", color: "#fff", padding: "6px 10px", borderRadius: 4, fontSize: 13 }}>
