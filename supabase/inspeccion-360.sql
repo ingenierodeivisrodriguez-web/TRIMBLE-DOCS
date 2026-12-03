@@ -520,3 +520,48 @@ grant select, insert, update on public.i360_planos to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (6, 'Plano de fondo calibrado del mapa de cada torre y piso (vista de planta del visor 3D o PDF / imagen)')
 on conflict (bloque) do nothing;
+
+-- ================================================================ bloque 7: acciones marcadas sobre las fotos
+-- Fase 1 de las acciones (aprobada por el dueño el 03-12-2026): una persona marca un sitio de una foto
+-- 360 (yaw y pitch del visor, con el giro de alineación ya aplicado, así el pin cae en el mismo sitio
+-- en todas las fechas del punto) y llena título, descripción, tipo, vencimiento, destinatario, oficio,
+-- prioridad y estado. Nada se borra: una acción equivocada se anula con motivo.
+
+create table if not exists public.i360_acciones (
+  id                      uuid              primary key,
+  project_id              text              not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  punto_id                uuid              not null,
+  captura_id              uuid              not null,
+  yaw                     double precision  not null check (yaw > -3.1416 and yaw <= 3.1416),
+  pitch                   double precision  not null check (pitch between -1.5709 and 1.5709),
+  titulo                  text              not null check (char_length(titulo) between 1 and 200),
+  descripcion             text              not null default '' check (char_length(descripcion) <= 2000),
+  tipo                    text              not null check (tipo in ('observacion', 'no_conformidad', 'pendiente', 'seguridad', 'calidad')),
+  vence                   date,
+  destinatario_id         text              check (destinatario_id is null or char_length(destinatario_id) between 1 and 100),
+  destinatario_nombre     text              not null default '' check (char_length(destinatario_nombre) <= 200),
+  oficio                  text              not null check (oficio in ('mamposteria', 'panete', 'estuco_pintura', 'enchapes', 'electrico', 'hidrosanitario', 'carpinteria', 'estructura', 'otro')),
+  prioridad               text              not null check (prioridad in ('baja', 'media', 'alta', 'critica')),
+  estado                  text              not null check (estado in ('abierta', 'en_proceso', 'cerrada')),
+  anulada                 boolean           not null default false,
+  motivo                  text              not null default '' check (char_length(motivo) <= 300),
+  version                 integer           not null default 1,
+  creado                  timestamptz       not null default now(),
+  creado_por              text              not null,
+  creado_por_nombre       text              not null default '',
+  actualizado             timestamptz       not null default now(),
+  actualizado_por         text,
+  actualizado_por_nombre  text              not null default '',
+  foreign key (project_id, punto_id) references public.i360_puntos (project_id, id),
+  foreign key (project_id, captura_id) references public.i360_capturas (project_id, id)
+);
+create index if not exists i360_acciones_punto on public.i360_acciones (project_id, punto_id, creado);
+
+alter table public.i360_acciones enable row level security;
+revoke all on public.i360_acciones from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_acciones to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (7, 'Acciones marcadas sobre las fotos 360 (título, tipo, vencimiento, destinatario, oficio, prioridad y estado)')
+on conflict (bloque) do nothing;

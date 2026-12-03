@@ -49,6 +49,27 @@ export interface MarcadorPunto {
   detalle: string;
 }
 
+/** An action pinned on the photo (bloque 7). */
+export interface MarcaAccion {
+  id: string;
+  yaw: number;
+  pitch: number;
+  color: string;
+  /** Marked on another date of the point: drawn fainter. */
+  tenue: boolean;
+  /** Tooltip (title, state, due date). */
+  detalle: string;
+}
+
+/** The pin of an action (its tip on the spot). */
+export function htmlPin(color: string, tenue = false): string {
+  return (
+    `<svg width="30" height="40" viewBox="0 0 30 40" style="opacity:${tenue ? 0.55 : 1};filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))">` +
+    `<path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z" fill="${color}" stroke="#fff" stroke-width="2.5"/>` +
+    `<circle cx="15" cy="14.5" r="5" fill="#fff"/></svg>`
+  );
+}
+
 /** A model element drawn on the photo: the edges of its box and its number. */
 export interface MarcaElemento {
   clave: string;
@@ -95,6 +116,10 @@ export default function Visor360({
   alMoverCamara,
   elementos,
   alElegirElemento,
+  acciones,
+  alElegirAccion,
+  pinCursor = false,
+  children,
 }: {
   url: string;
   titulo?: string;
@@ -113,14 +138,22 @@ export default function Visor360({
   /** The point's model elements to draw on the photo (needs the rumbo). */
   elementos?: MarcaElemento[];
   alElegirElemento?: (clave: string) => void;
+  /** Actions pinned on the photo; a click on one opens it. */
+  acciones?: MarcaAccion[];
+  alElegirAccion?: (id: string) => void;
+  /** While placing an action: a small pin follows the pointer over the photo. */
+  pinCursor?: boolean;
+  /** Drawn over the photo (the «Nueva acción» button). */
+  children?: React.ReactNode;
 }) {
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const contenedor = useRef<HTMLDivElement>(null);
   const visor = useRef<VisorPSV | null>(null);
   const plugin = useRef<MarkersPlugin | null>(null);
   const [listo, setListo] = useState(false);
   const [error, setError] = useState("");
-  const ultimos = useRef({ giro, vista, alElegirMarcador, alClicFoto, alMoverCamara, alElegirElemento });
-  ultimos.current = { giro, vista, alElegirMarcador, alClicFoto, alMoverCamara, alElegirElemento };
+  const ultimos = useRef({ giro, vista, alElegirMarcador, alClicFoto, alMoverCamara, alElegirElemento, alElegirAccion });
+  ultimos.current = { giro, vista, alElegirMarcador, alClicFoto, alMoverCamara, alElegirElemento, alElegirAccion };
 
   useEffect(() => {
     let cancelado = false;
@@ -150,6 +183,7 @@ export default function Visor360({
           plugin.current = nuevo.getPlugin<MarkersPlugin>(Marcas);
           plugin.current.addEventListener("select-marker", ({ marker }) => {
             if (typeof marker.id === "string" && marker.id.startsWith("p:")) ultimos.current.alElegirMarcador?.(marker.id.slice(2));
+            else if (typeof marker.id === "string" && marker.id.startsWith("a:")) ultimos.current.alElegirAccion?.(marker.id.slice(2));
             else if (typeof marker.data?.elemento === "string") ultimos.current.alElegirElemento?.(marker.data.elemento);
           });
           nuevo.addEventListener("click", ({ data }) => {
@@ -203,6 +237,16 @@ export default function Visor360({
         });
         lista.push({ id: `en:${e.clave}`, position: e.etiqueta, html: htmlNumero(e.numero, e.color), anchor: "center center", tooltip: detalle, data: { elemento: e.clave } });
       }
+      for (const a of acciones ?? []) {
+        lista.push({
+          id: `a:${a.id}`,
+          position: { yaw: a.yaw, pitch: a.pitch },
+          html: htmlPin(a.color, a.tenue),
+          size: { width: 30, height: 40 },
+          anchor: "bottom center",
+          tooltip: { content: esc(a.detalle), position: "top center" },
+        });
+      }
       for (const m of marcadores ?? []) {
         lista.push({
           id: `p:${m.puntoId}`,
@@ -215,7 +259,7 @@ export default function Visor360({
       }
     }
     plugin.current.setMarkers(lista);
-  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos]);
+  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos, acciones]);
 
   useEffect(
     () => () => {
@@ -227,8 +271,26 @@ export default function Visor360({
   );
 
   return (
-    <div style={{ position: "relative", width: "100%", height: alto, background: "#111", borderRadius: 4, overflow: "hidden", cursor: alClicFoto ? "crosshair" : undefined }}>
-      <div ref={contenedor} style={{ width: "100%", height: "100%" }} />
+    <div
+      className={pinCursor ? "i360-pin" : undefined}
+      style={{ position: "relative", width: "100%", height: alto, background: "#111", borderRadius: 4, overflow: "hidden", cursor: pinCursor ? "none" : alClicFoto ? "crosshair" : undefined }}
+      onMouseMove={(ev) => {
+        if (!pinCursor) return;
+        const r = ev.currentTarget.getBoundingClientRect();
+        setCursor({ x: ev.clientX - r.left, y: ev.clientY - r.top });
+      }}
+      onMouseLeave={() => setCursor(null)}
+    >
+      <div ref={contenedor} style={{ width: "100%", height: "100%", cursor: pinCursor ? "none" : undefined }} />
+      {pinCursor && <style>{".i360-pin, .i360-pin * { cursor: none !important; }"}</style>}
+      {pinCursor && cursor && (
+        <div
+          aria-hidden
+          style={{ position: "absolute", left: cursor.x - 12, top: cursor.y - 32, width: 24, height: 32, pointerEvents: "none", zIndex: 30 }}
+          dangerouslySetInnerHTML={{ __html: htmlPin("#E65100").replace('width="30" height="40"', 'width="24" height="32"') }}
+        />
+      )}
+      {children}
       {error && <div style={{ position: "absolute", inset: 0, color: "#fff", padding: 12, fontSize: 13 }}>No se pudo mostrar la foto: {error}</div>}
     </div>
   );

@@ -9,12 +9,15 @@ import type { VistaFoto } from "./Visor360";
 
 type AlPedirPunto = (puntoId: string, vista: VistaFoto | undefined) => void;
 type AlPedirFecha = (capturaId: string, vista: VistaFoto | undefined) => void;
+/** An action request from the tab (it has no Trimble session): the panel does it and answers. */
+export type AlPedirAccion = (op: string, datos: unknown) => Promise<{ resultado?: unknown; error?: string; codigo?: string }>;
 
 let ventana: Window | null = null;
 let entregado = false;
 let ultimo: Record<string, unknown> | null = null;
 let alPedirPunto: AlPedirPunto | null = null;
 let alPedirFecha: AlPedirFecha | null = null;
+let alPedirAccion: AlPedirAccion | null = null;
 let quitar: (() => void) | null = null;
 
 function vistaValida(v: unknown): VistaFoto | undefined {
@@ -43,9 +46,14 @@ export function abrirPantallaFoto(datos: Record<string, unknown>): string | null
   ventana = v;
   entregado = false;
   const origen = window.location.origin;
-  const alMensaje = (ev: MessageEvent) => {
+  const alMensaje = async (ev: MessageEvent) => {
     if (ev.source !== v || ev.origin !== origen) return;
-    const d = ev.data as { tipo?: string; puntoId?: unknown; capturaId?: unknown; vista?: unknown } | null;
+    const d = ev.data as { tipo?: string; puntoId?: unknown; capturaId?: unknown; vista?: unknown; pedido?: unknown; op?: unknown; datos?: unknown } | null;
+    if (d?.tipo === "i360-accion" && typeof d.pedido === "number" && typeof d.op === "string") {
+      const r = alPedirAccion ? await alPedirAccion(d.op, d.datos) : { error: "El panel ya no muestra este punto: ábralo de nuevo en el panel." };
+      if (!v.closed) v.postMessage({ tipo: "i360-accion-hecha", pedido: d.pedido, ...r }, origen);
+      return;
+    }
     if (d?.tipo === "i360-listo" && !entregado && ultimo) {
       entregado = true;
       v.postMessage(ultimo, origen);
@@ -88,6 +96,11 @@ export function avisarPantallaFoto(texto: string, error: boolean): void {
 /** Who opens a date chosen in the tab: the point sheet on screen (null when none is). */
 export function alPedirFechaDesdePantalla(fn: AlPedirFecha | null): void {
   alPedirFecha = fn;
+}
+
+/** Who does the actions asked in the tab: the point sheet on screen (null when none is). */
+export function alPedirAccionDesdePantalla(fn: AlPedirAccion | null): void {
+  alPedirAccion = fn;
 }
 
 /** Who walks to a point clicked in the tab: the point sheet on screen (null when none is). */

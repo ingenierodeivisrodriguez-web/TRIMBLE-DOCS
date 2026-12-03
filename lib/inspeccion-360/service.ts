@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { type Accion, AccionInvalida, permisoAccion, validarDatosAccion, validarUbicacion } from "./acciones";
 import { buscarEnCarpeta, type Carpeta, type ClienteTrimble, crearCarpeta, estadoSubida, explicarEstado, iniciarSubida as iniciarSubidaCde, leerCarpeta } from "../compras/cde";
 import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
@@ -819,4 +820,103 @@ export async function imagenPlano(ctx: Ctx, id: string): Promise<Uint8Array> {
   const datos = await ctx.store.archivos.leer(p.ruta);
   if (!datos) throw new ServiceError("La imagen del plano ya no está en el almacenamiento: vuelva a ponerle un plano al piso.", 404, "no-existe");
   return datos;
+}
+
+// ---------------------------------------------------------------- actions pinned on the photos (bloque 7)
+
+/** An action as the browser sees it: what the caller may change of it. */
+export type AccionVista = Accion & { permiso: "todo" | "estado" | "nada" };
+
+function invalida<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (err) {
+    if (err instanceof AccionInvalida) throw new ServiceError(err.message, 400);
+    throw err;
+  }
+}
+
+async function vistaAccion(ctx: Ctx, a: Accion, editor?: boolean): Promise<AccionVista> {
+  const esEditor = editor ?? puedeEditar(ctx, await config(ctx));
+  return { ...a, permiso: permisoAccion(a, ctx.caller.id, esEditor) };
+}
+
+/** The actions of a point's photos (any member), cancelled ones included. */
+export async function accionesDePunto(ctx: Ctx, puntoId: string): Promise<AccionVista[]> {
+  const id = validarId(puntoId);
+  const [lista, c] = await Promise.all([ctx.store.listarAcciones(ctx.projectId, id), config(ctx)]);
+  const editor = puedeEditar(ctx, c);
+  return Promise.all(lista.map((a) => vistaAccion(ctx, a, editor)));
+}
+
+/** { capturaId, yaw, pitch, titulo, …, estado }: a new action on a photo of the point (editors). */
+export async function crearAccion(ctx: Ctx, puntoId: string, body: unknown): Promise<AccionVista> {
+  await exigirEditor(ctx);
+  const pid = validarId(puntoId);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const datos = invalida(() => validarDatosAccion(o));
+  const sitio = invalida(() => validarUbicacion(o));
+  const punto = await ctx.store.obtenerPunto(ctx.projectId, pid);
+  if (!punto) throw new ServiceError("No se encontró el punto.", 404, "no-existe");
+  const capturaId = validarId(String(o.capturaId ?? ""));
+  const captura = await ctx.store.obtenerCaptura(ctx.projectId, capturaId);
+  if (!captura || captura.puntoId !== pid || captura.estado !== "lista") throw new ServiceError("La foto ya no está disponible en este punto.", 404, "no-existe");
+  const t = ahoraDe(ctx).toISOString();
+  const a = await ctx.store.crearAccion({
+    ...datos,
+    ...sitio,
+    id: randomUUID(),
+    projectId: ctx.projectId,
+    puntoId: pid,
+    capturaId,
+    anulada: false,
+    motivo: "",
+    version: 1,
+    creado: t,
+    creadoPor: ctx.caller.id,
+    creadoPorNombre: ctx.caller.name,
+    actualizado: t,
+    actualizadoPor: ctx.caller.id,
+    actualizadoPorNombre: ctx.caller.name,
+  });
+  return vistaAccion(ctx, a, true);
+}
+
+/**
+ * { version, …datos }: changes an action. Editors change everything; its addressee only the state;
+ * the version keeps two people from overwriting each other.
+ */
+export async function editarAccion(ctx: Ctx, id: string, body: unknown): Promise<AccionVista> {
+  const aid = validarId(id);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (!Number.isInteger(o.version) || (o.version as number) < 1) throw new ServiceError("Falta la versión de la acción.", 400);
+  const a = await ctx.store.obtenerAccion(ctx.projectId, aid);
+  if (!a) throw new ServiceError("No se encontró la acción.", 404, "no-existe");
+  const editor = puedeEditar(ctx, await config(ctx));
+  const permiso = permisoAccion(a, ctx.caller.id, editor);
+  if (permiso === "nada") throw new ServiceError(a.anulada ? "La acción está anulada: ya no se cambia." : "Solo los editores de Inspección 360° y el destinatario cambian esta acción.", 403, "sin-permiso");
+  const datos = invalida(() => validarDatosAccion({ ...a, ...o }));
+  if (permiso === "estado") {
+    const { estado, ...resto } = datos;
+    const { estado: _e, ...antes } = validarDatosAccion(a);
+    if (JSON.stringify(resto) !== JSON.stringify(antes)) throw new ServiceError("Como destinatario solo puede cambiar el estado de la acción.", 403, "sin-permiso");
+    datos.estado = estado;
+  }
+  const nueva = await ctx.store.actualizarAccion(ctx.projectId, aid, o.version as number, { ...datos, actualizadoPor: ctx.caller.id, actualizadoPorNombre: ctx.caller.name });
+  return vistaAccion(ctx, nueva, editor);
+}
+
+/** { version, motivo }: cancels an action (editors); it stays, cancelled, with the reason. */
+export async function anularAccion(ctx: Ctx, id: string, body: unknown): Promise<AccionVista> {
+  await exigirEditor(ctx);
+  const aid = validarId(id);
+  const o = (body ?? {}) as { version?: unknown; motivo?: unknown };
+  if (!Number.isInteger(o.version) || (o.version as number) < 1) throw new ServiceError("Falta la versión de la acción.", 400);
+  const motivo = typeof o.motivo === "string" ? o.motivo.trim() : "";
+  if (motivo.length < 3) throw new ServiceError("Escriba el motivo para anular la acción.", 400);
+  const a = await ctx.store.obtenerAccion(ctx.projectId, aid);
+  if (!a) throw new ServiceError("No se encontró la acción.", 404, "no-existe");
+  if (a.anulada) throw new ServiceError("La acción ya está anulada.", 409);
+  const nueva = await ctx.store.actualizarAccion(ctx.projectId, aid, o.version as number, { anulada: true, motivo: motivo.slice(0, 300), actualizadoPor: ctx.caller.id, actualizadoPorNombre: ctx.caller.name });
+  return vistaAccion(ctx, nueva, true);
 }

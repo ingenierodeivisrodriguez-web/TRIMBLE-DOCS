@@ -27,7 +27,9 @@ import AnalisisIA from "./AnalisisIA";
 import { megas, urlParaVisor } from "./imagen";
 import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
-import { abrirPantallaFoto, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
+import { abrirPantallaFoto, alPedirAccionDesdePantalla, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
+import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
+import type { CambiosAccion, NuevaAccion } from "../../lib/inspeccion-360/acciones";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import PlanoPiso from "./PlanoPiso";
@@ -163,6 +165,8 @@ export default function FichaPunto({
   // The floor's background plan (bloque 6): undefined while it is looked up, null when there is none.
   const [fondo, setFondo] = useState<{ vista: PlanoVista; url: string; blob: Blob } | null | undefined>(undefined);
   const [editandoPlano, setEditandoPlano] = useState(false);
+  // Actions pinned on the photos (bloque 7): read again when the full screen tab changes one.
+  const [versionAcciones, setVersionAcciones] = useState(0);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
   const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla } | null>(null);
 
@@ -250,6 +254,17 @@ export default function FichaPunto({
     [listaVecinos],
   );
   const volver = entrada?.volver;
+  const fuenteAcciones = useMemo<FuenteAcciones>(
+    () => ({
+      listar: () => api.acciones(punto.id),
+      crear: (d) => api.crearAccion(punto.id, d),
+      editar: (id, c) => api.editarAccion(id, c),
+      anular: (id, v, m) => api.anularAccion(id, v, m),
+      miembros: () => api.miembros(),
+    }),
+    [api, punto.id],
+  );
+  const acc = useAccionesFoto({ fuente: fuenteAcciones, capturaId: vista?.capturaId ?? null, puedeCrear: puedeEditar, version: versionAcciones });
   // The floor map: the points of this tower and floor, around them, with this point's rumbo.
   const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
@@ -308,6 +323,27 @@ export default function FichaPunto({
     if (c) ver(c, entrada.vista);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capturas]);
+
+  // Actions asked from the full screen tab (it has no Trimble session): done here, then this list follows.
+  useEffect(() => {
+    alPedirAccionDesdePantalla(async (op, datos) => {
+      try {
+        const o = (datos ?? {}) as { id?: string; cambios?: CambiosAccion; version?: number; motivo?: string };
+        let resultado: unknown;
+        if (op === "listar") resultado = await api.acciones(punto.id);
+        else if (op === "miembros") resultado = await api.miembros();
+        else if (op === "crear") resultado = await api.crearAccion(punto.id, datos as NuevaAccion);
+        else if (op === "editar" && o.id && o.cambios) resultado = await api.editarAccion(o.id, o.cambios);
+        else if (op === "anular" && o.id && typeof o.version === "number") resultado = await api.anularAccion(o.id, o.version, o.motivo ?? "");
+        else return { error: "Pedido no válido." };
+        if (op !== "listar" && op !== "miembros") setVersionAcciones((v) => v + 1);
+        return { resultado };
+      } catch (err) {
+        return { error: message(err), codigo: (err as { code?: string } | null)?.code };
+      }
+    });
+    return () => alPedirAccionDesdePantalla(null);
+  }, [api, punto.id]);
 
   // A neighbour clicked in the full screen tab walks from this point; a date chosen there opens.
   useEffect(() => {
@@ -536,6 +572,7 @@ export default function FichaPunto({
       volver: volver ? { puntoId: volver.puntoId, etiqueta: `Volver a ${volver.codigo}` } : null,
       fechas: opcionesFecha(capturas ?? [], [f.capturaId]),
       mapa: datosMapa,
+      acciones: { puedeCrear: puedeEditar, version: versionAcciones },
     };
   }
 
@@ -549,7 +586,7 @@ export default function FichaPunto({
   useEffect(() => {
     if (vista && pantallaFotoAbierta()) enviarAPantallaFoto(datosPantallaFoto(vista, vistaAbrir));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vista, vistaAbrir, marcadores, capturas, datosMapa]);
+  }, [vista, vistaAbrir, marcadores, capturas, datosMapa, versionAcciones]);
 
   // The plan of the floor, read from the loaded models when a photo or a comparison is open.
   const mostrarMapa = Boolean(vista || pareja);
@@ -827,7 +864,7 @@ export default function FichaPunto({
             vista={vistaAbrir}
             marcadores={marcadores}
             alElegirMarcador={(id) => irA(id)}
-            alClicFoto={calib?.paso === "foto" ? clicCalibracion : undefined}
+            alClicFoto={calib?.paso === "foto" ? clicCalibracion : acc.alClicFoto}
             marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
             alMoverCamara={(v) => {
               camaraFoto.current = v;
@@ -835,7 +872,12 @@ export default function FichaPunto({
             }}
             elementos={verMarcas && marcas ? marcas : undefined}
             alElegirElemento={elegirElementoEnModelo}
-          />
+            acciones={acc.marcas}
+            alElegirAccion={acc.alElegirAccion}
+            pinCursor={acc.pinCursor && calib?.paso !== "foto"}
+          >
+            {!calib && acc.capa}
+          </Visor360>
           {datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 4 }} cargando={leyendoPlano} />}
           {datosMapa && puedeEditar && (
             <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">

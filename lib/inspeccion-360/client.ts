@@ -1,6 +1,8 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { Calibracion } from "./plano";
+import type { CambiosAccion, NuevaAccion } from "./acciones";
+import type { AccionVista } from "./service";
 import { expiresSoon } from "../propiedades/token";
 import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista } from "./types";
 
@@ -54,6 +56,11 @@ export interface I360Api {
   plano(torre: string, piso: string): Promise<PlanoVista | null>;
   /** Every floor's plan in force. */
   planos(): Promise<PlanoVista[]>;
+  /** The actions pinned on a point's photos. */
+  acciones(puntoId: string): Promise<AccionVista[]>;
+  crearAccion(puntoId: string, datos: NuevaAccion): Promise<AccionVista>;
+  editarAccion(id: string, cambios: CambiosAccion): Promise<AccionVista>;
+  anularAccion(id: string, version: number, motivo: string): Promise<AccionVista>;
   /** A new background plan for a floor (editors). */
   subirPlano(datos: NuevoPlano): Promise<PlanoVista>;
   /** Calibrates the plan in force again (editors). */
@@ -141,6 +148,10 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
     estados: () => request<EstadoVigente[]>("/estados"),
     planos: () => request<PlanoVista[]>("/planos"),
+    acciones: (puntoId) => request<AccionVista[]>(`/puntos/${encodeURIComponent(puntoId)}/acciones`),
+    crearAccion: (puntoId, datos) => request<AccionVista>(`/puntos/${encodeURIComponent(puntoId)}/acciones`, json(datos)),
+    editarAccion: (id, cambios) => request<AccionVista>(`/acciones/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(cambios) }),
+    anularAccion: (id, version, motivo) => request<AccionVista>(`/acciones/${encodeURIComponent(id)}/anular`, json({ version, motivo })),
     plano: (torre, piso) => request<PlanoVista | null>(`/planos?torre=${encodeURIComponent(torre)}&piso=${encodeURIComponent(piso)}`),
     subirPlano: (datos) => request<PlanoVista>("/planos", json(datos)),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),

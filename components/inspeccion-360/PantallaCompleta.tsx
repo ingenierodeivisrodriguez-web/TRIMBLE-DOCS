@@ -13,6 +13,7 @@ import { BotonFecha, ListaFechas } from "./ElegirFecha";
 import { maxTextura, urlParaVisor } from "./imagen";
 import Visor360, { type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
+import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
 import type { DatosMapa } from "../../lib/inspeccion-360/mapa";
 import { leerCalibracion } from "../../lib/inspeccion-360/plano";
 
@@ -41,10 +42,12 @@ type Mensaje = {
   guardado?: Guardado | null;
   lado?: LadoRecibido;
   mapa?: unknown;
+  acciones?: unknown;
+  resultado?: unknown;
 };
 
 type Contenido =
-  | { tipo: "foto"; capturaId: string | null; url: string; titulo: string; giro: number; marcadores: MarcadorPunto[]; vista?: VistaFoto; volver: { puntoId: string; etiqueta: string } | null; fechas: OpcionFecha[] }
+  | { tipo: "foto"; capturaId: string | null; url: string; titulo: string; giro: number; marcadores: MarcadorPunto[]; vista?: VistaFoto; volver: { puntoId: string; etiqueta: string } | null; fechas: OpcionFecha[]; puedeCrearAcciones: boolean; versionAcciones: number }
   | { tipo: "comparar"; codigo: string; antes: FotoComparada; despues: FotoComparada; division: number; vista?: VistaCamara; puedeAlinear: boolean; girosIniciales: Record<string, number>; fechas: OpcionFecha[] };
 
 function ladoValido(l: LadoRecibido | undefined): l is LadoRecibido & { id: string; blob: Blob; fecha: string } {
@@ -158,7 +161,7 @@ export default function PantallaCompleta() {
     const alMensaje = async (ev: MessageEvent) => {
       const d = ev.data as Mensaje | null;
       if (ev.origin !== window.location.origin || ev.source !== window.opener || !d) return;
-      if ((d.tipo === "i360-giro-guardado" || d.tipo === "i360-avance" || d.tipo === "i360-foto-pedida") && typeof d.pedido === "number") {
+      if ((d.tipo === "i360-giro-guardado" || d.tipo === "i360-avance" || d.tipo === "i360-foto-pedida" || d.tipo === "i360-accion-hecha") && typeof d.pedido === "number") {
         pedidos.current.get(d.pedido)?.(d);
       } else if (d.tipo === "i360-estado" && typeof d.texto === "string") {
         // How the date chosen here goes in the panel (single photo).
@@ -171,7 +174,16 @@ export default function PantallaCompleta() {
       } else if (d.tipo === "i360-foto" && d.blob instanceof Blob) {
         setMapa(mapaDe(d.mapa));
         const capturaId = typeof d.capturaId === "string" ? d.capturaId : null;
-        const datos = { titulo: d.titulo ?? "", giro: giroDe(d.giro), marcadores: marcadoresDe(d.marcadores), volver: volverDe(d.volver), fechas: opcionesFechaDe(d.fechas) };
+        const acc = (d.acciones ?? {}) as { puedeCrear?: unknown; version?: unknown };
+        const datos = {
+          titulo: d.titulo ?? "",
+          giro: giroDe(d.giro),
+          marcadores: marcadoresDe(d.marcadores),
+          volver: volverDe(d.volver),
+          fechas: opcionesFechaDe(d.fechas),
+          puedeCrearAcciones: acc.puedeCrear === true,
+          versionAcciones: typeof acc.version === "number" ? acc.version : 0,
+        };
         const previo = actual.current;
         if (previo?.tipo === "foto" && capturaId && previo.capturaId === capturaId) {
           // The same photo: only its neighbours, turn, dates or «Volver» changed.
@@ -253,6 +265,31 @@ export default function PantallaCompleta() {
       panel.postMessage({ ...mensaje, pedido }, window.location.origin);
     });
   }
+
+  /** Actions on the photo: the panel (which has the Trimble session) does them. */
+  async function pedirAccion<T>(op: string, datos?: unknown): Promise<T> {
+    const r = await pedirAlPanel({ tipo: "i360-accion", op, datos }, "El panel Inspección 360° que abrió esta pestaña ya no está abierto: ábralo de nuevo para trabajar con las acciones.");
+    if (typeof r.error === "string" && r.error) throw Object.assign(new Error(r.error), { code: textoDe(r.codigo) ?? undefined });
+    return r.resultado as T;
+  }
+  const fuenteAcciones = useMemo<FuenteAcciones>(
+    () => ({
+      listar: () => pedirAccion("listar"),
+      crear: (datos) => pedirAccion("crear", datos),
+      editar: (id, cambios) => pedirAccion("editar", { id, cambios }),
+      anular: (id, version, motivo) => pedirAccion("anular", { id, version, motivo }),
+      miembros: () => pedirAccion("miembros"),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const esFoto = contenido?.tipo === "foto";
+  const acc = useAccionesFoto({
+    fuente: esFoto ? fuenteAcciones : null,
+    capturaId: esFoto ? contenido.capturaId : null,
+    puedeCrear: esFoto && contenido.puedeCrearAcciones,
+    version: esFoto ? `${contenido.capturaId}|${contenido.versionAcciones}` : "",
+  });
 
   /** Asks the panel to save a photo's turn, and shows the turn now saved. */
   async function guardarGiro(capturaId: string, giro: number, anterior: number): Promise<void> {
@@ -350,7 +387,13 @@ export default function PantallaCompleta() {
             canal.emitir(v);
           }}
           alto="100%"
-        />
+          acciones={acc.marcas}
+          alElegirAccion={acc.alElegirAccion}
+          pinCursor={acc.pinCursor}
+          alClicFoto={acc.alClicFoto}
+        >
+          {acc.capa}
+        </Visor360>
         {mapa && (
           <MapaPiso
             datos={mapa}

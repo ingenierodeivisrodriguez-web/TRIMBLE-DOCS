@@ -5705,6 +5705,19 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
    pone una caja de sección alrededor de ellos y acerca la cámara (`franjaDelPiso` / `enFranja` en
    `mapa.ts`, `LectorModelo.aislarPiso`). **Mostrar todo** quita la caja y vuelve a mostrar el modelo.
+   **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
+   foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al
+   ratón; un clic en la foto lo fija (Esc cancela) y se abre un formulario flotante: **título**,
+   descripción, **tipo** (Observación, No conformidad, Pendiente, Seguridad, Calidad), **fecha de
+   vencimiento**, **destinatario** (miembros del proyecto), **oficio** (Mampostería, Pañete, Estuco y
+   pintura, Enchapes, Eléctrico, Hidrosanitario, Carpintería, Estructura, Otro), **prioridad** (Baja,
+   Media, Alta, Crítica: color del pin) y **estado** (Abierta, En proceso, Cerrada: gris al cerrarse),
+   con **Guardar**. Cada acción queda como un pin en ese sitio de la foto (tooltip con título, estado
+   y vencimiento); clic en el pin la abre para verla o cambiarla. El pin sale también, más tenue, en
+   las otras fechas del punto (están alineadas). Editores crean y cambian todo; el destinatario solo
+   el estado; los demás la ven. Nada se borra: **Anular…** con motivo. Con control de versión. La
+   pestaña de pantalla completa le pide al panel que guarde (el panel debe seguir abierto). Aún no
+   está en la comparación de fechas (Fase 2: lista, filtros, Excel y vencidas).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
@@ -5893,6 +5906,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   (calibrar, con versión) y `GET /api/inspeccion-360/planos/<id>/imagen`. Pantalla
   `components/inspeccion-360/PlanoPiso.tsx`; lista de pisos `components/inspeccion-360/PlanosPisos.tsx`
   (`pisosDelProyecto` / `pisosPendientes` en `mapa.ts`). Sin el bloque 6, el mapa sigue con el plano aproximado.
+- Acciones (bloque 7 de `supabase/inspeccion-360.sql`, tabla `i360_acciones` con llaves al punto y a la
+  captura, sin `delete`): reglas puras en `lib/inspeccion-360/acciones.ts` (listas, validación, permisos,
+  vencida), servicio `accionesDePunto` / `crearAccion` / `editarAccion` / `anularAccion`; rutas
+  `GET/POST /api/inspeccion-360/puntos/<id>/acciones`, `PUT /api/inspeccion-360/acciones/<id>` y
+  `POST …/acciones/<id>/anular`; `GET /api/inspeccion-360/miembros` ahora también para editores (el
+  destinatario). Pantalla `components/inspeccion-360/AccionesFoto.tsx` (`useAccionesFoto` con una
+  «fuente»: el panel llama al servidor y la pestaña pide al panel con `i360-accion` /
+  `i360-accion-hecha`); los pines son marcadores de Photo Sphere Viewer (`htmlPin` en `Visor360.tsx`).
 - Íconos con `viewer.addIcon` (imágenes PNG embebidas) y clic con `viewer.onIconPicked`
   (`providedId`), comprobados en la Fase 0; `removeIcon` siempre con la lista de `getIcon`.
 

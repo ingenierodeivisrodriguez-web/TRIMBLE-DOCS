@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Accion } from "./acciones";
 import { leerCalibracion } from "./plano";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
@@ -102,6 +103,12 @@ export interface I360Store {
   crearPlano(p: PlanoPiso, motivo: string): Promise<PlanoPiso>;
   /** Saves a plan's calibration only if it still has `version` (else ConflictoVersion). */
   calibrarPlano(projectId: string, id: string, version: number, calibracion: import("./plano").Calibracion, quien: string): Promise<PlanoPiso>;
+  /** The actions pinned on a point's photos (bloque 7), oldest first, cancelled ones included. */
+  listarAcciones(projectId: string, puntoId: string): Promise<Accion[]>;
+  obtenerAccion(projectId: string, id: string): Promise<Accion | null>;
+  crearAccion(a: Accion): Promise<Accion>;
+  /** Saves only if the action still has `version` (else ConflictoVersion); the stored one gets version + 1. */
+  actualizarAccion(projectId: string, id: string, version: number, cambios: Partial<Accion>): Promise<Accion>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -168,6 +175,22 @@ const deElemento = (f: Fila): ElementoPunto => ({
   quitadoEn: nul(f.quitado_en), quitadoPor: nul(f.quitado_por), quitadoMotivo: txt(f.quitado_motivo), quitadoAMano: f.quitado_a_mano === true,
 });
 const clave = (e: RefElemento) => `${e.modelId}|${e.guid}`;
+
+const CAMPOS_ACCION: Record<keyof Accion, string> = {
+  id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", yaw: "yaw", pitch: "pitch", titulo: "titulo",
+  descripcion: "descripcion", tipo: "tipo", vence: "vence", destinatarioId: "destinatario_id", destinatarioNombre: "destinatario_nombre",
+  oficio: "oficio", prioridad: "prioridad", estado: "estado", anulada: "anulada", motivo: "motivo", version: "version", creado: "creado",
+  creadoPor: "creado_por", creadoPorNombre: "creado_por_nombre", actualizado: "actualizado", actualizadoPor: "actualizado_por",
+  actualizadoPorNombre: "actualizado_por_nombre",
+};
+const deAccion = (f: Fila): Accion => ({
+  id: txt(f.id), projectId: txt(f.project_id), puntoId: txt(f.punto_id), capturaId: txt(f.captura_id), yaw: num(f.yaw), pitch: num(f.pitch),
+  titulo: txt(f.titulo), descripcion: txt(f.descripcion), tipo: txt(f.tipo) as Accion["tipo"], vence: f.vence ? txt(f.vence).slice(0, 10) : null,
+  destinatarioId: nul(f.destinatario_id), destinatarioNombre: txt(f.destinatario_nombre), oficio: txt(f.oficio) as Accion["oficio"],
+  prioridad: txt(f.prioridad) as Accion["prioridad"], estado: txt(f.estado) as Accion["estado"], anulada: f.anulada === true, motivo: txt(f.motivo),
+  version: num(f.version), creado: txt(f.creado), creadoPor: txt(f.creado_por), creadoPorNombre: txt(f.creado_por_nombre),
+  actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por), actualizadoPorNombre: txt(f.actualizado_por_nombre),
+});
 
 const CAMPOS_PLANO: Record<keyof PlanoPiso, string> = {
   id: "id", projectId: "project_id", torre: "torre", piso: "piso", origen: "origen", nombreOriginal: "nombre_original", ruta: "ruta",
@@ -449,6 +472,23 @@ function supabaseStore(): I360Store | null {
     async elementosActivos(projectId) {
       return (await all<Fila>(`/i360_punto_elementos?project_id=${eq(projectId)}&quitado_en=is.null&select=*&order=punto_id,id`)).map(deElemento);
     },
+    async listarAcciones(projectId, puntoId) {
+      return (await all<Fila>(`/i360_acciones?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&select=*&order=creado,id`)).map(deAccion);
+    },
+    async obtenerAccion(projectId, id) {
+      const filas = await json<Fila[]>(`/i360_acciones?project_id=${eq(projectId)}&id=${eq(id)}&select=*`);
+      return filas[0] ? deAccion(filas[0]) : null;
+    },
+    async crearAccion(a) {
+      return primera(await json<Fila[]>(`/i360_acciones`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_ACCION, a)) }), deAccion, "la acción");
+    },
+    async actualizarAccion(projectId, id, version, cambios) {
+      const { id: _i, projectId: _p, puntoId: _pu, capturaId: _c, version: _v, creado: _cr, creadoPor: _cp, creadoPorNombre: _cn, ...resto } = cambios;
+      const cuerpo = { ...aFila(CAMPOS_ACCION, resto), version: version + 1, actualizado: new Date().toISOString() };
+      const filas = await json<Fila[]>(`/i360_acciones?project_id=${eq(projectId)}&id=${eq(id)}&version=eq.${version}`, { method: "PATCH", headers: ret, body: JSON.stringify(cuerpo) });
+      if (!filas[0]) throw new ConflictoVersion();
+      return deAccion(filas[0]);
+    },
     async planoActivo(projectId, torre, piso) {
       const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&torre=${eq(torre)}&piso=${eq(piso)}&activo=is.true&select=*`);
       return filas[0] ? dePlano(filas[0]) : null;
@@ -534,6 +574,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const resultadosGuardados: ResultadoIA[] = [];
   const estadosGuardados: (EstadoValidado & { projectId: string })[] = [];
   const planos: PlanoPiso[] = [];
+  const acciones: Accion[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -718,6 +759,24 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     },
     async elementosActivos(projectId) {
       return elementos.filter((e) => e.projectId === projectId && !e.quitadoEn).map(copia);
+    },
+    async listarAcciones(projectId, puntoId) {
+      return acciones.filter((a) => a.projectId === projectId && a.puntoId === puntoId).map(copia);
+    },
+    async obtenerAccion(projectId, id) {
+      const a = acciones.find((x) => x.projectId === projectId && x.id === id);
+      return a ? copia(a) : null;
+    },
+    async crearAccion(a) {
+      acciones.push(copia(a));
+      return copia(a);
+    },
+    async actualizarAccion(projectId, id, version, cambios) {
+      const a = acciones.find((x) => x.projectId === projectId && x.id === id);
+      if (!a || a.version !== version) throw new ConflictoVersion();
+      const { id: _i, projectId: _p, puntoId: _pu, capturaId: _c, version: _v, creado: _cr, creadoPor: _cp, creadoPorNombre: _cn, ...resto } = cambios;
+      Object.assign(a, resto, { version: version + 1, actualizado: ahora() });
+      return copia(a);
     },
     async planoActivo(projectId, torre, piso) {
       const p = planos.find((x) => x.projectId === projectId && x.torre === torre && x.piso === piso && x.activo);
