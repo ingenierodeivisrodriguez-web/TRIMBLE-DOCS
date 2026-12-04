@@ -7,6 +7,8 @@ import {
   divisionDesdePuntero,
   giroEnRadianes,
   giroInicial,
+  MAX_PITCH_MIRAR,
+  miradaHacia,
   borrarGiroLocal,
   leerGiroLocal,
   motivoFechaNo,
@@ -171,5 +173,19 @@ describe("giro de una foto para alinearla con la otra", () => {
     assert.equal(giroInicial(0, 37.5, true), 37.5);
     assert.equal(giroInicial(0, 37.5, false), 0);
     assert.equal(giroInicial(0, 0, true), 0);
+  });
+});
+
+describe("mirar hacia una acción", () => {
+  it("gira hacia el pin con el mismo rumbo, llevado a (−π, π]", () => {
+    const m = miradaHacia({ yaw: 3 * Math.PI / 2, pitch: 0.1 });
+    assert.ok(Math.abs(m.yaw - -Math.PI / 2) < 1e-9);
+    assert.equal(m.pitch, 0.1);
+    assert.ok(Math.abs(miradaHacia({ yaw: -Math.PI, pitch: 0 }).yaw - Math.PI) < 1e-9);
+  });
+
+  it("un pin en el piso o en la losa se mira sin pasar de ±0,6 rad", () => {
+    assert.equal(miradaHacia({ yaw: 0, pitch: -1.2 }).pitch, -MAX_PITCH_MIRAR);
+    assert.equal(miradaHacia({ yaw: 0, pitch: 1.4 }).pitch, MAX_PITCH_MIRAR);
   });
 });

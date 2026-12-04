@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
-import { capturasComparables, opcionesFecha, type Pareja, parejaInicial, puedeSer } from "../../lib/inspeccion-360/comparar";
+import { capturasComparables, miradaHacia, opcionesFecha, type Pareja, parejaInicial, puedeSer } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import { claveRef, nombreClase } from "../../lib/inspeccion-360/elementos";
 import { aristas, colorMarca, direccion, puntoEtiqueta } from "../../lib/inspeccion-360/proyeccion";
@@ -36,7 +36,7 @@ import PlanoPiso from "./PlanoPiso";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { type AccionMapa, type DatosMapa, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
 import { COLOR_PRIORIDAD, NOMBRE_ESTADO_ACCION } from "../../lib/inspeccion-360/acciones";
-import { plantaDesdeFoto, posicionDeAccion, sitioDesdeMapa } from "../../lib/inspeccion-360/acciones3d";
+import { distanciaAlTripode, plantaDesdeFoto, posicionDeAccion, sitioDesdeMapa } from "../../lib/inspeccion-360/acciones3d";
 
 /** How a point is reached by walking from another one in the photos. */
 export interface Entrada {
@@ -174,6 +174,12 @@ export default function FichaPunto({
   const [editandoPlano, setEditandoPlano] = useState(false);
   // Actions pinned on the photos (bloque 7): read again when the full screen tab changes one.
   const [versionAcciones, setVersionAcciones] = useState(0);
+  // The action chosen on the map, the list or the photo (its pin is drawn bigger on both), where the
+  // cameras were last asked to look («Mirar aquí») and whether the comparison shows its floor map.
+  const [accionSel, setAccionSel] = useState<string | null>(null);
+  const [mirar, setMirar] = useState<{ yaw: number; pitch: number; n: number } | null>(null);
+  const [verMapa, setVerMapa] = useState(true);
+  useEffect(() => setAccionSel(null), [punto.id]);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
   const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion; ubicarDesdeMapa: typeof ubicarDesdeMapa; moverEnFoto: typeof moverEnFoto } | null>(null);
 
@@ -279,6 +285,27 @@ export default function FichaPunto({
     () => (comparadas ? { antes: marcasEn(comparadas.antes.capturaId), despues: marcasEn(comparadas.despues.capturaId) } : undefined),
     [marcasEn, comparadas],
   );
+  /** An action chosen on the map or the list: its pin stands out and the photo(s) turn to look at it. */
+  function mirarAccion(id: string) {
+    setAccionSel(id);
+    const marca = (comparadas ? accionesComparadas?.antes : acc.marcas)?.find((m) => m.id === id);
+    if (marca) setMirar((m) => ({ ...miradaHacia(marca), n: (m?.n ?? 0) + 1 }));
+  }
+  /** An action's pin clicked on the photo: it stands out on the map too and its form opens. */
+  function elegirEnFoto(id: string) {
+    if (id !== "__nueva") setAccionSel(id);
+    acc.alElegirAccion(id);
+  }
+  // Arriving from the list of actions: the photo turns to look at it once its pin is there.
+  const miradaEntrada = useRef<string | null>(null);
+  const pinesEnFoto = comparadas ? accionesComparadas?.antes : acc.marcas;
+  useEffect(() => {
+    const id = entrada?.accionId;
+    if (!id || miradaEntrada.current === id || !pinesEnFoto?.some((m) => m.id === id)) return;
+    miradaEntrada.current = id;
+    mirarAccion(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entrada?.accionId, pinesEnFoto]);
   // The floor map: the points of this tower and floor, around them, with this point's rumbo.
   const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
@@ -650,6 +677,29 @@ export default function FichaPunto({
   }
   acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion, ubicarDesdeMapa, moverEnFoto };
 
+  // The action chosen, under the photo: what it is, how far from the tripod, and its buttons.
+  const accionElegida = accionSel ? acc.lista.find((a) => a.id === accionSel && !a.anulada) ?? null : null;
+  const sitioElegida = accionElegida ? posiciones.current.get(accionElegida.id) : undefined;
+  const colorElegida = accionElegida ? (accionElegida.estado === "cerrada" ? "#78909C" : COLOR_PRIORIDAD[accionElegida.prioridad]) : "";
+  const tiraAccion = accionElegida && (
+    <div role="status" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4, padding: "5px 8px", border: `1px solid ${colorElegida}`, borderRadius: 6, fontSize: 12, background: "#fff" }}>
+      <span aria-hidden style={{ width: 10, height: 10, borderRadius: "50%", background: colorElegida, flex: "none" }} />
+      <span style={{ flex: "1 1 160px", minWidth: 0 }}>
+        <b>{accionElegida.titulo}</b> · {NOMBRE_ESTADO_ACCION[accionElegida.estado]}
+        {sitioElegida ? ` · a ${distanciaAlTripode([punto.x, punto.y, punto.z], sitioElegida).toLocaleString("es-CO")} m del trípode` : ""}
+      </span>
+      <button style={boton} onClick={() => mirarAccion(accionElegida.id)} title="Girar la foto hasta la acción">
+        👁 Mirar aquí
+      </button>
+      <button style={boton} onClick={() => acc.alElegirAccion(accionElegida.id)} title="Abrir la acción para verla o editarla">
+        Abrir
+      </button>
+      <button style={boton} onClick={() => setAccionSel(null)} aria-label="Quitar la selección" title="Quitar la selección">
+        ×
+      </button>
+    </div>
+  );
+
   /** What the single photo full screen tab shows: the photo, its turn, the neighbours and «Volver». */
   function datosPantallaFoto(f: FotoLista, vistaTab: VistaFoto | undefined) {
     return {
@@ -966,12 +1016,28 @@ export default function FichaPunto({
             elementos={verMarcas && marcas ? marcas : undefined}
             alElegirElemento={elegirElementoEnModelo}
             acciones={acc.marcas}
-            alElegirAccion={acc.alElegirAccion}
+            alElegirAccion={elegirEnFoto}
+            accionResaltada={accionSel}
+            mirar={mirar}
             pinCursor={acc.pinCursor && calib?.paso !== "foto"}
           >
             {!calib && acc.capa}
           </Visor360>
-          {datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 4 }} cargando={leyendoPlano} alMoverAccion={puedeEditar ? moverAccion : undefined} />}
+          {tiraAccion}
+          {datosMapa && (
+            <MapaPiso
+              datos={datosMapa}
+              canal={canal}
+              aspecto={1.5}
+              alIr={(id) => irA(id)}
+              ancho={230}
+              estilo={{ marginTop: 4 }}
+              cargando={leyendoPlano}
+              alMoverAccion={puedeEditar ? moverAccion : undefined}
+              alElegirAccion={mirarAccion}
+              accionResaltada={accionSel}
+            />
+          )}
           {datosMapa && puedeEditar && (
             <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
               🗺 Plano del piso…
@@ -1108,7 +1174,12 @@ export default function FichaPunto({
               division={division.current}
               alCambiarDivision={(v) => (division.current = v)}
               acciones={accionesComparadas}
-              alElegirAccion={acc.alElegirAccion}
+              alElegirAccion={elegirEnFoto}
+              accionResaltada={accionSel}
+              mirar={mirar}
+              alPantallaCompleta={pantallaCompletaComparar}
+              mapaVisible={!!datosMapa && verMapa}
+              alMapa={datosMapa ? () => setVerMapa((v) => !v) : undefined}
               pinCursor={acc.pinCursor}
               alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? comparadas.antes.capturaId : comparadas.despues.capturaId) : undefined}
               capa={acc.capa}
@@ -1123,7 +1194,21 @@ export default function FichaPunto({
             </div>
           )}
           {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
-          {comparadas && datosMapa && <MapaPiso datos={datosMapa} canal={canal} aspecto={1.5} alIr={(id) => irA(id)} ancho={230} estilo={{ marginTop: 6 }} cargando={leyendoPlano} alMoverAccion={puedeEditar ? moverAccion : undefined} />}
+          {comparadas && tiraAccion}
+          {comparadas && datosMapa && verMapa && (
+            <MapaPiso
+              datos={datosMapa}
+              canal={canal}
+              aspecto={1.5}
+              alIr={(id) => irA(id)}
+              ancho={230}
+              estilo={{ marginTop: 6 }}
+              cargando={leyendoPlano}
+              alMoverAccion={puedeEditar ? moverAccion : undefined}
+              alElegirAccion={mirarAccion}
+              accionResaltada={accionSel}
+            />
+          )}
           {comparadas && datosMapa && puedeEditar && (
             <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
               🗺 Plano del piso…

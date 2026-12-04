@@ -54,6 +54,8 @@ export default function MapaPiso({
   arrastrable = false,
   opacidad = 1,
   alMoverAccion,
+  alElegirAccion,
+  accionResaltada = null,
 }: {
   datos: DatosMapa;
   canal: CanalVista;
@@ -72,6 +74,10 @@ export default function MapaPiso({
   opacidad?: number;
   /** An action's pin dropped on the map (model x, y): saved; an error text when it could not be. */
   alMoverAccion?: (id: string, version: number, p: { x: number; y: number }) => Promise<string | null>;
+  /** A click on an action's pin (without dragging it): the photo turns to look at it. */
+  alElegirAccion?: (id: string) => void;
+  /** The action chosen: its pin is drawn bigger, with a ring. */
+  accionResaltada?: string | null;
 }) {
   const [mov, setMov] = useState<{ dx: number; dy: number }>(() => (arrastrable && typeof window !== "undefined" ? posicionGuardada() : { dx: 0, dy: 0 }));
   const [encima, setEncima] = useState(false);
@@ -185,6 +191,7 @@ export default function MapaPiso({
     ev.stopPropagation();
     const p = a.movio ? enMapa(ev) : null;
     setPinEnVuelo(null);
+    if (!a.movio) alElegirAccion?.(a.id);
     const accion = datos.acciones?.find((x) => x.id === a.id);
     if (!p || !accion || !alMoverAccion) return;
     const m = dentroDelRango(pr.modelo(p.X, p.Y), datos.limites);
@@ -268,17 +275,21 @@ export default function MapaPiso({
           const soltada = soltadas.get(a.id);
           const { X, Y } = enVuelo ?? pr.punto(soltada?.x ?? a.x, soltada?.y ?? a.y);
           const movible = a.movible && !!alMoverAccion;
+          const elegida = a.id === accionResaltada;
+          const k = elegida ? 20 / 30 : 14 / 30;
           return (
             <g
               key={`a:${a.id}`}
-              transform={`translate(${X - 7} ${Y - 19}) scale(${14 / 30})`}
+              transform={`translate(${X - 15 * k} ${Y - 40 * k}) scale(${k})`}
+              onClick={!movible && alElegirAccion ? () => alElegirAccion(a.id) : undefined}
               onPointerDown={movible ? (ev) => tomarPin(ev, a.id) : undefined}
               onPointerMove={movible ? moverPin : undefined}
               onPointerUp={movible ? soltarPin : undefined}
               onPointerCancel={movible ? soltarPin : undefined}
-              style={{ cursor: movible ? (enVuelo ? "grabbing" : "grab") : "default", touchAction: "none", opacity: soltada ? 0.7 : 1 }}
+              style={{ cursor: movible ? (enVuelo ? "grabbing" : "grab") : alElegirAccion ? "pointer" : "default", touchAction: "none", opacity: soltada ? 0.7 : 1 }}
             >
-              <title>{`${a.detalle}${a.ubicada ? " · ubicada en el mapa" : ""}${movible ? " — arrastre el pin hasta su sitio real en el espacio" : ""}`}</title>
+              <title>{`${a.detalle}${a.ubicada ? " · ubicada en el mapa" : ""}${alElegirAccion ? " — clic: mirar en la foto" : ""}${movible ? " — arrastre el pin hasta su sitio real en el espacio" : ""}`}</title>
+              {elegida && <circle cx={15} cy={39} r={9} fill="none" stroke={a.color} strokeWidth={3} />}
               <path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z" fill={a.color} stroke="#fff" strokeWidth={3} />
               <circle cx={15} cy={14.5} r={5} fill="#fff" />
               {a.ubicada && <circle cx={15} cy={14.5} r={2.4} fill={a.color} />}

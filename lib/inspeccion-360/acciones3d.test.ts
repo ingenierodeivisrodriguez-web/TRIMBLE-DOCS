@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dentroDelRango, direccionAccion, hastaElBorde, plantaDesdeFoto, posicionAccion, posicionDeAccion, posicionEnPlanta, rayoCaja, sitioDesdeMapa } from "./acciones3d";
+import { dentroDelRango, direccionAccion, distanciaAlTripode, hastaElBorde, plantaDesdeFoto, posicionAccion, posicionDeAccion, posicionEnPlanta, rayoCaja, sitioDesdeMapa } from "./acciones3d";
 import type { Caja } from "./elementos";
 
 const cerca = (a: number[], b: number[], tol = 1e-6) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= tol, `${a} ≠ ${b}`));
@@ -73,5 +73,12 @@ describe("la foto, el mapa y el visor 3D muestran el mismo sitio", () => {
     cerca(Object.values(plantaDesdeFoto([0, 0, 1.5], 90, 0, { x: 2, y: 0 }, rango)!), [0, 2]);
     cerca(Object.values(plantaDesdeFoto([0, 0, 1.5], 90, 0, { x: 6, y: 0 }, rango)!), [0, 4]);
     assert.equal(plantaDesdeFoto([0, 0, 1.5], 90, 0, null, rango), null);
+  });
+});
+
+describe("distancia de una acción al trípode", () => {
+  it("se mide en planta, con un decimal (la altura no cuenta)", () => {
+    assert.equal(distanciaAlTripode([0, 0, 1.5], [3, 4, 2.6]), 5);
+    assert.equal(distanciaAlTripode([10, 10, 0], [10.04, 11.26, 0]), 1.3);
   });
 });

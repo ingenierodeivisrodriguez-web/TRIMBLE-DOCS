@@ -162,3 +162,8 @@ export function posicionAccion(tripode: Vec3, rumboGrados: number | null, yaw: n
   if (borde < t) t = Math.max(borde - 0.05, 0);
   return [tripode[0] + d[0] * t, tripode[1] + d[1] * t, tripode[2] + d[2] * t].map((v) => Math.round(v * 1000) / 1000) as Vec3;
 }
+
+/** How far an action is from the point's tripod on the floor (m, one decimal), to show next to it. */
+export function distanciaAlTripode(tripode: Vec3, p: Vec3): number {
+  return Math.round(Math.hypot(p[0] - tripode[0], p[1] - tripode[1]) * 10) / 10;
+}

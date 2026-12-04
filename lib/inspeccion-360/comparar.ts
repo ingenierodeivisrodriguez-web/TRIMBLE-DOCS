@@ -158,3 +158,19 @@ export function borrarGiroLocal(capturaId: string, almacen: Almacen | null = alm
 export function giroInicial(guardado: number, local: number, puedeAlinear: boolean): number {
   return guardado === 0 && puedeAlinear ? local : guardado;
 }
+
+/** The most the cameras tilt up or down to look at an action's pin (radians, about 34°). */
+export const MAX_PITCH_MIRAR = 0.6;
+
+/**
+ * Where the cameras turn to look at an action's pin («Mirar aquí»): its direction on the photo, the
+ * yaw brought to (−π, π] and the tilt kept within ±MAX_PITCH_MIRAR (a pin on the floor or the slab is
+ * still seen with the room around it, not straight from above).
+ */
+export function miradaHacia(p: { yaw: number; pitch: number }): { yaw: number; pitch: number } {
+  const dos = 2 * Math.PI;
+  let yaw = p.yaw % dos;
+  if (yaw > Math.PI) yaw -= dos;
+  if (yaw <= -Math.PI) yaw += dos;
+  return { yaw, pitch: Math.min(Math.max(p.pitch, -MAX_PITCH_MIRAR), MAX_PITCH_MIRAR) };
+}

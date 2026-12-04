@@ -61,10 +61,14 @@ export interface MarcaAccion {
   detalle: string;
 }
 
-/** The pin of an action (its tip on the spot). */
-export function htmlPin(color: string, tenue = false): string {
+/** The pin's size on the photo: bigger for the action chosen (on the map, the list or the photo). */
+export const tamanoPin = (grande: boolean) => (grande ? { width: 40, height: 53 } : { width: 30, height: 40 });
+
+/** The pin of an action (its tip on the spot); `grande`: the action chosen. */
+export function htmlPin(color: string, tenue = false, grande = false): string {
+  const { width, height } = tamanoPin(grande);
   return (
-    `<svg width="30" height="40" viewBox="0 0 30 40" style="opacity:${tenue ? 0.55 : 1};filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))">` +
+    `<svg width="${width}" height="${height}" viewBox="0 0 30 40" style="opacity:${tenue && !grande ? 0.55 : 1};filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))">` +
     `<path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z" fill="${color}" stroke="#fff" stroke-width="2.5"/>` +
     `<circle cx="15" cy="14.5" r="5" fill="#fff"/></svg>`
   );
@@ -118,6 +122,8 @@ export default function Visor360({
   alElegirElemento,
   acciones,
   alElegirAccion,
+  accionResaltada = null,
+  mirar = null,
   pinCursor = false,
   children,
 }: {
@@ -141,6 +147,10 @@ export default function Visor360({
   /** Actions pinned on the photo; a click on one opens it. */
   acciones?: MarcaAccion[];
   alElegirAccion?: (id: string) => void;
+  /** The action chosen: its pin is drawn bigger. */
+  accionResaltada?: string | null;
+  /** Turn the camera to look there («Mirar aquí»); a new `n` turns again to the same spot. */
+  mirar?: { yaw: number; pitch: number; n: number } | null;
   /** While placing an action: a small pin follows the pointer over the photo. */
   pinCursor?: boolean;
   /** Drawn over the photo (the «Nueva acción» button). */
@@ -241,8 +251,8 @@ export default function Visor360({
         lista.push({
           id: `a:${a.id}`,
           position: { yaw: a.yaw, pitch: a.pitch },
-          html: htmlPin(a.color, a.tenue),
-          size: { width: 30, height: 40 },
+          html: htmlPin(a.color, a.tenue, a.id === accionResaltada),
+          size: tamanoPin(a.id === accionResaltada),
           anchor: "bottom center",
           tooltip: { content: esc(a.detalle), position: "top center" },
         });
@@ -259,7 +269,14 @@ export default function Visor360({
       }
     }
     plugin.current.setMarkers(lista);
-  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos, acciones]);
+  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos, acciones, accionResaltada]);
+
+  // «Mirar aquí»: the camera turns smoothly toward the spot.
+  useEffect(() => {
+    if (!listo || !mirar || !visor.current) return;
+    visor.current.animate({ yaw: mirar.yaw, pitch: mirar.pitch, speed: "8rpm" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listo, mirar?.n]);
 
   useEffect(
     () => () => {

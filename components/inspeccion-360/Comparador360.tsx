@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { borrarGiroLocal, divisionConTecla, divisionDesdePuntero, giroEnRadianes, giroInicial, leerGiroLocal, motivoFechaNo, normalizarGiro, type OpcionFecha } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { BotonFecha, ListaFechas } from "./ElegirFecha";
-import { htmlPin, LANG, type MarcaAccion } from "./Visor360";
+import { htmlPin, LANG, type MarcaAccion, tamanoPin } from "./Visor360";
 
 export interface FotoComparada {
   /** The capture's id: the turn is saved under it. */
@@ -46,6 +46,18 @@ function etiqueta(color: string, lado: "left" | "right"): React.CSSProperties {
 
 const grados = (g: number) => `${g.toLocaleString("es-CO")}°`;
 
+const botonBarra = (activo: boolean): React.CSSProperties => ({
+  border: "none",
+  background: activo ? "rgba(255,255,255,.2)" : "transparent",
+  color: "#fff",
+  borderRadius: 5,
+  fontSize: 11.5,
+  padding: "4px 8px",
+  cursor: "pointer",
+  fontFamily: "inherit",
+  whiteSpace: "nowrap",
+});
+
 export default function Comparador360({
   antes,
   despues,
@@ -54,6 +66,11 @@ export default function Comparador360({
   encima,
   acciones,
   alElegirAccion,
+  accionResaltada = null,
+  mirar = null,
+  alPantallaCompleta,
+  mapaVisible,
+  alMapa,
   pinCursor = false,
   alClicFoto,
   capa,
@@ -79,6 +96,15 @@ export default function Comparador360({
   /** Actions pinned on each photo (bloque 7); a click on one opens it. */
   acciones?: { antes: MarcaAccion[]; despues: MarcaAccion[] };
   alElegirAccion?: (id: string) => void;
+  /** The action chosen: its pin is drawn bigger on both photos. */
+  accionResaltada?: string | null;
+  /** Turn the cameras to look there («Mirar aquí»); a new `n` turns again to the same spot. */
+  mirar?: { yaw: number; pitch: number; n: number } | null;
+  /** Given: a «Pantalla completa» button on the photos. */
+  alPantallaCompleta?: () => void;
+  /** Given (with mapaVisible): a «Mapa radar» button on the photos that shows or hides the floor map. */
+  alMapa?: () => void;
+  mapaVisible?: boolean;
   /** While placing an action: a small pin follows the pointer. */
   pinCursor?: boolean;
   /** A click on a photo while placing an action: which side and where. */
@@ -131,8 +157,10 @@ export default function Comparador360({
   const hayPendiente = puedeAlinear && (pendiente(antes) || pendiente(despues));
   const delNavegador = (f: FotoComparada) => puedeAlinear && f.giro === 0 && giros[f.id] === undefined && local(f) !== 0;
 
-  const props = useRef({ antes, despues, vista, alMoverCamara, gA, gD, alElegirAccion, alClicFoto });
-  props.current = { antes, despues, vista, alMoverCamara, gA, gD, alElegirAccion, alClicFoto };
+  // The cameras turn together («Sincronizadas»), or each on its own to look around one photo.
+  const [juntas, setJuntas] = useState(true);
+  const props = useRef({ antes, despues, vista, alMoverCamara, gA, gD, alElegirAccion, alClicFoto, juntas });
+  props.current = { antes, despues, vista, alMoverCamara, gA, gD, alElegirAccion, alClicFoto, juntas };
   const marcasAntes = useRef<MarkersPlugin | null>(null);
   const marcasDespues = useRef<MarkersPlugin | null>(null);
   const [listos, setListos] = useState(false);
@@ -185,7 +213,7 @@ export default function Comparador360({
             if (siguiendo) return;
             siguiendo = true;
             try {
-              a2.rotate(position);
+              if (props.current.juntas) a2.rotate(position);
             } finally {
               siguiendo = false;
             }
@@ -195,7 +223,7 @@ export default function Comparador360({
             if (siguiendo) return;
             siguiendo = true;
             try {
-              a2.zoom(zoomLevel);
+              if (props.current.juntas) a2.zoom(zoomLevel);
             } finally {
               siguiendo = false;
             }
@@ -273,15 +301,33 @@ export default function Comparador360({
         lista.map<MarkerConfig>((a) => ({
           id: `a:${a.id}`,
           position: { yaw: a.yaw, pitch: a.pitch },
-          html: htmlPin(a.color, a.tenue),
-          size: { width: 30, height: 40 },
+          html: htmlPin(a.color, a.tenue, a.id === accionResaltada),
+          size: tamanoPin(a.id === accionResaltada),
           anchor: "bottom center",
           tooltip: { content: a.detalle.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), position: "top center" },
         })),
       );
     poner(marcasAntes.current, pinCursor ? [] : acciones?.antes ?? []);
     poner(marcasDespues.current, pinCursor ? [] : acciones?.despues ?? []);
-  }, [listos, acciones, pinCursor]);
+  }, [listos, acciones, pinCursor, accionResaltada]);
+
+  // Back to «Sincronizadas»: the «después» camera goes to where the «antes» one looks.
+  useEffect(() => {
+    const a = visorAntes.current;
+    const d = visorDespues.current;
+    if (!juntas || !a || !d) return;
+    d.rotate(a.getPosition());
+    d.zoom(a.getZoomLevel());
+  }, [juntas]);
+
+  // «Mirar aquí»: the cameras turn smoothly toward the spot (the «después» one follows when they go together).
+  useEffect(() => {
+    if (!listos || !mirar) return;
+    const destino = { yaw: mirar.yaw, pitch: mirar.pitch, speed: "8rpm" };
+    visorAntes.current?.animate(destino);
+    if (!props.current.juntas) visorDespues.current?.animate(destino);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listos, mirar?.n]);
 
   function moverBarra(v: number) {
     setDivision(v);
@@ -445,6 +491,34 @@ export default function Comparador360({
               <path d="M8 1 L1 7 L8 13 Z M18 1 L25 7 L18 13 Z" fill="#fff" />
             </svg>
           </div>
+        </div>
+
+        {/* The comparison's own buttons, on the photos (bottom left: the «Nueva acción» button is on the right). */}
+        <div
+          role="toolbar"
+          aria-label="Controles de la comparación"
+          onPointerDown={(ev) => ev.stopPropagation()}
+          style={{ position: "absolute", left: 8, bottom: 8, zIndex: 8, display: "flex", gap: 2, background: "rgba(20,22,26,.8)", borderRadius: 7, padding: 3, boxShadow: "0 1px 6px rgba(0,0,0,.45)" }}
+        >
+          <button
+            type="button"
+            style={botonBarra(juntas)}
+            aria-pressed={juntas}
+            onClick={() => setJuntas((j) => !j)}
+            title={juntas ? "Las dos fotos giran juntas. Pulse para girar cada una por su lado." : "Cada foto gira por su lado. Pulse para que vuelvan a girar juntas."}
+          >
+            {juntas ? "🔒 Sincronizadas" : "🔓 Sueltas"}
+          </button>
+          {alMapa && (
+            <button type="button" style={botonBarra(!!mapaVisible)} aria-pressed={!!mapaVisible} onClick={alMapa} title={mapaVisible ? "Ocultar el mapa del piso" : "Mostrar el mapa del piso con el cono de lo que se ve"}>
+              🗺 Mapa radar
+            </button>
+          )}
+          {alPantallaCompleta && (
+            <button type="button" style={botonBarra(false)} onClick={alPantallaCompleta} title="Abrir la comparación en pantalla completa">
+              ⛶ Pantalla completa
+            </button>
+          )}
         </div>
 
         {error && <div style={{ position: "absolute", inset: 0, color: "#fff", padding: 12, fontSize: 13, zIndex: 7, background: "rgba(0,0,0,.6)" }}>No se pudo mostrar la comparación: {error}</div>}

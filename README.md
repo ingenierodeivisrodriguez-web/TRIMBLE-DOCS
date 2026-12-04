@@ -5756,6 +5756,18 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    en la **comparación de fechas** (panel y pantalla completa, 03-12-2026): las dos fotos muestran los
    pines (normales en la foto donde se marcó cada acción, tenues en la otra) y la nueva acción queda en
    la foto del lado donde se hizo el clic.
+   **Foto, mapa y acciones conectados** (04-12-2026, como la maqueta aprobada por el dueño): clic en el
+   pin de una acción **en el mapa del piso** (sin arrastrarlo) la elige y las fotos **giran solas hasta
+   ella** (en el visor de una foto y en la comparación; la mirada no pasa de ±34° hacia arriba o abajo,
+   `miradaHacia`). La acción elegida se ve con el pin más grande en las fotos y con un anillo en el
+   mapa, y bajo la foto sale una tira con título, estado, **distancia al trípode** (en planta,
+   `distanciaAlTripode`) y los botones **👁 Mirar aquí**, **Abrir** y **×**. Clic en el pin de la foto la
+   elige también (resaltada en el mapa) y abre su formulario, como antes. Al llegar desde la lista de
+   acciones, la foto gira hacia la acción. Arrastrar un pin del mapa sigue moviéndolo también en la
+   foto. Sobre las fotos de la comparación, abajo a la izquierda: **🔒 Sincronizadas / 🔓 Sueltas**
+   (sueltas: cada foto gira por su lado para revisar una; al volver a sincronizar, la «después» se pone
+   donde mira la «antes»; no cambia el giro de alineación guardado), **🗺 Mapa radar** (muestra u oculta
+   el mapa del piso) y **⛶ Pantalla completa**.
    **Fase 2** (03-12-2026): en el menú principal, **📍 Acciones · N abiertas · M vencidas** abre la
    lista del proyecto con filtros por estado, prioridad, tipo, oficio, destinatario, torre y piso,
    «Solo vencidas», «Ver anuladas» y búsqueda en título o descripción (vencidas primero, luego por
