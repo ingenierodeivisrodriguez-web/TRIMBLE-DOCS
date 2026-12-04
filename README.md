@@ -5805,6 +5805,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
    pone una caja de sección alrededor de ellos y acerca la cámara (`franjaDelPiso` / `enFranja` en
    `mapa.ts`, `LectorModelo.aislarPiso`). **Mostrar todo** quita la caja y vuelve a mostrar el modelo.
+   **Ícono de ampliar** (04-12-2026, pedido del dueño): el botón de texto pasó a ser un ícono cuadrado
+   **⤢ Ampliar** a la derecha de cada piso: carga el modelo del piso si falta, lo aísla y acerca la
+   cámara; con el piso aislado el ícono queda azul y cambia a «reducir» (clic: mostrar todo). Sale en
+   todos los pisos: apagado, con su motivo al pasar el ratón, si el piso no tiene puntos ni elemento 📍
+   o si falta cargar el modelo. Cada fila muestra el piso, el chip **Plano ✓ / Sin calibrar / Sin
+   plano**, «N puntos · M fotos» (o «Sin puntos») y, para los editores en los pisos sin puntos,
+   **+ Punto**, que activa el clic en el modelo con ese piso ya elegido en el formulario.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

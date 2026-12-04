@@ -73,6 +73,8 @@ export default function PanelInspeccion({
   const [planos, setPlanos] = useState<PlanoVista[] | null>(null);
   // A floor isolated in the 3D viewer (only its elements, inside a section box).
   const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
+  /** The floor of a row's «+ Punto»: the new point's form comes with it chosen. */
+  const [pisoNuevo, setPisoNuevo] = useState<{ torre: string; piso: string } | null>(null);
   const [referencias, setReferencias] = useState<ReferenciaPisoVista[]>([]);
   // The floors open in the main list ("torre|piso"); the rest show only their header.
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set());
@@ -541,7 +543,7 @@ export default function PanelInspeccion({
   const inactivos = (puntos ?? []).filter((p) => p.estado === "inactivo").length;
   const sinCodigo = estado && !estado.config.codigoProyecto;
   const pendientes = planos ? pisosPendientes(pisosDelProyecto(puntos ?? [], planos)) : [];
-  const sugerencia = elegido ? { torre: elegido.torre, piso: elegido.piso, unidad: elegido.unidad } : null;
+  const sugerencia = elegido ? { torre: elegido.torre, piso: elegido.piso, unidad: elegido.unidad } : pisoNuevo ? { ...pisoNuevo, unidad: "" } : null;
 
   return (
     <main style={{ fontFamily: "inherit", padding: 10, fontSize: 13, color: "var(--tc-gray-700)" }}>
@@ -793,7 +795,7 @@ export default function PanelInspeccion({
       {modo === "lista" && !elegido && (
         <div style={{ marginTop: 8 }}>
           {estado?.puedeEditar && estado.config.codigoProyecto && (
-            <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={empezarPunto}>+ Nuevo punto (clic en el piso)</button>
+            <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={() => { setPisoNuevo(null); empezarPunto(); }}>+ Nuevo punto (clic en el piso)</button>
           )}
           <button
             style={{ ...boton, display: "block", width: "100%", marginTop: 6, borderColor: "#7e57c2", color: "#4a148c", background: "#faf8ff", textAlign: "left" }}
@@ -856,7 +858,7 @@ export default function PanelInspeccion({
           {niveles.map(([k, nivel], i) => {
             const abierto = abiertos.has(k) || k === pisoElegido;
             const lista = nivel.puntos;
-            const conFotos = lista.filter((p) => p.capturas).length;
+            const fotos = lista.reduce((n, p) => n + (p.capturas || 0), 0);
             const nuevaTorre = i === 0 || niveles[i - 1][1].torre !== nivel.torre;
             return (
             <div key={k}>
@@ -870,30 +872,50 @@ export default function PanelInspeccion({
                 >
                   <span style={{ fontSize: 11, width: 12, color: "var(--tc-gray-500)" }}>{abierto ? "▾" : "▸"}</span>
                   <b style={{ fontSize: 12.5 }}>{nivel.piso}</b>
-                  <span style={{ fontSize: 10.5, fontWeight: 600, borderRadius: 9, padding: "0 6px", whiteSpace: "nowrap", ...(nivel.plano?.calibracion ? { color: "#1e6b2e", background: "#e3f4e6" } : nivel.plano ? { color: "#6d4c00", background: "#fff4d6" } : { color: "#8a1c14", background: "#fdecea" }) }}>
-                    {nivel.plano?.calibracion ? "plano ✓" : nivel.plano ? "sin calibrar" : "sin plano"}
+                  <span style={{ fontSize: 11, fontWeight: 500, borderRadius: 4, padding: "0 6px", whiteSpace: "nowrap", border: "1px solid", ...(nivel.plano?.calibracion ? { color: "#1e6b2e", background: "#e6f4e8", borderColor: "#a9d5b0" } : { color: "#7a4f00", background: "#fdf1d6", borderColor: "#f0cf8a" }) }}>
+                    {nivel.plano?.calibracion ? "Plano ✓" : nivel.plano ? "Sin calibrar" : "Sin plano"}
                   </span>
-                  <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {lista.length ? `${lista.length} punto${lista.length === 1 ? "" : "s"} · ${conFotos} con fotos` : "sin puntos"}
+                  <span style={{ fontSize: 12, color: lista.length ? "var(--tc-gray-700)" : "var(--tc-gray-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {lista.length ? `${lista.length} punto${lista.length === 1 ? "" : "s"} · ${fotos} foto${fotos === 1 ? "" : "s"}` : "Sin puntos"}
                   </span>
                 </button>
-                {(lista.length > 0 || referencias.some((r) => r.torre === nivel.torre && r.piso === nivel.piso)) && (() => {
+                {lista.length === 0 && estado?.puedeEditar && estado.config.codigoProyecto && modo === "lista" && (
+                  <button
+                    style={{ border: "none", background: "transparent", color: "#0063A3", fontSize: 12, cursor: "pointer", fontFamily: "inherit", padding: "0 4px", whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      setPisoNuevo({ torre: nivel.torre, piso: nivel.piso });
+                      empezarPunto();
+                    }}
+                    title={`Nuevo punto en ${nivel.torre} · ${nivel.piso}: haga clic en el piso del modelo donde va el trípode`}
+                  >
+                    + Punto
+                  </button>
+                )}
+                {(() => {
+                  // Ampliar: the floor's model is loaded if it is not, and only the floor stays visible (owner's request of 04-12-2026).
                   const esEste = aislado?.torre === nivel.torre && aislado.piso === nivel.piso;
+                  const sinReferencia = lista.length === 0 && !referencias.some((r) => r.torre === nivel.torre && r.piso === nivel.piso);
                   const sinModelo = cargados.length === 0 && modelosDelPiso(nivel.torre, nivel.piso, puntos ?? [], referencias).length === 0;
+                  const apagado = !!aislando || sinReferencia || sinModelo;
+                  const titulo = sinReferencia
+                    ? `${nivel.torre} · ${nivel.piso} no tiene puntos ni elemento de referencia: asócielo a un elemento del visor con 📍 en ⚙ › «Planos de los pisos»`
+                    : sinModelo
+                      ? "Cargue el modelo en el visor"
+                      : esEste
+                        ? "Volver a mostrar todo el modelo"
+                        : `Ampliar ${nivel.torre} · ${nivel.piso}: carga su modelo si falta y deja visible solo este piso, dentro de una caja de sección`;
                   return (
                     <button
-                      style={{ ...boton, fontSize: 11, padding: "2px 7px", ...(esEste ? { background: "#00838F", borderColor: "#00838F", color: "#fff" } : {}) }}
-                      disabled={!!aislando || sinModelo}
+                      aria-label={esEste ? "Mostrar todo el modelo" : `Ampliar el piso ${nivel.torre} · ${nivel.piso}`}
+                      aria-pressed={esEste}
+                      disabled={apagado}
                       onClick={() => (esEste ? mostrarTodo() : aislarPiso(nivel.torre, nivel.piso))}
-                      title={
-                        sinModelo
-                          ? "Cargue el modelo en el visor"
-                          : esEste
-                            ? "Volver a mostrar todo el modelo"
-                            : `Deja visibles en el modelo 3D solo los elementos de ${nivel.torre} · ${nivel.piso}, dentro de una caja de sección`
-                      }
+                      title={titulo}
+                      style={{ flex: "none", width: 26, height: 26, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 4, border: `1px solid ${esEste ? "#0063A3" : "#4b5965"}`, background: esEste ? "#0063A3" : "#fff", color: esEste ? "#fff" : "#1d2b36", cursor: apagado ? "default" : "pointer", opacity: apagado ? 0.4 : 1 }}
                     >
-                      {esEste ? "▣ Mostrar todo" : "▣ Aislar piso"}
+                      <svg width={14} height={14} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {esEste ? <path d="M5 1.5V5H1.5M9 1.5V5h3.5M5 12.5V9H1.5M9 12.5V9h3.5" /> : <path d="M1.5 5V1.5H5M9 1.5h3.5V5M1.5 9v3.5H5M12.5 9v3.5H9" />}
+                      </svg>
                     </button>
                   );
                 })()}
