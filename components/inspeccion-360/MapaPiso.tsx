@@ -6,9 +6,13 @@
 // marks and labels are sharp and never stretched. Only the map redraws while the photo turns: the
 // camera comes through a CanalVista instead of the sheet's state. The actions of the point show as
 // pins of their colour; an editor drags one to where it really is, and the 3D viewer puts it there.
+// Look of 04-12-2026 (owner's OK of the mock): a header with the floor, the point and where the photo
+// looks (degrees from the model's north), the radar in Modus blue with its axis, the points coloured
+// by their actions (estadosDePuntos), a north arrow, a zoom around the point, a legend, and notes for
+// loading, no plan, no radar, read only and a failed read (with Reintentar).
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { anguloVisible, azimutDeVista, type DatosMapa, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { anguloVisible, azimutDeVista, COLOR_ESTADO_PUNTO, type DatosMapa, NOMBRE_ESTADO_PUNTO, rumboDeBrujula, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
 import type { VistaFoto } from "./Visor360";
 import { dentroDelRango } from "../../lib/inspeccion-360/acciones3d";
 
@@ -28,10 +32,9 @@ export class CanalVista {
   }
 }
 
-const AZUL = "#1565C0";
-const NARANJA = "#E65100";
-const GRIS = "#90A4AE";
+const MODUS = "#0063A3";
 const R = 7;
+const GR = 180 / Math.PI;
 /** Where the person left the movable map (shift from its place, px), kept in this browser. */
 const CLAVE_POSICION = "i360-mapa-posicion";
 function posicionGuardada(): { dx: number; dy: number } {
@@ -56,6 +59,9 @@ export default function MapaPiso({
   alMoverAccion,
   alElegirAccion,
   accionResaltada = null,
+  soloLectura = false,
+  aviso = "",
+  alReintentar,
 }: {
   datos: DatosMapa;
   canal: CanalVista;
@@ -78,6 +84,11 @@ export default function MapaPiso({
   alElegirAccion?: (id: string) => void;
   /** The action chosen: its pin is drawn bigger, with a ring. */
   accionResaltada?: string | null;
+  /** The person cannot move the actions (a lock in the header). */
+  soloLectura?: boolean;
+  /** Something could not be read (the points' states): shown in red, with Reintentar when given. */
+  aviso?: string;
+  alReintentar?: () => void;
 }) {
   const [mov, setMov] = useState<{ dx: number; dy: number }>(() => (arrastrable && typeof window !== "undefined" ? posicionGuardada() : { dx: 0, dy: 0 }));
   const [encima, setEncima] = useState(false);
@@ -133,6 +144,8 @@ export default function MapaPiso({
   const [vista, setVista] = useState<VistaFoto | undefined>(canal.ultima);
   const [abierto, setAbierto] = useState(true);
   const [grande, setGrande] = useState(false);
+  const [zoom, setZoom] = useState<1 | 1.5 | 2>(1);
+  const idRadar = `radar${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   useEffect(() => canal.escuchar(setVista), [canal]);
 
   const { limites: l, puntos, plano, rumbo, actualId, fondo: imagenFondo } = datos;
@@ -156,16 +169,27 @@ export default function MapaPiso({
   }, [imagenFondo, plano, pr]);
   const actual = puntos.find((p) => p.id === actualId);
   const enActual = actual ? pr.punto(actual.x, actual.y) : null;
-  const radar =
-    enActual && rumbo !== null && vista
-      ? sectorEnPantalla(enActual.X, enActual.Y, pr.angulo(azimutDeVista(rumbo, vista.yaw)), anguloVisible(vista.zoom, aspecto), Math.min(Math.max(Math.min(W, H) * 0.32, 40), 120))
-      : null;
+  // The radar keeps its size on screen when the plan is zoomed (as the marks do).
+  const radioRadar = Math.min(Math.max(Math.min(W, H) * 0.32, 40), 120);
+  const anguloVista = enActual && rumbo !== null && vista ? pr.angulo(azimutDeVista(rumbo, vista.yaw)) : null;
+  const radar = enActual && anguloVista !== null && vista ? sectorEnPantalla(enActual.X, enActual.Y, anguloVista, anguloVisible(vista.zoom, aspecto), radioRadar / zoom) : null;
+  const eje = enActual && anguloVista !== null ? { x: enActual.X + (radioRadar / zoom) * Math.cos(anguloVista / GR), y: enActual.Y - (radioRadar / zoom) * Math.sin(anguloVista / GR) } : null;
+  const grados = rumbo !== null && vista ? rumboDeBrujula(azimutDeVista(rumbo, vista.yaw)) : null;
+  // The north arrow: the model's +Y (azimuth 90°) on screen, as a clockwise turn of an arrow pointing up.
+  const giroNorte = Math.round((90 - pr.angulo(90)) * 10) / 10;
+  // The part of the map shown: all of it, or around the current point when zoomed (inside the map).
+  const vb = useMemo(() => {
+    const w = W / zoom;
+    const h = H / zoom;
+    const c = enActual ?? { X: W / 2, Y: H / 2 };
+    return { x: Math.min(Math.max(c.X - w / 2, 0), W - w), y: Math.min(Math.max(c.Y - h / 2, 0), H - h), w, h };
+  }, [W, H, zoom, enActual?.X, enActual?.Y]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The pointer as a spot of the map (px), kept inside it. */
   function enMapa(ev: React.PointerEvent): { X: number; Y: number } | null {
     const r = lienzo.current?.getBoundingClientRect();
     if (!r || !r.width || !r.height) return null;
-    return { X: Math.min(Math.max(((ev.clientX - r.left) * W) / r.width, 0), W), Y: Math.min(Math.max(((ev.clientY - r.top) * H) / r.height, 0), H) };
+    return { X: Math.min(Math.max(vb.x + ((ev.clientX - r.left) * vb.w) / r.width, 0), W), Y: Math.min(Math.max(vb.y + ((ev.clientY - r.top) * vb.h) / r.height, 0), H) };
   }
   function tomarPin(ev: React.PointerEvent<SVGGElement>, id: string) {
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
@@ -211,8 +235,13 @@ export default function MapaPiso({
     );
   }
 
-  const barra: React.CSSProperties = { display: "flex", alignItems: "center", gap: 4, fontSize: 11.5, color: "#37474f", padding: "3px 5px" };
-  const botonito: React.CSSProperties = { border: "1px solid #cfd8dc", background: "#fff", borderRadius: 3, fontSize: 12, lineHeight: "15px", padding: "0 6px", cursor: "pointer", fontFamily: "inherit" };
+  const barra: React.CSSProperties = { display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, color: "#0F172A", padding: "4px 6px", background: "#F8FAFC", borderBottom: "1px solid #E2E8F0", borderRadius: "6px 6px 0 0" };
+  const botonito: React.CSSProperties = { border: "1px solid #CBD5E1", background: "#fff", borderRadius: 4, fontSize: 12, lineHeight: "16px", padding: "0 6px", cursor: "pointer", fontFamily: "inherit", color: "#334155" };
+  const etiquetaGrados: React.CSSProperties = { fontSize: 10.5, fontWeight: 600, color: MODUS, background: "#E0F2FE", border: "1px solid #BAE6FD", borderRadius: 4, padding: "0 5px", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  const botonZoom = (activo: boolean): React.CSSProperties => ({ display: "block", width: 22, height: 21, padding: 0, border: "none", background: "#fff", cursor: activo ? "pointer" : "default", opacity: activo ? 1 : 0.4, fontSize: 13, lineHeight: "21px", color: "#334155", fontFamily: "inherit" });
+  const nota: React.CSSProperties = { fontSize: 11, color: "#475569", margin: "4px 6px 5px", padding: "3px 6px", border: "1px dashed #CBD5E1", borderRadius: 4, background: "#F9FAFB" };
+  const sinPlano = !plano && !imagenFondo;
+  const s = 1 / zoom;
 
   if (!abierto) {
     return (
@@ -226,7 +255,7 @@ export default function MapaPiso({
       ref={tarjeta}
       onPointerEnter={() => setEncima(true)}
       onPointerLeave={() => setEncima(false)}
-      style={{ background: "#fff", border: "1px solid #cfd8dc", borderRadius: 6, boxShadow: "0 2px 10px rgba(0,0,0,.35)", width: W, fontFamily: "system-ui, sans-serif", ...estilo, ...movido }}
+      style={{ background: "#fff", border: "1px solid #D1D5DB", borderRadius: 6, boxShadow: "0 2px 10px rgba(0,0,0,.3)", width: W, fontFamily: "system-ui, sans-serif", ...estilo, ...movido }}
     >
       <div
         style={{ ...barra, ...(arrastrable ? { cursor: arrastrando ? "grabbing" : "grab", touchAction: "none", userSelect: "none" } : {}) }}
@@ -236,7 +265,21 @@ export default function MapaPiso({
         onPointerCancel={terminarArrastre}
         title={arrastrable ? "Arrastre esta barra para mover el mapa" : undefined}
       >
-        <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>🗺 {datos.titulo}</b>
+        <span style={{ width: 7, height: 7, borderRadius: "50%", background: MODUS, flex: "none" }} />
+        <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {datos.titulo}
+          {actual && <span style={{ fontWeight: 400, color: "#64748B" }}> · {actual.etiqueta}</span>}
+        </b>
+        {soloLectura && (
+          <span style={{ fontSize: 10.5 }} title="Solo lectura: puede mirar el mapa, pero no mover las acciones">
+            🔒
+          </span>
+        )}
+        {grados !== null && (
+          <span style={etiquetaGrados} title="Hacia dónde mira la foto: grados desde el norte del modelo (+Y), en sentido horario">
+            {grados}°
+          </span>
+        )}
         <button type="button" style={botonito} onClick={() => setGrande((g) => !g)} title={grande ? "Achicar el mapa" : "Agrandar el mapa"}>
           {grande ? "−" : "+"}
         </button>
@@ -244,67 +287,133 @@ export default function MapaPiso({
           ×
         </button>
       </div>
-      <svg ref={lienzo} viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: "block", background: "#fafbfc", borderTop: "1px solid #eceff1", borderRadius: "0 0 6px 6px" }} role="img" aria-label={`Mapa del piso ${datos.titulo}`}>
-        {fondo}
-        {radar && <path d={radar} fill="rgba(0,172,193,.30)" stroke="#00838F" strokeWidth={1.5} strokeLinejoin="round" />}
-        {puntos.map((p) => {
-          const esActual = p.id === actualId;
-          const visitable = !esActual && p.conFotos && !!alIr;
-          const { X: cx, Y: cy } = pr.punto(p.x, p.y);
-          const r = esActual ? R + 2 : R;
-          return (
-            <g
-              key={p.id}
-              onClick={visitable ? () => alIr!(p.id, p.etiqueta) : undefined}
-              style={{ cursor: visitable ? "pointer" : "default" }}
-              role={visitable ? "button" : undefined}
-              aria-label={visitable ? `Ir a ${p.etiqueta} ${p.espacio}` : undefined}
-            >
-              <title>{`${p.codigo} · ${p.espacio || "sin espacio"}${esActual ? " (aquí)" : p.conFotos ? (alIr ? " — clic para ir" : "") : " (sin fotos)"}`}</title>
-              {visitable && <circle cx={cx} cy={cy} r={r + 6} fill="transparent" />}
-              <circle cx={cx} cy={cy} r={r} fill={esActual ? NARANJA : p.conFotos ? AZUL : GRIS} stroke="#fff" strokeWidth={2} />
-              <circle cx={cx} cy={cy} r={r * 0.36} fill="#fff" />
-              <text x={cx + r + 3} y={cy + 4} fontSize={11} fontWeight={esActual ? 700 : 600} fill="#263238" stroke="#fff" strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: "none" }}>
-                {p.etiqueta}
-              </text>
-            </g>
-          );
-        })}
-        {datos.acciones?.map((a) => {
-          const enVuelo = pinEnVuelo?.id === a.id ? pinEnVuelo : null;
-          const soltada = soltadas.get(a.id);
-          const { X, Y } = enVuelo ?? pr.punto(soltada?.x ?? a.x, soltada?.y ?? a.y);
-          const movible = a.movible && !!alMoverAccion;
-          const elegida = a.id === accionResaltada;
-          const k = elegida ? 20 / 30 : 14 / 30;
-          return (
-            <g
-              key={`a:${a.id}`}
-              transform={`translate(${X - 15 * k} ${Y - 40 * k}) scale(${k})`}
-              onClick={!movible && alElegirAccion ? () => alElegirAccion(a.id) : undefined}
-              onPointerDown={movible ? (ev) => tomarPin(ev, a.id) : undefined}
-              onPointerMove={movible ? moverPin : undefined}
-              onPointerUp={movible ? soltarPin : undefined}
-              onPointerCancel={movible ? soltarPin : undefined}
-              style={{ cursor: movible ? (enVuelo ? "grabbing" : "grab") : alElegirAccion ? "pointer" : "default", touchAction: "none", opacity: soltada ? 0.7 : 1 }}
-            >
-              <title>{`${a.detalle}${a.ubicada ? " · ubicada en el mapa" : ""}${alElegirAccion ? " — clic: mirar en la foto" : ""}${movible ? " — arrastre el pin hasta su sitio real en el espacio" : ""}`}</title>
-              {elegida && <circle cx={15} cy={39} r={9} fill="none" stroke={a.color} strokeWidth={3} />}
-              <path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z" fill={a.color} stroke="#fff" strokeWidth={3} />
-              <circle cx={15} cy={14.5} r={5} fill="#fff" />
-              {a.ubicada && <circle cx={15} cy={14.5} r={2.4} fill={a.color} />}
-            </g>
-          );
-        })}
-      </svg>
+      <div style={{ position: "relative" }}>
+        <svg ref={lienzo} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} width={W} height={H} style={{ display: "block", background: "#F8FAFC" }} role="img" aria-label={`Mapa del piso ${datos.titulo}`}>
+          {enActual && (
+            <defs>
+              <radialGradient id={idRadar} cx={enActual.X} cy={enActual.Y} r={radioRadar * s} gradientUnits="userSpaceOnUse">
+                <stop offset="0" stopColor={MODUS} stopOpacity={0.45} />
+                <stop offset="0.85" stopColor={MODUS} stopOpacity={0.12} />
+                <stop offset="1" stopColor={MODUS} stopOpacity={0} />
+              </radialGradient>
+            </defs>
+          )}
+          {fondo}
+          {radar && <path d={radar} fill={`url(#${idRadar})`} stroke={MODUS} strokeOpacity={0.6} strokeWidth={1.2 * s} strokeLinejoin="round" />}
+          {eje && enActual && <line x1={enActual.X} y1={enActual.Y} x2={eje.x} y2={eje.y} stroke={MODUS} strokeWidth={1.2 * s} strokeDasharray={`${3 * s} ${2 * s}`} />}
+          {puntos.map((p) => {
+            const esActual = p.id === actualId;
+            const visitable = !esActual && p.conFotos && !!alIr;
+            const estado = p.estado ?? "pendiente";
+            const color = COLOR_ESTADO_PUNTO[estado];
+            const { X: cx, Y: cy } = pr.punto(p.x, p.y);
+            const r = (esActual ? R + 2 : R) * s;
+            return (
+              <g
+                key={p.id}
+                onClick={visitable ? () => alIr!(p.id, p.etiqueta) : undefined}
+                style={{ cursor: visitable ? "pointer" : "default" }}
+                role={visitable ? "button" : undefined}
+                aria-label={visitable ? `Ir a ${p.etiqueta} ${p.espacio}` : undefined}
+              >
+                <title>{`${p.codigo} · ${p.espacio || "sin espacio"} · ${NOMBRE_ESTADO_PUNTO[estado]}${esActual ? " (aquí)" : p.conFotos ? (alIr ? " — clic para ir" : "") : " (sin fotos)"}`}</title>
+                {visitable && <circle cx={cx} cy={cy} r={r + 6 * s} fill="transparent" />}
+                {esActual && <circle cx={cx} cy={cy} r={r + 6 * s} fill={MODUS} fillOpacity={0.16} stroke={color} strokeWidth={2 * s} />}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  fill={esActual ? MODUS : "#fff"}
+                  stroke={esActual ? "#fff" : color}
+                  strokeWidth={2 * s}
+                  strokeDasharray={!esActual && !p.conFotos ? `${2.2 * s} ${1.6 * s}` : undefined}
+                />
+                <circle cx={cx} cy={cy} r={r * 0.36} fill={esActual ? "#fff" : color} />
+                <text x={cx + r + 3 * s} y={cy + 4 * s} fontSize={11 * s} fontWeight={esActual ? 700 : 600} fill="#1E293B" stroke="#fff" strokeWidth={3 * s} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+                  {p.etiqueta}
+                </text>
+              </g>
+            );
+          })}
+          {datos.acciones?.map((a) => {
+            const enVuelo = pinEnVuelo?.id === a.id ? pinEnVuelo : null;
+            const soltada = soltadas.get(a.id);
+            const { X, Y } = enVuelo ?? pr.punto(soltada?.x ?? a.x, soltada?.y ?? a.y);
+            const movible = a.movible && !!alMoverAccion;
+            const elegida = a.id === accionResaltada;
+            const k = (elegida ? 20 / 30 : 14 / 30) * s;
+            return (
+              <g
+                key={`a:${a.id}`}
+                transform={`translate(${X - 15 * k} ${Y - 40 * k}) scale(${k})`}
+                onClick={!movible && alElegirAccion ? () => alElegirAccion(a.id) : undefined}
+                onPointerDown={movible ? (ev) => tomarPin(ev, a.id) : undefined}
+                onPointerMove={movible ? moverPin : undefined}
+                onPointerUp={movible ? soltarPin : undefined}
+                onPointerCancel={movible ? soltarPin : undefined}
+                style={{ cursor: movible ? (enVuelo ? "grabbing" : "grab") : alElegirAccion ? "pointer" : "default", touchAction: "none", opacity: soltada ? 0.7 : 1 }}
+              >
+                <title>{`${a.detalle}${a.ubicada ? " · ubicada en el mapa" : ""}${alElegirAccion ? " — clic: mirar en la foto" : ""}${movible ? " — arrastre el pin hasta su sitio real en el espacio" : ""}`}</title>
+                {elegida && <circle cx={15} cy={39} r={9} fill="none" stroke={a.color} strokeWidth={3} />}
+                <path d="M15 39C15 39 2 23.5 2 14.5a13 13 0 0 1 26 0C28 23.5 15 39 15 39z" fill={a.color} stroke="#fff" strokeWidth={3} />
+                <circle cx={15} cy={14.5} r={5} fill="#fff" />
+                {a.ubicada && <circle cx={15} cy={14.5} r={2.4} fill={a.color} />}
+              </g>
+            );
+          })}
+        </svg>
+        <div
+          title="Norte del modelo (+Y)"
+          style={{ position: "absolute", top: 5, right: 5, width: 22, height: 27, background: "rgba(255,255,255,.95)", border: "1px solid #CBD5E1", borderRadius: 4, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, pointerEvents: "none" }}
+        >
+          <span style={{ fontSize: 8.5, fontWeight: 700, color: MODUS, lineHeight: 1 }}>N</span>
+          <svg width={10} height={12} viewBox="0 0 10 12" style={{ transform: `rotate(${giroNorte}deg)` }} aria-hidden="true">
+            <path d="M5 0 L9.5 11 L5 8.4 L0.5 11 Z" fill="#334155" />
+          </svg>
+        </div>
+        <div style={{ position: "absolute", bottom: 5, right: 5, border: "1px solid #CBD5E1", borderRadius: 4, overflow: "hidden", background: "#fff" }}>
+          <button type="button" style={botonZoom(zoom < 2)} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))} aria-label="Acercar el plano" title="Acercar el plano (alrededor de este punto)">
+            +
+          </button>
+          <button type="button" style={{ ...botonZoom(zoom > 1), borderTop: "1px solid #E2E8F0" }} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))} aria-label="Alejar el plano" title="Alejar el plano">
+            −
+          </button>
+          <button type="button" style={{ ...botonZoom(zoom > 1), borderTop: "1px solid #E2E8F0", fontSize: 11 }} onClick={() => setZoom(1)} aria-label="Ver todo el piso" title="Ver todo el piso">
+            ⟲
+          </button>
+        </div>
+        {cargando && (
+          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(243,244,246,.75)", pointerEvents: "none" }}>
+            <span style={{ fontSize: 11, color: "#4B5563", background: "#fff", border: "1px solid #D1D5DB", borderRadius: 4, padding: "3px 8px" }}>⏳ {cargando}</span>
+          </div>
+        )}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 9px", fontSize: 10, color: "#64748B", padding: "3px 6px", borderTop: "1px solid #E2E8F0" }}>
+        {(["verificado", "pendiente", "no_conformidad"] as const).map((e) => (
+          <span key={e} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+            <span style={{ width: 7, height: 7, borderRadius: "50%", border: `2px solid ${COLOR_ESTADO_PUNTO[e]}`, background: "#fff" }} />
+            {NOMBRE_ESTADO_PUNTO[e]}
+          </span>
+        ))}
+      </div>
       {errorPin && (
         <div style={{ fontSize: 11, color: "#b3261e", padding: "3px 6px 5px" }} role="alert">
           {errorPin}
         </div>
       )}
-      {(cargando || (!plano && !imagenFondo) || rumbo === null) && (
-        <div style={{ fontSize: 11, color: "#5f6368", padding: "3px 6px 5px" }}>
-          {cargando ? `⏳ ${cargando}` : !plano && !imagenFondo ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
+      {aviso && (
+        <div style={{ ...nota, color: "#991B1B", borderColor: "#FCA5A5", borderStyle: "solid", background: "#FEF2F2", display: "flex", alignItems: "center", gap: 6 }} role="alert">
+          <span style={{ flex: 1 }}>⚠ {aviso}</span>
+          {alReintentar && (
+            <button type="button" onClick={alReintentar} style={{ ...botonito, background: MODUS, borderColor: MODUS, color: "#fff" }}>
+              Reintentar
+            </button>
+          )}
+        </div>
+      )}
+      {!cargando && (sinPlano || rumbo === null) && (
+        <div style={nota}>
+          {sinPlano ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
           {rumbo === null ? "Sin radar: calibre el rumbo del punto." : ""}
         </div>
       )}

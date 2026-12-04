@@ -34,7 +34,7 @@ import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import PlanoPiso from "./PlanoPiso";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
-import { type AccionMapa, type DatosMapa, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
+import { type AccionMapa, conEstados, type DatosMapa, type EstadoPuntoMapa, estadosDePuntos, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
 import { COLOR_PRIORIDAD, NOMBRE_ESTADO_ACCION } from "../../lib/inspeccion-360/acciones";
 import { distanciaAlTripode, plantaDesdeFoto, posicionDeAccion, sitioDesdeMapa } from "../../lib/inspeccion-360/acciones3d";
 
@@ -307,7 +307,28 @@ export default function FichaPunto({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entrada?.accionId, pinesEnFoto]);
   // The floor map: the points of this tower and floor, around them, with this point's rumbo.
-  const delPiso = useMemo(() => puntosDelPiso(punto, puntos), [punto, puntos]);
+  // Each point's colour on the map comes from its actions (every action of the project, read again
+  // when this point's actions change).
+  const [estadosPuntos, setEstadosPuntos] = useState<Map<string, EstadoPuntoMapa>>(() => new Map());
+  const [errorEstados, setErrorEstados] = useState("");
+  const [leerEstados, setLeerEstados] = useState(0);
+  useEffect(() => {
+    let vigente = true;
+    api.accionesProyecto().then(
+      (l) => {
+        if (!vigente) return;
+        setEstadosPuntos(estadosDePuntos(l));
+        setErrorEstados("");
+      },
+      (err) => {
+        if (vigente) setErrorEstados(`No se pudo leer el estado de los puntos: ${message(err)}`);
+      },
+    );
+    return () => {
+      vigente = false;
+    };
+  }, [api, punto.torre, punto.piso, acc.lista, leerEstados]);
+  const delPiso = useMemo(() => conEstados(puntosDelPiso(punto, puntos), estadosPuntos), [punto, puntos, estadosPuntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
   // The point's actions on the floor map: where the person placed them, else worked out from the photo
   // against the loaded model (the same spot the 3D viewer gives them), never outside the map.
@@ -1036,6 +1057,9 @@ export default function FichaPunto({
               alMoverAccion={puedeEditar ? moverAccion : undefined}
               alElegirAccion={mirarAccion}
               accionResaltada={accionSel}
+              soloLectura={!puedeEditar}
+              aviso={errorEstados}
+              alReintentar={() => setLeerEstados((n) => n + 1)}
             />
           )}
           {datosMapa && puedeEditar && (
@@ -1207,6 +1231,9 @@ export default function FichaPunto({
               alMoverAccion={puedeEditar ? moverAccion : undefined}
               alElegirAccion={mirarAccion}
               accionResaltada={accionSel}
+              soloLectura={!puedeEditar}
+              aviso={errorEstados}
+              alReintentar={() => setLeerEstados((n) => n + 1)}
             />
           )}
           {comparadas && datosMapa && puedeEditar && (

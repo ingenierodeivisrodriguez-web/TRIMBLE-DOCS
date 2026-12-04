@@ -81,7 +81,7 @@ function mapaDe(v: unknown): DatosMapa | null {
     titulo: typeof o.titulo === "string" ? o.titulo : "",
     actualId: o.actualId,
     rumbo: esNumero(o.rumbo) ? o.rumbo : null,
-    puntos: puntos.map((p) => ({ id: p.id, etiqueta: p.etiqueta, codigo: typeof p.codigo === "string" ? p.codigo : "", espacio: typeof p.espacio === "string" ? p.espacio : "", x: p.x, y: p.y, conFotos: p.conFotos === true })),
+    puntos: puntos.map((p) => ({ id: p.id, etiqueta: p.etiqueta, codigo: typeof p.codigo === "string" ? p.codigo : "", espacio: typeof p.espacio === "string" ? p.espacio : "", x: p.x, y: p.y, conFotos: p.conFotos === true, ...(p.estado === "verificado" || p.estado === "pendiente" || p.estado === "no_conformidad" ? { estado: p.estado } : {}) })),
     limites: { minX: l.minX, minY: l.minY, maxX: l.maxX, maxY: l.maxY },
     plano,
     fondo,

@@ -5768,6 +5768,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    (sueltas: cada foto gira por su lado para revisar una; al volver a sincronizar, la «después» se pone
    donde mira la «antes»; no cambia el giro de alineación guardado), **🗺 Mapa radar** (muestra u oculta
    el mapa del piso) y **⛶ Pantalla completa**.
+   **Minimapa con radar** (04-12-2026, como la maqueta aprobada por el dueño): el mapa del piso tiene
+   cabecera con torre, piso y punto, y **hacia dónde mira la foto** en grados desde el norte del modelo
+   (+Y), en sentido horario (`rumboDeBrujula`); 🔒 cuando la persona solo puede mirar. El radar va en
+   azul Modus con su eje punteado, hay una **flecha de norte** y un **zoom** (+, −, ⟲) alrededor del
+   punto actual que no agranda las marcas. Cada punto de captura tiene **color según sus acciones**
+   (`estadosDePuntos`, regla del dueño): **rojo** si tiene una no conformidad sin cerrar (abierta o en
+   proceso), **azul** si tiene acciones y todas están cerradas, **gris** si no tiene acciones o tiene
+   alguna pendiente; las anuladas no cuentan. Los puntos sin fotos van con borde punteado. Abajo, la
+   leyenda de los tres colores y avisos de «Cargando», «Sin plano», «Sin radar» y, si no se pudo leer
+   el estado de los puntos, un aviso en rojo con **Reintentar**.
    **Fase 2** (03-12-2026): en el menú principal, **📍 Acciones · N abiertas · M vencidas** abre la
    lista del proyecto con filtros por estado, prioridad, tipo, oficio, destinatario, torre y piso,
    «Solo vencidas», «Ver anuladas» y búsqueda en título o descripción (vencidas primero, luego por

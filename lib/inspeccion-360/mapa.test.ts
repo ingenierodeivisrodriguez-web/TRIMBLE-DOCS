@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, encajar, enFranja, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -48,6 +48,36 @@ describe("puntos del mapa", () => {
     const actual = pt("a", 1, "P2", { capturas: 0 });
     const r = puntosDelPiso(actual, [actual, pt("b", 2, "P2"), pt("c", 3, "P2", { capturas: 0 }), pt("d", 4, "P3"), pt("e", 5, "P2", { estado: "inactivo" })]);
     assert.deepEqual(r.map((p) => [p.id, p.etiqueta, p.conFotos]), [["a", "C01", true], ["b", "C02", true], ["c", "C03", false]]);
+  });
+});
+
+describe("color de los puntos por sus acciones", () => {
+  const a = (puntoId: string, tipo: string, estado: string, anulada = false) => ({ puntoId, tipo, estado, anulada });
+  it("rojo con una no conformidad sin cerrar, azul con todo cerrado, gris con algo pendiente o sin acciones", () => {
+    const e = estadosDePuntos([
+      a("nc", "no_conformidad", "en_proceso"),
+      a("nc", "observacion", "cerrada"),
+      a("ok", "no_conformidad", "cerrada"),
+      a("ok", "calidad", "cerrada"),
+      a("pend", "observacion", "abierta"),
+      a("pend", "no_conformidad", "cerrada"),
+    ]);
+    assert.equal(e.get("nc"), "no_conformidad");
+    assert.equal(e.get("ok"), "verificado");
+    assert.equal(e.get("pend"), "pendiente");
+    assert.equal(e.get("sin"), undefined);
+  });
+  it("las acciones anuladas no cuentan", () => {
+    const e = estadosDePuntos([a("p", "no_conformidad", "abierta", true), a("p", "observacion", "cerrada"), a("q", "no_conformidad", "abierta", true)]);
+    assert.equal(e.get("p"), "verificado");
+    assert.equal(e.get("q"), undefined);
+  });
+  it("un punto sin acciones queda pendiente en el mapa", () => {
+    const r = conEstados([{ id: "x", etiqueta: "C01", codigo: "", espacio: "", x: 0, y: 0, conFotos: true }], new Map());
+    assert.equal(r[0].estado, "pendiente");
+  });
+  it("la brújula cuenta desde el norte del modelo (+Y) en sentido horario", () => {
+    assert.deepEqual([rumboDeBrujula(90), rumboDeBrujula(0), rumboDeBrujula(180), rumboDeBrujula(270), rumboDeBrujula(89.6)], [0, 90, 270, 180, 0]);
   });
 });
 

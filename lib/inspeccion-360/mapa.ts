@@ -88,6 +88,44 @@ export interface PuntoMapa {
   y: number;
   /** Only points with photos can be walked to. */
   conFotos: boolean;
+  /** Colour of the point by its actions (conEstados); none: pendiente. */
+  estado?: EstadoPuntoMapa;
+}
+
+/**
+ * A capture point's state on the map, by its actions (owner's OK of 04-12-2026): no_conformidad when
+ * it has a non-conformity not closed yet (open or in process); verificado when it has actions and all
+ * are closed; pendiente otherwise (no actions, or some still open). Cancelled actions do not count.
+ */
+export type EstadoPuntoMapa = "verificado" | "pendiente" | "no_conformidad";
+export const COLOR_ESTADO_PUNTO: Record<EstadoPuntoMapa, string> = { verificado: "#0063A3", pendiente: "#7A8A94", no_conformidad: "#DA212C" };
+export const NOMBRE_ESTADO_PUNTO: Record<EstadoPuntoMapa, string> = { verificado: "Verificado", pendiente: "Pendiente", no_conformidad: "No conformidad" };
+
+export function estadosDePuntos(acciones: readonly { puntoId: string; tipo: string; estado: string; anulada: boolean }[]): Map<string, EstadoPuntoMapa> {
+  const porPunto = new Map<string, { abiertas: number; nc: boolean; total: number }>();
+  for (const a of acciones) {
+    if (a.anulada) continue;
+    const s = porPunto.get(a.puntoId) ?? { abiertas: 0, nc: false, total: 0 };
+    s.total++;
+    if (a.estado !== "cerrada") {
+      s.abiertas++;
+      if (a.tipo === "no_conformidad") s.nc = true;
+    }
+    porPunto.set(a.puntoId, s);
+  }
+  const r = new Map<string, EstadoPuntoMapa>();
+  for (const [id, s] of porPunto) r.set(id, s.nc ? "no_conformidad" : s.abiertas === 0 ? "verificado" : "pendiente");
+  return r;
+}
+
+/** The floor's points with their state (pendiente when the point has no actions). */
+export function conEstados(puntos: readonly PuntoMapa[], estados: ReadonlyMap<string, EstadoPuntoMapa>): PuntoMapa[] {
+  return puntos.map((p) => ({ ...p, estado: estados.get(p.id) ?? "pendiente" }));
+}
+
+/** A model azimuth as a compass bearing from the model's north (+Y), clockwise, 0–359 (whole degrees). */
+export function rumboDeBrujula(azimut: number): number {
+  return Math.round(normalizar360(90 - azimut)) % 360;
 }
 
 /** The active points of the same tower and floor as `punto` (itself included). */
