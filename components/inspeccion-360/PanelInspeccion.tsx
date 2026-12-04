@@ -72,6 +72,8 @@ export default function PanelInspeccion({
   const [planos, setPlanos] = useState<PlanoVista[] | null>(null);
   // A floor isolated in the 3D viewer (only its elements, inside a section box).
   const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
+  // The floors open in the main list ("torre|piso"); the rest show only their header.
+  const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set());
   const [aislando, setAislando] = useState("");
   const [pestanaConfig, setPestanaConfig] = useState<PestanaConfig>("proyecto");
   // The project's actions (Fase 2): how many are open and overdue, and the list's starting filter.
@@ -500,11 +502,25 @@ export default function PanelInspeccion({
   const visibles = (puntos ?? [])
     .filter((p) => verInactivos || p.estado === "activo")
     .sort((a, b) => a.torre.localeCompare(b.torre, "es", { numeric: true }) || compararPisos(a.piso, b.piso) || a.unidad.localeCompare(b.unidad, "es", { numeric: true }) || a.numero - b.numero);
-  const grupos = new Map<string, PuntoVista[]>();
-  for (const p of visibles) {
-    const k = `${p.torre} · ${p.piso} · ${p.unidad}`;
-    grupos.set(k, [...(grupos.get(k) ?? []), p]);
-  }
+  // The main list by level: every configured floor (with points or a plan), its points inside.
+  const niveles = (() => {
+    const m = new Map<string, { torre: string; piso: string; plano: PlanoVista | null; puntos: PuntoVista[] }>();
+    for (const f of pisosDelProyecto(puntos ?? [], planos ?? [])) m.set(`${f.torre}|${f.piso}`, { torre: f.torre, piso: f.piso, plano: f.plano, puntos: [] });
+    for (const p of visibles) {
+      const k = `${p.torre}|${p.piso}`;
+      if (!m.has(k)) m.set(k, { torre: p.torre, piso: p.piso, plano: null, puntos: [] });
+      m.get(k)!.puntos.push(p);
+    }
+    return [...m.entries()].sort(([, a], [, b]) => a.torre.localeCompare(b.torre, "es", { numeric: true }) || compararPisos(a.piso, b.piso));
+  })();
+  const pisoElegido = elegido ? `${elegido.torre}|${elegido.piso}` : "";
+  const alternarNivel = (k: string) =>
+    setAbiertos((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
   const inactivos = (puntos ?? []).filter((p) => p.estado === "inactivo").length;
   const sinCodigo = estado && !estado.config.codigoProyecto;
   const pendientes = planos ? pisosPendientes(pisosDelProyecto(puntos ?? [], planos)) : [];
@@ -814,23 +830,49 @@ export default function PanelInspeccion({
           {puntos === null && <p style={{ fontSize: 12 }}>Cargando puntos…</p>}
           {puntos?.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay puntos de captura en este proyecto.</p>}
           {cargados.length === 0 && (puntos?.length ?? 0) > 0 && <Notice kind="info" style={{ marginTop: 8 }}>Cargue un modelo en el visor para ver los puntos como íconos.</Notice>}
-          {[...grupos.entries()].map(([grupo, lista]) => (
-            <div key={grupo} style={{ marginTop: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ flex: 1, fontSize: 12, fontWeight: 600, color: "var(--tc-gray-600)" }}>{grupo}</span>
-                {(() => {
-                  const esEste = aislado?.torre === lista[0].torre && aislado.piso === lista[0].piso;
+          {niveles.length > 1 && (
+            <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 8 }}>
+              <button style={{ ...boton, fontSize: 11, padding: "2px 7px" }} onClick={() => setAbiertos(new Set(niveles.map(([k]) => k)))}>Desplegar todos</button>
+              <button style={{ ...boton, fontSize: 11, padding: "2px 7px" }} onClick={() => setAbiertos(new Set())}>Plegar todos</button>
+            </div>
+          )}
+          {niveles.map(([k, nivel], i) => {
+            const abierto = abiertos.has(k) || k === pisoElegido;
+            const lista = nivel.puntos;
+            const conFotos = lista.filter((p) => p.capturas).length;
+            const nuevaTorre = i === 0 || niveles[i - 1][1].torre !== nivel.torre;
+            return (
+            <div key={k}>
+              {nuevaTorre && <div style={{ marginTop: 12, fontSize: 11, fontWeight: 700, color: "var(--tc-gray-500)", textTransform: "uppercase", letterSpacing: 0.4 }}>Torre {nivel.torre}</div>}
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, padding: "5px 6px", background: abierto ? "#eef4f8" : "#fff", border: "1px solid var(--tc-gray-300)", borderRadius: 4 }}>
+                <button
+                  onClick={() => alternarNivel(k)}
+                  aria-expanded={abierto}
+                  title={abierto ? "Plegar los puntos de este nivel" : "Desplegar los puntos de este nivel"}
+                  style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}
+                >
+                  <span style={{ fontSize: 11, width: 12, color: "var(--tc-gray-500)" }}>{abierto ? "▾" : "▸"}</span>
+                  <b style={{ fontSize: 12.5 }}>{nivel.piso}</b>
+                  <span style={{ fontSize: 10.5, fontWeight: 600, borderRadius: 9, padding: "0 6px", whiteSpace: "nowrap", ...(nivel.plano?.calibracion ? { color: "#1e6b2e", background: "#e3f4e6" } : nivel.plano ? { color: "#6d4c00", background: "#fff4d6" } : { color: "#8a1c14", background: "#fdecea" }) }}>
+                    {nivel.plano?.calibracion ? "plano ✓" : nivel.plano ? "sin calibrar" : "sin plano"}
+                  </span>
+                  <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {lista.length ? `${lista.length} punto${lista.length === 1 ? "" : "s"} · ${conFotos} con fotos` : "sin puntos"}
+                  </span>
+                </button>
+                {lista.length > 0 && (() => {
+                  const esEste = aislado?.torre === nivel.torre && aislado.piso === nivel.piso;
                   return (
                     <button
                       style={{ ...boton, fontSize: 11, padding: "2px 7px", ...(esEste ? { background: "#00838F", borderColor: "#00838F", color: "#fff" } : {}) }}
                       disabled={!!aislando || cargados.length === 0}
-                      onClick={() => (esEste ? mostrarTodo() : aislarPiso(lista[0].torre, lista[0].piso))}
+                      onClick={() => (esEste ? mostrarTodo() : aislarPiso(nivel.torre, nivel.piso))}
                       title={
                         cargados.length === 0
                           ? "Cargue el modelo en el visor"
                           : esEste
                             ? "Volver a mostrar todo el modelo"
-                            : `Deja visibles en el modelo 3D solo los elementos de ${lista[0].torre} · ${lista[0].piso}, dentro de una caja de sección`
+                            : `Deja visibles en el modelo 3D solo los elementos de ${nivel.torre} · ${nivel.piso}, dentro de una caja de sección`
                       }
                     >
                       {esEste ? "▣ Mostrar todo" : "▣ Aislar piso"}
@@ -838,9 +880,11 @@ export default function PanelInspeccion({
                   );
                 })()}
               </div>
-              {lista.map((p) => (
+              {abierto && lista.length === 0 && <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0 24px" }}>Este nivel todavía no tiene puntos: créelo con «+ Nuevo punto».</p>}
+              {abierto && lista.map((p, j) => (
+                <div key={p.id} style={{ marginLeft: 14 }}>
+                {(j === 0 || lista[j - 1].unidad !== p.unidad) && <div style={{ fontSize: 11, fontWeight: 600, color: "var(--tc-gray-500)", margin: "6px 0 0" }}>{p.unidad}</div>}
                 <button
-                  key={p.id}
                   onClick={() => elegir(p.id)}
                   style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", textAlign: "left", border: "none", borderBottom: "1px solid var(--tc-gray-100)", background: "transparent", padding: "5px 2px", cursor: "pointer", fontFamily: "inherit", opacity: p.estado === "inactivo" ? 0.55 : 1 }}
                 >
@@ -853,9 +897,11 @@ export default function PanelInspeccion({
                     </span>
                   </span>
                 </button>
+                </div>
               ))}
             </div>
-          ))}
+            );
+          })}
           {inactivos > 0 && (
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginTop: 10 }}>
               <input type="checkbox" checked={verInactivos} onChange={(e) => setVerInactivos(e.target.checked)} /> Ver puntos inactivos ({inactivos})

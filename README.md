@@ -5756,6 +5756,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    puntos activos y deja su plano inactivo con el motivo (`lib/inspeccion-360/pisos.ts`,
    `POST /api/inspeccion-360/pisos/renombrar` y `…/pisos/quitar`). Los pisos se ordenan por nivel:
    sótanos primero (PS1, S0), luego P1, P2… y la cubierta al final, también en la lista principal.
+   La **lista principal** muestra los niveles configurados (con puntos o con plano) por torre, plegados, con el estado del plano, cuántos puntos y cuántos con fotos y «Aislar piso»; ▸ despliega sus puntos agrupados por unidad (el nivel del punto elegido se abre solo; «Desplegar / Plegar todos»).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.
