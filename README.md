@@ -5778,6 +5778,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    alguna pendiente; las anuladas no cuentan. Los puntos sin fotos van con borde punteado. Abajo, la
    leyenda de los tres colores y avisos de «Cargando», «Sin plano», «Sin radar» y, si no se pudo leer
    el estado de los puntos, un aviso en rojo con **Reintentar**.
+   **Plano técnico** (04-12-2026, imagen de referencia del dueño): el mapa va sobre una cuadrícula
+   clara, con losas claras y muros azul oscuro. Un plano subido o tomado del modelo 3D pasa por un
+   filtro que convierte cualquier color en líneas azul oscuro sobre fondo claro; el botón **◐** de la
+   cabecera vuelve a los colores originales del plano (se recuerda en este navegador). Cada punto es
+   un círculo blanco con una **cámara**, con el anillo del color de su estado (el actual con anillo
+   azul y halo), y debajo el **nombre del espacio** en mayúsculas.
    **Fase 2** (03-12-2026): en el menú principal, **📍 Acciones · N abiertas · M vencidas** abre la
    lista del proyecto con filtros por estado, prioridad, tipo, oficio, destinatario, torre y piso,
    «Solo vencidas», «Ver anuladas» y búsqueda en título o descripción (vencidas primero, luego por

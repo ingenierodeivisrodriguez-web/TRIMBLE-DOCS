@@ -10,6 +10,11 @@
 // looks (degrees from the model's north), the radar in Modus blue with its axis, the points coloured
 // by their actions (estadosDePuntos), a north arrow, a zoom around the point, a legend, and notes for
 // loading, no plan, no radar, read only and a failed read (with Reintentar).
+// "Plano técnico" (04-12-2026, owner's reference image): a light grid under the plan, slabs light and
+// walls dark navy; an uploaded or 3D plan goes through a filter that turns any colours into dark navy
+// lines on a light background (the person may switch back to the original colours; kept in this
+// browser). The points are white discs with a camera, ringed with their state's colour, named by
+// their space below.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { anguloVisible, azimutDeVista, COLOR_ESTADO_PUNTO, type DatosMapa, NOMBRE_ESTADO_PUNTO, rumboDeBrujula, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
@@ -33,7 +38,17 @@ export class CanalVista {
 }
 
 const MODUS = "#0063A3";
-const R = 7;
+const MURO = "#1E293B";
+const LOSA = "#F1F5F9";
+const GRILLA = "#E2E8F0";
+/** The plan in "técnico" colours (else as it came), kept in this browser. */
+const CLAVE_TECNICO = "i360-mapa-tecnico";
+/** A space's name for its label under the point (short, in capitals). */
+function nombreCorto(p: { espacio: string; etiqueta: string }): string {
+  const t = (p.espacio || p.etiqueta).trim().toUpperCase();
+  return t.length > 14 ? `${t.slice(0, 13)}…` : t;
+}
+const R = 9;
 const GR = 180 / Math.PI;
 /** Where the person left the movable map (shift from its place, px), kept in this browser. */
 const CLAVE_POSICION = "i360-mapa-posicion";
@@ -145,6 +160,23 @@ export default function MapaPiso({
   const [abierto, setAbierto] = useState(true);
   const [grande, setGrande] = useState(false);
   const [zoom, setZoom] = useState<1 | 1.5 | 2>(1);
+  const [tecnico, setTecnico] = useState(() => {
+    try {
+      return typeof window === "undefined" || window.localStorage.getItem(CLAVE_TECNICO) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  function cambiarTecnico() {
+    setTecnico((t) => {
+      try {
+        window.localStorage.setItem(CLAVE_TECNICO, t ? "0" : "1");
+      } catch {
+        // Without storage it just is not remembered.
+      }
+      return !t;
+    });
+  }
   const idRadar = `radar${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   useEffect(() => canal.escuchar(setVista), [canal]);
 
@@ -154,7 +186,8 @@ export default function MapaPiso({
   const pr = useMemo(() => (imagenFondo ? proyeccionConFondo(imagenFondo, puntos, W) : proyeccionSinFondo(l, W)), [imagenFondo, puntos, l, W]);
   const H = pr.alto;
   const fondo = useMemo(() => {
-    if (imagenFondo && pr.imagen) return <image href={imagenFondo.url} x={pr.imagen.x} y={pr.imagen.y} width={pr.imagen.ancho} height={pr.imagen.alto} preserveAspectRatio="none" />;
+    if (imagenFondo && pr.imagen)
+      return <image href={imagenFondo.url} x={pr.imagen.x} y={pr.imagen.y} width={pr.imagen.ancho} height={pr.imagen.alto} preserveAspectRatio="none" filter={tecnico ? `url(#${idRadar}t)` : undefined} />;
     const rx = (r: [number, number, number, number]) => {
       const a = pr.punto(r[0], r[3]);
       const b = pr.punto(r[2], r[1]);
@@ -162,11 +195,11 @@ export default function MapaPiso({
     };
     return (
       <g shapeRendering="crispEdges">
-        {plano?.losas.map((q, i) => <rect key={`l${i}`} {...rx(q)} fill="#e3e7ea" />)}
-        {plano?.muros.map((q, i) => <rect key={`m${i}`} {...rx(q)} fill="#455a64" />)}
+        {plano?.losas.map((q, i) => <rect key={`l${i}`} {...rx(q)} fill={LOSA} fillOpacity={0.9} />)}
+        {plano?.muros.map((q, i) => <rect key={`m${i}`} {...rx(q)} fill={MURO} />)}
       </g>
     );
-  }, [imagenFondo, plano, pr]);
+  }, [imagenFondo, plano, pr, tecnico, idRadar]);
   const actual = puntos.find((p) => p.id === actualId);
   const enActual = actual ? pr.punto(actual.x, actual.y) : null;
   // The radar keeps its size on screen when the plan is zoomed (as the marks do).
@@ -280,6 +313,11 @@ export default function MapaPiso({
             {grados}°
           </span>
         )}
+        {imagenFondo && (
+          <button type="button" style={{ ...botonito, ...(tecnico ? { background: "#E0F2FE", borderColor: "#BAE6FD", color: MODUS } : {}) }} onClick={cambiarTecnico} title={tecnico ? "Plano técnico (muros oscuros sobre fondo claro). Clic: ver los colores originales del plano" : "Colores originales del plano. Clic: ver como plano técnico"}>
+            ◐
+          </button>
+        )}
         <button type="button" style={botonito} onClick={() => setGrande((g) => !g)} title={grande ? "Achicar el mapa" : "Agrandar el mapa"}>
           {grande ? "−" : "+"}
         </button>
@@ -289,15 +327,33 @@ export default function MapaPiso({
       </div>
       <div style={{ position: "relative" }}>
         <svg ref={lienzo} viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} width={W} height={H} style={{ display: "block", background: "#F8FAFC" }} role="img" aria-label={`Mapa del piso ${datos.titulo}`}>
-          {enActual && (
-            <defs>
+          <defs>
+            {enActual && (
               <radialGradient id={idRadar} cx={enActual.X} cy={enActual.Y} r={radioRadar * s} gradientUnits="userSpaceOnUse">
                 <stop offset="0" stopColor={MODUS} stopOpacity={0.45} />
                 <stop offset="0.85" stopColor={MODUS} stopOpacity={0.12} />
                 <stop offset="1" stopColor={MODUS} stopOpacity={0} />
               </radialGradient>
-            </defs>
-          )}
+            )}
+            <pattern id={`${idRadar}g`} width={12} height={12} patternUnits="userSpaceOnUse">
+              <path d="M12 0H0V12" fill="none" stroke={GRILLA} strokeWidth={0.6} />
+            </pattern>
+            {/* Any plan to dark navy lines on a light background: grey, more contrast, then tinted. */}
+            <filter id={`${idRadar}t`} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="saturate" values="0" />
+              <feComponentTransfer>
+                <feFuncR type="linear" slope={2} intercept={-0.55} />
+                <feFuncG type="linear" slope={2} intercept={-0.55} />
+                <feFuncB type="linear" slope={2} intercept={-0.55} />
+              </feComponentTransfer>
+              <feComponentTransfer>
+                <feFuncR type="table" tableValues="0.118 0.945" />
+                <feFuncG type="table" tableValues="0.161 0.961" />
+                <feFuncB type="table" tableValues="0.231 0.976" />
+              </feComponentTransfer>
+            </filter>
+          </defs>
+          <rect x={0} y={0} width={W} height={H} fill={`url(#${idRadar}g)`} />
           {fondo}
           {radar && <path d={radar} fill={`url(#${idRadar})`} stroke={MODUS} strokeOpacity={0.6} strokeWidth={1.2 * s} strokeLinejoin="round" />}
           {eje && enActual && <line x1={enActual.X} y1={enActual.Y} x2={eje.x} y2={eje.y} stroke={MODUS} strokeWidth={1.2 * s} strokeDasharray={`${3 * s} ${2 * s}`} />}
@@ -318,19 +374,25 @@ export default function MapaPiso({
               >
                 <title>{`${p.codigo} · ${p.espacio || "sin espacio"} · ${NOMBRE_ESTADO_PUNTO[estado]}${esActual ? " (aquí)" : p.conFotos ? (alIr ? " — clic para ir" : "") : " (sin fotos)"}`}</title>
                 {visitable && <circle cx={cx} cy={cy} r={r + 6 * s} fill="transparent" />}
-                {esActual && <circle cx={cx} cy={cy} r={r + 6 * s} fill={MODUS} fillOpacity={0.16} stroke={color} strokeWidth={2 * s} />}
+                {esActual && <circle cx={cx} cy={cy} r={r + 5 * s} fill={MODUS} fillOpacity={0.14} stroke={MODUS} strokeWidth={2.5 * s} />}
                 <circle
                   cx={cx}
                   cy={cy}
                   r={r}
-                  fill={esActual ? MODUS : "#fff"}
-                  stroke={esActual ? "#fff" : color}
-                  strokeWidth={2 * s}
+                  fill="#fff"
+                  stroke={color}
+                  strokeWidth={(esActual ? 2.2 : 1.8) * s}
                   strokeDasharray={!esActual && !p.conFotos ? `${2.2 * s} ${1.6 * s}` : undefined}
                 />
-                <circle cx={cx} cy={cy} r={r * 0.36} fill={esActual ? "#fff" : color} />
-                <text x={cx + r + 3 * s} y={cy + 4 * s} fontSize={11 * s} fontWeight={esActual ? 700 : 600} fill="#1E293B" stroke="#fff" strokeWidth={3 * s} paintOrder="stroke" style={{ pointerEvents: "none" }}>
-                  {p.etiqueta}
+                {/* A camera, as in the owner's reference image. */}
+                <g transform={`translate(${cx} ${cy}) scale(${(r / 9) * 0.95})`} style={{ pointerEvents: "none" }}>
+                  <rect x={-5} y={-3} width={10} height={7} rx={1.3} fill={MURO} />
+                  <rect x={-2.2} y={-4.6} width={4.4} height={2} rx={0.6} fill={MURO} />
+                  <circle cx={0} cy={0.5} r={2.3} fill="#fff" />
+                  <circle cx={0} cy={0.5} r={1.2} fill={MURO} />
+                </g>
+                <text x={cx} y={cy + r + 11 * s} textAnchor="middle" fontSize={9.5 * s} fontWeight={esActual ? 700 : 500} letterSpacing={0.3 * s} fill={MURO} stroke="#fff" strokeWidth={3 * s} paintOrder="stroke" style={{ pointerEvents: "none" }}>
+                  {nombreCorto(p)}
                 </text>
               </g>
             );
