@@ -9,7 +9,7 @@
 
 import type { Caja } from "./elementos";
 import { anguloEnImagen, aPixel, dePixel, recorteDe } from "./plano";
-import { compararPisos } from "./pisos";
+import { compararPisos, franjaDeReferencia, type ReferenciaPiso } from "./pisos";
 import { normalizar360 } from "./recorrido";
 import type { PuntoVista } from "./types";
 
@@ -303,6 +303,8 @@ export function pisosPendientes(pisos: readonly PisoConPlano[]): PisoConPlano[] 
 export interface FranjaPiso {
   z0: number;
   z1: number;
+  /** The floor's outline [x0, y0, x1, y1] when its reference gives one: elements outside are left out. */
+  contorno?: [number, number, number, number] | null;
 }
 
 /** Storey height used when the tower has no point on a higher floor. */
@@ -313,21 +315,34 @@ export const ALTURA_PISO_M = 3.5;
  * reaches the level of the next floor up of the same tower (or ALTURA_PISO_M above). null without
  * active points on that floor.
  */
-export function franjaDelPiso(torre: string, piso: string, puntos: readonly PuntoVista[]): FranjaPiso | null {
+export function franjaDelPiso(torre: string, piso: string, puntos: readonly PuntoVista[], referencias: readonly Pick<ReferenciaPiso, "torre" | "piso" | "caja">[] = []): FranjaPiso | null {
+  const refDe = (t: string, p: string) => referencias.find((r) => r.torre === t && r.piso === p);
+  // A floor's level: its reference element's bottom when it has one, else the average floor under its points.
   const nivel = (t: string, p: string) => {
+    const r = refDe(t, p);
+    if (r) return r.caja.min[2];
     const l = puntos.filter((x) => x.estado === "activo" && x.torre === t && x.piso === p).map((x) => x.z - x.alturaM);
     return l.length ? l.reduce((s, z) => s + z, 0) / l.length : null;
   };
   const z0 = nivel(torre, piso);
   if (z0 === null) return null;
-  const otros = [...new Set(puntos.filter((x) => x.estado === "activo" && x.torre === torre && x.piso !== piso).map((x) => x.piso))]
-    .map((p) => nivel(torre, p))
-    .filter((z): z is number => z !== null && z > z0 + 1.5);
-  const z1 = otros.length ? Math.min(...otros) : z0 + ALTURA_PISO_M;
-  return { z0: cm(z0), z1: cm(z1) };
+  const pisos = new Set([...puntos.filter((x) => x.estado === "activo" && x.torre === torre).map((x) => x.piso), ...referencias.filter((r) => r.torre === torre).map((r) => r.piso)]);
+  pisos.delete(piso);
+  const otros = [...pisos].map((p) => nivel(torre, p)).filter((z): z is number => z !== null && z > z0 + 1.5);
+  const siguiente = otros.length ? Math.min(...otros) : null;
+  const r = refDe(torre, piso);
+  if (r) {
+    const f = franjaDeReferencia(r.caja, siguiente !== null ? siguiente - z0 : ALTURA_PISO_M);
+    return { z0: f.z0, z1: siguiente !== null ? cm(Math.min(siguiente, Math.max(f.z1, z0 + 1.5))) : f.z1, contorno: f.contorno };
+  }
+  return { z0: cm(z0), z1: cm(siguiente ?? z0 + ALTURA_PISO_M) };
 }
 
-/** Whether a model element belongs to a floor: it starts within the band (the floor's slab included). */
+/** Whether a model element belongs to a floor: it starts within the band (the floor's slab included) and, with an outline, its centre is inside it. */
 export function enFranja(c: Caja, f: FranjaPiso): boolean {
-  return c.min[2] >= f.z0 - 0.5 && c.min[2] < f.z1 - 0.5;
+  if (!(c.min[2] >= f.z0 - 0.5 && c.min[2] < f.z1 - 0.5)) return false;
+  if (!f.contorno) return true;
+  const x = (c.min[0] + c.max[0]) / 2;
+  const y = (c.min[1] + c.max[1]) / 2;
+  return x >= f.contorno[0] && x <= f.contorno[2] && y >= f.contorno[1] && y <= f.contorno[3];
 }

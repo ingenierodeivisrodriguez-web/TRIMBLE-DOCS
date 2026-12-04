@@ -2,7 +2,8 @@ import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
-import type { AccionDeLista, AccionVista } from "./service";
+import type { AccionDeLista, AccionVista, ReferenciaPisoVista } from "./service";
+import type { Caja } from "./elementos";
 import { expiresSoon } from "../propiedades/token";
 import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista } from "./types";
 
@@ -69,6 +70,10 @@ export interface I360Api {
   renombrarPiso(torre: string, piso: string, nuevaTorre: string, nuevoPiso: string): Promise<{ torre: string; piso: string; puntos: number; plano: boolean }>;
   /** Removes a floor without active points; its plan stops being in force with the reason (editors). */
   quitarPiso(torre: string, piso: string, motivo: string): Promise<{ plano: boolean }>;
+  /** The reference element in force of every floor. */
+  referenciasPisos(): Promise<ReferenciaPisoVista[]>;
+  /** Saves the element(s) of the 3D model that say where a floor is (editors); `version` of the one in force, 0 without one. */
+  asociarPiso(datos: { torre: string; piso: string; refs: RefElemento[]; nombre: string; caja: Caja; version: number }): Promise<ReferenciaPisoVista>;
   /** A new background plan for a floor (editors). */
   subirPlano(datos: NuevoPlano): Promise<PlanoVista>;
   /** Calibrates the plan in force again (editors). */
@@ -166,6 +171,8 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     subirPlano: (datos) => request<PlanoVista>("/planos", json(datos)),
     renombrarPiso: (torre, piso, nuevaTorre, nuevoPiso) => request<{ torre: string; piso: string; puntos: number; plano: boolean }>("/pisos/renombrar", json({ torre, piso, nuevaTorre, nuevoPiso })),
     quitarPiso: (torre, piso, motivo) => request<{ plano: boolean }>("/pisos/quitar", json({ torre, piso, motivo })),
+    referenciasPisos: () => request<ReferenciaPisoVista[]>("/pisos"),
+    asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),
     async imagenPlano(id) {
       const res = await conToken(`/api/inspeccion-360/planos/${encodeURIComponent(id)}/imagen?projectId=${encodeURIComponent(projectId)}`);

@@ -2,6 +2,8 @@
 // (its points change code; the old code stays in their history). Pure rules with tests.
 
 import { armarCodigo, errorSegmento, leerCodigo, normalizarSegmento } from "./codigos";
+import type { Caja } from "./elementos";
+import type { RefElemento } from "./types";
 
 /**
  * Where a floor goes when sorted by level: basements first (S0, PS1, SS2… the deeper, the earlier),
@@ -58,4 +60,77 @@ export function planRenombrarPiso(puntos: readonly PuntoCodigo[], origen: { torr
   }
   if (repetidos.length) return { error: `Ya existe${repetidos.length > 1 ? "n" : ""} ${repetidos.join(", ")}: cambie primero ${repetidos.length > 1 ? "esos puntos" : "ese punto"} o elija otro nombre.` };
   return { cambios, torre, piso };
+}
+
+// ---------------------------------------------------------------- a floor's reference element (bloque 10)
+
+/**
+ * The element(s) of the 3D model a person chose for a floor (its slab, a column…): where the floor is,
+ * so «Aislar piso» works even without points. Their joint box is kept with them.
+ */
+export interface ReferenciaPiso {
+  id: string;
+  projectId: string;
+  torre: string;
+  piso: string;
+  refs: RefElemento[];
+  /** What the person saw ("Losa N+3.00 · IfcSlab", "3 elementos"). */
+  nombre: string;
+  caja: Caja;
+  /** False once replaced by another element or the floor was removed (nothing is deleted). */
+  activo: boolean;
+  motivo: string;
+  version: number;
+  creado: string;
+  creadoPor: string;
+  actualizado: string;
+  actualizadoPor: string | null;
+}
+
+/** Below this height (m) the reference is a slab: the floor goes from it up a storey. */
+export const ALTO_LOSA_M = 1.2;
+/** A reference at least this wide on both sides (m) also gives the floor's outline. */
+export const ANCHO_CONTORNO_M = 3;
+
+/**
+ * The floor a reference gives: its level (the bottom of the element), the top (the element's top when
+ * it is tall, like a column or a wall; a storey above when it is a slab) and, for a wide element like a
+ * slab, its outline with 1 m around.
+ */
+export function franjaDeReferencia(c: Caja, alturaPiso: number): { z0: number; z1: number; contorno: [number, number, number, number] | null } {
+  const alto = c.max[2] - c.min[2];
+  const z0 = c.min[2];
+  const z1 = alto < ALTO_LOSA_M ? z0 + alturaPiso : c.max[2];
+  const ancho = c.max[0] - c.min[0] >= ANCHO_CONTORNO_M && c.max[1] - c.min[1] >= ANCHO_CONTORNO_M;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return { z0: r2(z0), z1: r2(z1), contorno: ancho ? [r2(c.min[0] - 1), r2(c.min[1] - 1), r2(c.max[0] + 1), r2(c.max[1] + 1)] : null };
+}
+
+/** The joint box of some boxes (null without any). */
+export function cajaConjunta(cajas: readonly Caja[]): Caja | null {
+  if (!cajas.length) return null;
+  const min = [...cajas[0].min] as [number, number, number];
+  const max = [...cajas[0].max] as [number, number, number];
+  for (const c of cajas.slice(1))
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], c.min[i]);
+      max[i] = Math.max(max[i], c.max[i]);
+    }
+  return { min, max };
+}
+
+/** A reference that came from the browser, checked ({ refs, nombre, caja }). */
+export function validarReferencia(v: unknown): { refs: RefElemento[]; nombre: string; caja: Caja } | string {
+  const o = (v ?? {}) as { refs?: unknown; nombre?: unknown; caja?: unknown };
+  if (!Array.isArray(o.refs) || o.refs.length < 1 || o.refs.length > 50) return "Seleccione en el visor 3D de 1 a 50 elementos del piso.";
+  const refs: RefElemento[] = [];
+  for (const r of o.refs as { modelId?: unknown; guid?: unknown }[]) {
+    if (!r || typeof r.modelId !== "string" || typeof r.guid !== "string" || !r.modelId || r.modelId.length > 100 || !r.guid || r.guid.length > 64) return "Un elemento elegido no es válido.";
+    refs.push({ modelId: r.modelId, guid: r.guid });
+  }
+  const c = o.caja as { min?: unknown; max?: unknown } | undefined;
+  const v3 = (p: unknown): p is [number, number, number] => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) < 1e7);
+  if (!c || !v3(c.min) || !v3(c.max) || c.min.some((n, i) => n > (c.max as number[])[i])) return "No se pudo leer dónde está el elemento en el modelo.";
+  const nombre = typeof o.nombre === "string" ? o.nombre.trim().slice(0, 300) : "";
+  return { refs, nombre, caja: { min: [...c.min], max: [...c.max] } as Caja };
 }

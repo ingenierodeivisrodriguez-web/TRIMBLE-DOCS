@@ -30,7 +30,7 @@ import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo, iconoPin } from "./iconoColor";
 import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
 import { compararPisos } from "../../lib/inspeccion-360/pisos";
-import type { AccionDeLista } from "../../lib/inspeccion-360/service";
+import type { AccionDeLista, ReferenciaPisoVista } from "../../lib/inspeccion-360/service";
 import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
 import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
@@ -72,6 +72,7 @@ export default function PanelInspeccion({
   const [planos, setPlanos] = useState<PlanoVista[] | null>(null);
   // A floor isolated in the 3D viewer (only its elements, inside a section box).
   const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
+  const [referencias, setReferencias] = useState<ReferenciaPisoVista[]>([]);
   // The floors open in the main list ("torre|piso"); the rest show only their header.
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set());
   const [aislando, setAislando] = useState("");
@@ -124,6 +125,8 @@ export default function PanelInspeccion({
       setPuntos(p);
       // Without block 6 of the SQL there is no list: no notice either.
       api.planos().then(setPlanos, () => setPlanos(null));
+      // Without block 10 there are no reference elements: floors are found by their points.
+      api.referenciasPisos().then(setReferencias, () => setReferencias([]));
       // Without block 7 there are no actions: no counts either.
       api.accionesProyecto().then((l) => setResumenAcc(resumenAcciones(l, hoyBogota())), () => setResumenAcc(null));
     } catch (err) {
@@ -412,8 +415,8 @@ export default function PanelInspeccion({
 
   /** Shows only that floor's elements in the 3D viewer, inside a section box. */
   async function aislarPiso(torre: string, piso: string) {
-    const franja = franjaDelPiso(torre, piso, puntos ?? []);
-    if (!franja) return setError(`${torre} · ${piso} no tiene puntos activos: no se sabe a qué altura está el piso.`);
+    const franja = franjaDelPiso(torre, piso, puntos ?? [], referencias);
+    if (!franja) return setError(`${torre} · ${piso} no tiene puntos activos ni elemento de referencia: asócielo a un elemento del visor 3D con 📍 en ⚙ › «Planos de los pisos».`);
     setError("");
     setAislando(`Buscando los elementos de ${torre} · ${piso}…`);
     try {
@@ -506,6 +509,8 @@ export default function PanelInspeccion({
   const niveles = (() => {
     const m = new Map<string, { torre: string; piso: string; plano: PlanoVista | null; puntos: PuntoVista[] }>();
     for (const f of pisosDelProyecto(puntos ?? [], planos ?? [])) m.set(`${f.torre}|${f.piso}`, { torre: f.torre, piso: f.piso, plano: f.plano, puntos: [] });
+    // A floor with only its reference element is configured too.
+    for (const r of referencias) if (!m.has(`${r.torre}|${r.piso}`)) m.set(`${r.torre}|${r.piso}`, { torre: r.torre, piso: r.piso, plano: null, puntos: [] });
     for (const p of visibles) {
       const k = `${p.torre}|${p.piso}`;
       if (!m.has(k)) m.set(k, { torre: p.torre, piso: p.piso, plano: null, puntos: [] });
@@ -860,7 +865,7 @@ export default function PanelInspeccion({
                     {lista.length ? `${lista.length} punto${lista.length === 1 ? "" : "s"} · ${conFotos} con fotos` : "sin puntos"}
                   </span>
                 </button>
-                {lista.length > 0 && (() => {
+                {(lista.length > 0 || referencias.some((r) => r.torre === nivel.torre && r.piso === nivel.piso)) && (() => {
                   const esEste = aislado?.torre === nivel.torre && aislado.piso === nivel.piso;
                   return (
                     <button

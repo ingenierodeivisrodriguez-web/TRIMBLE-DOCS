@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
-import { compararPisos, ordenNivel, planRenombrarPiso } from "./pisos";
-import { type Ctx, quitarPiso, renombrarPiso } from "./service";
-import { memoryStore } from "./store";
+import { enFranja, franjaDelPiso } from "./mapa";
+import { cajaConjunta, compararPisos, franjaDeReferencia, ordenNivel, planRenombrarPiso, validarReferencia } from "./pisos";
+import { asociarPiso, type Ctx, quitarPiso, referenciasDePisos, renombrarPiso } from "./service";
+import type { PuntoVista } from "./types";
+import { ConflictoVersion, memoryStore } from "./store";
 import type { PlanoPiso, Punto } from "./types";
 
 const P = "BUJGfcZ3AEI";
@@ -86,5 +88,66 @@ describe("editar y quitar pisos (servicio)", () => {
     assert.equal(await store.planoActivo(P, "TR3", "P2"), null);
     const p = await store.obtenerPlano(P, "55555555-5555-4555-8555-555555555555");
     assert.deepEqual([p?.activo, p?.motivo], [false, "Piso quitado: Piso creado por error"]);
+  });
+});
+
+const caja = (min: [number, number, number], max: [number, number, number]) => ({ min, max });
+const LOSA_P4 = caja([0, 0, 9.8], [20, 15, 10]);
+
+describe("elemento de referencia de un piso", () => {
+  it("una losa da el nivel, un piso de alto y su contorno con 1 m alrededor; una columna da su alto, sin contorno", () => {
+    assert.deepEqual(franjaDeReferencia(LOSA_P4, 3), { z0: 9.8, z1: 12.8, contorno: [-1, -1, 21, 16] });
+    assert.deepEqual(franjaDeReferencia(caja([5, 5, 3], [5.4, 5.4, 5.8]), 3), { z0: 3, z1: 5.8, contorno: null });
+    assert.deepEqual(cajaConjunta([caja([0, 0, 0], [1, 1, 1]), caja([-2, 3, 0.5], [0.5, 4, 2])]), caja([-2, 0, 0], [1, 4, 2]));
+    assert.equal(cajaConjunta([]), null);
+  });
+
+  it("«Aislar piso» funciona sin puntos: la franja sale del elemento y llega al piso siguiente", () => {
+    const refs = [
+      { torre: "TR1", piso: "P04", caja: LOSA_P4 },
+      { torre: "TR1", piso: "P05", caja: caja([0, 0, 12.6], [20, 15, 12.8]) },
+    ];
+    assert.deepEqual(franjaDelPiso("TR1", "P04", [], refs), { z0: 9.8, z1: 12.6, contorno: [-1, -1, 21, 16] });
+    // A floor with points ends where the next floor's reference starts.
+    const pt = { torre: "TR1", piso: "P03", estado: "activo", z: 8.3, alturaM: 1.5 } as PuntoVista;
+    assert.deepEqual(franjaDelPiso("TR1", "P03", [pt], refs), { z0: 6.8, z1: 9.8 });
+    // The reference wins over the points' average.
+    assert.equal(franjaDelPiso("TR1", "P04", [{ ...pt, piso: "P04", z: 11.9 }], refs)?.z0, 9.8);
+  });
+
+  it("con contorno, los elementos de otra torre a la misma altura quedan fuera", () => {
+    const f = franjaDelPiso("TR1", "P04", [], [{ torre: "TR1", piso: "P04", caja: LOSA_P4 }])!;
+    assert.deepEqual([caja([2, 2, 10], [2.4, 2.4, 12.6]), caja([40, 2, 10], [40.4, 2.4, 12.6]), caja([2, 2, 12.8], [2.4, 2.4, 15])].map((c) => enFranja(c, f)), [true, false, false]);
+  });
+
+  it("lo que llega del navegador se revisa", () => {
+    const bien = { refs: [{ modelId: "m1", guid: "3x9Hk" }], nombre: " Losa N+9,80 · IfcSlab ", caja: LOSA_P4 };
+    assert.deepEqual(validarReferencia(bien), { refs: [{ modelId: "m1", guid: "3x9Hk" }], nombre: "Losa N+9,80 · IfcSlab", caja: LOSA_P4 });
+    assert.equal(typeof validarReferencia({ ...bien, refs: [] }), "string");
+    assert.equal(typeof validarReferencia({ ...bien, caja: caja([0, 0, 5], [1, 1, 4]) }), "string");
+    assert.equal(typeof validarReferencia({ ...bien, refs: [{ modelId: "m1" }] }), "string");
+  });
+});
+
+describe("elemento de referencia (servicio)", () => {
+  const datos = (nombre: string, version: number) => ({ torre: "TR1", piso: "P1", refs: [{ modelId: "m1", guid: "g-" + nombre }], nombre, caja: LOSA_P4, version });
+
+  it("un editor asocia el piso; otro elemento reemplaza al anterior solo si lo vio (versión), y el anterior queda en el historial", async () => {
+    const { ctx } = await preparar();
+    await assert.rejects(asociarPiso(ctx(MARTA), datos("Losa", 0)), /Solo los administradores/);
+    const r = await asociarPiso(ctx(ADMIN), datos("Losa", 0));
+    assert.deepEqual([r.torre, r.piso, r.nombre, r.version, r.creadoPor], ["TR1", "P1", "Losa", 1, "Ana Admin"]);
+    await assert.rejects(asociarPiso(ctx(ADMIN), datos("Columna", 0)), ConflictoVersion);
+    await asociarPiso(ctx(ADMIN), datos("Columna", 1));
+    assert.deepEqual((await referenciasDePisos(ctx(MARTA))).map((x) => x.nombre), ["Columna"]);
+  });
+
+  it("al editar el piso el elemento se mueve con él; al quitar el piso queda inactivo", async () => {
+    const { ctx } = await preparar();
+    await asociarPiso(ctx(ADMIN), { ...datos("Losa", 0), torre: "TR3", piso: "P2" });
+    await renombrarPiso(ctx(ADMIN), { torre: "TR3", piso: "P2", nuevaTorre: "TR3", nuevoPiso: "P02" });
+    assert.deepEqual((await referenciasDePisos(ctx(ADMIN))).map((x) => [x.piso, x.version]), [["P02", 2]]);
+    await quitarPiso(ctx(ADMIN), { torre: "TR3", piso: "P02", motivo: "Piso creado por error" });
+    assert.deepEqual(await referenciasDePisos(ctx(ADMIN)), []);
   });
 });

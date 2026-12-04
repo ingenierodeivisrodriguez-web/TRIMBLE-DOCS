@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Accion } from "./acciones";
+import type { ReferenciaPiso } from "./pisos";
 import { leerCalibracion } from "./plano";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
@@ -117,6 +118,12 @@ export interface I360Store {
   moverPlano(projectId: string, id: string, version: number, torre: string, piso: string, quien: string): Promise<PlanoPiso>;
   /** The plan in force stops being so, with the reason (the floor was removed; nothing is deleted). */
   anularPlano(projectId: string, id: string, version: number, motivo: string, quien: string): Promise<PlanoPiso>;
+  /** The reference element in force of every floor (bloque 10). */
+  listarReferenciasPisos(projectId: string): Promise<ReferenciaPiso[]>;
+  /** Saves a floor's new reference; `anterior` (the one in force, if any) becomes inactive with `motivo` only if it still has its version (else ConflictoVersion). */
+  guardarReferenciaPiso(r: ReferenciaPiso, anterior: { id: string; version: number } | null, motivo: string): Promise<ReferenciaPiso>;
+  /** The reference in force moves to another floor name (renamed) or stops being in force (`motivo`, floor removed). Only if it still has `version`. */
+  cambiarReferenciaPiso(projectId: string, id: string, version: number, cambio: { torre: string; piso: string } | { motivo: string }, quien: string): Promise<ReferenciaPiso>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -212,6 +219,21 @@ const dePlano = (f: Fila): PlanoPiso => ({
   calibracion: leerCalibracion(f.calibracion), activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
   creado: txt(f.creado), creadoPor: txt(f.creado_por), creadoPorNombre: txt(f.creado_por_nombre), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
 });
+
+const CAMPOS_REF_PISO: Record<keyof ReferenciaPiso, string> = {
+  id: "id", projectId: "project_id", torre: "torre", piso: "piso", refs: "refs", nombre: "nombre", caja: "caja", activo: "activo", motivo: "motivo",
+  version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
+};
+const deRefPiso = (f: Fila): ReferenciaPiso => {
+  const c = (f.caja ?? {}) as { min?: number[]; max?: number[] };
+  const v3 = (p: unknown) => (Array.isArray(p) && p.length === 3 ? (p.map((n) => Number(n) || 0) as [number, number, number]) : ([0, 0, 0] as [number, number, number]));
+  return {
+    id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), piso: txt(f.piso),
+    refs: Array.isArray(f.refs) ? (f.refs as { modelId?: unknown; guid?: unknown }[]).map((r) => ({ modelId: String(r?.modelId ?? ""), guid: String(r?.guid ?? "") })) : [],
+    nombre: txt(f.nombre), caja: { min: v3(c.min), max: v3(c.max) }, activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
+    creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
+  };
+};
 
 const CAMPOS_ANALISIS: Record<keyof Analisis, string> = {
   id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", modelo: "modelo", versionInstrucciones: "version_instrucciones",
@@ -568,6 +590,31 @@ function supabaseStore(): I360Store | null {
       if (!filas[0]) throw new ConflictoVersion();
       return dePlano(filas[0]);
     },
+    async listarReferenciasPisos(projectId) {
+      return (await all<Fila>(`/i360_pisos?project_id=${eq(projectId)}&activo=is.true&select=*&order=torre,piso`)).map(deRefPiso);
+    },
+    async guardarReferenciaPiso(r, anterior, motivo) {
+      if (anterior) {
+        const t = new Date().toISOString();
+        const filas = await json<Fila[]>(`/i360_pisos?project_id=${eq(r.projectId)}&id=${eq(anterior.id)}&activo=is.true&version=eq.${anterior.version}`, {
+          method: "PATCH",
+          headers: ret,
+          body: JSON.stringify({ activo: false, motivo: motivo.slice(0, 300), version: anterior.version + 1, actualizado: t, actualizado_por: r.creadoPor }),
+        });
+        if (!filas[0]) throw new ConflictoVersion();
+      }
+      return primera(await json<Fila[]>(`/i360_pisos`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_REF_PISO, r)) }), deRefPiso, "el elemento del piso");
+    },
+    async cambiarReferenciaPiso(projectId, id, version, cambio, quien) {
+      const datos = "motivo" in cambio ? { activo: false, motivo: cambio.motivo.slice(0, 300) } : { torre: cambio.torre, piso: cambio.piso };
+      const filas = await json<Fila[]>(`/i360_pisos?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ ...datos, version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien }),
+      });
+      if (!filas[0]) throw new ConflictoVersion();
+      return deRefPiso(filas[0]);
+    },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
         method: "PATCH",
@@ -626,6 +673,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const planos: PlanoPiso[] = [];
   const acciones: Accion[] = [];
   const historialCodigos = new Map<string, string[]>();
+  const refsPisos: ReferenciaPiso[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -873,6 +921,22 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       if (!p || p.version !== version) throw new ConflictoVersion();
       Object.assign(p, { calibracion, version: version + 1, actualizado: ahora(), actualizadoPor: quien });
       return copia(p);
+    },
+    async listarReferenciasPisos(projectId) {
+      return refsPisos.filter((x) => x.projectId === projectId && x.activo).map(copia);
+    },
+    async guardarReferenciaPiso(r, anterior, motivo) {
+      const enUso = refsPisos.find((x) => x.projectId === r.projectId && x.torre === r.torre && x.piso === r.piso && x.activo);
+      if ((enUso?.id ?? null) !== (anterior?.id ?? null) || (enUso && enUso.version !== anterior?.version)) throw new ConflictoVersion();
+      if (enUso) Object.assign(enUso, { activo: false, motivo: motivo.slice(0, 300), version: enUso.version + 1, actualizado: ahora(), actualizadoPor: r.creadoPor });
+      refsPisos.push(copia(r));
+      return copia(r);
+    },
+    async cambiarReferenciaPiso(projectId, id, version, cambio, quien) {
+      const r = refsPisos.find((x) => x.projectId === projectId && x.id === id && x.activo);
+      if (!r || r.version !== version) throw new ConflictoVersion();
+      Object.assign(r, "motivo" in cambio ? { activo: false, motivo: cambio.motivo.slice(0, 300) } : cambio, { version: version + 1, actualizado: ahora(), actualizadoPor: quien });
+      return copia(r);
     },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const t = ahora();

@@ -5705,6 +5705,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
    pone una caja de sección alrededor de ellos y acerca la cámara (`franjaDelPiso` / `enFranja` en
    `mapa.ts`, `LectorModelo.aislarPiso`). **Mostrar todo** quita la caja y vuelve a mostrar el modelo.
+   **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
+   cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
+   elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en
+   `i360_pisos`. Con ella el piso se reconoce en el modelo: su nivel es el fondo del elemento, su
+   techo el nivel del piso siguiente (o un piso de alto si es losa, o el alto del elemento si es una
+   columna o un muro) y, si el elemento es ancho (≥ 3 × 3 m), su contorno con 1 m alrededor deja por
+   fuera los elementos de otra torre a la misma altura (`franjaDeReferencia` en `pisos.ts`). Así
+   «Aislar piso» crea la caja de sección de todo el piso aunque no tenga puntos, y el elemento manda
+   sobre el promedio de los trípodes. Elegir otro elemento deja el anterior inactivo con su motivo;
+   editar el piso lo mueve con él y quitar el piso lo deja inactivo (`GET/POST /api/inspeccion-360/pisos`).
    **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
    foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al
    ratón; un clic en la foto lo fija (Esc cancela) y se abre un formulario flotante: **título**,
@@ -5756,7 +5766,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    puntos activos y deja su plano inactivo con el motivo (`lib/inspeccion-360/pisos.ts`,
    `POST /api/inspeccion-360/pisos/renombrar` y `…/pisos/quitar`). Los pisos se ordenan por nivel:
    sótanos primero (PS1, S0), luego P1, P2… y la cubierta al final, también en la lista principal.
-   La **lista principal** muestra los niveles configurados (con puntos o con plano) por torre, plegados, con el estado del plano, cuántos puntos y cuántos con fotos y «Aislar piso»; ▸ despliega sus puntos agrupados por unidad (el nivel del punto elegido se abre solo; «Desplegar / Plegar todos»).
+   La **lista principal** muestra los niveles configurados (con puntos, con plano o con elemento de referencia) por torre, plegados, con el estado del plano, cuántos puntos y cuántos con fotos y «Aislar piso»; ▸ despliega sus puntos agrupados por unidad (el nivel del punto elegido se abre solo; «Desplegar / Plegar todos»).
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

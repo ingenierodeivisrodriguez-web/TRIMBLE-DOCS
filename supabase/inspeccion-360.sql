@@ -596,3 +596,38 @@ alter table public.i360_puntos add column if not exists codigos_anteriores jsonb
 insert into public.i360_migraciones (bloque, descripcion)
 values (9, 'Editar pisos: códigos anteriores de cada punto (codigos_anteriores)')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 10 · Elemento de referencia de cada piso (04-12-2026)
+-- La persona elige en el visor 3D un elemento del piso (su losa, una columna…); su caja dice dónde está
+-- el piso (nivel y contorno), así «Aislar piso» funciona aunque el piso no tenga puntos. Nada se borra:
+-- al elegir otro elemento, el anterior queda inactivo con su motivo. Se puede ejecutar varias veces.
+-- =====================================================================================================
+create table if not exists public.i360_pisos (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  torre              text          not null check (torre ~ '^[A-Z0-9]{2,6}$'),
+  piso               text          not null check (piso ~ '^[A-Z0-9]{2,6}$'),
+  -- [{"modelId": "...", "guid": "..."}] (1 a 50 elementos)
+  refs               jsonb         not null check (jsonb_typeof(refs) = 'array' and jsonb_array_length(refs) between 1 and 50),
+  nombre             text          not null default '' check (char_length(nombre) <= 300),
+  -- {"min": [x, y, z], "max": [x, y, z]} en metros del modelo
+  caja               jsonb         not null check (jsonb_typeof(caja) = 'object'),
+  activo             boolean       not null default true,
+  motivo             text          not null default '' check (char_length(motivo) <= 300),
+  version            integer       not null default 1,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  actualizado        timestamptz   not null default now(),
+  actualizado_por    text
+);
+create unique index if not exists i360_pisos_activo on public.i360_pisos (project_id, torre, piso) where activo;
+
+alter table public.i360_pisos enable row level security;
+revoke all on public.i360_pisos from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_pisos to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (10, 'Elemento de referencia de cada piso en el modelo 3D (para aislar el piso)')
+on conflict (bloque) do nothing;

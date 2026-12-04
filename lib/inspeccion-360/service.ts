@@ -5,7 +5,7 @@ import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
-import { planRenombrarPiso } from "./pisos";
+import { planRenombrarPiso, type ReferenciaPiso, validarReferencia } from "./pisos";
 import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
@@ -978,10 +978,14 @@ export async function renombrarPiso(ctx: Ctx, body: unknown): Promise<{ torre: s
   const todos = await ctx.store.listarPuntos(ctx.projectId);
   const plan = planRenombrarPiso(todos, { torre, piso }, { torre: String(o.nuevaTorre ?? ""), piso: String(o.nuevoPiso ?? "") });
   if ("error" in plan) throw new ServiceError(plan.error, 409, "piso-no-valido");
-  const [origen, destino] = await Promise.all([ctx.store.planoActivo(ctx.projectId, torre, piso), ctx.store.planoActivo(ctx.projectId, plan.torre, plan.piso)]);
+  const [origen, destino, refs] = await Promise.all([ctx.store.planoActivo(ctx.projectId, torre, piso), ctx.store.planoActivo(ctx.projectId, plan.torre, plan.piso), referenciasSiHay(ctx)]);
   if (origen && destino) throw new ServiceError(`${plan.torre} · ${plan.piso} ya tiene plano y ${torre} · ${piso} también: cambie o quite uno de los dos planos antes de unir los pisos.`, 409, "piso-con-plano");
+  const refOrigen = refs.find((r) => r.torre === torre && r.piso === piso);
+  const refDestino = refs.find((r) => r.torre === plan.torre && r.piso === plan.piso);
+  if (refOrigen && refDestino) throw new ServiceError(`${plan.torre} · ${plan.piso} ya tiene elemento de referencia y ${torre} · ${piso} también: quite uno de los dos antes de unir los pisos.`, 409, "piso-con-referencia");
   const quien = ctx.caller.name || ctx.caller.id;
   if (origen) await ctx.store.moverPlano(ctx.projectId, origen.id, origen.version, plan.torre, plan.piso, quien);
+  if (refOrigen) await ctx.store.cambiarReferenciaPiso(ctx.projectId, refOrigen.id, refOrigen.version, { torre: plan.torre, piso: plan.piso }, quien);
   for (const c of plan.cambios) await ctx.store.renombrarPunto(ctx.projectId, c.id, c.version, { codigo: c.codigo, torre: plan.torre, piso: plan.piso }, quien);
   return { torre: plan.torre, piso: plan.piso, puntos: plan.cambios.length, plano: !!origen };
 }
@@ -1004,5 +1008,51 @@ export async function quitarPiso(ctx: Ctx, body: unknown): Promise<{ plano: bool
     if (motivo.length < 3) throw new ServiceError("Escriba el motivo para quitar el piso (su plano queda en el historial).", 400);
     await ctx.store.anularPlano(ctx.projectId, plano.id, plano.version, `Piso quitado: ${motivo}`, ctx.caller.name || ctx.caller.id);
   }
+  const ref = (await referenciasSiHay(ctx)).find((r) => r.torre === torre && r.piso === piso);
+  if (ref) await ctx.store.cambiarReferenciaPiso(ctx.projectId, ref.id, ref.version, { motivo: `Piso quitado: ${typeof o.motivo === "string" ? o.motivo.trim() : ""}`.trim() }, ctx.caller.name || ctx.caller.id);
   return { plano: !!plano };
+}
+
+/** The floors' references, or none while bloque 10 of the SQL has not been run (renaming and removing floors keep working). */
+async function referenciasSiHay(ctx: Ctx): Promise<ReferenciaPiso[]> {
+  try {
+    return await ctx.store.listarReferenciasPisos(ctx.projectId);
+  } catch (e) {
+    if (e instanceof StoreError) return [];
+    throw e;
+  }
+}
+
+/** A floor's reference as the browser sees it. */
+export type ReferenciaPisoVista = Omit<ReferenciaPiso, "projectId">;
+const vistaReferencia = ({ projectId: _p, ...resto }: ReferenciaPiso): ReferenciaPisoVista => resto;
+
+/** The reference element in force of every floor (any member). */
+export async function referenciasDePisos(ctx: Ctx): Promise<ReferenciaPisoVista[]> {
+  return (await ctx.store.listarReferenciasPisos(ctx.projectId)).map(vistaReferencia);
+}
+
+/**
+ * { torre, piso, refs, nombre, caja, version }: the element(s) of the 3D model that say where a floor is
+ * (editors). `version` is the reference in force's (0 when it has none): replacing one a person did not
+ * see is refused; the replaced one stays inactive with its reason (nothing is deleted).
+ */
+export async function asociarPiso(ctx: Ctx, body: unknown): Promise<ReferenciaPisoVista> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const l = lugar(o.torre, o.piso);
+  const v = validarReferencia(o);
+  if (typeof v === "string") throw new ServiceError(v, 400);
+  const version = typeof o.version === "number" && Number.isInteger(o.version) && o.version >= 0 ? o.version : 0;
+  const actual = (await ctx.store.listarReferenciasPisos(ctx.projectId)).find((r) => r.torre === l.torre && r.piso === l.piso) ?? null;
+  if ((actual?.version ?? 0) !== version) throw new ConflictoVersion();
+  const quien = ctx.caller.name || ctx.caller.id;
+  const t = ahoraDe(ctx).toISOString();
+  const nueva: ReferenciaPiso = { id: randomUUID(), projectId: ctx.projectId, ...l, ...v, activo: true, motivo: "", version: 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
+  try {
+    return vistaReferencia(await ctx.store.guardarReferenciaPiso(nueva, actual ? { id: actual.id, version: actual.version } : null, `Cambiado por: ${v.nombre || "otro elemento"}`));
+  } catch (e) {
+    if (e instanceof Repetido) throw new ConflictoVersion();
+    throw e;
+  }
 }
