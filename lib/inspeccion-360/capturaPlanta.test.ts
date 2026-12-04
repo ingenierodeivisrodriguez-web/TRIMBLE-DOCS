@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { calibracionDePlanta, corteDePlanta, encuadrePlanta, MARGEN_PLANTA_M, nivelDePiso, revisarPlanta } from "./capturaPlanta";
+import { calibracionDePlanta, contornoEnImagen, corteDePlanta, encuadrePlanta, hipotesisDeEscala, MARGEN_PLANTA_M, nivelDePiso, revisarPlanta } from "./capturaPlanta";
 import type { Caja } from "./elementos";
 import { aPixel, dePixel } from "./plano";
 
@@ -107,5 +107,35 @@ describe("planta desde el modelo: revisión de la imagen", () => {
   it("una imagen vacía se rechaza", () => {
     const e = encuadrePlanta(losa, 1.6);
     assert.match(revisarPlanta(calibracionDePlanta(e, 1600, 1000), losa, 0, 0) ?? "", /vacía/);
+  });
+});
+
+describe("planta desde el modelo: prueba en Trimble (fase 2)", () => {
+  it("el corte se puede pedir con la dirección contraria", () => {
+    assert.equal(corteDePlanta(losa, -1).directionZ, -1);
+    assert.equal(corteDePlanta(losa, -1).positionZ, 10200);
+  });
+
+  it("tres hipótesis de escala: la supuesta (alto) coincide con la calibración de la planta", () => {
+    const e = encuadrePlanta(losa, 1.6);
+    const h = hipotesisDeEscala(e, 1600, 1000);
+    assert.deepEqual(h.map((x) => x.clave), ["alto", "ancho", "mitad"]);
+    assert.deepEqual(h[0].calibracion, calibracionDePlanta(e, 1600, 1000));
+  });
+
+  it("con «ancho» el piso sale más grande y con «mitad» más pequeño que con «alto»", () => {
+    const e = encuadrePlanta(losa, 1.6);
+    const [alto, ancho, mitad] = hipotesisDeEscala(e, 1600, 1000).map((x) => x.calibracion.a[0]);
+    assert.ok(mitad < alto && alto < ancho);
+    cerca(mitad, alto / 2, 1e-4);
+    cerca(ancho, alto * 1.6, 1e-4);
+  });
+
+  it("el contorno son las cuatro esquinas de la losa en píxeles", () => {
+    const e = encuadrePlanta(losa, 1.6);
+    const pts = contornoEnImagen(calibracionDePlanta(e, 1600, 1000), losa).split(" ");
+    assert.equal(pts.length, 4);
+    const [u, v] = pts[0].split(",").map(Number);
+    assert.ok(u > 0 && u < 800 && v > 500 && v < 1000, "la esquina suroeste queda abajo a la izquierda");
   });
 });

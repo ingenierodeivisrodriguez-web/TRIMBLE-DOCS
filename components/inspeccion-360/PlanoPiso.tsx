@@ -16,6 +16,9 @@ import { aPixel, type Calibracion, calibrarConDos } from "../../lib/inspeccion-3
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { acceptButton, linkButton, message, Notice } from "../presupuesto/ui";
 import { imagenDeArchivo, recortarImagen, tomarVistaActual } from "./planoVisor";
+import { contornoEnImagen, hipotesisDeEscala, revisarPlanta } from "../../lib/inspeccion-360/capturaPlanta";
+import type { Caja } from "../../lib/inspeccion-360/elementos";
+import { probarPlantaDelModelo, type ResultadoPrueba } from "./capturaVisor";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 type Lugar3D = { x: number; y: number; z: number };
@@ -56,6 +59,7 @@ export default function PlanoPiso({
   piso,
   puntos,
   actual,
+  referencia,
   alPedirClicModelo,
   alCancelarClicModelo,
   alGuardar,
@@ -72,6 +76,8 @@ export default function PlanoPiso({
   /** Around the floor's points; null without points (the click on the floor centres the view). */
   limites: Limites | null;
   actual: { vista: PlanoVista; url: string } | null;
+  /** The floor's reference element (📍), for the plan taken from the model (fase 2: a test). */
+  referencia?: { nombre: string; caja: Caja } | null;
   /** Waits for a click in the 3D model (its position, or null if cancelled). */
   alPedirClicModelo?: () => Promise<Lugar3D | null>;
   alCancelarClicModelo?: () => void;
@@ -82,6 +88,8 @@ export default function PlanoPiso({
     actual ? { url: actual.url, ancho: actual.vista.ancho, alto: actual.vista.alto, calibracion: actual.vista.calibracion, nueva: null, estimada: false } : null,
   );
   const [ocupado, setOcupado] = useState("");
+  // Fase 2 (04-12-2026): the test of the plan taken from the model, to measure the viewer in Trimble.
+  const [prueba, setPrueba] = useState<ResultadoPrueba | null>(null);
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
   const par = useMemo(() => parInicial(puntos), [puntos]);
@@ -117,6 +125,21 @@ export default function PlanoPiso({
   function cancelar() {
     if (cal?.modo === "modelo" && cal.paso.startsWith("modelo")) alCancelarClicModelo?.();
     setCal(null);
+  }
+
+  /** Fase 2: takes the floor from the model (cut both ways) and shows it with the outlines to compare. */
+  async function probarDesdeModelo() {
+    if (!viewer || !referencia) return;
+    setError("");
+    setPrueba(null);
+    setOcupado("Probando el plano desde el modelo 3D…");
+    try {
+      setPrueba(await probarPlantaDelModelo(viewer, referencia.caja, setOcupado));
+    } catch (err) {
+      setError(`La prueba no se pudo hacer: ${message(err)}`);
+    } finally {
+      setOcupado("");
+    }
   }
 
   /** The 3D viewer's view as the person left it (area, orientation, zoom); then they mark the area. */
@@ -264,6 +287,52 @@ export default function PlanoPiso({
       </p>
       {ocupado && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {ocupado}</p>}
       {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
+
+      {viewer && referencia && (
+        <div style={{ marginTop: 8, padding: 6, background: "#f3f8fc", border: "1px dashed #0063A3", borderRadius: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span style={{ flex: 1, minWidth: 160, fontSize: 12 }}>
+              🧪 <b>Prueba: plano desde el modelo 3D</b> con 📍 {referencia.nombre || "el elemento de referencia"}. No guarda nada; su vista del visor vuelve a quedar como estaba.
+            </span>
+            <button style={boton} disabled={!!ocupado} onClick={probarDesdeModelo}>Probar</button>
+            {prueba && <button style={boton} onClick={() => setPrueba(null)}>Cerrar prueba</button>}
+          </div>
+          {prueba && (
+            <>
+              <p style={{ fontSize: 12, margin: "6px 0 0" }}>
+                Mire las dos imágenes y dígale a Claude: <b>1)</b> en cuál se ve la planta del piso (sin los pisos de arriba) y <b>2)</b> qué contorno cae sobre el borde de la losa: azul, verde o naranja.
+              </p>
+              {prueba.imagenes.map((im) => (
+                <figure key={im.sentido} style={{ margin: "8px 0 0" }}>
+                  <figcaption style={{ fontSize: 12, fontWeight: 600 }}>Corte {im.sentido > 0 ? "+Z" : "−Z"} · {im.ancho} × {im.alto} px</figcaption>
+                  <svg viewBox={`${-im.ancho * 0.3} ${-im.alto * 0.3} ${im.ancho * 1.6} ${im.alto * 1.6}`} style={{ width: "100%", display: "block", border: "1px solid #CBCDD6", background: "#f4f5f7" }}>
+                    <rect x={0} y={0} width={im.ancho} height={im.alto} fill="#fff" stroke="#9aa0a6" strokeWidth={2} />
+                    <image href={im.dataUrl} x={0} y={0} width={im.ancho} height={im.alto} />
+                    {hipotesisDeEscala(prueba.encuadre, im.ancho, im.alto).map((h) => (
+                      <polygon key={h.clave} points={contornoEnImagen(h.calibracion, referencia.caja)} fill="none" stroke={h.color} strokeWidth={Math.max(im.ancho / 300, 2)} strokeDasharray={h.clave === "alto" ? undefined : "12 8"} />
+                    ))}
+                  </svg>
+                </figure>
+              ))}
+              <ul style={{ fontSize: 11.5, margin: "6px 0 0", paddingLeft: 18 }}>
+                {hipotesisDeEscala(prueba.encuadre, prueba.imagenes[0]?.ancho ?? 1, prueba.imagenes[0]?.alto ?? 1).map((h) => (
+                  <li key={h.clave} style={{ color: h.color }}>{h.nombre}</li>
+                ))}
+              </ul>
+              {prueba.imagenes[0] && (
+                <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
+                  Revisión con la suposición azul: {revisarPlanta(hipotesisDeEscala(prueba.encuadre, prueba.imagenes[0].ancho, prueba.imagenes[0].alto)[0].calibracion, referencia.caja, prueba.imagenes[0].ancho, prueba.imagenes[0].alto) ?? "el piso queda completo en la imagen."}
+                </p>
+              )}
+              {prueba.avisos.map((a) => <Notice key={a} kind="warning" style={{ marginTop: 4 }}>{a}</Notice>)}
+              <details style={{ fontSize: 11, marginTop: 4 }}>
+                <summary>Datos técnicos para Claude</summary>
+                <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>{JSON.stringify({ pedida: prueba.encuadre.camara, leida: prueba.camaraLeida, caja: referencia.caja }, null, 1)}</pre>
+              </details>
+            </>
+          )}
+        </div>
+      )}
 
       {trabajo && (
         <>

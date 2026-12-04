@@ -377,6 +377,10 @@ export default function PlanosPisos({
           puntos={puntosParaCalibrar(editando.p, puntos)}
           limites={limitesDe(delPisoEditado, 6)}
           actual={editando.p.plano && editando.url ? { vista: editando.p.plano, url: editando.url } : null}
+          referencia={(() => {
+            const r = referencias.find((x) => x.torre === editando.p.torre && x.piso === editando.p.piso);
+            return r ? { nombre: r.nombre, caja: r.caja } : null;
+          })()}
           alPedirClicModelo={alPedirClicModelo}
           alCancelarClicModelo={alCancelarClicModelo}
           alGuardar={() => {

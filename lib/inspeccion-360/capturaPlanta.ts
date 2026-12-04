@@ -19,7 +19,7 @@ export const MARGEN_PLANTA_M = 1;
 /** Height of the camera above the cut (m): ortho, so it only has to be clear of the model. */
 export const ALTURA_CAMARA_M = 50;
 /** Direction (z) of the section plane that hides what is above the cut. To be confirmed in fase 2. */
-export const SENTIDO_CORTE = 1;
+export const SENTIDO_CORTE: 1 | -1 = 1;
 /** Of the image, the floor's box must cover at least this part of its width or height. */
 export const MIN_OCUPACION = 0.3;
 /** How far (px) a corner may fall outside the image and still count as inside (rounding). */
@@ -37,14 +37,14 @@ export function nivelDePiso(c: Caja): number {
 }
 
 /** The section plane of the plan, in the viewer's units (mm), as addSectionPlane takes it. */
-export function corteDePlanta(c: Caja): { positionX: number; positionY: number; positionZ: number; directionX: number; directionY: number; directionZ: number } {
+export function corteDePlanta(c: Caja, sentido: 1 | -1 = SENTIDO_CORTE): { positionX: number; positionY: number; positionZ: number; directionX: number; directionY: number; directionZ: number } {
   return {
     positionX: mm((c.min[0] + c.max[0]) / 2),
     positionY: mm((c.min[1] + c.max[1]) / 2),
     positionZ: mm(nivelDePiso(c) + CORTE_M),
     directionX: 0,
     directionY: 0,
-    directionZ: SENTIDO_CORTE,
+    directionZ: sentido,
   };
 }
 
@@ -91,4 +91,33 @@ export function revisarPlanta(cal: Calibracion, c: Caja, ancho: number, alto: nu
   const ocupa = Math.max((Math.max(...us) - Math.min(...us)) / ancho, (Math.max(...vs) - Math.min(...vs)) / alto);
   if (ocupa < MIN_OCUPACION) return "El piso quedó muy pequeño en la imagen: calibre el plano con dos clics.";
   return null;
+}
+
+/**
+ * Fase 2 (measuring the viewer): the calibrations the snapshot would have if `orthoSize` meant the
+ * image's height (the assumption), its width, or half its height. The test draws the floor's outline
+ * with each one in its colour; the person says which one falls on the slab.
+ */
+export function hipotesisDeEscala(e: Pick<EncuadrePlanta, "cx" | "cy" | "orthoSize">, ancho: number, alto: number): { clave: "alto" | "ancho" | "mitad"; nombre: string; color: string; calibracion: Calibracion }[] {
+  return [
+    { clave: "alto", nombre: "azul: orthoSize = alto de la imagen", color: "#0063A3", calibracion: calibracionDeVista(e.cx, e.cy, e.orthoSize, ancho, alto) },
+    { clave: "ancho", nombre: "verde: orthoSize = ancho de la imagen", color: "#1E8A44", calibracion: calibracionDeVista(e.cx, e.cy, (e.orthoSize * alto) / ancho, ancho, alto) },
+    { clave: "mitad", nombre: "naranja: orthoSize = mitad del alto", color: "#E49325", calibracion: calibracionDeVista(e.cx, e.cy, e.orthoSize * 2, ancho, alto) },
+  ];
+}
+
+/** The floor box's outline on the image (px), as an SVG polygon's points. */
+export function contornoEnImagen(cal: Calibracion, c: Caja): string {
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  return [
+    [c.min[0], c.min[1]],
+    [c.max[0], c.min[1]],
+    [c.max[0], c.max[1]],
+    [c.min[0], c.max[1]],
+  ]
+    .map(([x, y]) => {
+      const p = aPixel(cal, x, y);
+      return `${r1(p.u)},${r1(p.v)}`;
+    })
+    .join(" ");
 }
