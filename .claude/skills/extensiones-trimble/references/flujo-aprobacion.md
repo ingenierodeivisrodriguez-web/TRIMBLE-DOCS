@@ -1022,3 +1022,13 @@ pestaña Permisos y al guardar, no en vivo.
   `RevisionCarpetas`, bajo las tarjetas. Arreglo: la columna principal
   lleva `gridTemplateColumns: minmax(0, 1fr)` (antes la tabla ensanchaba la
   página en 400 px).
+- **Fase 3 (hecha):** `avanceFlujo(flujo, archivos)` en `lista.ts` (por paso
+  i, sin retirados: rechazado si un archivo rechazado tiene `pasoActual === i`;
+  activo si uno en espera está ahí; completado si todos están aprobados o con
+  `pasoActual > i`; si no, pendiente; un rechazo deja `pasoActual` donde se
+  rechazó). `avisoVence`: solo activo, con fecha y con pendientes → Vencido /
+  Vence hoy / Mañana. Columnas: Código/Hito, Avance, Mis tareas, Vencimiento,
+  Estado, ⋮; se quitaron «Archivos» (va bajo el título) y «Responsables» (en
+  el title de cada paso). Bajo 768 px (media query sobre el ancho del iframe)
+  se ven tarjetas; `menu(f)` es común a tabla y tarjetas. `ListaFlujos`
+  recibe `hoy` (Colombia) desde la app.

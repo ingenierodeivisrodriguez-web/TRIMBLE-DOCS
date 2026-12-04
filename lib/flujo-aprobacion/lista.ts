@@ -8,6 +8,7 @@
  */
 import { codigoFlujo, nombreResponsable } from "./flujos";
 import { ESPERANDO } from "./registro";
+import type { EstadoPaso, Tono } from "./tonos";
 import type { ArchivoInfo, Cierre, Flujo, Responsable } from "./types";
 
 /**
@@ -41,6 +42,48 @@ export interface FilaFlujo {
   misAprobar: number;
   /** The caller is responsible for one of its steps, or decided on one of its files. */
   participe: boolean;
+  /** Each step as the list's circles show it (redesign phase 3). */
+  avance: PasoAvance[];
+}
+
+export interface PasoAvance {
+  nombre: string;
+  /** Who has the step ("" when nobody was assigned). */
+  responsable: string;
+  estado: EstadoPaso;
+}
+
+/**
+ * How far a flow went, step by step, from its files (redesign phase 3): a step
+ * is rejected when a file was rejected there, active when a file waits there,
+ * done when every file went past it (or is approved), pending otherwise.
+ * Retired files don't count; without files every step is pending.
+ */
+export function avanceFlujo(f: Pick<Flujo, "pasos">, archivos: Pick<ArchivoInfo, "estado" | "pasoActual">[]): PasoAvance[] {
+  const vigentes = archivos.filter((a) => a.estado !== "retirado");
+  return f.pasos.map((p, i) => {
+    const aqui = vigentes.filter((a) => a.pasoActual === i);
+    const estado: EstadoPaso = aqui.some((a) => a.estado === "rechazado")
+      ? "rechazado"
+      : aqui.some((a) => ESPERANDO.includes(a.estado))
+        ? "activo"
+        : vigentes.length > 0 && vigentes.every((a) => a.estado === "aprobado" || a.pasoActual > i)
+          ? "completado"
+          : "pendiente";
+    return { nombre: p.nombre, responsable: p.responsable ? nombreResponsable(p.responsable) : "", estado };
+  });
+}
+
+/**
+ * The warning next to the due date (redesign phase 3): overdue, due today or
+ * tomorrow — only for active flows with files still waiting.
+ */
+export function avisoVence(f: Pick<Flujo, "activo" | "vence">, pendientes: number, hoy: string): { texto: string; tono: Tono } | null {
+  if (!f.activo || !f.vence || pendientes === 0) return null;
+  if (f.vence < hoy) return { texto: "Vencido", tono: "rechazado" };
+  if (f.vence === hoy) return { texto: "Vence hoy", tono: "aviso" };
+  if (f.vence === sumarDias(hoy, 1)) return { texto: "Mañana", tono: "aviso" };
+  return null;
 }
 
 /** Past its due date with files still waiting (only active flows). */
@@ -176,6 +219,7 @@ export function filasFlujos(flujos: Flujo[], archivos: ArchivoLista[], hoy: stri
         conVersionNueva: suyos.filter((a) => a.estado !== "retirado" && !!a.versionNueva).length,
         misRevisar: porRevisar - misAprobar,
         misAprobar,
+        avance: avanceFlujo(f, suyos),
         participe: !!yo && (f.pasos.some((p) => p.responsable?.tipo === "persona" && p.responsable.id === yo) || suyos.some((a) => (a.firmas ?? []).some((x) => x.quienId === yo))),
       };
     })

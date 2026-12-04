@@ -5490,6 +5490,31 @@ Código: `lib/flujo-aprobacion/vistas.ts` (`filasDeVista`, `cuentaVistas`,
 `vistaInicial`, `esCerrado`; pruebas en `vistas.test.ts`) y la pieza
 `Pestanas` en `components/flujo-aprobacion/ui/`. Sin SQL.
 
+### Nuevo diseño, fase 3 de 7: la lista de flujos (04-12-2026)
+
+- Columnas nuevas: **Código / Hito** (con el número de archivos y el aviso de
+  versión nueva debajo), **Avance de pasos**, **Mis tareas**, **Vencimiento**
+  y **Estado**.
+- **Avance de pasos**: un círculo por paso.
+  - Verde con ✓: todos los archivos ya pasaron ese paso (o están aprobados).
+  - Azul: hay archivos esperando ahí.
+  - Rojo con ✕: hay un archivo rechazado en ese paso.
+  - Gris: todavía no llega nadie.
+  - Al pasar el mouse sobre un paso sale su responsable (por eso ya no hay
+    columna «Responsables»).
+- **Mis tareas**: cuántos archivos esperan tu revisión o aprobación (en azul).
+- **Vencimiento**: la fecha DD-MM-AAAA y, si hay archivos esperando, el aviso
+  **«Vencido»** (rojo), **«Vence hoy»** o **«Mañana»** (amarillo).
+- En el **panel angosto** (menos de 768 px) la tabla se vuelve **tarjetas una
+  debajo de otra**: código y título, tus tareas, los pasos (solo con el nombre
+  del paso actual), el estado y el vencimiento. El ⋮ de cada flujo sigue ahí.
+
+Código: `avanceFlujo` y `avisoVence` en
+[`lista.ts`](lib/flujo-aprobacion/lista.ts) (la fila trae `avance`; pruebas
+en `avance.test.ts`); tabla y tarjetas en `ListaFlujos.tsx`, con el cambio
+de una a otra por CSS (`soloTabla` / `soloTarjetas` en `ui.module.css`).
+Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con

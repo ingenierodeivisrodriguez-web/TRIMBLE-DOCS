@@ -2,13 +2,15 @@
 
 import type { CSSProperties } from "react";
 import { codigoFlujo, describirCierre, diaVisible } from "../../lib/flujo-aprobacion/flujos";
+import { avisoVence } from "../../lib/flujo-aprobacion/lista";
 import type { EstadoDocumento, FilaFlujo, FiltroLista, Tarjeta } from "../../lib/flujo-aprobacion/lista";
 import type { Flujo } from "../../lib/flujo-aprobacion/types";
 import { tonoDocumento } from "../../lib/flujo-aprobacion/tonos";
 import type { Vista } from "../../lib/flujo-aprobacion/vistas";
 import { C } from "../presupuesto/ui";
 import MenuPuntos from "./MenuPuntos";
-import { Chip, Marca } from "./ui";
+import { Chip, Marca, Pasos } from "./ui";
+import s from "./ui/ui.module.css";
 
 /** Where the flow's documents stand, in words (the color comes from lib/flujo-aprobacion/tonos). */
 export const ESTADO_DOCUMENTO: Record<EstadoDocumento, { texto: string }> = {
@@ -53,6 +55,61 @@ const VACIO_TARJETA: Record<Tarjeta, string> = {
   aprobado: "No hay flujos aprobados donde hayas sido responsable o hayas decidido.",
 };
 
+/** Code, milestone, files and the new-version note (redesign phase 3). */
+function Titulo({ f }: { f: FilaFlujo }) {
+  return (
+    <>
+      {f.flujo.codigo ? <span className={s.codigo}>{codigoFlujo(f.flujo.codigo)}</span> : null}
+      <span className={s.hito}>{f.flujo.hito}</span>
+      <span className={s.subtexto}>
+        {f.archivos} {f.archivos === 1 ? "archivo" : "archivos"}
+        {f.conVersionNueva > 0 && (
+          <span style={{ color: "var(--color-status-warning-text)", fontWeight: 600 }} title="En Trimble hay versiones más nuevas que las que revisa este flujo; el flujo sigue con las suyas">
+            {" "}· versión nueva en Trimble{f.conVersionNueva > 1 ? ` (${f.conVersionNueva})` : ""}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
+
+/** The steps as circles; hovering one says who has it. */
+function Avance({ f, soloActivo }: { f: FilaFlujo; soloActivo?: boolean }) {
+  if (!f.avance.length) return <span style={{ color: "var(--tc-gray-500)" }}>—</span>;
+  return <Pasos soloActivo={soloActivo} pasos={f.avance.map((p) => ({ nombre: p.nombre, estado: p.estado, ayuda: `${p.nombre}: ${p.responsable || "sin responsable"}` }))} />;
+}
+
+/** The files waiting for the caller's step. */
+function MisTareas({ n, sinRaya }: { n: number; sinRaya?: boolean }) {
+  if (!n && sinRaya) return null;
+  return n ? (
+    <span className={s.insignia} title={`${n} ${n === 1 ? "archivo espera" : "archivos esperan"} tu revisión o aprobación`}>
+      {n}
+    </span>
+  ) : (
+    <span style={{ color: "var(--tc-gray-500)" }}>—</span>
+  );
+}
+
+/** The due date (DD-MM-AAAA) and, when it matters, «Vencido», «Vence hoy» or «Mañana». */
+function Vence({ f, hoy, prefijo = "" }: { f: FilaFlujo; hoy: string; prefijo?: string }) {
+  if (!f.flujo.vence) return <span style={{ color: "var(--tc-gray-500)" }}>{prefijo ? "Sin fecha" : "—"}</span>;
+  const aviso = avisoVence(f.flujo, f.pendientes, hoy);
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      <span>
+        {prefijo}
+        {diaVisible(f.flujo.vence)}
+      </span>
+      {aviso && (
+        <Chip tono={aviso.tono} title={aviso.texto === "Vencido" ? "Pasó la fecha y hay archivos esperando decisión" : undefined}>
+          {aviso.texto}
+        </Chip>
+      )}
+    </span>
+  );
+}
+
 /** The empty tab (redesign phase 2). */
 const VACIO_VISTA: Record<Exclude<Vista, "todos">, string> = {
   pendientes: "Nada te espera: ningún archivo espera tu revisión ni tu aprobación. Los demás flujos están en «Todos los flujos».",
@@ -63,9 +120,11 @@ const th: CSSProperties = { textAlign: "left", padding: "12px 10px", fontWeight:
 const td: CSSProperties = { padding: "12px 10px", fontSize: 14, borderBottom: `1px solid ${C.grid}`, verticalAlign: "middle" };
 
 /**
- * The flows as one table, like Trimble's own lists: milestone, files, what
- * waits for the caller, due date, who reviews and approves, state. A click on
- * a row opens its details on the right; "⋮" has its actions.
+ * The flows as one table, like Trimble's own lists: code and milestone, the
+ * steps as circles (redesign phase 3, 04-12-2026; hovering a step says who has
+ * it), what waits for the caller, due date and its warning, state. Below 768 px
+ * the table becomes stacked cards. A click opens its details; "⋮" has its
+ * actions.
  */
 export default function ListaFlujos({
   filas,
@@ -83,12 +142,15 @@ export default function ListaFlujos({
   onPdf,
   esAdmin,
   vista = "todos",
+  hoy = new Date().toISOString().slice(0, 10),
 }: {
   filas: FilaFlujo[];
   /** Flows of the open tab before filtering. */
   total: number;
   /** The open tab (redesign phase 2), for the empty-list text. */
   vista?: Vista;
+  /** Today (Colombia), for the due-date warning. */
+  hoy?: string;
   filtro: FiltroLista;
   onFiltro: (f: FiltroLista) => void;
   opciones: { propietarios: string[]; personas: { id: string; nombre: string }[] };
@@ -106,6 +168,18 @@ export default function ListaFlujos({
   esAdmin: boolean;
 }) {
   const cambiar = (c: Partial<FiltroLista>) => onFiltro({ ...filtro, ...c });
+  // Closed by its last decision: nobody edits, activates or deactivates it.
+  const menu = (f: FilaFlujo) => {
+    const editable = puedeEditar(f.flujo) && !f.cierre;
+    return [
+      { texto: "Ver detalles", onClick: () => onSeleccionar(f.flujo.id) },
+      { texto: "PDF de trazabilidad", onClick: () => onPdf(f.flujo) },
+      { texto: "Editar", onClick: () => onEditar(f.flujo), oculto: !editable },
+      { texto: "Activar", onClick: () => onActivar(f.flujo), oculto: !editable || f.flujo.activo },
+      { texto: "Desactivar…", onClick: () => onDesactivar(f.flujo), oculto: !editable || !f.flujo.activo, peligro: true },
+      { texto: "Reactivar el flujo…", onClick: () => onReactivar(f.flujo), oculto: !puedeEditar(f.flujo) || f.conVersionNueva === 0 },
+    ];
+  };
   const hayFiltro = !!(filtro.propietario || filtro.quien || filtro.estado || filtro.vence || filtro.porRevisar || filtro.texto || filtro.tarjeta);
   return (
     <div>
@@ -147,92 +221,87 @@ export default function ListaFlujos({
         )}
       </div>
 
-      <div style={{ overflowX: "auto", background: "#fff", border: `1px solid ${C.border}`, borderRadius: 4 }}>
-        <table style={{ borderCollapse: "collapse", width: "100%" }}>
-          <thead>
-            <tr>
-              <th style={th}>Nombre</th>
-              <th style={{ ...th, textAlign: "center" }}>Archivos</th>
-              <th style={{ ...th, textAlign: "center" }}>Por revisar</th>
-              <th style={th}>Fecha de vencimiento</th>
-              <th style={th}>Responsables</th>
-              <th style={th}>Estado</th>
-              <th style={{ ...th, width: 40 }} />
-            </tr>
-          </thead>
-          <tbody>
-            {filas.length === 0 && (
-              <tr>
-                <td style={{ ...td, color: "var(--tc-gray-500)" }} colSpan={7}>
-                  {total === 0 && vista !== "todos"
-                    ? VACIO_VISTA[vista]
-                    : total === 0
-                    ? esAdmin
-                      ? "Todavía no hay flujos en este proyecto. Crea el primero con «Nuevo»."
-                      : "No tienes flujos todavía: aquí aparecen los que creas, aquellos donde eres responsable de un paso y aquellos donde subiste archivos. Crea uno con «Nuevo»."
-                    : filtro.tarjeta
-                      ? VACIO_TARJETA[filtro.tarjeta]
-                      : "Ningún flujo cumple estos filtros."}
-                </td>
-              </tr>
-            )}
-            {filas.map((f) => {
-              const activa = seleccionado === f.flujo.id;
-              const vence = f.flujo.vence;
-              // Closed by its first decision: nobody edits, activates or deactivates it.
-              const editable = puedeEditar(f.flujo) && !f.cierre;
-              return (
-                <tr
-                  key={f.flujo.id}
-                  onClick={() => onSeleccionar(f.flujo.id)}
-                  style={{ cursor: "pointer", background: activa ? "#e8f0fb" : undefined }}
-                  onMouseEnter={(e) => !activa && (e.currentTarget.style.background = "#f6f8fb")}
-                  onMouseLeave={(e) => !activa && (e.currentTarget.style.background = "")}
-                >
-                  <td style={td}>
-                    {f.flujo.codigo ? <span style={{ display: "block", fontSize: 11.5, color: "var(--tc-gray-500)", letterSpacing: 0.3 }}>{codigoFlujo(f.flujo.codigo)}</span> : null}
-                    <span style={{ color: "var(--tc-blue-700)", fontWeight: activa ? 600 : 500 }}>{f.flujo.hito}</span>
-                  </td>
-                  <td style={{ ...td, textAlign: "center", color: "var(--tc-blue-700)" }}>{f.archivos}</td>
-                  <td style={{ ...td, textAlign: "center" }}>
-                    {f.porRevisar ? (
-                      <span style={{ background: "#fff1d6", color: "#8a5a00", borderRadius: 10, padding: "1px 9px", fontWeight: 700, fontSize: 13 }} title="Archivos que esperan tu paso">
-                        {f.porRevisar}
-                      </span>
-                    ) : (
-                      <span style={{ color: "var(--tc-gray-500)" }}>—</span>
-                    )}
-                  </td>
-                  <td style={{ ...td, whiteSpace: "nowrap", color: f.vencido ? "#c0392b" : "var(--tc-blue-700)", fontWeight: f.vencido ? 600 : 400 }} title={f.vencido ? "Vencido: pasó la fecha y hay archivos esperando decisión" : undefined}>{vence ? diaVisible(vence) : <span style={{ color: "var(--tc-gray-500)" }}>—</span>}</td>
-                  <td style={{ ...td, color: "var(--tc-blue-700)" }} title={f.responsables.join(", ")}>
-                    {f.responsables.length ? `${f.responsables.slice(0, 2).join(", ")}${f.responsables.length > 2 ? ` y ${f.responsables.length - 2} más` : ""}` : <span style={{ color: "var(--tc-gray-500)" }}>Sin asignar</span>}
-                  </td>
-                  <td style={td}>
-                    <EtiquetaEstado estado={f.estado} ayuda={ayudaEstado(f)} desactivado={!f.flujo.activo} />
-                    {f.conVersionNueva > 0 && (
-                      <div style={{ fontSize: 12, color: "#8a5a00", marginTop: 3 }} title="En Trimble hay versiones más nuevas que las que revisa este flujo; el flujo sigue con las suyas">
-                        Versión nueva en Trimble{f.conVersionNueva > 1 ? ` (${f.conVersionNueva})` : ""}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ ...td, textAlign: "right" }}>
-                    <MenuPuntos
-                      opciones={[
-                        { texto: "Ver detalles", onClick: () => onSeleccionar(f.flujo.id) },
-                        { texto: "PDF de trazabilidad", onClick: () => onPdf(f.flujo) },
-                        { texto: "Editar", onClick: () => onEditar(f.flujo), oculto: !editable },
-                        { texto: "Activar", onClick: () => onActivar(f.flujo), oculto: !editable || f.flujo.activo },
-                        { texto: "Desactivar…", onClick: () => onDesactivar(f.flujo), oculto: !editable || !f.flujo.activo, peligro: true },
-                        { texto: "Reactivar el flujo…", onClick: () => onReactivar(f.flujo), oculto: !puedeEditar(f.flujo) || f.conVersionNueva === 0 },
-                      ]}
-                    />
-                  </td>
+      {filas.length === 0 ? (
+        <div style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 4, padding: "14px 12px", fontSize: 14, color: "var(--tc-gray-500)" }}>
+          {total === 0 && vista !== "todos"
+            ? VACIO_VISTA[vista]
+            : total === 0
+              ? esAdmin
+                ? "Todavía no hay flujos en este proyecto. Crea el primero con «+ Nuevo flujo»."
+                : "No tienes flujos todavía: aquí aparecen los que creas, aquellos donde eres responsable de un paso y aquellos donde subiste archivos. Crea uno con «+ Nuevo flujo»."
+              : filtro.tarjeta
+                ? VACIO_TARJETA[filtro.tarjeta]
+                : "Ningún flujo cumple estos filtros."}
+        </div>
+      ) : (
+        <>
+          <div className={s.soloTabla} style={{ overflowX: "auto", background: "#fff", border: `1px solid ${C.border}`, borderRadius: 4 }}>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <thead>
+                <tr>
+                  <th style={th}>Código / Hito</th>
+                  <th style={th}>Avance de pasos</th>
+                  <th style={{ ...th, textAlign: "center" }}>Mis tareas</th>
+                  <th style={th}>Vencimiento</th>
+                  <th style={th}>Estado</th>
+                  <th style={{ ...th, width: 40 }} />
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {filas.map((f) => (
+                  <tr key={f.flujo.id} onClick={() => onSeleccionar(f.flujo.id)} className={[s.filaFlujo, seleccionado === f.flujo.id && s.filaActiva].filter(Boolean).join(" ")}>
+                    <td style={{ ...td, minWidth: 220 }}>
+                      <Titulo f={f} />
+                    </td>
+                    <td style={td}>
+                      <Avance f={f} />
+                    </td>
+                    <td style={{ ...td, textAlign: "center" }}>
+                      <MisTareas n={f.porRevisar} />
+                    </td>
+                    <td style={{ ...td, whiteSpace: "nowrap" }}>
+                      <Vence f={f} hoy={hoy} />
+                    </td>
+                    <td style={td}>
+                      <EtiquetaEstado estado={f.estado} ayuda={ayudaEstado(f)} desactivado={!f.flujo.activo} />
+                    </td>
+                    <td style={{ ...td, textAlign: "right" }}>
+                      <MenuPuntos opciones={menu(f)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={s.soloTarjetas}>
+            {filas.map((f) => (
+              <div
+                key={f.flujo.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => onSeleccionar(f.flujo.id)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSeleccionar(f.flujo.id))}
+                className={[s.tarjetaFlujo, seleccionado === f.flujo.id && s.tarjetaFlujoActiva].filter(Boolean).join(" ")}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Titulo f={f} />
+                  </div>
+                  <MisTareas n={f.porRevisar} sinRaya />
+                  <MenuPuntos opciones={menu(f)} />
+                </div>
+                <Avance f={f} soloActivo />
+                <div className={s.tarjetaFila}>
+                  <EtiquetaEstado estado={f.estado} ayuda={ayudaEstado(f)} desactivado={!f.flujo.activo} />
+                  <span style={{ marginLeft: "auto", fontSize: 12.5, color: "var(--tc-gray-500)" }}>
+                    <Vence f={f} hoy={hoy} prefijo="Vence " />
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {filas.length > 0 && (
         <p style={{ fontSize: 12.5, color: "var(--tc-gray-500)", margin: "6px 0 0" }}>
           {filas.length === total ? `${total} ${total === 1 ? "flujo" : "flujos"}` : `${filas.length} de ${total} flujos`}

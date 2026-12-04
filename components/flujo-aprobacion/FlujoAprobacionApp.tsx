@@ -296,6 +296,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
               filas={visibles}
               total={filasVista.length}
               vista={vistaAbierta}
+              hoy={hoy}
               filtro={filtro}
               onFiltro={setFiltro}
               opciones={opciones}

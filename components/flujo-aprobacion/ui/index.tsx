@@ -52,7 +52,7 @@ const SIGNO: Partial<Record<EstadoPaso, string>> = { completado: "✓", rechazad
  * rejected (red ✕) or pending (gray). `soloActivo` shows the name of the
  * current step only, for narrow places.
  */
-export function Pasos({ pasos, soloActivo }: { pasos: { nombre: string; estado: EstadoPaso }[]; soloActivo?: boolean }) {
+export function Pasos({ pasos, soloActivo }: { pasos: { nombre: string; estado: EstadoPaso; ayuda?: string }[]; soloActivo?: boolean }) {
   return (
     <ol className={s.pasos} aria-label="Avance de pasos">
       {pasos.map((p, i) => {
@@ -60,7 +60,7 @@ export function Pasos({ pasos, soloActivo }: { pasos: { nombre: string; estado: 
         return (
           <li key={i} style={{ display: "contents" }}>
             {i > 0 && <span className={unir(s.linea, p.estado !== "pendiente" && pasos[i - 1].estado === "completado" && s.lineaHecha)} aria-hidden="true" />}
-            <span className={unir(s.paso, CLASE_PASO[p.estado])} title={conNombre ? undefined : p.nombre}>
+            <span className={unir(s.paso, CLASE_PASO[p.estado])} title={p.ayuda ?? (conNombre ? undefined : p.nombre)}>
               <span className={s.punto} aria-hidden="true">
                 {SIGNO[p.estado] ?? i + 1}
               </span>
