@@ -5725,6 +5725,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    Si el modelo del piso no está cargado en el visor, «Aislar piso» lo carga solo (el del elemento de
    referencia y los de sus puntos, `modelosDelPiso` en `pisos.ts` + `cargarModelos` en `modeloVisor.ts`: por el id del archivo aunque esté en una carpeta del visor que no se ha abierto, o como versión del modelo), espera a que
    termine de cargar y aísla el piso; si el archivo ya no está en el proyecto, lo dice.
+   **Plano del piso desde el modelo 3D** (en construcción, fase 1 de 4 del 04-12-2026: solo las reglas,
+   `capturaPlanta.ts` con pruebas; todavía no hay botón): con la caja del elemento 📍 del piso calcula el
+   corte horizontal a 1,20 m sobre el piso (cara superior de la losa, o base de una columna o muro), la
+   cámara en planta ortogonal que encuadra el piso con 1 m de margen (+Y del modelo arriba), la
+   calibración exacta de esa imagen y una revisión: si el piso no queda completo o queda diminuto, se
+   pide calibrar con dos clics. Falta medir en Trimble real (fase 2) qué representa `orthoSize` y hacia qué
+   lado oculta el plano de corte; las fases 3 y 4 ponen los botones «Plano desde el modelo 3D» en
+   Configuración → Planos y «↻ Actualizar desde 3D» en el mapa de la ficha.
    **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
    foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al
    ratón; un clic en la foto lo fija (Esc cancela) y se abre un formulario flotante: **título**,
