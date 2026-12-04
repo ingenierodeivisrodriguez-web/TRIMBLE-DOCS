@@ -6,24 +6,20 @@ import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import { copiarUnoPorUno, esperaCarpeta, textoCopias } from "../../lib/flujo-aprobacion/copias";
 import { nombreDeRuta } from "../../lib/flujo-aprobacion/flujos";
 import { ESPERANDO, textoEstado } from "../../lib/flujo-aprobacion/registro";
+import { tonoArchivo } from "../../lib/flujo-aprobacion/tonos";
 import { puedeTrasladar, textoTraslado, ultimaCarpeta } from "../../lib/flujo-aprobacion/traslado";
 import type { ArchivoInfo, EstadoArchivo, ResultadoVarios } from "../../lib/flujo-aprobacion/types";
-import { acceptButton, baseInput, C, labelStyle, message, Notice } from "../presupuesto/ui";
-import { botonPeligro, botonSecundario, etiqueta, linkBtn, select, td, texto, th } from "../compras/estilos";
+import { baseInput, C, labelStyle, message, Notice } from "../presupuesto/ui";
+import { linkBtn, select, td, texto, th } from "../compras/estilos";
+import { Chip, claseBoton } from "./ui";
 import { ElegirCarpetaFlotante } from "./ElegirArchivos";
 import Explorador from "../publicar/Explorador";
 
 export type ModoArchivos = "por-revisar" | "mios" | "todos";
 
-const COLOR: Record<EstadoArchivo, [string, string]> = {
-  pendiente: ["#8a5a00", "#fff4d6"],
-  "nueva-version": ["#7a3e00", "#ffe6cc"],
-  aprobado: ["#1e6b2c", "#e3f4e6"],
-  rechazado: ["#a1261b", "#fdecea"],
-  retirado: ["#5f6b7a", "#eceff3"],
-};
+/** The file states, in the order the state filter offers them (their colors come from lib/flujo-aprobacion/tonos). */
+const ESTADOS_ARCHIVO: EstadoArchivo[] = ["pendiente", "nueva-version", "aprobado", "rechazado", "retirado"];
 const porRuta = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
-const pequeno = { padding: "4px 12px", fontSize: 13.5 } as const;
 
 type Datos = { yo: string; esAdmin: boolean; archivos: ArchivoInfo[] };
 type Resultado = { kind: "info" | "warning" | "error"; texto: string; detalle?: string[] };
@@ -161,7 +157,7 @@ export default function Archivos({ api, projectId, flujoId, datos, error, onCamb
         {chip("mios", "Subidos por mí", mios)}
         <select value={estado} onChange={(e) => setEstado(e.target.value)} style={{ ...select, fontSize: 13 }} aria-label="Estado">
           <option value="">Todos los estados</option>
-          {(Object.keys(COLOR) as EstadoArchivo[]).map((e) => (
+          {ESTADOS_ARCHIVO.map((e) => (
             <option key={e} value={e}>
               {textoEstado({ estado: e, revisionAprobada: null })}
             </option>
@@ -311,7 +307,6 @@ function FilaArchivo({
   /** The file was opened from the extension (to note it in the history). */
   onAbierto: () => void;
 }) {
-  const [color, fondo] = COLOR[a.estado];
   // The folder: the path without its last part (the name there may be a newer version's).
   const carpeta = a.ruta.lastIndexOf(" / ") > 0 ? a.ruta.slice(0, a.ruta.lastIndexOf(" / ")) : "";
   const rechazo = a.estado === "rechazado" ? [...a.firmas].reverse().find((f) => f.decision === "rechazado") : undefined;
@@ -343,9 +338,9 @@ function FilaArchivo({
           </a>
         </td>
         <td style={td}>
-          <span style={{ ...etiqueta(color, fondo), cursor: ayudaEstado ? "help" : undefined }} title={ayudaEstado || undefined}>
+          <Chip tono={tonoArchivo(a.estado)} title={ayudaEstado || undefined}>
             {textoEstado(a)}
-          </span>
+          </Chip>
           <div style={{ fontSize: 12, color: "var(--tc-gray-500)", marginTop: 2 }}>Versión {a.revision ?? "?"}</div>
           {a.versionNueva && a.estado !== "retirado" && <AvisoVersionNueva a={a} />}
           {/* A copy that needs attention stays visible (it has its buttons); a finished one is in the tooltip. */}
@@ -369,7 +364,7 @@ function FilaArchivo({
         {conAcciones && (
           <td style={{ ...td, whiteSpace: "nowrap" }}>
             {puede && (
-              <button type="button" style={{ ...acceptButton, ...pequeno, display: "block", marginBottom: 4 }} onClick={onDecidir}>
+              <button type="button" className={claseBoton("primario", true)} style={{ display: "flex", marginBottom: 4 }} onClick={onDecidir}>
                 {abierto === "decidir" ? "Cerrar" : "Decidir"}
               </button>
             )}
@@ -504,7 +499,7 @@ function PonerEnCarpeta({ api, projectId, a, onTraslado }: { api: FlujoApi; proj
       <ElegirCarpeta api={api} projectId={projectId} carpeta={carpeta} onElegir={setCarpeta} />
       {error && <Notice kind="error">{error}</Notice>}
       <div>
-        <button type="button" disabled={!carpeta || ocupado} onClick={() => void poner()} style={{ ...acceptButton, ...pequeno, opacity: carpeta ? 1 : 0.5 }}>
+        <button type="button" disabled={!carpeta || ocupado} onClick={() => void poner()} className={claseBoton("primario", true)}>
           {ocupado ? "Copiando…" : carpeta ? `Poner en «${nombreDeRuta(carpeta.ruta)}»` : "Elige la carpeta"}
         </button>
       </div>
@@ -621,7 +616,7 @@ function PonerVarios({
         </Notice>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <button type="button" disabled={!carpeta || !van.length || ocupado} onClick={() => void poner()} style={{ ...acceptButton, ...pequeno, opacity: carpeta && van.length ? 1 : 0.5 }}>
+        <button type="button" disabled={!carpeta || !van.length || ocupado} onClick={() => void poner()} className={claseBoton("primario", true)}>
           {ocupado ? "Copiando…" : !carpeta ? "Elige la carpeta" : `Poner ${van.length} en «${nombreDeRuta(carpeta.ruta)}»`}
         </button>
         <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Si ahí ya hay un archivo con ese nombre que no llegó por el flujo, ese queda en espera con su botón para reemplazarlo.</span>
@@ -752,7 +747,7 @@ function DecidirVarios({
             />
             <button
               type="button"
-              style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }}
+              className={claseBoton("secundario", true)}
               onClick={() => {
                 setModo("carpeta");
                 setExplorando(true);
@@ -793,10 +788,10 @@ function DecidirVarios({
         </Notice>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("aprobar")} style={{ ...acceptButton, ...pequeno, opacity: faltaCarpeta ? 0.6 : 1 }} title={faltaCarpeta ? "Elige la carpeta primero" : undefined}>
+        <button type="button" disabled={!!ocupado} onClick={() => decidir("aprobar")} className={claseBoton("aprobar", true)} style={{ opacity: faltaCarpeta ? 0.6 : 1 }} title={faltaCarpeta ? "Elige la carpeta primero" : undefined}>
           {ocupado === "aprobar" ? (copiando ? "Copiando…" : "Aprobando…") : conCarpeta && carpeta ? `Aprobar ${n} y poner en «${nombreDeRuta(carpeta.ruta)}»` : `Aprobar ${n}`}
         </button>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} style={{ ...botonPeligro, ...pequeno }}>
+        <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} className={claseBoton("peligro", true)}>
           {ocupado === "rechazar" ? "Rechazando…" : `Rechazar ${n}`}
         </button>
       </div>
@@ -927,10 +922,10 @@ function Decision({
       </label>
       {error && <Notice kind="error">{error}</Notice>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("aprobar")} style={{ ...acceptButton, ...pequeno, opacity: faltaCarpeta ? 0.6 : 1 }} title={faltaCarpeta ? "Elige la carpeta primero" : undefined}>
+        <button type="button" disabled={!!ocupado} onClick={() => decidir("aprobar")} className={claseBoton("aprobar", true)} style={{ opacity: faltaCarpeta ? 0.6 : 1 }} title={faltaCarpeta ? "Elige la carpeta primero" : undefined}>
           {ocupado === "aprobar" ? "Aprobando…" : conCarpeta && carpeta ? `Aprobar y poner en «${nombreDeRuta(carpeta.ruta)}»` : `Aprobar «${a.pasoNombre}»`}
         </button>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} style={{ ...botonPeligro, ...pequeno }}>
+        <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} className={claseBoton("peligro", true)}>
           {ocupado === "rechazar" ? "Rechazando…" : "Rechazar"}
         </button>
         <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)", alignSelf: "center" }}>

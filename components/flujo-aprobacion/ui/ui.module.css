@@ -1,0 +1,355 @@
+/*
+ * Flujos documentales design base (phase 1, 04-12-2026). The tokens live on
+ * .raiz (the extension's root element), so they reach every box inside it —
+ * floating boxes included — and never leak to the other extensions.
+ */
+.raiz {
+  --color-bg-canvas: #f3f4f6;
+  --color-bg-surface: #ffffff;
+  --color-bg-subtle: #f8fafc;
+  --color-border: #d1d5db;
+  --color-border-strong: #9ca3af;
+  --color-text: #1f2937;
+  --color-text-muted: #6b7280;
+
+  --color-primary: #0063a3;
+  --color-primary-hover: #004f82;
+  --color-primary-light: #ebf5ff;
+
+  --color-status-review-bg: #f3f4f6;
+  --color-status-review-text: #374151;
+  --color-status-approve-bg: #e0f2fe;
+  --color-status-approve-text: #0369a1;
+  --color-status-approved-bg: #dcfce7;
+  --color-status-approved-text: #1e8a44;
+  --color-status-rejected-bg: #fee2e2;
+  --color-status-rejected-text: #da212c;
+  --color-status-warning-bg: #fef3c7;
+  --color-status-warning-text: #b45309;
+  --color-status-closed-bg: #e5e7eb;
+  --color-status-closed-text: #4b5563;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius-sm: 4px;
+  --radius-pill: 12px;
+
+  --shadow-drawer: -4px 0 16px rgba(0, 0, 0, 0.08);
+  --shadow-modal: 0 12px 28px rgba(0, 0, 0, 0.18);
+  --z-drawer: 40;
+  --z-modal: 50;
+
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Buttons ---------- */
+.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.boton:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.boton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pequeno {
+  padding: 4px 12px;
+  font-size: 13.5px;
+}
+.primario {
+  background: var(--color-primary);
+  color: #fff;
+}
+.primario:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+.secundario {
+  background: #fff;
+  color: var(--color-status-review-text);
+  border-color: var(--color-border);
+}
+.secundario:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-subtle);
+}
+.aprobar {
+  background: var(--color-status-approved-text);
+  color: #fff;
+}
+.aprobar:hover:not(:disabled) {
+  background: #187339;
+}
+.peligro {
+  background: var(--color-status-rejected-text);
+  color: #fff;
+}
+.peligro:hover:not(:disabled) {
+  background: #b81b25;
+}
+.enlace {
+  background: transparent;
+  color: var(--color-primary);
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.enlace:hover:not(:disabled) {
+  background: var(--color-primary-light);
+}
+
+/* ---------- Status chip ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--radius-pill);
+  padding: 2px 10px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.revision {
+  background: var(--color-status-review-bg);
+  color: var(--color-status-review-text);
+}
+.aprobacion {
+  background: var(--color-status-approve-bg);
+  color: var(--color-status-approve-text);
+}
+.aprobado {
+  background: var(--color-status-approved-bg);
+  color: var(--color-status-approved-text);
+}
+.rechazado {
+  background: var(--color-status-rejected-bg);
+  color: var(--color-status-rejected-text);
+}
+.aviso {
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning-text);
+}
+.cerrado {
+  background: var(--color-status-closed-bg);
+  color: var(--color-status-closed-text);
+}
+.marca {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* ---------- Steps ---------- */
+.pasos {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.paso {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.punto {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  border: 2px solid var(--color-border-strong);
+  background: #fff;
+  color: var(--color-text-muted);
+  flex: none;
+}
+.completado .punto {
+  background: var(--color-status-approved-text);
+  border-color: var(--color-status-approved-text);
+  color: #fff;
+}
+.activo {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.activo .punto {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-light);
+}
+.pasoRechazado {
+  color: var(--color-status-rejected-text);
+  font-weight: 600;
+}
+.pasoRechazado .punto {
+  background: var(--color-status-rejected-text);
+  border-color: var(--color-status-rejected-text);
+  color: #fff;
+}
+.linea {
+  width: 22px;
+  height: 2px;
+  background: var(--color-border);
+  margin: 0 6px;
+  flex: none;
+}
+.lineaHecha {
+  background: var(--color-status-approved-text);
+}
+
+/* ---------- Floating box and side panel ---------- */
+.fondo {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 30, 45, 0.3);
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+.modal {
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+.cabecera {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.cabecera h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--color-text);
+}
+.cerrar {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+}
+.cerrar:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+.cuerpo {
+  padding: var(--space-4) var(--space-6);
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+.pie {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.panel {
+  background: var(--color-bg-surface);
+  border-left: 1px solid var(--color-border);
+  box-shadow: var(--shadow-drawer);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ---------- Loading / empty / error ---------- */
+.estado {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-base);
+}
+.estadoError {
+  color: var(--color-status-rejected-text);
+}
+.esqueleto {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+.barra {
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, #eceff3 0%, #f6f7f9 50%, #eceff3 100%);
+  background-size: 200% 100%;
+  animation: brillo 1.2s ease-in-out infinite;
+}
+@keyframes brillo {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .barra {
+    animation: none;
+  }
+}

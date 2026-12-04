@@ -5,7 +5,8 @@ import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import { claveHito, nombreDeRuta, revisarDatos } from "../../lib/flujo-aprobacion/flujos";
 import { Equipo, EstadoFlujos, Flujo, MAX_ARCHIVOS, MAX_PASOS, MIN_PASOS } from "../../lib/flujo-aprobacion/types";
 import { isoToDisplay, parseDisplayDate } from "../../lib/propiedades/values";
-import { botonSecundario, linkBtn, select } from "../compras/estilos";
+import { linkBtn, select } from "../compras/estilos";
+import { claseBoton } from "./ui";
 import DateField from "../propiedades/DateField";
 import { baseInput, C, message, Notice } from "../presupuesto/ui";
 import ElegirArchivos, { ArchivoParaFlujo } from "./ElegirArchivos";
@@ -28,7 +29,7 @@ interface PasoForm {
 const ROJO = "#b3261e";
 const AZUL = "#2f4f8f";
 const chip = { display: "inline-flex", gap: 6, alignItems: "center", border: `1px solid ${C.border}`, borderRadius: 12, padding: "2px 10px", fontSize: 13, background: "#f6f8fb", maxWidth: "100%" } as const;
-const flecha = { ...botonSecundario, padding: "2px 8px", fontSize: 13 } as const;
+const flecha = { padding: "2px 8px", fontSize: 13 } as const;
 const etiqueta: CSSProperties = { display: "block", fontSize: 13.5, color: "var(--tc-gray-700)", marginBottom: 4 };
 const campo: CSSProperties = { ...baseInput, width: "100%", fontSize: 14.5, padding: "8px 10px" };
 const seccion: CSSProperties = { margin: "18px 0 6px", paddingTop: 14, borderTop: `1px solid ${C.grid}`, fontSize: 15, fontWeight: 600, color: "var(--tc-gray-800)" };
@@ -246,7 +247,7 @@ export default function EditorFlujo({
           </div>
           <button
             type="button"
-            style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }}
+            className={claseBoton("secundario", true)}
             onClick={() => setEligiendo(true)}
             disabled={archivos.length >= MAX_ARCHIVOS}
             title={archivos.length >= MAX_ARCHIVOS ? `Un flujo admite hasta ${MAX_ARCHIVOS} archivos.` : "Queda fija la versión que cada archivo tiene al guardar: si después suben una versión nueva, el flujo la avisa pero sigue con la suya."}
@@ -264,13 +265,13 @@ export default function EditorFlujo({
               <li key={p.id ?? `nuevo-${i}`}>
                 <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   <input value={p.nombre} onChange={(e) => cambiarPaso(i, { nombre: e.target.value })} maxLength={40} placeholder="Nombre del paso" aria-label={`Nombre del paso ${i + 2}`} style={{ ...baseInput, width: 150 }} />
-                  <button type="button" style={flecha} onClick={() => moverPaso(i, -1)} disabled={i === 0} title="Subir">
+                  <button type="button" className={claseBoton("secundario", true)} style={flecha} onClick={() => moverPaso(i, -1)} disabled={i === 0} title="Subir">
                     ↑
                   </button>
-                  <button type="button" style={flecha} onClick={() => moverPaso(i, 1)} disabled={i === pasos.length - 1} title="Bajar">
+                  <button type="button" className={claseBoton("secundario", true)} style={flecha} onClick={() => moverPaso(i, 1)} disabled={i === pasos.length - 1} title="Bajar">
                     ↓
                   </button>
-                  <button type="button" style={flecha} onClick={() => setPasos((ps) => ps.filter((_, j) => j !== i))} disabled={pasos.length <= MIN_PASOS} title="Quitar este paso">
+                  <button type="button" className={claseBoton("secundario", true)} style={flecha} onClick={() => setPasos((ps) => ps.filter((_, j) => j !== i))} disabled={pasos.length <= MIN_PASOS} title="Quitar este paso">
                     − quitar
                   </button>
                   <select
@@ -286,7 +287,7 @@ export default function EditorFlujo({
               </li>
             ))}
           </ol>
-          <button type="button" style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }} onClick={() => setPasos((ps) => [...ps, { nombre: "", responsable: "" }])} disabled={pasos.length >= MAX_PASOS}>
+          <button type="button" className={claseBoton("secundario", true)} onClick={() => setPasos((ps) => [...ps, { nombre: "", responsable: "" }])} disabled={pasos.length >= MAX_PASOS}>
             + Adicionar paso
           </button>
           {pasos.length >= MAX_PASOS && <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)", marginLeft: 8 }}>Hasta {MAX_PASOS} pasos después de «Realiza».</span>}

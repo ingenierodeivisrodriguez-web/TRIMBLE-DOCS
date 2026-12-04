@@ -7,11 +7,11 @@ import { nombrePdfTrazabilidad, pdfTrazabilidad } from "../../lib/flujo-aprobaci
 import { textoEstado } from "../../lib/flujo-aprobacion/registro";
 import { FiltroTraza, resumenTraza, Traza } from "../../lib/flujo-aprobacion/trazabilidad";
 import type { EstadoArchivo, Flujo } from "../../lib/flujo-aprobacion/types";
-import { botonSecundario, card, linkBtn, select, td, texto, th, titulo } from "../compras/estilos";
-import { acceptButton, baseInput, C, labelStyle, message, Notice } from "../presupuesto/ui";
+import { card, linkBtn, select, td, texto, th, titulo } from "../compras/estilos";
+import { claseBoton } from "./ui";
+import { baseInput, C, labelStyle, message, Notice } from "../presupuesto/ui";
 
 const ESTADOS: EstadoArchivo[] = ["pendiente", "nueva-version", "aprobado", "rechazado", "retirado"];
-const pequeno = { padding: "4px 12px", fontSize: 13.5 } as const;
 
 type Resultado = { trazas: Traza[]; filtro: FiltroTraza; hitos: Record<string, string>; por: string };
 
@@ -127,10 +127,10 @@ export default function Trazabilidad({ api, flujos, projectName }: { api: FlujoA
           <span style={labelStyle}>Buscar</span>
           <input value={buscar} onChange={(e) => setBuscar(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void consultar()} placeholder="Nombre o carpeta" style={{ ...baseInput, width: 200 }} />
         </label>
-        <button type="button" onClick={() => void consultar()} disabled={cargando} style={{ ...acceptButton, ...pequeno }}>
+        <button type="button" onClick={() => void consultar()} disabled={cargando} className={claseBoton("primario", true)}>
           {cargando ? "Consultando…" : "Consultar"}
         </button>
-        <button type="button" onClick={() => datos && void exportar(datos.trazas, "todo")} disabled={!datos || !!generando} style={{ ...botonSecundario, ...pequeno }} title="Todo lo que se ve, con los filtros aplicados">
+        <button type="button" onClick={() => datos && void exportar(datos.trazas, "todo")} disabled={!datos || !!generando} className={claseBoton("secundario", true)} title="Todo lo que se ve, con los filtros aplicados">
           {generando === "todo" ? "Generando…" : "Exportar PDF"}
         </button>
       </div>

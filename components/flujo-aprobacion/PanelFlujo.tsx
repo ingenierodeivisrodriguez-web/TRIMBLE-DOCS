@@ -6,8 +6,8 @@ import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import { codigoFlujo, describirCierre, diaVisible, nombreCreador, nombreResponsable, puedeCambiar } from "../../lib/flujo-aprobacion/flujos";
 import type { FilaFlujo } from "../../lib/flujo-aprobacion/lista";
 import type { ArchivoInfo, EstadoFlujos } from "../../lib/flujo-aprobacion/types";
-import { botonPeligro, botonSecundario } from "../compras/estilos";
-import { acceptButton, C, message, Notice } from "../presupuesto/ui";
+import { claseBoton } from "./ui";
+import { C, message, Notice } from "../presupuesto/ui";
 import Archivos from "./Archivos";
 import Comentarios from "./Comentarios";
 import { descargarTrazabilidad } from "./descargas";
@@ -195,10 +195,10 @@ export default function PanelFlujo({
         <Notice kind="warning" style={{ margin: "0 16px 10px" }}>
           Al desactivar «{f.hito}» deja de buscar versiones nuevas de sus archivos. No se borra: su configuración, sus archivos y su historial se conservan y se puede volver a activar.
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <button type="button" style={{ ...botonPeligro, padding: "5px 12px", fontSize: 13.5 }} onClick={() => void cambiarEstado(false)}>
+            <button type="button" className={claseBoton("peligro", true)} onClick={() => void cambiarEstado(false)}>
               Desactivar
             </button>
-            <button type="button" style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }} onClick={() => setDesactivar(false)}>
+            <button type="button" className={claseBoton("secundario", true)} onClick={() => setDesactivar(false)}>
               No
             </button>
           </div>
@@ -228,7 +228,7 @@ export default function PanelFlujo({
             {fila.conVersionNueva === 1 ? "1 archivo tiene" : `${fila.conVersionNueva} archivos tienen`} una <strong>versión más nueva en Trimble</strong>. Este flujo sigue con la versión que se le dio: el aviso está en cada archivo, abajo.
             {puedeReactivar && !reactivar && (
               <div style={{ marginTop: 6 }}>
-                <button type="button" style={{ ...acceptButton, padding: "5px 12px", fontSize: 13.5 }} onClick={() => setReactivar(true)} title="Las versiones nuevas entran a este flujo y se revisan desde el primer paso">
+                <button type="button" className={claseBoton("primario", true)} onClick={() => setReactivar(true)} title="Las versiones nuevas entran a este flujo y se revisan desde el primer paso">
                   Reactivar el flujo…
                 </button>
               </div>
@@ -246,10 +246,10 @@ export default function PanelFlujo({
                 </ul>
                 El responsable del primer paso recibe el correo de aviso{!f.activo ? " y el flujo queda activo" : ""}. No se borra nada: lo decidido antes queda en el historial y en el PDF. Los pasos y los responsables siguen iguales.
                 <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  <button type="button" style={{ ...acceptButton, padding: "5px 12px", fontSize: 13.5 }} disabled={reactivando} onClick={() => void reactivarFlujo()}>
+                  <button type="button" className={claseBoton("primario", true)} disabled={reactivando} onClick={() => void reactivarFlujo()}>
                     {reactivando ? "Reactivando…" : "Reactivar"}
                   </button>
-                  <button type="button" style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }} disabled={reactivando} onClick={() => setReactivar(false)}>
+                  <button type="button" className={claseBoton("secundario", true)} disabled={reactivando} onClick={() => setReactivar(false)}>
                     No
                   </button>
                 </div>

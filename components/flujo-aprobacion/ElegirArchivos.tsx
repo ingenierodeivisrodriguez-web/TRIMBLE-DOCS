@@ -12,7 +12,7 @@ export interface ArchivoParaFlujo {
   ruta: string;
 }
 
-const AZUL = "#2f4f8f";
+const AZUL = "var(--color-primary, #0063a3)";
 const fila: CSSProperties = { display: "flex", alignItems: "center", gap: 12, padding: "0 14px", minHeight: 46, borderBottom: "1px solid #eef1f4", fontSize: 15, color: "var(--tc-gray-800)" };
 const botonTexto: CSSProperties = { border: "none", background: "transparent", color: "var(--tc-gray-700)", fontSize: 15, padding: "9px 14px", cursor: "pointer", fontFamily: "inherit" };
 

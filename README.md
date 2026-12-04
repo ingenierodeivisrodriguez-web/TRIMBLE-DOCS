@@ -5437,6 +5437,34 @@ preguntan a Trimble una sola vez); se usan en `estado`, `historial`,
 `revisarFlujo`/`listarArchivos` (`revision.ts`). Pruebas en
 `visibilidad.test.ts`.
 
+### Nuevo diseño, fase 1 de 7: base de diseño (04-12-2026)
+
+Primera fase del plan de rediseño (las maquetas están en `docs/mock-flujos/`).
+Casi no se nota: cambia la apariencia, no lo que hace la extensión.
+
+- **Colores de Trimble Modus** (decisión del dueño): azul principal
+  `#0063A3`, verde de aprobar `#1E8A44`, rojo de rechazar `#DA212C`.
+  Solo valen dentro de Flujos documentales; las demás extensiones siguen
+  igual.
+- **Botones**: principal (azul: Nuevo, Decidir, Poner en carpeta, Enviar,
+  Reactivar, Consultar), secundario (borde gris), aprobar (verde), rechazar
+  (rojo) y enlace, con el mismo tamaño en todas partes y un contorno azul al
+  llegar con el teclado.
+- **Etiquetas de estado** iguales en la lista y en los archivos: Por revisar
+  (gris), Por aprobar (azul claro), Aprobado (verde), Rechazado (rojo),
+  Versión nueva (amarillo) y retirado o sin archivos (gris oscuro).
+- Quedan listas, para las fases siguientes, las piezas de **círculos de
+  pasos**, cuadro flotante (Esc cierra solo el de encima y Tab no se sale de
+  él), panel lateral y la vista de «cargando / vacío / error con Reintentar».
+
+Código: colores y piezas en
+[`components/flujo-aprobacion/ui/`](components/flujo-aprobacion/ui/)
+(`ui.module.css`, con los colores en la clase `raiz` de la pantalla; e
+`index.tsx`: `Boton`, `claseBoton`, `Chip`, `Marca`, `Pasos`,
+`Modal`, `PanelLateral`, `VistaEstado`); el color de cada estado en
+[`tonos.ts`](lib/flujo-aprobacion/tonos.ts) (pruebas en `tonos.test.ts`).
+Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con

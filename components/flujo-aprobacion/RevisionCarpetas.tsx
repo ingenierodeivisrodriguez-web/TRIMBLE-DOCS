@@ -5,7 +5,7 @@ import { fechaHora } from "../../lib/compras/formato";
 import { detalleSinAcceso, repartirRevision, textoSinAcceso } from "../../lib/flujo-aprobacion/avisoRevision";
 import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import type { Flujo, ResumenRevision } from "../../lib/flujo-aprobacion/types";
-import { botonSecundario } from "../compras/estilos";
+import { claseBoton } from "./ui";
 import { message, Notice } from "../presupuesto/ui";
 
 /**
@@ -110,7 +110,7 @@ export default function RevisionCarpetas({ api, flujos, onTermino }: { api: Fluj
         </div>
         <span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>
           {cuando && !corriendo && <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Revisado a las {fechaHora(cuando).slice(11)}</span>}
-          <button type="button" onClick={() => void revisar()} disabled={!!corriendo} style={{ ...botonSecundario, padding: "4px 12px", fontSize: 13.5 }} title="Busca versiones nuevas de los archivos de cada flujo">
+          <button type="button" onClick={() => void revisar()} disabled={!!corriendo} className={claseBoton("secundario", true)} title="Busca versiones nuevas de los archivos de cada flujo">
             {corriendo ? "Revisando…" : "Revisar ahora"}
           </button>
         </span>

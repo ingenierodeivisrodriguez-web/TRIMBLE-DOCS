@@ -982,3 +982,31 @@ responsables de cada paso) y los administradores del proyecto vean todos.
   reactivar ya exigían ser responsable, quien aprobó, creador o
   administrador. `guardarFlujo` sigue mirando todos los títulos (un título
   repetido de un flujo ajeno se rechaza igual).
+
+## Rediseño por fases (plan aprobado el 04-12-2026)
+
+Maquetas: `docs/mock-flujos/` (escritorio y cuadro de decisión + 400 px).
+Fases: 1 base de diseño · 2 encabezado con pestañas Mis pendientes / Todos /
+Cerrados y tarjetas como filtro · 3 lista con «Avance de pasos» y «Mis
+tareas», tarjetas apiladas bajo 768 px · 4 panel con pestañas Archivos /
+Historial / Permisos / Comentarios (100 % en angosto con «← Volver») · 5 un
+solo cuadro de decisión para uno o varios, con pausa ante archivo existente
+(Crear nueva versión / Omitir) · 6 un solo explorador flotante (filtro por
+tipo, «Ya añadido») · 7 formulario, accesibilidad, README y capacitación.
+
+Decisiones del dueño («Sí, fase 1» con las recomendaciones): colores de
+Trimble Modus; sin «Renombrar» por ahora; sin carpeta destino por defecto en
+el formulario (se sigue proponiendo la última usada); explorador de una
+columna; «Cerrados» incluye los desactivados con su marca; permisos en la
+pestaña Permisos y al guardar, no en vivo.
+
+- **Fase 1 (hecha):** `components/flujo-aprobacion/ui/`. Los tokens van en
+  la clase `.raiz` (CSS Module), puesta en la raíz de
+  `FlujoAprobacionApp`: llegan a los cuadros flotantes (ninguno usa portal)
+  y no tocan otras extensiones. Por eso **no** se cambiaron
+  `acceptButton`/`botonPeligro`/`botonSecundario` (compartidos con
+  Presupuesto y Compras): los botones de Flujos usan `claseBoton(variante,
+  pequeno)` sobre su `<button>`. Tonos de estado en
+  `lib/flujo-aprobacion/tonos.ts` (`tonoDocumento`, `tonoArchivo`,
+  `estadoPasos`). `ESTADO_DOCUMENTO` quedó solo con el texto.
+  `PruebaFase0.tsx` no se tocó.

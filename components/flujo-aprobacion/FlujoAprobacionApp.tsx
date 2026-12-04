@@ -17,6 +17,7 @@ import PanelFlujo from "./PanelFlujo";
 import RevisionCarpetas from "./RevisionCarpetas";
 import Tablero from "./Tablero";
 import Trazabilidad from "./Trazabilidad";
+import { claseBoton, raiz } from "./ui";
 
 type Panel = { tipo: "detalle"; id: string; desactivar?: boolean; reactivar?: boolean } | { tipo: "nuevo" } | { tipo: "editar"; id: string } | null;
 
@@ -209,7 +210,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
     ) : null;
 
   return (
-    <div style={{ padding: "16px 20px 32px", background: "#f4f6f9", minHeight: "100vh", boxSizing: "border-box" }}>
+    <div className={raiz} style={{ padding: "16px 20px 32px", background: "var(--color-bg-canvas)", minHeight: "100vh", boxSizing: "border-box" }}>
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
         <div style={{ flex: "1 1 auto", minWidth: 0, display: "grid", gap: 12 }}>
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -238,7 +239,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
                 <button
                   type="button"
                   onClick={() => setPanel({ tipo: "nuevo" })}
-                  style={{ border: "none", background: "#2f4f8f", color: "#fff", borderRadius: 3, padding: "10px 22px", fontSize: 15, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
+                  className={claseBoton("primario")} style={{ padding: "8px 18px" }}
                 >
                   Nuevo
                 </button>

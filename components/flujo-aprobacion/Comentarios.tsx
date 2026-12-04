@@ -5,7 +5,8 @@ import { fechaHora } from "../../lib/compras/formato";
 import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import type { Comentario } from "../../lib/flujo-aprobacion/types";
 import { texto } from "../compras/estilos";
-import { acceptButton, baseInput, message, Notice } from "../presupuesto/ui";
+import { baseInput, message, Notice } from "../presupuesto/ui";
+import { claseBoton } from "./ui";
 
 /** A flow's comments, as in Trimble: anyone in the project adds one; they are never edited or deleted. */
 export default function Comentarios({ api, flujoId }: { api: FlujoApi; flujoId: string }) {
@@ -76,7 +77,7 @@ export default function Comentarios({ api, flujoId }: { api: FlujoApi; flujoId: 
           style={{ ...baseInput, flex: 1, resize: "vertical", fontSize: 13.5 }}
           aria-label="Añadir un comentario"
         />
-        <button type="button" onClick={() => void enviar()} disabled={ocupado || !nuevo.trim()} style={{ ...acceptButton, padding: "6px 12px", fontSize: 13.5, opacity: ocupado || !nuevo.trim() ? 0.5 : 1 }}>
+        <button type="button" onClick={() => void enviar()} disabled={ocupado || !nuevo.trim()} className={claseBoton("primario", true)}>
           {ocupado ? "…" : "Enviar"}
         </button>
       </div>

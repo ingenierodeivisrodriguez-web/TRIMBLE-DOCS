@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import type { AvisoPermisos, PermisosCarpeta } from "../../lib/flujo-aprobacion/types";
-import { botonSecundario, subtitulo, td, th } from "../compras/estilos";
+import { subtitulo, td, th } from "../compras/estilos";
+import { claseBoton } from "./ui";
 import { C, message, Notice } from "../presupuesto/ui";
 
 const TIPO: Record<AvisoPermisos["tipo"], "warning" | "error" | "info"> = { riesgo: "warning", falla: "error", info: "info" };
@@ -32,7 +33,7 @@ export default function Permisos({ api, flujoId }: { api: FlujoApi; flujoId: str
       <p style={{ margin: "0 0 6px", fontSize: 13.5, color: "var(--tc-gray-700)" }}>
         La extensión lee los permisos de las carpetas donde están los archivos del flujo y avisa si un responsable no podría abrirlos; no los cambia. Si algo no cuadra, ajústalo en Trimble (Explorador → carpeta → Permisos).
       </p>
-      <button type="button" onClick={revisar} disabled={ocupado} style={{ ...botonSecundario, padding: "5px 12px", fontSize: 13.5 }}>
+      <button type="button" onClick={revisar} disabled={ocupado} className={claseBoton("secundario", true)}>
         {ocupado ? "Leyendo permisos…" : datos ? "Revisar otra vez" : "Revisar permisos de Trimble"}
       </button>
       {error && (
