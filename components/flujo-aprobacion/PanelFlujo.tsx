@@ -1,47 +1,29 @@
 "use client";
 
 import { ReactNode, useEffect, useState } from "react";
+import { pestanasPanel, type PestanaPanel } from "../../lib/flujo-aprobacion/vistas";
 import { fechaHora } from "../../lib/compras/formato";
 import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import { codigoFlujo, describirCierre, diaVisible, nombreCreador, nombreResponsable, puedeCambiar } from "../../lib/flujo-aprobacion/flujos";
 import type { FilaFlujo } from "../../lib/flujo-aprobacion/lista";
 import type { ArchivoInfo, EstadoFlujos } from "../../lib/flujo-aprobacion/types";
-import { claseBoton } from "./ui";
-import { C, message, Notice } from "../presupuesto/ui";
+import { claseBoton, Pasos, Pestanas } from "./ui";
+import { message, Notice } from "../presupuesto/ui";
 import Archivos from "./Archivos";
 import Comentarios from "./Comentarios";
 import { descargarTrazabilidad } from "./descargas";
 import Historial from "./Historial";
 import { ayudaEstado, EtiquetaEstado } from "./ListaFlujos";
 import MenuPuntos from "./MenuPuntos";
-
-type Seccion = "detalles" | "archivos" | "historial" | "comentarios";
+import Permisos from "./Permisos";
 
 const icono = { border: "none", background: "transparent", borderRadius: 4, width: 32, height: 32, cursor: "pointer", fontSize: 17, color: "var(--tc-gray-700)" } as const;
 
-function Bloque({ titulo, abierto, onAlternar, children, extra }: { titulo: string; abierto: boolean; onAlternar: () => void; children: ReactNode; extra?: ReactNode }) {
-  return (
-    <section style={{ borderTop: `1px solid ${C.border}`, padding: "10px 16px" }}>
-      <button
-        type="button"
-        onClick={onAlternar}
-        aria-expanded={abierto}
-        style={{ display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", border: "none", background: "transparent", padding: "2px 0", cursor: "pointer", fontFamily: "inherit" }}
-      >
-        <span style={{ fontSize: 15, fontWeight: 600, color: "var(--tc-gray-700)" }}>{titulo}</span>
-        <span style={{ display: "inline-flex", gap: 8, alignItems: "center", fontSize: 12.5, color: "var(--tc-gray-500)" }}>
-          {extra}
-          <span aria-hidden>{abierto ? "▾" : "▸"}</span>
-        </span>
-      </button>
-      {abierto && <div style={{ marginTop: 8 }}>{children}</div>}
-    </section>
-  );
-}
+const TEXTO_PESTANA: Record<PestanaPanel, string> = { archivos: "Archivos", historial: "Historial", permisos: "Permisos", comentarios: "Comentarios" };
 
 function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
   return (
-    <div style={{ marginBottom: 10 }}>
+    <div style={{ marginBottom: 8 }}>
       <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>{etiqueta}</div>
       <div style={{ fontSize: 14, color: "var(--tc-gray-700)" }}>{children}</div>
     </div>
@@ -50,10 +32,12 @@ function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode })
 
 /**
  * A flow's details on the right of the single screen, like Trimble's own side
- * panels: its state and data (steps and their responsibles), its files
- * (decide there), the Trimble permissions (for whoever can change it), its
- * history and its comments. "⬇" saves its traceability as PDF; the bin
- * deactivates it (it is never deleted).
+ * panels. On top, always visible: its state, its steps as circles (the
+ * responsible on hover), due date and description. Below, tabs (redesign
+ * phase 4, 04-12-2026): Archivos (decide there), Historial, Permisos (only
+ * for whoever can change the flow) and Comentarios. "⬇" saves its
+ * traceability as PDF; the bin deactivates it (it is never deleted). On a
+ * narrow screen (`volver`) it takes the whole width and «← Volver» closes it.
  */
 export default function PanelFlujo({
   api,
@@ -70,6 +54,7 @@ export default function PanelFlujo({
   onCambioArchivos,
   onEditar,
   onCerrar,
+  volver = false,
 }: {
   api: FlujoApi;
   projectId: string;
@@ -87,9 +72,11 @@ export default function PanelFlujo({
   onCambioArchivos: () => void;
   onEditar: () => void;
   onCerrar: () => void;
+  /** Narrow screen: the panel covers the list and closes with «← Volver». */
+  volver?: boolean;
 }) {
   const f = fila.flujo;
-  const [abiertas, setAbiertas] = useState<Set<Seccion>>(new Set(["detalles", "archivos", "comentarios"]));
+  const [pestana, setPestana] = useState<PestanaPanel>("archivos");
   const [desactivar, setDesactivar] = useState(pedirDesactivar);
   const [reactivar, setReactivar] = useState(pedirReactivar);
   const [reactivando, setReactivando] = useState(false);
@@ -123,13 +110,9 @@ export default function PanelFlujo({
   }
   useEffect(() => setAviso(null), [f.id]);
 
-  const alternar = (s: Seccion) =>
-    setAbiertas((x) => {
-      const n = new Set(x);
-      if (n.has(s)) n.delete(s);
-      else n.add(s);
-      return n;
-    });
+  const pestanas = pestanasPanel(puede);
+  const abierta = pestanas.includes(pestana) ? pestana : "archivos";
+  const sinResponsable = f.pasos.filter((p) => !p.responsable);
 
   async function cambiarEstado(activo: boolean) {
     setAviso(null);
@@ -155,14 +138,23 @@ export default function PanelFlujo({
 
   return (
     <div style={{ background: "#fff", minHeight: "100%" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, padding: "16px 16px 8px" }}>
+      {volver && (
+        <div style={{ padding: "10px 12px 0" }}>
+          <button type="button" className={claseBoton("enlace")} onClick={onCerrar}>
+            ← Volver
+          </button>
+        </div>
+      )}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, padding: volver ? "6px 16px 8px" : "16px 16px 8px" }}>
         <div>
           {f.codigo ? <div style={{ fontSize: 12, color: "var(--tc-gray-500)", letterSpacing: 0.3, marginBottom: 2 }}>{codigoFlujo(f.codigo)}</div> : null}
           <h2 style={{ margin: 0, fontSize: 19, fontWeight: 500, color: "var(--tc-gray-700)", lineHeight: 1.3 }}>{f.hito}</h2>
         </div>
-        <button type="button" onClick={onCerrar} style={{ ...icono, fontSize: 20 }} title="Cerrar los detalles" aria-label="Cerrar los detalles">
-          ✕
-        </button>
+        {!volver && (
+          <button type="button" onClick={onCerrar} style={{ ...icono, fontSize: 20 }} title="Cerrar los detalles" aria-label="Cerrar los detalles">
+            ✕
+          </button>
+        )}
       </div>
       <div style={{ display: "flex", gap: 4, alignItems: "center", padding: "0 10px 8px" }}>
         <button type="button" onClick={() => void pdf()} disabled={generando} style={icono} title="Descargar la trazabilidad de este flujo en PDF" aria-label="Descargar PDF">
@@ -210,7 +202,7 @@ export default function PanelFlujo({
         </Notice>
       )}
 
-      <Bloque titulo="Detalles" abierto={abiertas.has("detalles")} onAlternar={() => alternar("detalles")}>
+      <section style={{ padding: "0 16px 12px" }} aria-label="Resumen del flujo">
         <div style={{ marginBottom: 10, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <EtiquetaEstado estado={fila.estado} ayuda={ayudaEstado(fila)} desactivado={!f.activo} />
           <span style={{ fontSize: 13, color: "var(--tc-gray-500)" }}>{fila.detalleEstado}</span>
@@ -257,43 +249,87 @@ export default function PanelFlujo({
             )}
           </div>
         )}
-        <Dato etiqueta="Fecha de vencimiento">{f.vence ? <span style={{ color: fila.vencido ? "#c0392b" : undefined }}>{diaVisible(f.vence)}{fila.vencido ? " (vencido, con archivos esperando decisión)" : ""}</span> : "Sin fecha"}</Dato>
-        <Dato etiqueta="Pasos y responsables">
-          <div title="Quien creó el flujo. Si rechazan un archivo, el correo de corrección le llega a quien subió esa versión.">
-            <strong>Realiza:</strong> {nombreCreador(f.creadoPor) || "quien sube cada versión (y la corrige si la rechazan)"}
+        {fila.avance.length > 0 && (
+          <div style={{ margin: "0 0 10px", overflowX: "auto" }}>
+            <Pasos pasos={fila.avance.map((p) => ({ nombre: p.nombre, estado: p.estado, ayuda: `${p.nombre}: ${p.responsable || "sin responsable"}` }))} />
           </div>
-          {f.pasos.map((p) => (
-            <div key={p.id}>
-              <strong>{p.nombre}:</strong> {p.responsable ? nombreResponsable(p.responsable) : <span style={{ color: "#a1261b" }}>sin responsable{editable ? " (edita el flujo para elegirlo)" : " (lo decide un administrador)"}</span>}
-            </div>
-          ))}
-        </Dato>
+        )}
+        {sinResponsable.length > 0 && (
+          <div style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-danger, #a1261b)" }}>
+            {sinResponsable.map((p) => `«${p.nombre}»`).join(", ")} sin responsable{editable ? " (edita el flujo para elegirlo)" : " (lo decide un administrador)"}.
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+        <Dato etiqueta="Fecha de vencimiento">{f.vence ? <span style={{ color: fila.vencido ? "#c0392b" : undefined }}>{diaVisible(f.vence)}{fila.vencido ? " (vencido, con archivos esperando decisión)" : ""}</span> : "Sin fecha"}</Dato>
         <Dato etiqueta="Archivos">
           {f.archivos.length} {f.archivos.length === 1 ? "elegido" : "elegidos"} · {fila.pendientes} esperando decisión{fila.porRevisar ? ` (${fila.porRevisar} te tocan)` : ""}
         </Dato>
-        {f.destino && <Dato etiqueta="Carpeta destino (flujo anterior)">{f.destino.ruta}</Dato>}
+        </div>
         {f.notas && (
           <Dato etiqueta="Descripción">
             <div style={{ whiteSpace: "pre-wrap", background: "#eef4fb", borderLeft: "4px solid #2f4f8f", borderRadius: 4, padding: "8px 12px", marginTop: 3, color: "#1c2f52", fontWeight: 500, lineHeight: 1.45 }}>{f.notas}</div>
           </Dato>
         )}
-        <Dato etiqueta="Creado/a">{`${fechaHora(f.creado).slice(0, 10)} por ${f.creadoPor ?? "—"}`}</Dato>
-        <Dato etiqueta="Modificado">{`${fechaHora(f.actualizado).slice(0, 10)} por ${f.actualizadoPor ?? "—"}`}</Dato>
-        {f.revisado && <Dato etiqueta="Última revisión de los archivos">{`${fechaHora(f.revisado)} por ${f.revisadoPor ?? "—"}`}</Dato>}
-      </Bloque>
+        <details style={{ fontSize: 13.5 }}>
+          <summary style={{ cursor: "pointer", color: "var(--color-primary, #0063a3)", margin: "4px 0 8px" }}>Más datos del flujo</summary>
+          <Dato etiqueta="Realiza">
+            <span title="Quien creó el flujo. Si rechazan un archivo, el correo de corrección le llega a quien subió esa versión.">{nombreCreador(f.creadoPor) || "quien sube cada versión (y la corrige si la rechazan)"}</span>
+          </Dato>
+          <Dato etiqueta="Pasos y responsables">
+            {f.pasos.map((p) => (
+              <div key={p.id}>
+                <strong>{p.nombre}:</strong> {p.responsable ? nombreResponsable(p.responsable) : "sin responsable"}
+              </div>
+            ))}
+          </Dato>
+          {f.destino && <Dato etiqueta="Carpeta destino (flujo anterior)">{f.destino.ruta}</Dato>}
+          <Dato etiqueta="Creado/a">{`${fechaHora(f.creado).slice(0, 10)} por ${f.creadoPor ?? "—"}`}</Dato>
+          <Dato etiqueta="Modificado">{`${fechaHora(f.actualizado).slice(0, 10)} por ${f.actualizadoPor ?? "—"}`}</Dato>
+          {f.revisado && <Dato etiqueta="Última revisión de los archivos">{`${fechaHora(f.revisado)} por ${f.revisadoPor ?? "—"}`}</Dato>}
+        </details>
+      </section>
 
-      <Bloque titulo="Archivos" abierto={abiertas.has("archivos")} onAlternar={() => alternar("archivos")} extra={fila.porRevisar ? <span style={{ color: "#8a5a00", fontWeight: 600 }}>{fila.porRevisar} te tocan</span> : `${fila.archivos}`}>
-        <Archivos key={f.id} api={api} projectId={projectId} flujoId={f.id} datos={archivos} error={errorArchivos} onCambio={onCambioArchivos} />
-      </Bloque>
-
-      {/* «Permisos de Trimble» is hidden since 11-11-2026 (the owner); Permisos.tsx and its route stay, to show it again. */}
-      <Bloque titulo="Historial" abierto={abiertas.has("historial")} onAlternar={() => alternar("historial")}>
-        <Historial api={api} flujoId={f.id} recarga={recarga} />
-      </Bloque>
-
-      <Bloque titulo="Comentarios" abierto={abiertas.has("comentarios")} onAlternar={() => alternar("comentarios")}>
-        <Comentarios api={api} flujoId={f.id} />
-      </Bloque>
+      <div style={{ padding: "0 16px", position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>
+        <Pestanas
+          etiqueta="Secciones del flujo"
+          activa={abierta}
+          onCambiar={setPestana}
+          pestanas={pestanas.map((p) =>
+            p === "archivos"
+              ? {
+                  clave: p,
+                  texto: TEXTO_PESTANA[p],
+                  cuenta: fila.porRevisar || fila.archivos,
+                  fuerte: fila.porRevisar > 0,
+                  ayuda: fila.porRevisar ? `${fila.porRevisar} de ${fila.archivos} te tocan` : `${fila.archivos} ${fila.archivos === 1 ? "archivo" : "archivos"}`,
+                }
+              : p === "permisos"
+                ? { clave: p, texto: TEXTO_PESTANA[p], ayuda: "Los permisos de Trimble de las carpetas de los archivos (solo lectura)" }
+                : { clave: p, texto: TEXTO_PESTANA[p] },
+          )}
+        />
+      </div>
+      <div style={{ padding: "12px 16px 20px" }}>
+        {/* Archivos stays mounted: its selection and open decision survive a look at another tab. */}
+        <div role="tabpanel" hidden={abierta !== "archivos"}>
+          <Archivos key={f.id} api={api} projectId={projectId} flujoId={f.id} datos={archivos} error={errorArchivos} onCambio={onCambioArchivos} />
+        </div>
+        {abierta === "historial" && (
+          <div role="tabpanel">
+            <Historial api={api} flujoId={f.id} recarga={recarga} />
+          </div>
+        )}
+        {abierta === "permisos" && (
+          <div role="tabpanel">
+            <Permisos api={api} flujoId={f.id} />
+          </div>
+        )}
+        {abierta === "comentarios" && (
+          <div role="tabpanel">
+            <Comentarios api={api} flujoId={f.id} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cuentaVistas, filasDeVista, vistaInicial } from "./vistas";
+import { cuentaVistas, filasDeVista, pestanasPanel, vistaInicial } from "./vistas";
 
 const cierre = { cuando: "2026-12-01T10:00:00Z", quien: "Ana" } as never;
 const fila = (id: string, porRevisar: number, opciones: { activo?: boolean; cerrado?: boolean } = {}) => ({
@@ -36,4 +36,9 @@ test("las pestañas cuentan archivos pendientes y flujos", () => {
 test("al abrir: Mis pendientes si algo me espera; si no, Todos los flujos", () => {
   assert.equal(vistaInicial(filas), "pendientes");
   assert.equal(vistaInicial([fila("muros-sotano", 0)]), "todos");
+});
+
+test("panel del flujo: Permisos solo para quien puede cambiar el flujo", () => {
+  assert.deepEqual(pestanasPanel(true), ["archivos", "historial", "permisos", "comentarios"]);
+  assert.deepEqual(pestanasPanel(false), ["archivos", "historial", "comentarios"]);
 });

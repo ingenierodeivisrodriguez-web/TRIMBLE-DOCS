@@ -215,6 +215,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
         }}
         onEditar={() => setPanel({ tipo: "editar", id: seleccionada.flujo.id })}
         onCerrar={() => setPanel(null)}
+        volver={ancho < 768}
       />
     ) : null;
 
@@ -331,7 +332,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
         )}
       </div>
       {abierto && angosto && (
-        <aside style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: "min(560px, 100%)", overflowY: "auto", background: "#fff", boxShadow: "-4px 0 18px rgba(20,40,70,.22)", zIndex: 40 }}>{contenidoPanel}</aside>
+        <aside style={{ position: "fixed", top: 0, right: 0, bottom: 0, width: ancho < 768 ? "100%" : "min(560px, 100%)", overflowY: "auto", background: "#fff", boxShadow: ancho < 768 ? "none" : "-4px 0 18px rgba(20,40,70,.22)", zIndex: 40 }}>{contenidoPanel}</aside>
       )}
 
       {ventanaEditor}

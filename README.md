@@ -5515,6 +5515,28 @@ en `avance.test.ts`); tabla y tarjetas en `ListaFlujos.tsx`, con el cambio
 de una a otra por CSS (`soloTabla` / `soloTarjetas` en `ui.module.css`).
 Sin SQL.
 
+### Nuevo diseño, fase 4 de 7: panel del flujo con pestañas (04-12-2026)
+
+- Arriba del panel, siempre a la vista: código y título, estado, los **pasos
+  en círculos** (el responsable sale al pasar el mouse), la fecha de
+  vencimiento, cuántos archivos hay y la descripción resaltada. Si un paso no
+  tiene responsable, se avisa en rojo debajo de los pasos.
+- «Más datos del flujo» (se despliega): quién realiza, la lista de pasos con
+  sus responsables, la carpeta destino de flujos anteriores, quién lo creó, lo
+  modificó y la última revisión de archivos.
+- Debajo, **pestañas**: **Archivos** (con su número; en azul los que te
+  tocan), **Historial**, **Permisos** y **Comentarios**.
+  - «Permisos» (los permisos de Trimble de las carpetas, solo lectura) se ve
+    solo para quien creó el flujo y para los administradores.
+  - Al pasar a otra pestaña y volver a Archivos, las casillas marcadas y el
+    cuadro de decisión siguen como estaban.
+- En pantallas de **menos de 768 px** el panel ocupa todo el ancho y se cierra
+  con **«← Volver»** en lugar de la ✕.
+
+Código: `PanelFlujo.tsx` (las pestañas usan `Pestanas` de `ui/`);
+`pestanasPanel` en [`vistas.ts`](lib/flujo-aprobacion/vistas.ts) decide si
+sale «Permisos» (prueba en `vistas.test.ts`). Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con

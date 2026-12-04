@@ -1032,3 +1032,11 @@ pestaña Permisos y al guardar, no en vivo.
   el title de cada paso). Bajo 768 px (media query sobre el ancho del iframe)
   se ven tarjetas; `menu(f)` es común a tabla y tarjetas. `ListaFlujos`
   recibe `hoy` (Colombia) desde la app.
+- **Fase 4 (hecha):** `PanelFlujo` sin bloques plegables: resumen fijo
+  (chip, `Pasos` con `fila.avance`, vence, archivos, descripción, aviso de
+  pasos sin responsable, Reactivar) + `<details>` «Más datos del flujo» +
+  `Pestanas` (`pestanasPanel(puede)`: Permisos solo creador/admin; vuelve
+  «Permisos.tsx», oculto desde el 11-11, porque el plan aprobado lo pide).
+  Archivos queda montado con `hidden` (no pierde selección ni decisión).
+  `volver` (ancho < 768): el aside fijo ocupa 100 % y sale «← Volver»; entre
+  768 y 1000 sigue el panel flotante de 560 px con ✕.

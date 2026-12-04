@@ -35,3 +35,15 @@ export function cuentaVistas(filas: FilaVista[]): { pendientes: { flujos: number
 export function vistaInicial(filas: FilaVista[]): Vista {
   return filasDeVista(filas, "pendientes").length ? "pendientes" : "todos";
 }
+
+/** The tabs of a flow's side panel (redesign phase 4, 04-12-2026). */
+export type PestanaPanel = "archivos" | "historial" | "permisos" | "comentarios";
+
+/**
+ * The panel's tabs in order. «Permisos» (Trimble's folder permissions, read
+ * only) is shown only to whoever can change the flow: its creator or a project
+ * administrator.
+ */
+export function pestanasPanel(puedeCambiar: boolean): PestanaPanel[] {
+  return puedeCambiar ? ["archivos", "historial", "permisos", "comentarios"] : ["archivos", "historial", "comentarios"];
+}
