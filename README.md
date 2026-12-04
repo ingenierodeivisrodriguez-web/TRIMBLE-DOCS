@@ -5736,7 +5736,11 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    visor, pone la cámara en planta, toma una imagen con el corte +Z y otra con −Z, lee la cámara que el
    visor aplicó y devuelve la vista; muestra las dos imágenes con el contorno de la losa según tres
    hipótesis de escala (azul: `orthoSize` = alto, verde: = ancho, naranja: = mitad del alto) y los datos
-   técnicos. No guarda nada. Las fases 3 y 4 ponen los botones «Plano desde el modelo 3D» en
+   técnicos. No guarda nada. Resultado en Trimble (04-12-2026): el corte correcto es **+Z** y la cámara
+   queda centrada, mirando abajo y con +Y arriba, pero el visor **no respeta `orthoSize`** (se pidió 2,2 m
+   y aplicó 21,45 m). Por eso la prueba (fase 2b) ahora pone dos marcas de color puro (magenta y cian,
+   `addIcon`) a 3 m del centro del 📍, las busca en la imagen (`buscarMarca`) y calibra con ellas
+   (contorno morado), y dibuja también el contorno con la escala que dice el visor (rojo). Las fases 3 y 4 ponen los botones «Plano desde el modelo 3D» en
    Configuración → Planos y «↻ Actualizar desde 3D» en el mapa de la ficha.
    **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
    foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al

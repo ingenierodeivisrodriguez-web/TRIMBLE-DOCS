@@ -16,7 +16,7 @@ import { aPixel, type Calibracion, calibrarConDos } from "../../lib/inspeccion-3
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { acceptButton, linkButton, message, Notice } from "../presupuesto/ui";
 import { imagenDeArchivo, recortarImagen, tomarVistaActual } from "./planoVisor";
-import { contornoEnImagen, hipotesisDeEscala, revisarPlanta } from "../../lib/inspeccion-360/capturaPlanta";
+import { contornoEnImagen, hipotesisDeEscala, orthoSizeDe, revisarPlanta } from "../../lib/inspeccion-360/capturaPlanta";
 import type { Caja } from "../../lib/inspeccion-360/elementos";
 import { probarPlantaDelModelo, type ResultadoPrueba } from "./capturaVisor";
 
@@ -299,35 +299,47 @@ export default function PlanoPiso({
           </div>
           {prueba && (
             <>
-              <p style={{ fontSize: 12, margin: "6px 0 0" }}>
-                Mire las dos imágenes y dígale a Claude: <b>1)</b> en cuál se ve la planta del piso (sin los pisos de arriba) y <b>2)</b> qué contorno cae sobre el borde de la losa: azul, verde o naranja.
-              </p>
-              {prueba.imagenes.map((im) => (
-                <figure key={im.sentido} style={{ margin: "8px 0 0" }}>
-                  <figcaption style={{ fontSize: 12, fontWeight: 600 }}>Corte {im.sentido > 0 ? "+Z" : "−Z"} · {im.ancho} × {im.alto} px</figcaption>
-                  <svg viewBox={`${-im.ancho * 0.3} ${-im.alto * 0.3} ${im.ancho * 1.6} ${im.alto * 1.6}`} style={{ width: "100%", display: "block", border: "1px solid #CBCDD6", background: "#f4f5f7" }}>
-                    <rect x={0} y={0} width={im.ancho} height={im.alto} fill="#fff" stroke="#9aa0a6" strokeWidth={2} />
-                    <image href={im.dataUrl} x={0} y={0} width={im.ancho} height={im.alto} />
-                    {hipotesisDeEscala(prueba.encuadre, im.ancho, im.alto).map((h) => (
-                      <polygon key={h.clave} points={contornoEnImagen(h.calibracion, referencia.caja)} fill="none" stroke={h.color} strokeWidth={Math.max(im.ancho / 300, 2)} strokeDasharray={h.clave === "alto" ? undefined : "12 8"} />
-                    ))}
-                  </svg>
-                </figure>
-              ))}
-              <ul style={{ fontSize: 11.5, margin: "6px 0 0", paddingLeft: 18 }}>
-                {hipotesisDeEscala(prueba.encuadre, prueba.imagenes[0]?.ancho ?? 1, prueba.imagenes[0]?.alto ?? 1).map((h) => (
-                  <li key={h.clave} style={{ color: h.color }}>{h.nombre}</li>
-                ))}
-              </ul>
-              {prueba.imagenes[0] && (
-                <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
-                  Revisión con la suposición azul: {revisarPlanta(hipotesisDeEscala(prueba.encuadre, prueba.imagenes[0].ancho, prueba.imagenes[0].alto)[0].calibracion, referencia.caja, prueba.imagenes[0].ancho, prueba.imagenes[0].alto) ?? "el piso queda completo en la imagen."}
-                </p>
-              )}
+              {(() => {
+                const im = prueba.imagenes[0];
+                if (!im) return <Notice kind="error" style={{ marginTop: 6 }}>El visor no devolvió la imagen.</Notice>;
+                const leido = (prueba.camaraLeida as { orthoSize?: unknown } | null)?.orthoSize;
+                const hip = hipotesisDeEscala(prueba.encuadre, im.ancho, im.alto, typeof leido === "number" ? leido : null);
+                const cm = typeof prueba.calibracionMarcas === "string" ? null : prueba.calibracionMarcas;
+                const grosor = Math.max(im.ancho / 300, 2);
+                const revisada = cm ?? hip[0].calibracion;
+                return (
+                  <>
+                    <p style={{ fontSize: 12, margin: "6px 0 0" }}>
+                      Dígale a Claude: <b>1)</b> si ve los dos círculos de color (magenta y cian) en la imagen y <b>2)</b> qué contorno cae sobre el elemento 📍: <b style={{ color: "#7B1FA2" }}>morado</b> (calibrado con las marcas), <b style={{ color: "#DA212C" }}>rojo</b> (escala que dice el visor) u otro.
+                    </p>
+                    <figure style={{ margin: "8px 0 0" }}>
+                      <figcaption style={{ fontSize: 12, fontWeight: 600 }}>Corte +Z · {im.ancho} × {im.alto} px</figcaption>
+                      <svg viewBox={`${-im.ancho * 0.3} ${-im.alto * 0.3} ${im.ancho * 1.6} ${im.alto * 1.6}`} style={{ width: "100%", display: "block", border: "1px solid #CBCDD6", background: "#f4f5f7" }}>
+                        <rect x={0} y={0} width={im.ancho} height={im.alto} fill="#fff" stroke="#9aa0a6" strokeWidth={2} />
+                        <image href={im.dataUrl} x={0} y={0} width={im.ancho} height={im.alto} />
+                        {hip.map((h) => (
+                          <polygon key={h.clave} points={contornoEnImagen(h.calibracion, referencia.caja)} fill="none" stroke={h.color} strokeWidth={grosor} strokeDasharray={h.clave === "leido" ? undefined : "12 8"} />
+                        ))}
+                        {cm && <polygon points={contornoEnImagen(cm, referencia.caja)} fill="none" stroke="#7B1FA2" strokeWidth={grosor * 1.5} />}
+                        {prueba.marcas.map((m, i) => m.imagen && <circle key={i} cx={m.imagen.u} cy={m.imagen.v} r={grosor * 8} fill="none" stroke="#111" strokeWidth={grosor} />)}
+                      </svg>
+                    </figure>
+                    <ul style={{ fontSize: 11.5, margin: "6px 0 0", paddingLeft: 18 }}>
+                      <li style={{ color: "#7B1FA2" }}>morado: calibrado con las dos marcas{cm ? ` (equivale a ${orthoSizeDe(cm, im.alto)} m de alto)` : ` — ${prueba.calibracionMarcas}`}</li>
+                      {hip.map((h) => (
+                        <li key={h.clave} style={{ color: h.color }}>{h.nombre}</li>
+                      ))}
+                    </ul>
+                    <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
+                      Marcas: {prueba.marcas.map((m, i) => `${i ? "cian" : "magenta"} ${m.imagen ? `encontrada (${m.imagen.n} px)` : "no encontrada"}`).join(" · ")}. Revisión ({cm ? "con las marcas" : "con la escala del visor"}): {revisarPlanta(revisada, referencia.caja, im.ancho, im.alto) ?? "el elemento queda completo en la imagen."}
+                    </p>
+                  </>
+                );
+              })()}
               {prueba.avisos.map((a) => <Notice key={a} kind="warning" style={{ marginTop: 4 }}>{a}</Notice>)}
               <details style={{ fontSize: 11, marginTop: 4 }}>
                 <summary>Datos técnicos para Claude</summary>
-                <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>{JSON.stringify({ pedida: prueba.encuadre.camara, leida: prueba.camaraLeida, caja: referencia.caja }, null, 1)}</pre>
+                <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>{JSON.stringify({ pedida: prueba.encuadre.camara, leida: prueba.camaraLeida, caja: referencia.caja, marcas: prueba.marcas, calibracionMarcas: prueba.calibracionMarcas }, null, 1)}</pre>
               </details>
             </>
           )}

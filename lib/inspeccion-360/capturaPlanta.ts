@@ -12,7 +12,7 @@ import { camaraTrimble } from "./camara";
 import type { Caja } from "./elementos";
 import { CORTE_M } from "./mapa";
 import { ALTO_LOSA_M } from "./pisos";
-import { aPixel, type Calibracion, calibracionDeVista } from "./plano";
+import { aPixel, type Calibracion, calibracionDeVista, escalaDe } from "./plano";
 
 /** Margin around the floor in the image (m). */
 export const MARGEN_PLANTA_M = 1;
@@ -98,8 +98,16 @@ export function revisarPlanta(cal: Calibracion, c: Caja, ancho: number, alto: nu
  * image's height (the assumption), its width, or half its height. The test draws the floor's outline
  * with each one in its colour; the person says which one falls on the slab.
  */
-export function hipotesisDeEscala(e: Pick<EncuadrePlanta, "cx" | "cy" | "orthoSize">, ancho: number, alto: number): { clave: "alto" | "ancho" | "mitad"; nombre: string; color: string; calibracion: Calibracion }[] {
+export function hipotesisDeEscala(
+  e: Pick<EncuadrePlanta, "cx" | "cy" | "orthoSize">,
+  ancho: number,
+  alto: number,
+  /** The orthoSize the viewer reports after setting the camera (it may not be the one asked for). */
+  leido?: number | null,
+): { clave: "alto" | "ancho" | "mitad" | "leido"; nombre: string; color: string; calibracion: Calibracion }[] {
+  const leidoValido = typeof leido === "number" && Number.isFinite(leido) && leido > 0;
   return [
+    ...(leidoValido ? [{ clave: "leido" as const, nombre: `rojo: el orthoSize que dice el visor (${Math.round(leido * 100) / 100} m de alto)`, color: "#DA212C", calibracion: calibracionDeVista(e.cx, e.cy, leido, ancho, alto) }] : []),
     { clave: "alto", nombre: "azul: orthoSize = alto de la imagen", color: "#0063A3", calibracion: calibracionDeVista(e.cx, e.cy, e.orthoSize, ancho, alto) },
     { clave: "ancho", nombre: "verde: orthoSize = ancho de la imagen", color: "#1E8A44", calibracion: calibracionDeVista(e.cx, e.cy, (e.orthoSize * alto) / ancho, ancho, alto) },
     { clave: "mitad", nombre: "naranja: orthoSize = mitad del alto", color: "#E49325", calibracion: calibracionDeVista(e.cx, e.cy, e.orthoSize * 2, ancho, alto) },
@@ -120,4 +128,50 @@ export function contornoEnImagen(cal: Calibracion, c: Caja): string {
       return `${r1(p.u)},${r1(p.v)}`;
     })
     .join(" ");
+}
+
+// ---------------------------------------------------------------- fase 2b: two marks put in the viewer
+
+/** The two marks' colours: pure magenta and cyan, which the grey model render never has. */
+export const COLORES_MARCA: readonly [number, number, number][] = [
+  [255, 0, 255],
+  [0, 255, 255],
+];
+/** How far (m) from the floor's centre the marks go, each way in x and y. */
+export const SEPARACION_MARCAS_M = 3;
+
+/** Where the two marks go in the model: around the floor's centre, on its level. */
+export function puntosDeMarca(c: Caja): { x: number; y: number; z: number }[] {
+  const cx = (c.min[0] + c.max[0]) / 2;
+  const cy = (c.min[1] + c.max[1]) / 2;
+  const z = cm(nivelDePiso(c) + 0.1);
+  return [
+    { x: cm(cx - SEPARACION_MARCAS_M), y: cm(cy - SEPARACION_MARCAS_M / 2), z },
+    { x: cm(cx + SEPARACION_MARCAS_M), y: cm(cy + SEPARACION_MARCAS_M / 2), z },
+  ];
+}
+
+/**
+ * The centre (px) of the pixels of a colour in an RGBA image (as getImageData gives it), each channel
+ * within `tolerancia`; null when there are fewer than `minimo` of them.
+ */
+export function buscarMarca(datos: ArrayLike<number>, ancho: number, alto: number, color: readonly [number, number, number], tolerancia = 70, minimo = 12): { u: number; v: number; n: number } | null {
+  let su = 0;
+  let sv = 0;
+  let n = 0;
+  for (let v = 0; v < alto; v++)
+    for (let u = 0; u < ancho; u++) {
+      const i = (v * ancho + u) * 4;
+      if (Math.abs(datos[i] - color[0]) <= tolerancia && Math.abs(datos[i + 1] - color[1]) <= tolerancia && Math.abs(datos[i + 2] - color[2]) <= tolerancia) {
+        su += u + 0.5;
+        sv += v + 0.5;
+        n++;
+      }
+    }
+  return n >= minimo ? { u: Math.round((su / n) * 10) / 10, v: Math.round((sv / n) * 10) / 10, n } : null;
+}
+
+/** The orthoSize (m from top to bottom of the image) a calibration means for an image that tall. */
+export function orthoSizeDe(cal: Calibracion, alto: number): number {
+  return cm(alto / escalaDe(cal));
 }
