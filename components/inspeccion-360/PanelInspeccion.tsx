@@ -29,6 +29,7 @@ import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo, iconoPin } from "./iconoColor";
 import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
+import { compararPisos } from "../../lib/inspeccion-360/pisos";
 import type { AccionDeLista } from "../../lib/inspeccion-360/service";
 import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
 import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
@@ -496,7 +497,9 @@ export default function PanelInspeccion({
   const elegido = puntos?.find((p) => p.id === elegidoId) ?? null;
   const sinElementos = colores ? (puntos ?? []).filter((p) => p.estado === "activo" && !(porPunto.get(p.id)?.length)).length : 0;
   const modelos = new Set(cargados.map((m) => m.id));
-  const visibles = (puntos ?? []).filter((p) => verInactivos || p.estado === "activo");
+  const visibles = (puntos ?? [])
+    .filter((p) => verInactivos || p.estado === "activo")
+    .sort((a, b) => a.torre.localeCompare(b.torre, "es", { numeric: true }) || compararPisos(a.piso, b.piso) || a.unidad.localeCompare(b.unidad, "es", { numeric: true }) || a.numero - b.numero);
   const grupos = new Map<string, PuntoVista[]>();
   for (const p of visibles) {
     const k = `${p.torre} · ${p.piso} · ${p.unidad}`;
@@ -649,6 +652,7 @@ export default function PanelInspeccion({
           alPedirClicModelo={pedirClicModelo}
           alCancelarClicModelo={cancelarClicModelo}
           alCambiarPlanos={() => api.planos().then(setPlanos, () => {})}
+          alCambiarPisos={recargar}
           alCerrar={() => setModo("lista")}
           alGuardar={() => {
             setModo("lista");

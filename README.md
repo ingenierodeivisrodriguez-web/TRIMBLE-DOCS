@@ -5748,6 +5748,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    la misma distancia (`plantaDesdeFoto`); los dos se guardan juntos. Ningún pin sale del área del mapa
    del piso (los puntos del piso con 4 m de margen): el rayo que sale por una ventana se queda en el
    borde (`hastaElBorde`, `dentroDelRango`), igual en el mapa y en el visor 3D.
+   **Editar y quitar pisos** (bloque 9 del SQL, 03-12-2026): en ⚙ › «Planos de los pisos» cada piso tiene
+   **✎** (cambiar torre y piso) y **🗑** (quitar). Editar cambia el código de sus puntos
+   (LAB-TR-P1-… → LAB-TR1-P1-…; el anterior queda en `codigos_anteriores`) y mueve su plano; si el piso
+   nuevo ya existe, los puntos se unen a él, salvo que los dos pisos tengan plano o un código nuevo ya
+   exista. Las fotos ya subidas al CDE conservan su nombre de archivo. Quitar solo se permite en pisos sin
+   puntos activos y deja su plano inactivo con el motivo (`lib/inspeccion-360/pisos.ts`,
+   `POST /api/inspeccion-360/pisos/renombrar` y `…/pisos/quitar`). Los pisos se ordenan por nivel:
+   sótanos primero (PS1, S0), luego P1, P2… y la cubierta al final, también en la lista principal.
 9. Una captura equivocada se **anula** con motivo (queda en la lista); un punto se
    **desactiva** con motivo y suelta sus elementos del modelo (quedan en el historial). Nada
    se borra.

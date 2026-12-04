@@ -26,6 +26,7 @@ export default function ConfigInspeccion({
   alPedirClicModelo,
   alCancelarClicModelo,
   alCambiarPlanos,
+  alCambiarPisos,
 }: {
   api: I360Api;
   config: ConfigI360;
@@ -40,6 +41,8 @@ export default function ConfigInspeccion({
   alPedirClicModelo?: () => Promise<{ x: number; y: number; z: number } | null>;
   alCancelarClicModelo?: () => void;
   alCambiarPlanos?: () => void;
+  /** A floor was renamed or removed (the panel reads the points again). */
+  alCambiarPisos?: () => void;
 }) {
   const [pestana, setPestana] = useState<PestanaConfig>(esAdmin ? pestanaInicial : "planos");
   const [codigo, setCodigo] = useState(config.codigoProyecto ?? "");
@@ -80,7 +83,7 @@ export default function ConfigInspeccion({
       </div>
       {pestana === "planos" && (
         <>
-          <PlanosPisos api={api} puntos={puntos} viewer={viewer} puedeEditar alPedirClicModelo={alPedirClicModelo} alCancelarClicModelo={alCancelarClicModelo} alCambiar={alCambiarPlanos} />
+          <PlanosPisos api={api} puntos={puntos} viewer={viewer} puedeEditar alPedirClicModelo={alPedirClicModelo} alCancelarClicModelo={alCancelarClicModelo} alCambiar={alCambiarPlanos} alCambiarPisos={alCambiarPisos} />
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
             <button style={linkButton} onClick={alCerrar}>Cerrar</button>
           </div>

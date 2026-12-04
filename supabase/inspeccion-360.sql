@@ -585,3 +585,14 @@ end $$;
 insert into public.i360_migraciones (bloque, descripcion)
 values (8, 'Sitio de cada acción en el mapa del piso (planta_x, planta_y)')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 9 · Editar pisos (03-12-2026)
+-- Al cambiar el nombre de un piso (torre y piso), sus puntos cambian de código; el código anterior queda
+-- aquí, en orden. Se puede ejecutar varias veces.
+-- =====================================================================================================
+alter table public.i360_puntos add column if not exists codigos_anteriores jsonb not null default '[]'::jsonb;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (9, 'Editar pisos: códigos anteriores de cada punto (codigos_anteriores)')
+on conflict (bloque) do nothing;

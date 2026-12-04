@@ -5,6 +5,7 @@ import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
+import { planRenombrarPiso } from "./pisos";
 import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
@@ -959,4 +960,49 @@ export async function accionesDelProyecto(ctx: Ctx): Promise<AccionDeLista[]> {
   const fecha = new Map(capturas.map((x) => [x.id, x.tomadaEn]));
   const editor = puedeEditar(ctx, c);
   return lista.map((a) => ({ ...a, permiso: permisoAccion(a, ctx.caller.id, editor), tomadaEn: fecha.get(a.capturaId) ?? null }));
+}
+
+// ---------------------------------------------------------------- editing and removing floors (bloque 9)
+
+/**
+ * { torre, piso, nuevaTorre, nuevoPiso }: renames a floor (editors). Its points change code (the old one
+ * stays in their history) and its plan moves with it. Joining another floor is allowed unless both have
+ * a plan (one of them would be lost) or a new code is already taken.
+ */
+export async function renombrarPiso(ctx: Ctx, body: unknown): Promise<{ torre: string; piso: string; puntos: number; plano: boolean }> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const torre = typeof o.torre === "string" ? o.torre : "";
+  const piso = typeof o.piso === "string" ? o.piso : "";
+  if (!torre || !piso) throw new ServiceError("Falta el piso que se cambia.", 400);
+  const todos = await ctx.store.listarPuntos(ctx.projectId);
+  const plan = planRenombrarPiso(todos, { torre, piso }, { torre: String(o.nuevaTorre ?? ""), piso: String(o.nuevoPiso ?? "") });
+  if ("error" in plan) throw new ServiceError(plan.error, 409, "piso-no-valido");
+  const [origen, destino] = await Promise.all([ctx.store.planoActivo(ctx.projectId, torre, piso), ctx.store.planoActivo(ctx.projectId, plan.torre, plan.piso)]);
+  if (origen && destino) throw new ServiceError(`${plan.torre} · ${plan.piso} ya tiene plano y ${torre} · ${piso} también: cambie o quite uno de los dos planos antes de unir los pisos.`, 409, "piso-con-plano");
+  const quien = ctx.caller.name || ctx.caller.id;
+  if (origen) await ctx.store.moverPlano(ctx.projectId, origen.id, origen.version, plan.torre, plan.piso, quien);
+  for (const c of plan.cambios) await ctx.store.renombrarPunto(ctx.projectId, c.id, c.version, { codigo: c.codigo, torre: plan.torre, piso: plan.piso }, quien);
+  return { torre: plan.torre, piso: plan.piso, puntos: plan.cambios.length, plano: !!origen };
+}
+
+/**
+ * { torre, piso, motivo }: removes a floor without active points (editors): its plan stops being in
+ * force, with the reason (nothing is deleted). A floor with points is renamed or its points deactivated first.
+ */
+export async function quitarPiso(ctx: Ctx, body: unknown): Promise<{ plano: boolean }> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const torre = typeof o.torre === "string" ? o.torre : "";
+  const piso = typeof o.piso === "string" ? o.piso : "";
+  if (!torre || !piso) throw new ServiceError("Falta el piso que se quita.", 400);
+  const activos = (await ctx.store.listarPuntos(ctx.projectId)).filter((p) => p.torre === torre && p.piso === piso && p.estado === "activo").length;
+  if (activos) throw new ServiceError(`${torre} · ${piso} tiene ${activos} punto${activos === 1 ? "" : "s"} activo${activos === 1 ? "" : "s"}: edite el piso para pasarlos a otro, o desactive los puntos, antes de quitarlo.`, 409, "piso-con-puntos");
+  const plano = await ctx.store.planoActivo(ctx.projectId, torre, piso);
+  if (plano) {
+    const motivo = typeof o.motivo === "string" ? o.motivo.trim() : "";
+    if (motivo.length < 3) throw new ServiceError("Escriba el motivo para quitar el piso (su plano queda en el historial).", 400);
+    await ctx.store.anularPlano(ctx.projectId, plano.id, plano.version, `Piso quitado: ${motivo}`, ctx.caller.name || ctx.caller.id);
+  }
+  return { plano: !!plano };
 }

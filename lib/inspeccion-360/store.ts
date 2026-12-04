@@ -111,6 +111,12 @@ export interface I360Store {
   crearAccion(a: Accion): Promise<Accion>;
   /** Saves only if the action still has `version` (else ConflictoVersion); the stored one gets version + 1. */
   actualizarAccion(projectId: string, id: string, version: number, cambios: Partial<Accion>): Promise<Accion>;
+  /** A point's new code, tower and floor (its floor was renamed); the old code goes to its history (bloque 9). Only if it still has `version`. */
+  renombrarPunto(projectId: string, id: string, version: number, n: { codigo: string; torre: string; piso: string }, quien: string): Promise<Punto>;
+  /** The plan in force moves to another floor name (the floor was renamed). Only if it still has `version`. */
+  moverPlano(projectId: string, id: string, version: number, torre: string, piso: string, quien: string): Promise<PlanoPiso>;
+  /** The plan in force stops being so, with the reason (the floor was removed; nothing is deleted). */
+  anularPlano(projectId: string, id: string, version: number, motivo: string, quien: string): Promise<PlanoPiso>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -518,6 +524,41 @@ function supabaseStore(): I360Store | null {
       });
       return primera(await json<Fila[]>(`/i360_planos`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_PLANO, p)) }), dePlano, "el plano");
     },
+    async renombrarPunto(projectId, id, version, n, quien) {
+      const actual = await json<Fila[]>(`/i360_puntos?project_id=${eq(projectId)}&id=${eq(id)}&select=codigo,codigos_anteriores`);
+      if (!actual[0]) throw new ConflictoVersion();
+      const previos = Array.isArray(actual[0].codigos_anteriores) ? (actual[0].codigos_anteriores as unknown[]).filter((c): c is string => typeof c === "string") : [];
+      const cuerpo = {
+        codigo: n.codigo,
+        torre: n.torre,
+        piso: n.piso,
+        codigos_anteriores: [...previos, txt(actual[0].codigo)],
+        version: version + 1,
+        actualizado: new Date().toISOString(),
+        actualizado_por: quien,
+      };
+      const filas = await json<Fila[]>(`/i360_puntos?project_id=${eq(projectId)}&id=${eq(id)}&version=eq.${version}`, { method: "PATCH", headers: ret, body: JSON.stringify(cuerpo) });
+      if (!filas[0]) throw new ConflictoVersion();
+      return dePunto(filas[0]);
+    },
+    async moverPlano(projectId, id, version, torre, piso, quien) {
+      const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ torre, piso, version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien }),
+      });
+      if (!filas[0]) throw new ConflictoVersion();
+      return dePlano(filas[0]);
+    },
+    async anularPlano(projectId, id, version, motivo, quien) {
+      const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ activo: false, motivo: motivo.slice(0, 300), version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien }),
+      });
+      if (!filas[0]) throw new ConflictoVersion();
+      return dePlano(filas[0]);
+    },
     async calibrarPlano(projectId, id, version, calibracion, quien) {
       const filas = await json<Fila[]>(`/i360_planos?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
         method: "PATCH",
@@ -584,6 +625,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const estadosGuardados: (EstadoValidado & { projectId: string })[] = [];
   const planos: PlanoPiso[] = [];
   const acciones: Accion[] = [];
+  const historialCodigos = new Map<string, string[]>();
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -804,6 +846,26 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     async crearPlano(p, motivo) {
       for (const x of planos) if (x.projectId === p.projectId && x.torre === p.torre && x.piso === p.piso && x.activo) Object.assign(x, { activo: false, motivo: motivo.slice(0, 300), actualizado: ahora(), actualizadoPor: p.creadoPor });
       planos.push(copia(p));
+      return copia(p);
+    },
+    async renombrarPunto(projectId, id, version, n, quien) {
+      const p = puntos.get(id);
+      if (!p || p.projectId !== projectId || p.version !== version) throw new ConflictoVersion();
+      historialCodigos.set(id, [...(historialCodigos.get(id) ?? []), p.codigo]);
+      const nuevo = { ...p, ...n, version: version + 1, actualizado: ahora(), actualizadoPor: quien };
+      puntos.set(id, nuevo);
+      return copia(nuevo);
+    },
+    async moverPlano(projectId, id, version, torre, piso, quien) {
+      const p = planos.find((x) => x.projectId === projectId && x.id === id && x.activo);
+      if (!p || p.version !== version) throw new ConflictoVersion();
+      Object.assign(p, { torre, piso, version: version + 1, actualizado: ahora(), actualizadoPor: quien });
+      return copia(p);
+    },
+    async anularPlano(projectId, id, version, motivo, quien) {
+      const p = planos.find((x) => x.projectId === projectId && x.id === id && x.activo);
+      if (!p || p.version !== version) throw new ConflictoVersion();
+      Object.assign(p, { activo: false, motivo: motivo.slice(0, 300), version: version + 1, actualizado: ahora(), actualizadoPor: quien });
       return copia(p);
     },
     async calibrarPlano(projectId, id, version, calibracion, quien) {

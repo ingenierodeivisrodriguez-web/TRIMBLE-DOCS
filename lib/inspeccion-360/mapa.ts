@@ -9,6 +9,7 @@
 
 import type { Caja } from "./elementos";
 import { anguloEnImagen, aPixel, dePixel, recorteDe } from "./plano";
+import { compararPisos } from "./pisos";
 import { normalizar360 } from "./recorrido";
 import type { PuntoVista } from "./types";
 
@@ -290,7 +291,7 @@ export function pisosDelProyecto(puntos: readonly PuntoVista[], planos: readonly
   for (const p of planos) de(p.torre, p.piso).plano = p;
   for (const a of agregados) de(a.torre, a.piso);
   const orden = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true });
-  return [...m.values()].sort((a, b) => orden(a.torre, b.torre) || orden(a.piso, b.piso));
+  return [...m.values()].sort((a, b) => orden(a.torre, b.torre) || compararPisos(a.piso, b.piso));
 }
 
 /** Floors with points whose plan is missing or not calibrated (the configuration still to do). */
