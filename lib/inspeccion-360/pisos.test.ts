@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import { enFranja, franjaDelPiso } from "./mapa";
-import { cajaConjunta, compararPisos, franjaDeReferencia, ordenNivel, planRenombrarPiso, validarReferencia } from "./pisos";
+import { cajaConjunta, compararPisos, franjaDeReferencia, modelosDelPiso, ordenNivel, planRenombrarPiso, validarReferencia } from "./pisos";
 import { asociarPiso, type Ctx, quitarPiso, referenciasDePisos, renombrarPiso } from "./service";
 import type { PuntoVista } from "./types";
 import { ConflictoVersion, memoryStore } from "./store";
@@ -149,5 +149,19 @@ describe("elemento de referencia (servicio)", () => {
     assert.deepEqual((await referenciasDePisos(ctx(ADMIN))).map((x) => [x.piso, x.version]), [["P02", 2]]);
     await quitarPiso(ctx(ADMIN), { torre: "TR3", piso: "P02", motivo: "Piso creado por error" });
     assert.deepEqual(await referenciasDePisos(ctx(ADMIN)), []);
+  });
+});
+
+describe("modelos de un piso (para cargarlos al aislarlo)", () => {
+  it("primero los del elemento de referencia, luego los de sus puntos activos, sin repetir", () => {
+    const puntos = [
+      { torre: "TORRE4", piso: "PISO1", estado: "activo", modelId: "arq" },
+      { torre: "TORRE4", piso: "PISO1", estado: "inactivo", modelId: "viejo" },
+      { torre: "TORRE4", piso: "PISO2", estado: "activo", modelId: "otro" },
+      { torre: "TORRE4", piso: "PISO1", estado: "activo", modelId: "est" },
+    ];
+    const refs = [{ torre: "TORRE4", piso: "PISO1", refs: [{ modelId: "est", guid: "g1" }] }];
+    assert.deepEqual(modelosDelPiso("TORRE4", "PISO1", puntos, refs), ["est", "arq"]);
+    assert.deepEqual(modelosDelPiso("TORRE4", "PISO3", puntos, refs), []);
   });
 });

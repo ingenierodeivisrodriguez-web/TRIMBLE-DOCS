@@ -17,7 +17,8 @@ import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { coloresDePuntos } from "../../lib/inspeccion-360/elementos";
 import { COLOR_ESTADO, type Estado, ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import type { EstadoResponse, PuntoVista, RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
-import { selector } from "../../lib/presupuesto/viewerMap";
+import { prepararModelos, selector } from "../../lib/presupuesto/viewerMap";
+import { modelosDelPiso } from "../../lib/inspeccion-360/pisos";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
@@ -420,6 +421,15 @@ export default function PanelInspeccion({
     setError("");
     setAislando(`Buscando los elementos de ${torre} · ${piso}…`);
     try {
+      // The floor's models (its reference element's and its points') that the viewer has not loaded are loaded first.
+      const delPiso = modelosDelPiso(torre, piso, puntos ?? [], referencias);
+      if (delPiso.some((id) => !cargados.some((m) => m.id === id || m.versionId === id))) {
+        setAislando(`Cargando el modelo de ${torre} · ${piso}…`);
+        const r = await prepararModelos(viewer, delPiso, { onProgress: setAislando });
+        if (r.cargados.length) await leerModelos();
+        if (r.noEncontrados.length === delPiso.length) throw new Error(`el modelo de ${torre} · ${piso} no está en el proyecto o no terminó de cargar (¿se movió o se borró el archivo?)`);
+        setAislando(`Buscando los elementos de ${torre} · ${piso}…`);
+      }
       const n = await lector.aislarPiso(viewer, franja, setAislando);
       if (!n) {
         setAislado(null);
@@ -867,13 +877,14 @@ export default function PanelInspeccion({
                 </button>
                 {(lista.length > 0 || referencias.some((r) => r.torre === nivel.torre && r.piso === nivel.piso)) && (() => {
                   const esEste = aislado?.torre === nivel.torre && aislado.piso === nivel.piso;
+                  const sinModelo = cargados.length === 0 && modelosDelPiso(nivel.torre, nivel.piso, puntos ?? [], referencias).length === 0;
                   return (
                     <button
                       style={{ ...boton, fontSize: 11, padding: "2px 7px", ...(esEste ? { background: "#00838F", borderColor: "#00838F", color: "#fff" } : {}) }}
-                      disabled={!!aislando || cargados.length === 0}
+                      disabled={!!aislando || sinModelo}
                       onClick={() => (esEste ? mostrarTodo() : aislarPiso(nivel.torre, nivel.piso))}
                       title={
-                        cargados.length === 0
+                        sinModelo
                           ? "Cargue el modelo en el visor"
                           : esEste
                             ? "Volver a mostrar todo el modelo"

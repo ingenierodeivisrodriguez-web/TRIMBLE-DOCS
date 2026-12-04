@@ -134,3 +134,20 @@ export function validarReferencia(v: unknown): { refs: RefElemento[]; nombre: st
   const nombre = typeof o.nombre === "string" ? o.nombre.trim().slice(0, 300) : "";
   return { refs, nombre, caja: { min: [...c.min], max: [...c.max] } as Caja };
 }
+
+/**
+ * The models (file ids) a floor is in: its reference element's first, then those its active points were
+ * placed on. «Aislar piso» loads the ones missing from the viewer.
+ */
+export function modelosDelPiso(
+  torre: string,
+  piso: string,
+  puntos: readonly { torre: string; piso: string; estado: string; modelId: string }[],
+  referencias: readonly Pick<ReferenciaPiso, "torre" | "piso" | "refs">[],
+): string[] {
+  const ids = [
+    ...referencias.filter((r) => r.torre === torre && r.piso === piso).flatMap((r) => r.refs.map((x) => x.modelId)),
+    ...puntos.filter((p) => p.estado === "activo" && p.torre === torre && p.piso === piso).map((p) => p.modelId),
+  ];
+  return [...new Set(ids.filter(Boolean))];
+}

@@ -5715,6 +5715,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    «Aislar piso» crea la caja de sección de todo el piso aunque no tenga puntos, y el elemento manda
    sobre el promedio de los trípodes. Elegir otro elemento deja el anterior inactivo con su motivo;
    editar el piso lo mueve con él y quitar el piso lo deja inactivo (`GET/POST /api/inspeccion-360/pisos`).
+   Si el modelo del piso no está cargado en el visor, «Aislar piso» lo carga solo (el del elemento de
+   referencia y los de sus puntos, `modelosDelPiso` en `pisos.ts` + `prepararModelos`), espera a que
+   termine de cargar y aísla el piso; si el archivo ya no está en el proyecto, lo dice.
    **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
    foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al
    ratón; un clic en la foto lo fija (Esc cancela) y se abre un formulario flotante: **título**,
