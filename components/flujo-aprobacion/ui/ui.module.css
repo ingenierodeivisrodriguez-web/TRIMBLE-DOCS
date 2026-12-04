@@ -353,3 +353,114 @@
     animation: none;
   }
 }
+
+/* ---------- Tabs (phase 2) ---------- */
+.pestanas {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.pestana {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  padding: 9px 14px 8px;
+  font-family: inherit;
+  font-size: var(--text-base);
+  color: #4b5563;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pestana:hover {
+  color: var(--color-text);
+}
+.pestana:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.pestanaActiva {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  font-weight: 600;
+}
+.pestanaActiva:hover {
+  color: var(--color-primary);
+}
+.contador {
+  display: inline-flex;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--color-status-closed-bg);
+  color: var(--color-status-closed-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.contadorFuerte {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+/* ---------- Dashboard cards (phase 2) ---------- */
+.tarjetas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+  max-width: 1100px;
+}
+.tarjeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 9px 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.tarjeta:hover {
+  border-color: var(--color-border-strong);
+}
+.tarjeta:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.tarjetaActiva,
+.tarjetaActiva:hover {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  background: var(--color-primary-light);
+}
+.tarjetaTitulo {
+  font-size: var(--text-sm);
+  color: #374151;
+  font-weight: 600;
+}
+.tarjetaDetalle {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  margin-top: 1px;
+}
+.tarjetaMia {
+  font-size: var(--text-xs);
+  color: var(--color-primary);
+  font-weight: 600;
+  margin-top: 1px;
+}
+.tarjetaValor {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-text);
+  line-height: 1;
+}

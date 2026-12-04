@@ -1010,3 +1010,15 @@ pestaña Permisos y al guardar, no en vivo.
   `lib/flujo-aprobacion/tonos.ts` (`tonoDocumento`, `tonoArchivo`,
   `estadoPasos`). `ESTADO_DOCUMENTO` quedó solo con el texto.
   `PruebaFase0.tsx` no se tocó.
+- **Fase 2 (hecha):** `lib/flujo-aprobacion/vistas.ts`. «Mis pendientes» =
+  abiertos (`!cierre && activo`) con `porRevisar > 0`; «Todos» = todas las
+  filas visibles (incluye cerrados); «Cerrados» = `cierre || !activo`. La
+  pestaña inicial se fija una vez, cuando llegan los archivos
+  (`vistaInicial`); antes se ve «Todos». `resumenTablero` se calcula sobre
+  las filas de la pestaña; las tarjetas conservan `esMia`. Se quitaron el
+  botón «Tienes N…» y la casilla «Tengo por revisar» (`filtro.porRevisar`
+  sigue en lib, sin uso en pantalla); `api.pendiente().porRevisar` abre
+  «Mis pendientes». «Revisar ahora» sigue en la línea fina de
+  `RevisionCarpetas`, bajo las tarjetas. Arreglo: la columna principal
+  lleva `gridTemplateColumns: minmax(0, 1fr)` (antes la tabla ensanchaba la
+  página en 400 px).

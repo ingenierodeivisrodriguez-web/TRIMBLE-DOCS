@@ -17,7 +17,8 @@ import PanelFlujo from "./PanelFlujo";
 import RevisionCarpetas from "./RevisionCarpetas";
 import Tablero from "./Tablero";
 import Trazabilidad from "./Trazabilidad";
-import { claseBoton, raiz } from "./ui";
+import { claseBoton, Pestanas, raiz } from "./ui";
+import { cuentaVistas, filasDeVista, Vista, vistaInicial } from "../../lib/flujo-aprobacion/vistas";
 
 type Panel = { tipo: "detalle"; id: string; desactivar?: boolean; reactivar?: boolean } | { tipo: "nuevo" } | { tipo: "editar"; id: string } | null;
 
@@ -50,6 +51,8 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
   const [recarga, setRecarga] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [filtro, setFiltro] = useState<FiltroLista>({});
+  // The open tab (redesign phase 2): chosen once the files are read, «Mis pendientes» when something waits for the caller.
+  const [vista, setVista] = useState<Vista | null>(null);
   // «Prueba de conexión con Trimble» is hidden since 11-11-2026 (the owner: no longer needed);
   // PruebaFase0.tsx and /api/flujo-aprobacion/prueba stay, to show it again if Trimble changes.
   const [ventana, setVentana] = useState<"trazabilidad" | "correos" | null>(null);
@@ -92,7 +95,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
       .pendiente()
       .then((p) => {
         if (p.flujoId && datos.flujos.some((f) => f.id === p.flujoId)) setPanel({ tipo: "detalle", id: p.flujoId });
-        else if (p.porRevisar) setFiltro((f) => ({ ...f, porRevisar: true }));
+        else if (p.porRevisar) setVista("pendientes");
         if (p.mensaje) setAviso({ kind: "info", texto: p.mensaje });
       })
       .catch(() => undefined);
@@ -142,11 +145,17 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
 
   const hoy = diaColombia(new Date().toISOString());
   const filas = useMemo(() => (datos ? filasFlujos(datos.flujos, archivos?.archivos ?? [], hoy, datos.cierres, datos.yo) : []), [datos, archivos, hoy]);
-  const visibles = useMemo(() => filtrarFilas(filas, filtro, hoy), [filas, filtro, hoy]);
+  useEffect(() => {
+    if (archivos && datos && vista === null) setVista(vistaInicial(filas));
+  }, [archivos, datos, vista, filas]);
+  const vistaAbierta: Vista = vista ?? "todos";
+  const cuentas = useMemo(() => cuentaVistas(filas), [filas]);
+  const filasVista = useMemo(() => filasDeVista(filas, vistaAbierta), [filas, vistaAbierta]);
+  const visibles = useMemo(() => filtrarFilas(filasVista, filtro, hoy), [filasVista, filtro, hoy]);
   const opciones = useMemo(() => opcionesFiltro(filas), [filas]);
-  const resumen = useMemo(() => resumenTablero(filas, archivos?.archivos ?? []), [filas, archivos]);
+  // The cards count inside the open tab.
+  const resumen = useMemo(() => resumenTablero(filasVista, archivos?.archivos ?? []), [filasVista, archivos]);
   const seleccionada = panel && panel.tipo !== "nuevo" ? filas.find((f) => f.flujo.id === panel.id) : undefined;
-  const porRevisarTotal = filas.reduce((n, f) => n + f.porRevisar, 0);
 
   async function activar(f: Flujo) {
     try {
@@ -212,7 +221,8 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
   return (
     <div className={raiz} style={{ padding: "16px 20px 32px", background: "var(--color-bg-canvas)", minHeight: "100vh", boxSizing: "border-box" }}>
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-        <div style={{ flex: "1 1 auto", minWidth: 0, display: "grid", gap: 12 }}>
+        {/* minmax(0, 1fr): the table scrolls inside its box instead of widening the page on a narrow panel. */}
+        <div style={{ flex: "1 1 auto", minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12 }}>
           <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <h1 style={{ margin: 0, fontSize: 20, fontWeight: 500, color: "var(--tc-gray-700)" }}>{NOMBRE_EXTENSION}</h1>
@@ -223,16 +233,6 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
                 aria-label="Buscar flujo"
                 style={{ ...baseInput, borderRadius: 18, padding: "7px 14px", width: 220, background: "#eef1f5", border: "1px solid transparent", fontSize: 14 }}
               />
-              {porRevisarTotal > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setFiltro({ ...filtro, porRevisar: !filtro.porRevisar })}
-                  style={{ border: "none", background: "#fff1d6", color: "#8a5a00", borderRadius: 14, padding: "4px 12px", fontSize: 13.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
-                  title="Ver solo los flujos con archivos que esperan tu paso"
-                >
-                  Tienes {porRevisarTotal} {porRevisarTotal === 1 ? "archivo" : "archivos"} por revisar
-                </button>
-              )}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               {datos && (
@@ -241,7 +241,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
                   onClick={() => setPanel({ tipo: "nuevo" })}
                   className={claseBoton("primario")} style={{ padding: "8px 18px" }}
                 >
-                  Nuevo
+                  + Nuevo flujo
                 </button>
               )}
               <MenuPuntos
@@ -255,6 +255,30 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
               />
             </div>
           </header>
+          {datos && (
+            <Pestanas
+              etiqueta="Vistas de los flujos"
+              activa={vistaAbierta}
+              onCambiar={(v) => {
+                setVista(v);
+                // A card's filter belongs to the tab where it was clicked.
+                setFiltro({ ...filtro, tarjeta: "" });
+              }}
+              pestanas={[
+                {
+                  clave: "pendientes",
+                  texto: "Mis pendientes",
+                  cuenta: cuentas.pendientes.archivos,
+                  fuerte: true,
+                  ayuda: cuentas.pendientes.archivos
+                    ? `${cuentas.pendientes.archivos} ${cuentas.pendientes.archivos === 1 ? "archivo espera" : "archivos esperan"} tu revisión o aprobación, en ${cuentas.pendientes.flujos} ${cuentas.pendientes.flujos === 1 ? "flujo" : "flujos"}`
+                    : "Ningún archivo espera tu revisión ni tu aprobación",
+                },
+                { clave: "todos", texto: "Todos los flujos", cuenta: cuentas.todos, ayuda: datos.esAdmin ? "Todos los flujos del proyecto" : "Los flujos donde participas" },
+                { clave: "cerrados", texto: "Cerrados", cuenta: cuentas.cerrados, ayuda: "Flujos cerrados por su última decisión (todo aprobado) y flujos desactivados" },
+              ]}
+            />
+          )}
           {datos && (
             <Tablero
               resumen={resumen}
@@ -270,7 +294,8 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
           {datos && (
             <ListaFlujos
               filas={visibles}
-              total={filas.length}
+              total={filasVista.length}
+              vista={vistaAbierta}
               filtro={filtro}
               onFiltro={setFiltro}
               opciones={opciones}

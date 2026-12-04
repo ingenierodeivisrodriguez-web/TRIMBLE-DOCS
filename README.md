@@ -5465,6 +5465,31 @@ Código: colores y piezas en
 [`tonos.ts`](lib/flujo-aprobacion/tonos.ts) (pruebas en `tonos.test.ts`).
 Sin SQL.
 
+### Nuevo diseño, fase 2 de 7: pestañas y tarjetas (04-12-2026)
+
+- Arriba de la lista hay tres **pestañas**:
+  - **Mis pendientes**: los flujos abiertos con archivos que esperan tu paso.
+    Su número (en azul) son los archivos que te esperan. Es la que abre la
+    extensión cuando algo te espera; si no, abre en «Todos los flujos».
+  - **Todos los flujos**: todos los que ves (los administradores, todos los
+    del proyecto), también los cerrados.
+  - **Cerrados**: los cerrados por su última decisión (todo aprobado) y los
+    desactivados.
+- Las pestañas reemplazan el botón «Tienes N archivos por revisar» y la
+  casilla «Tengo por revisar». El botón del correo que lleva a «lo que te
+  toca» abre «Mis pendientes».
+- Las **4 tarjetas** son más compactas (número a la derecha) y cuentan solo
+  dentro de la pestaña abierta. Al pulsarlas siguen mostrando «lo tuyo» en ese
+  estado, como desde el 12-11-2026; al cambiar de pestaña se quita la tarjeta
+  elegida.
+- El botón «Nuevo» dice **«+ Nuevo flujo»**.
+- En el panel angosto (400 px) la pantalla ya no se sale de lado: las
+  pestañas se desplazan de lado y la tabla se desplaza dentro de su caja.
+
+Código: `lib/flujo-aprobacion/vistas.ts` (`filasDeVista`, `cuentaVistas`,
+`vistaInicial`, `esCerrado`; pruebas en `vistas.test.ts`) y la pieza
+`Pestanas` en `components/flujo-aprobacion/ui/`. Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con
@@ -5484,7 +5509,7 @@ Sin SQL.
    Trimble», pero el flujo sigue con la suya. Para revisarla, quien creó el
    flujo pulsa **«Reactivar el flujo…»**. Un archivo nuevo se agrega editando
    el flujo (mientras no esté todo aprobado).
-5. Cada responsable pulsa **«Tienes N archivos por revisar»**, abre el flujo y
+5. Cada responsable abre la pestaña **«Mis pendientes»**, abre el flujo y
    en **Archivos → Me toca → Decidir** abre el archivo en Trimble, aprueba (con
    comentario si quiere) o rechaza con el motivo. Para decidir **varios a la
    vez**, marca sus casillas (o la de arriba, para todos) y usa **Aprobar N** o

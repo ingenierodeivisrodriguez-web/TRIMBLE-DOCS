@@ -5,6 +5,7 @@ import { codigoFlujo, describirCierre, diaVisible } from "../../lib/flujo-aproba
 import type { EstadoDocumento, FilaFlujo, FiltroLista, Tarjeta } from "../../lib/flujo-aprobacion/lista";
 import type { Flujo } from "../../lib/flujo-aprobacion/types";
 import { tonoDocumento } from "../../lib/flujo-aprobacion/tonos";
+import type { Vista } from "../../lib/flujo-aprobacion/vistas";
 import { C } from "../presupuesto/ui";
 import MenuPuntos from "./MenuPuntos";
 import { Chip, Marca } from "./ui";
@@ -52,6 +53,12 @@ const VACIO_TARJETA: Record<Tarjeta, string> = {
   aprobado: "No hay flujos aprobados donde hayas sido responsable o hayas decidido.",
 };
 
+/** The empty tab (redesign phase 2). */
+const VACIO_VISTA: Record<Exclude<Vista, "todos">, string> = {
+  pendientes: "Nada te espera: ningún archivo espera tu revisión ni tu aprobación. Los demás flujos están en «Todos los flujos».",
+  cerrados: "Todavía no hay flujos cerrados ni desactivados.",
+};
+
 const th: CSSProperties = { textAlign: "left", padding: "12px 10px", fontWeight: 400, fontSize: 14, color: "var(--tc-gray-700)", borderBottom: `1px solid ${C.border}`, background: "#fafbfc", whiteSpace: "nowrap" };
 const td: CSSProperties = { padding: "12px 10px", fontSize: 14, borderBottom: `1px solid ${C.grid}`, verticalAlign: "middle" };
 
@@ -75,10 +82,13 @@ export default function ListaFlujos({
   onReactivar,
   onPdf,
   esAdmin,
+  vista = "todos",
 }: {
   filas: FilaFlujo[];
-  /** Flows before filtering. */
+  /** Flows of the open tab before filtering. */
   total: number;
+  /** The open tab (redesign phase 2), for the empty-list text. */
+  vista?: Vista;
   filtro: FiltroLista;
   onFiltro: (f: FiltroLista) => void;
   opciones: { propietarios: string[]; personas: { id: string; nombre: string }[] };
@@ -130,9 +140,6 @@ export default function ListaFlujos({
           <option value="7dias">Vencen en los próximos 7 días</option>
           <option value="sin-fecha">Sin fecha</option>
         </select>
-        <label style={{ fontSize: 14, cursor: "pointer", color: "var(--tc-gray-700)" }}>
-          <input type="checkbox" checked={!!filtro.porRevisar} onChange={(e) => cambiar({ porRevisar: e.target.checked })} /> Tengo por revisar
-        </label>
         {hayFiltro && (
           <button type="button" onClick={() => onFiltro({})} style={{ border: "none", background: "transparent", color: "var(--tc-blue-700)", textDecoration: "underline", cursor: "pointer", fontSize: 13.5, fontFamily: "inherit" }}>
             Quitar filtros
@@ -157,7 +164,9 @@ export default function ListaFlujos({
             {filas.length === 0 && (
               <tr>
                 <td style={{ ...td, color: "var(--tc-gray-500)" }} colSpan={7}>
-                  {total === 0
+                  {total === 0 && vista !== "todos"
+                    ? VACIO_VISTA[vista]
+                    : total === 0
                     ? esAdmin
                       ? "Todavía no hay flujos en este proyecto. Crea el primero con «Nuevo»."
                       : "No tienes flujos todavía: aquí aparecen los que creas, aquellos donde eres responsable de un paso y aquellos donde subiste archivos. Crea uno con «Nuevo»."

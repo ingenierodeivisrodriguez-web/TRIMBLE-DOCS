@@ -193,3 +193,31 @@ export function VistaEstado({
     </div>
   );
 }
+
+/**
+ * Tabs like Trimble's: the open one underlined in blue, each with its count
+ * (`fuerte`: the count in blue, for what waits for the person). On a narrow
+ * panel they scroll sideways instead of breaking the width.
+ */
+export function Pestanas<T extends string>({
+  pestanas,
+  activa,
+  onCambiar,
+  etiqueta,
+}: {
+  pestanas: { clave: T; texto: string; cuenta?: number; fuerte?: boolean; ayuda?: string }[];
+  activa: T;
+  onCambiar: (clave: T) => void;
+  etiqueta: string;
+}) {
+  return (
+    <div className={s.pestanas} role="tablist" aria-label={etiqueta}>
+      {pestanas.map((p) => (
+        <button key={p.clave} type="button" role="tab" aria-selected={p.clave === activa} className={unir(s.pestana, p.clave === activa && s.pestanaActiva)} title={p.ayuda} onClick={() => onCambiar(p.clave)}>
+          {p.texto}
+          {p.cuenta !== undefined && <span className={unir(s.contador, p.fuerte && p.cuenta > 0 && s.contadorFuerte)}>{p.cuenta}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
