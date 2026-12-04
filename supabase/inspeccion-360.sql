@@ -631,3 +631,36 @@ grant select, insert, update on public.i360_pisos to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (10, 'Elemento de referencia de cada piso en el modelo 3D (para aislar el piso)')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 11 · Unidades constructivas (04-12-2026)
+-- Cada código de torre de los pisos (TR1, TR4…) pertenece a una unidad con tipo y nombre («Torre 1»,
+-- «Tramo 1»); el panel agrupa los pisos por ellas. Nada se borra: al cambiar una unidad, la anterior
+-- queda inactiva con su motivo. Se puede ejecutar varias veces.
+-- =====================================================================================================
+create table if not exists public.i360_unidades (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  torre              text          not null check (torre ~ '^[A-Z0-9]{2,6}$'),
+  tipo               text          not null check (tipo in ('torre', 'tramo', 'bloque', 'sotano', 'otro')),
+  nombre             text          not null check (char_length(nombre) between 1 and 40),
+  orden              integer       not null default 0 check (orden between 0 and 999),
+  activo             boolean       not null default true,
+  motivo             text          not null default '' check (char_length(motivo) <= 300),
+  version            integer       not null default 1,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  actualizado        timestamptz   not null default now(),
+  actualizado_por    text
+);
+create unique index if not exists i360_unidades_activa on public.i360_unidades (project_id, torre) where activo;
+create unique index if not exists i360_unidades_nombre on public.i360_unidades (project_id, lower(nombre)) where activo;
+
+alter table public.i360_unidades enable row level security;
+revoke all on public.i360_unidades from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_unidades to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (11, 'Unidades constructivas: tipo y nombre de cada código de torre (agrupar los pisos)')
+on conflict (bloque) do nothing;

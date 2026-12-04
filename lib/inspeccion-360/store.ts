@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Accion } from "./acciones";
 import type { ReferenciaPiso } from "./pisos";
+import { TIPOS_UNIDAD, type TipoUnidad, type UnidadConstructiva } from "./unidades";
 import { leerCalibracion } from "./plano";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
@@ -124,6 +125,12 @@ export interface I360Store {
   guardarReferenciaPiso(r: ReferenciaPiso, anterior: { id: string; version: number } | null, motivo: string): Promise<ReferenciaPiso>;
   /** The reference in force moves to another floor name (renamed) or stops being in force (`motivo`, floor removed). Only if it still has `version`. */
   cambiarReferenciaPiso(projectId: string, id: string, version: number, cambio: { torre: string; piso: string } | { motivo: string }, quien: string): Promise<ReferenciaPiso>;
+  /** The constructive units in force (bloque 11). */
+  listarUnidades(projectId: string): Promise<UnidadConstructiva[]>;
+  /** Saves a code's new unit; `anterior` (the one in force, if any) becomes inactive with `motivo` only if it still has its version (else ConflictoVersion). A name already used: Repetido. */
+  guardarUnidad(u: UnidadConstructiva, anterior: { id: string; version: number } | null, motivo: string): Promise<UnidadConstructiva>;
+  /** The unit in force stops being so, with the reason. Only if it still has `version`. */
+  quitarUnidad(projectId: string, id: string, version: number, motivo: string, quien: string): Promise<UnidadConstructiva>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -234,6 +241,17 @@ const deRefPiso = (f: Fila): ReferenciaPiso => {
     creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
   };
 };
+
+const CAMPOS_UNIDAD: Record<keyof UnidadConstructiva, string> = {
+  id: "id", projectId: "project_id", torre: "torre", tipo: "tipo", nombre: "nombre", orden: "orden", activo: "activo", motivo: "motivo",
+  version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
+};
+const deUnidad = (f: Fila): UnidadConstructiva => ({
+  id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre),
+  tipo: (TIPOS_UNIDAD as readonly string[]).includes(txt(f.tipo)) ? (txt(f.tipo) as TipoUnidad) : "otro",
+  nombre: txt(f.nombre), orden: num(f.orden), activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
+  creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
+});
 
 const CAMPOS_ANALISIS: Record<keyof Analisis, string> = {
   id: "id", projectId: "project_id", puntoId: "punto_id", capturaId: "captura_id", modelo: "modelo", versionInstrucciones: "version_instrucciones",
@@ -615,6 +633,29 @@ function supabaseStore(): I360Store | null {
       if (!filas[0]) throw new ConflictoVersion();
       return deRefPiso(filas[0]);
     },
+    async listarUnidades(projectId) {
+      return (await all<Fila>(`/i360_unidades?project_id=${eq(projectId)}&activo=is.true&select=*&order=orden,nombre`)).map(deUnidad);
+    },
+    async guardarUnidad(u, anterior, motivo) {
+      if (anterior) {
+        const filas = await json<Fila[]>(`/i360_unidades?project_id=${eq(u.projectId)}&id=${eq(anterior.id)}&activo=is.true&version=eq.${anterior.version}`, {
+          method: "PATCH",
+          headers: ret,
+          body: JSON.stringify({ activo: false, motivo: motivo.slice(0, 300), version: anterior.version + 1, actualizado: new Date().toISOString(), actualizado_por: u.creadoPor }),
+        });
+        if (!filas[0]) throw new ConflictoVersion();
+      }
+      return primera(await json<Fila[]>(`/i360_unidades`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_UNIDAD, u)) }), deUnidad, "la unidad");
+    },
+    async quitarUnidad(projectId, id, version, motivo, quien) {
+      const filas = await json<Fila[]>(`/i360_unidades?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ activo: false, motivo: motivo.slice(0, 300), version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien }),
+      });
+      if (!filas[0]) throw new ConflictoVersion();
+      return deUnidad(filas[0]);
+    },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const filas = await json<Fila[]>(`/i360_punto_elementos?project_id=${eq(projectId)}&punto_id=${eq(puntoId)}&quitado_en=is.null`, {
         method: "PATCH",
@@ -674,6 +715,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const acciones: Accion[] = [];
   const historialCodigos = new Map<string, string[]>();
   const refsPisos: ReferenciaPiso[] = [];
+  const unidades: UnidadConstructiva[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -937,6 +979,23 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       if (!r || r.version !== version) throw new ConflictoVersion();
       Object.assign(r, "motivo" in cambio ? { activo: false, motivo: cambio.motivo.slice(0, 300) } : cambio, { version: version + 1, actualizado: ahora(), actualizadoPor: quien });
       return copia(r);
+    },
+    async listarUnidades(projectId) {
+      return unidades.filter((x) => x.projectId === projectId && x.activo).map(copia);
+    },
+    async guardarUnidad(u, anterior, motivo) {
+      const enUso = unidades.find((x) => x.projectId === u.projectId && x.torre === u.torre && x.activo);
+      if ((enUso?.id ?? null) !== (anterior?.id ?? null) || (enUso && enUso.version !== anterior?.version)) throw new ConflictoVersion();
+      if (unidades.some((x) => x.projectId === u.projectId && x.activo && x.torre !== u.torre && x.nombre.toLowerCase() === u.nombre.toLowerCase())) throw new Repetido(u.nombre);
+      if (enUso) Object.assign(enUso, { activo: false, motivo: motivo.slice(0, 300), version: enUso.version + 1, actualizado: ahora(), actualizadoPor: u.creadoPor });
+      unidades.push(copia(u));
+      return copia(u);
+    },
+    async quitarUnidad(projectId, id, version, motivo, quien) {
+      const u = unidades.find((x) => x.projectId === projectId && x.id === id && x.activo);
+      if (!u || u.version !== version) throw new ConflictoVersion();
+      Object.assign(u, { activo: false, motivo: motivo.slice(0, 300), version: version + 1, actualizado: ahora(), actualizadoPor: quien });
+      return copia(u);
     },
     async soltarElementos(projectId, puntoId, quien, motivo) {
       const t = ahora();

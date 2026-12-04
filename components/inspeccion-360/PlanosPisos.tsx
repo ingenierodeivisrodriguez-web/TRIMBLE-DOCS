@@ -17,6 +17,8 @@ import { leerSeleccion, type SeleccionVisor } from "./modeloVisor";
 import type { PlanoVista, PuntoVista } from "../../lib/inspeccion-360/types";
 import { baseInput, linkButton, message, Notice } from "../presupuesto/ui";
 import PlanoPiso from "./PlanoPiso";
+import UnidadesConstructivas from "./UnidadesConstructivas";
+import type { UnidadVista } from "../../lib/inspeccion-360/service";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "3px 8px" };
 const CODIGO = /^[A-Z0-9]{2,6}$/;
@@ -71,17 +73,35 @@ export default function PlanosPisos({
   const [miniaturas, setMiniaturas] = useState<Map<string, string>>(new Map());
   const [editando, setEditando] = useState<{ p: PisoConPlano; url: string | null } | null>(null);
   const [abriendo, setAbriendo] = useState("");
+  // The constructive units (bloque 11; null while it is not run, with the reason).
+  const [unidades, setUnidades] = useState<UnidadVista[] | null>([]);
+  const [errorUnidades, setErrorUnidades] = useState("");
+  const leerUnidades = useCallback(
+    () =>
+      api.unidades().then(
+        (l) => {
+          setUnidades(l);
+          setErrorUnidades("");
+        },
+        (err) => {
+          setUnidades(null);
+          setErrorUnidades(message(err));
+        },
+      ),
+    [api],
+  );
 
   const cargar = useCallback(async () => {
     try {
       setPlanos(await api.planos());
       setError("");
       api.referenciasPisos().then(setReferencias, () => setReferencias([]));
+      leerUnidades();
     } catch (err) {
       setError(message(err));
       setPlanos([]);
     }
-  }, [api]);
+  }, [api, leerUnidades]);
   useEffect(() => {
     cargar();
   }, [cargar]);
@@ -210,9 +230,15 @@ export default function PlanosPisos({
       {error && <Notice kind="error" style={{ marginBottom: 6 }}>{error}</Notice>}
       {aviso && <Notice kind="info" style={{ marginBottom: 6 }}>{aviso}</Notice>}
       {planos !== null && pisos.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay pisos: agregue el primero abajo.</p>}
+      {planos !== null && <UnidadesConstructivas api={api} torres={torres} unidades={unidades} error={errorUnidades} puedeEditar={puedeEditar} alCambiar={leerUnidades} />}
       {torres.map((t) => (
         <div key={t} style={{ marginBottom: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-500)", margin: "4px 0" }}>Torre {t}</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-500)", margin: "4px 0" }}>
+            {(() => {
+              const u = unidades?.find((x) => x.torre === t);
+              return u ? `${u.nombre} (${t})` : `Torre ${t} · sin unidad`;
+            })()}
+          </div>
           {pisos
             .filter((p) => p.torre === t)
             .map((p) => {

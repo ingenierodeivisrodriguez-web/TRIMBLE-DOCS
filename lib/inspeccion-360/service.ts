@@ -6,6 +6,7 @@ import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
 import { planRenombrarPiso, type ReferenciaPiso, validarReferencia } from "./pisos";
+import { ordenarUnidades, type UnidadConstructiva, validarUnidad } from "./unidades";
 import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
@@ -1026,6 +1027,56 @@ async function referenciasSiHay(ctx: Ctx): Promise<ReferenciaPiso[]> {
 /** A floor's reference as the browser sees it. */
 export type ReferenciaPisoVista = Omit<ReferenciaPiso, "projectId">;
 const vistaReferencia = ({ projectId: _p, ...resto }: ReferenciaPiso): ReferenciaPisoVista => resto;
+
+// ---------------------------------------------------------------- constructive units (bloque 11)
+
+/** A constructive unit as the browser sees it. */
+export type UnidadVista = Omit<UnidadConstructiva, "projectId">;
+const vistaUnidad = ({ projectId: _p, ...resto }: UnidadConstructiva): UnidadVista => resto;
+
+/** The constructive units in force, in list order (any member). */
+export async function unidadesDelProyecto(ctx: Ctx): Promise<UnidadVista[]> {
+  return ordenarUnidades(await ctx.store.listarUnidades(ctx.projectId)).map(vistaUnidad);
+}
+
+/**
+ * { torre, tipo, nombre, orden, version }: the unit of a tower code (editors). `version` is the unit in
+ * force's (0 when the code has none): changing one a person did not see is refused; the previous one
+ * stays inactive with its reason (nothing is deleted).
+ */
+export async function guardarUnidad(ctx: Ctx, body: unknown): Promise<UnidadVista> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (typeof o.torre !== "string" || !CODIGO_LUGAR.test(o.torre)) throw new ServiceError("Código de torre no válido.", 400);
+  const torre = o.torre;
+  const vigentes = await ctx.store.listarUnidades(ctx.projectId);
+  const d = validarUnidad(o, torre, vigentes);
+  if (typeof d === "string") throw new ServiceError(d, 400);
+  const version = typeof o.version === "number" && Number.isInteger(o.version) && o.version >= 0 ? o.version : 0;
+  const actual = vigentes.find((u) => u.torre === torre) ?? null;
+  if ((actual?.version ?? 0) !== version) throw new ConflictoVersion();
+  const quien = ctx.caller.name || ctx.caller.id;
+  const t = ahoraDe(ctx).toISOString();
+  // The version keeps counting from the replaced unit's, so a screen that saw the old one is refused.
+  const nueva: UnidadConstructiva = { id: randomUUID(), projectId: ctx.projectId, torre, ...d, activo: true, motivo: "", version: (actual?.version ?? 0) + 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
+  try {
+    return vistaUnidad(await ctx.store.guardarUnidad(nueva, actual ? { id: actual.id, version: actual.version } : null, `Cambiada por: ${d.nombre}`));
+  } catch (e) {
+    if (e instanceof Repetido) throw new ServiceError(`Ya hay una unidad llamada «${d.nombre}»: use otro nombre.`, 409);
+    throw e;
+  }
+}
+
+/** { torre, version, motivo }: the code goes back to «sin unidad» (editors); the unit stays inactive with the reason. */
+export async function quitarUnidad(ctx: Ctx, body: unknown): Promise<{ torre: string }> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const actual = (await ctx.store.listarUnidades(ctx.projectId)).find((u) => u.torre === o.torre);
+  if (!actual || actual.version !== o.version) throw new ConflictoVersion();
+  const motivo = typeof o.motivo === "string" && o.motivo.trim() ? o.motivo.trim().slice(0, 300) : "Quitada";
+  await ctx.store.quitarUnidad(ctx.projectId, actual.id, actual.version, motivo, ctx.caller.name || ctx.caller.id);
+  return { torre: actual.torre };
+}
 
 /** The reference element in force of every floor (any member). */
 export async function referenciasDePisos(ctx: Ctx): Promise<ReferenciaPisoVista[]> {

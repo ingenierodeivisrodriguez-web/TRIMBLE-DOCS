@@ -2,7 +2,8 @@ import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
-import type { AccionDeLista, AccionVista, ReferenciaPisoVista } from "./service";
+import type { AccionDeLista, AccionVista, ReferenciaPisoVista, UnidadVista } from "./service";
+import type { DatosUnidad } from "./unidades";
 import type { Caja } from "./elementos";
 import { expiresSoon } from "../propiedades/token";
 import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista } from "./types";
@@ -72,6 +73,12 @@ export interface I360Api {
   quitarPiso(torre: string, piso: string, motivo: string): Promise<{ plano: boolean }>;
   /** The reference element in force of every floor. */
   referenciasPisos(): Promise<ReferenciaPisoVista[]>;
+  /** The constructive units in force (bloque 11). */
+  unidades(): Promise<UnidadVista[]>;
+  /** A tower code's unit (editors); `version`: the unit in force's, 0 without one. */
+  guardarUnidad(torre: string, datos: DatosUnidad, version: number): Promise<UnidadVista>;
+  /** The code goes back to «sin unidad» (editors). */
+  quitarUnidad(torre: string, version: number, motivo: string): Promise<{ torre: string }>;
   /** Saves the element(s) of the 3D model that say where a floor is (editors); `version` of the one in force, 0 without one. */
   asociarPiso(datos: { torre: string; piso: string; refs: RefElemento[]; nombre: string; caja: Caja; version: number }): Promise<ReferenciaPisoVista>;
   /** A new background plan for a floor (editors). */
@@ -172,6 +179,9 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     renombrarPiso: (torre, piso, nuevaTorre, nuevoPiso) => request<{ torre: string; piso: string; puntos: number; plano: boolean }>("/pisos/renombrar", json({ torre, piso, nuevaTorre, nuevoPiso })),
     quitarPiso: (torre, piso, motivo) => request<{ plano: boolean }>("/pisos/quitar", json({ torre, piso, motivo })),
     referenciasPisos: () => request<ReferenciaPisoVista[]>("/pisos"),
+    unidades: () => request<UnidadVista[]>("/unidades"),
+    guardarUnidad: (torre, datos, version) => request<UnidadVista>("/unidades", json({ torre, ...datos, version })),
+    quitarUnidad: (torre, version, motivo) => request<{ torre: string }>("/unidades/quitar", json({ torre, version, motivo })),
     asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),
     async imagenPlano(id) {
