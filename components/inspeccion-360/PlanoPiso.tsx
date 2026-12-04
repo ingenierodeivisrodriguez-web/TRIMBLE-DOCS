@@ -16,9 +16,8 @@ import { aPixel, type Calibracion, calibrarConDos } from "../../lib/inspeccion-3
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { acceptButton, linkButton, message, Notice } from "../presupuesto/ui";
 import { imagenDeArchivo, recortarImagen, tomarVistaActual } from "./planoVisor";
-import { contornoEnImagen, hipotesisDeEscala, orthoSizeDe, revisarPlanta } from "../../lib/inspeccion-360/capturaPlanta";
 import type { Caja } from "../../lib/inspeccion-360/elementos";
-import { probarPlantaDelModelo, type ResultadoPrueba } from "./capturaVisor";
+import { plantaDelModelo } from "./capturaVisor";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 type Lugar3D = { x: number; y: number; z: number };
@@ -76,7 +75,7 @@ export default function PlanoPiso({
   /** Around the floor's points; null without points (the click on the floor centres the view). */
   limites: Limites | null;
   actual: { vista: PlanoVista; url: string } | null;
-  /** The floor's reference element (📍), for the plan taken from the model (fase 2: a test). */
+  /** The floor's reference element (📍), for the plan taken from the model. */
   referencia?: { nombre: string; caja: Caja } | null;
   /** Waits for a click in the 3D model (its position, or null if cancelled). */
   alPedirClicModelo?: () => Promise<Lugar3D | null>;
@@ -88,8 +87,10 @@ export default function PlanoPiso({
     actual ? { url: actual.url, ancho: actual.vista.ancho, alto: actual.vista.alto, calibracion: actual.vista.calibracion, nueva: null, estimada: false } : null,
   );
   const [ocupado, setOcupado] = useState("");
-  // Fase 2 (04-12-2026): the test of the plan taken from the model, to measure the viewer in Trimble.
-  const [prueba, setPrueba] = useState<ResultadoPrueba | null>(null);
+  // The plan taken from the model (04-12-2026): asked first when the floor already has a plan (owner's
+  // decision; the current one stays in the history when the new one is saved), and what came of it.
+  const [confirmarModelo, setConfirmarModelo] = useState(false);
+  const [notaModelo, setNotaModelo] = useState<{ texto: string; tipo: "ok" | "aviso" } | null>(null);
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
   const par = useMemo(() => parInicial(puntos), [puntos]);
@@ -127,16 +128,24 @@ export default function PlanoPiso({
     setCal(null);
   }
 
-  /** Fase 2: takes the floor from the model (cut both ways) and shows it with the outlines to compare. */
-  async function probarDesdeModelo() {
+  /**
+   * The floor's plan from the 3D model: cut at 1.2 m over the 📍, top view, calibrated with two marks
+   * and cut to the floor. Nothing is saved until «Guardar plano».
+   */
+  async function delModelo() {
     if (!viewer || !referencia) return;
+    setConfirmarModelo(false);
     setError("");
-    setPrueba(null);
-    setOcupado("Probando el plano desde el modelo 3D…");
+    setNotaModelo(null);
+    cancelar();
     try {
-      setPrueba(await probarPlantaDelModelo(viewer, referencia.caja, setOcupado));
+      const r = await plantaDelModelo(viewer, referencia.caja, delPiso, setOcupado);
+      setTrabajo({ url: r.dataUrl, ancho: r.ancho, alto: r.alto, calibracion: r.calibracion, nueva: { origen: "visor", nombre: `Planta del modelo 3D (corte a 1,20 m, ${torre} · ${piso})`, dataUrl: r.dataUrl }, estimada: false });
+      setRecorte(null);
+      const partes = [r.calibracion ? "Plano tomado del modelo y calibrado solo: revise que los círculos de los puntos caigan en su sitio y pulse «Guardar plano»." : "", r.nota, r.aviso].filter(Boolean);
+      setNotaModelo({ texto: partes.join(" "), tipo: r.calibracion && !r.aviso ? "ok" : "aviso" });
     } catch (err) {
-      setError(`La prueba no se pudo hacer: ${message(err)}`);
+      setError(`No se pudo tomar el plano del modelo: ${message(err)}`);
     } finally {
       setOcupado("");
     }
@@ -280,71 +289,37 @@ export default function PlanoPiso({
         <button style={boton} disabled={!!ocupado || !viewer} onClick={delVisor} title="Toma la vista del visor 3D tal como está ahora: área, orientación y zoom">
           📷 Tomar la vista del visor 3D
         </button>
+        {viewer && referencia && (
+          <button
+            style={{ ...boton, borderColor: "#0063A3", color: "#0063A3" }}
+            disabled={!!ocupado}
+            onClick={() => (actual ? setConfirmarModelo(true) : delModelo())}
+            title="Corta el modelo a 1,20 m sobre el piso, lo mira desde arriba y deja el plano calibrado. Su vista del visor vuelve a quedar como estaba."
+          >
+            🧊 Plano desde el modelo 3D
+          </button>
+        )}
         <input ref={archivo} type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" style={{ display: "none" }} onChange={(e) => deArchivo(e.target.files?.[0])} />
       </div>
       <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0" }}>
-        Para tomar la vista del visor: antes deje el modelo 3D como quiere ver el plano (vista de planta, girada y con el zoom que prefiera, con los cortes que quiera). Se toma tal cual y luego marca el área.
+        Para tomar la vista del visor: antes deje el modelo 3D como quiere ver el plano (vista de planta, girada y con el zoom que prefiera, con los cortes que quiera). Se toma tal cual y luego marca el área.{" "}
+        {viewer && (referencia
+          ? "«Plano desde el modelo 3D» lo hace solo: corta el modelo a 1,20 m sobre el 📍 del piso, lo mira desde arriba y lo deja calibrado."
+          : "Para tomar el plano directamente del modelo 3D, primero asocie el piso a un elemento del modelo con 📍 (mejor la losa).")}
       </p>
       {ocupado && <p style={{ fontSize: 12, margin: "6px 0 0" }}>⏳ {ocupado}</p>}
       {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
 
-      {viewer && referencia && (
-        <div style={{ marginTop: 8, padding: 6, background: "#f3f8fc", border: "1px dashed #0063A3", borderRadius: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <span style={{ flex: 1, minWidth: 160, fontSize: 12 }}>
-              🧪 <b>Prueba: plano desde el modelo 3D</b> con 📍 {referencia.nombre || "el elemento de referencia"}. No guarda nada; su vista del visor vuelve a quedar como estaba.
-            </span>
-            <button style={boton} disabled={!!ocupado} onClick={probarDesdeModelo}>Probar</button>
-            {prueba && <button style={boton} onClick={() => setPrueba(null)}>Cerrar prueba</button>}
+      {confirmarModelo && (
+        <div style={{ marginTop: 8, padding: 6, background: "#fff8f0", border: "1px solid #ffcc80", borderRadius: 6, fontSize: 12 }}>
+          Este piso ya tiene un plano. ¿Tomar uno nuevo desde el modelo 3D? Si lo guarda, el actual queda en el historial.
+          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+            <button style={boton} onClick={delModelo}>Sí, tomar uno nuevo</button>
+            <button style={boton} onClick={() => setConfirmarModelo(false)}>Cancelar</button>
           </div>
-          {prueba && (
-            <>
-              {(() => {
-                const im = prueba.imagenes[0];
-                if (!im) return <Notice kind="error" style={{ marginTop: 6 }}>El visor no devolvió la imagen.</Notice>;
-                const leido = (prueba.camaraLeida as { orthoSize?: unknown } | null)?.orthoSize;
-                const hip = hipotesisDeEscala(prueba.encuadre, im.ancho, im.alto, typeof leido === "number" ? leido : null);
-                const cm = typeof prueba.calibracionMarcas === "string" ? null : prueba.calibracionMarcas;
-                const grosor = Math.max(im.ancho / 300, 2);
-                const revisada = cm ?? hip[0].calibracion;
-                return (
-                  <>
-                    <p style={{ fontSize: 12, margin: "6px 0 0" }}>
-                      Dígale a Claude: <b>1)</b> si ve los dos círculos de color (magenta y cian) en la imagen y <b>2)</b> qué contorno cae sobre el elemento 📍: <b style={{ color: "#7B1FA2" }}>morado</b> (calibrado con las marcas), <b style={{ color: "#DA212C" }}>rojo</b> (escala que dice el visor) u otro.
-                    </p>
-                    <figure style={{ margin: "8px 0 0" }}>
-                      <figcaption style={{ fontSize: 12, fontWeight: 600 }}>Corte +Z · {im.ancho} × {im.alto} px</figcaption>
-                      <svg viewBox={`${-im.ancho * 0.3} ${-im.alto * 0.3} ${im.ancho * 1.6} ${im.alto * 1.6}`} style={{ width: "100%", display: "block", border: "1px solid #CBCDD6", background: "#f4f5f7" }}>
-                        <rect x={0} y={0} width={im.ancho} height={im.alto} fill="#fff" stroke="#9aa0a6" strokeWidth={2} />
-                        <image href={im.dataUrl} x={0} y={0} width={im.ancho} height={im.alto} />
-                        {hip.map((h) => (
-                          <polygon key={h.clave} points={contornoEnImagen(h.calibracion, referencia.caja)} fill="none" stroke={h.color} strokeWidth={grosor} strokeDasharray={h.clave === "leido" ? undefined : "12 8"} />
-                        ))}
-                        {cm && <polygon points={contornoEnImagen(cm, referencia.caja)} fill="none" stroke="#7B1FA2" strokeWidth={grosor * 1.5} />}
-                        {prueba.marcas.map((m, i) => m.imagen && <circle key={i} cx={m.imagen.u} cy={m.imagen.v} r={grosor * 8} fill="none" stroke="#111" strokeWidth={grosor} />)}
-                      </svg>
-                    </figure>
-                    <ul style={{ fontSize: 11.5, margin: "6px 0 0", paddingLeft: 18 }}>
-                      <li style={{ color: "#7B1FA2" }}>morado: calibrado con las dos marcas{cm ? ` (equivale a ${orthoSizeDe(cm, im.alto)} m de alto)` : ` — ${prueba.calibracionMarcas}`}</li>
-                      {hip.map((h) => (
-                        <li key={h.clave} style={{ color: h.color }}>{h.nombre}</li>
-                      ))}
-                    </ul>
-                    <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
-                      Marcas: {prueba.marcas.map((m, i) => `${i ? "cian" : "magenta"} ${m.imagen ? `encontrada (${m.imagen.n} px)` : "no encontrada"}`).join(" · ")}. Revisión ({cm ? "con las marcas" : "con la escala del visor"}): {revisarPlanta(revisada, referencia.caja, im.ancho, im.alto) ?? "el elemento queda completo en la imagen."}
-                    </p>
-                  </>
-                );
-              })()}
-              {prueba.avisos.map((a) => <Notice key={a} kind="warning" style={{ marginTop: 4 }}>{a}</Notice>)}
-              <details style={{ fontSize: 11, marginTop: 4 }}>
-                <summary>Datos técnicos para Claude</summary>
-                <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", margin: 0 }}>{JSON.stringify({ pedida: prueba.encuadre.camara, leida: prueba.camaraLeida, caja: referencia.caja, marcas: prueba.marcas, calibracionMarcas: prueba.calibracionMarcas }, null, 1)}</pre>
-              </details>
-            </>
-          )}
         </div>
       )}
+      {notaModelo && trabajo?.nueva?.nombre.startsWith("Planta del modelo") && <Notice kind={notaModelo.tipo === "ok" ? "info" : "warning"} style={{ marginTop: 6 }}>{notaModelo.texto}</Notice>}
 
       {trabajo && (
         <>

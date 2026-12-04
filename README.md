@@ -5725,23 +5725,22 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    Si el modelo del piso no está cargado en el visor, «Aislar piso» lo carga solo (el del elemento de
    referencia y los de sus puntos, `modelosDelPiso` en `pisos.ts` + `cargarModelos` en `modeloVisor.ts`: por el id del archivo aunque esté en una carpeta del visor que no se ha abierto, o como versión del modelo), espera a que
    termine de cargar y aísla el piso; si el archivo ya no está en el proyecto, lo dice.
-   **Plano del piso desde el modelo 3D** (en construcción, fases 1 y 2 de 4 del 04-12-2026: las reglas en
-   `capturaPlanta.ts` con pruebas y la prueba en el visor): con la caja del elemento 📍 del piso calcula el
-   corte horizontal a 1,20 m sobre el piso (cara superior de la losa, o base de una columna o muro), la
-   cámara en planta ortogonal que encuadra el piso con 1 m de margen (+Y del modelo arriba), la
-   calibración exacta de esa imagen y una revisión: si el piso no queda completo o queda diminuto, se
-   pide calibrar con dos clics. Falta medir en Trimble real (fase 2) qué representa `orthoSize` y hacia qué
-   lado oculta el plano de corte. Para eso, en ⚙ → Planos → editar un piso con 📍, el recuadro
-   **🧪 Prueba: plano desde el modelo 3D** → «Probar» (`capturaVisor.ts`) guarda la cámara y los cortes del
-   visor, pone la cámara en planta, toma una imagen con el corte +Z y otra con −Z, lee la cámara que el
-   visor aplicó y devuelve la vista; muestra las dos imágenes con el contorno de la losa según tres
-   hipótesis de escala (azul: `orthoSize` = alto, verde: = ancho, naranja: = mitad del alto) y los datos
-   técnicos. No guarda nada. Resultado en Trimble (04-12-2026): el corte correcto es **+Z** y la cámara
-   queda centrada, mirando abajo y con +Y arriba, pero el visor **no respeta `orthoSize`** (se pidió 2,2 m
-   y aplicó 21,45 m). Por eso la prueba (fase 2b) ahora pone dos marcas de color puro (magenta y cian,
-   `addIcon`) a 3 m del centro del 📍, las busca en la imagen (`buscarMarca`) y calibra con ellas
-   (contorno morado), y dibuja también el contorno con la escala que dice el visor (rojo). Las fases 3 y 4 ponen los botones «Plano desde el modelo 3D» en
-   Configuración → Planos y «↻ Actualizar desde 3D» en el mapa de la ficha.
+   **🧊 Plano desde el modelo 3D** (04-12-2026, `capturaPlanta.ts` + `capturaVisor.ts`): en ⚙ → Planos,
+   al editar un piso que tiene 📍, el botón toma el plano solo. Guarda la cámara, los cortes y los
+   íconos del visor; quita los íconos de los puntos un momento; pone la cámara en planta ortogonal sobre
+   el piso y un corte horizontal a 1,20 m sobre el piso (cara superior de la losa, o base de una columna
+   o muro); toma una imagen con dos marcas de color puro (magenta y cian, a 3 m del centro) y otra sin
+   ellas; devuelve la vista. **No toca la visibilidad** (decisión del dueño: lo que tenía oculto sigue
+   oculto). Calibra con las marcas: la escala y el giro salen de la distancia y dirección entre ellas y
+   el centro, de la cámara (si el visor dibuja los íconos corridos, se corren igual y no afecta); revisa
+   que la imagen no esté girada y que el medio de las marcas cuadre con el centro, y si no, deja el
+   plano sin calibrar para los dos clics. Recorta a la zona del piso: el 📍 con 1 m alrededor cuando
+   abarca el piso (3 m o más por lado: la losa, muros del contorno), si no los puntos de captura con 3 m,
+   y si tampoco hay, la imagen completa. Si el piso ya tiene plano, pregunta antes; al guardar, el
+   anterior queda en el historial. Medido en Trimble real (fase 2): el corte correcto es +Z, la cámara
+   se centra donde se le pide con +Y arriba, pero el visor **no respeta `orthoSize`** ni reporta el real
+   (pedido 2,2 m; reportó 21,45 y 19,22; real 25,0 m, comprobado con el edificio de 10,2 × 15,2 m), por
+   eso las marcas.
    **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
    foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al
    ratón; un clic en la foto lo fija (Esc cancela) y se abre un formulario flotante: **título**,

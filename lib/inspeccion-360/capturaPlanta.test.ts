@@ -1,170 +1,65 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buscarMarca, calibracionDePlanta, COLORES_MARCA, contornoEnImagen, corteDePlanta, encuadrePlanta, hipotesisDeEscala, MARGEN_PLANTA_M, nivelDePiso, orthoSizeDe, puntosDeMarca, revisarPlanta } from "./capturaPlanta";
+import { buscarMarca, calibracionConMarcas, calibracionRecortada, COLORES_MARCA, corteDePlanta, encuadrePlanta, nivelDePiso, puntosDeMarca, recorteEnImagen, zonaDePlanta } from "./capturaPlanta";
 import type { Caja } from "./elementos";
-import { aPixel, calibrarConDos, type Calibracion, dePixel } from "./plano";
+import { aPixel, calibracionDeVista, dePixel } from "./plano";
 
-// Slab of TR1 · P04: 32 × 20 m, 0.2 m thick, its top at N+9.00.
-const losa: Caja = { min: [100, 200, 8.8], max: [132, 220, 9] };
+// Slab of a floor: 10.2 × 15.2 m (the owner's test building), 0.2 m thick, its top at N+3.00.
+const losa: Caja = { min: [0, 0, 2.8], max: [10.2, 15.2, 3] };
+// The column of TORRE4 · PISO3 the owner used as 📍 in the tests of 04-12-2026.
+const pilar: Caja = { min: [4.85, 4.9, 0], max: [5.15, 5.1, 3] };
 const cerca = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 
-describe("planta desde el modelo: nivel y corte", () => {
-  it("con una losa, el piso es su cara superior", () => {
-    assert.equal(nivelDePiso(losa), 9);
+describe("plano desde el modelo: nivel, zona y corte", () => {
+  it("con una losa, el piso es su cara superior; con una columna, su base", () => {
+    assert.equal(nivelDePiso(losa), 3);
+    assert.equal(nivelDePiso(pilar), 0);
   });
 
-  it("con una columna (alta), el piso es su base", () => {
-    assert.equal(nivelDePiso({ min: [0, 0, 6], max: [0.4, 0.4, 8.8] }), 6);
+  it("una losa abarca el piso: la zona es la losa con 1 m alrededor", () => {
+    assert.deepEqual(zonaDePlanta(losa, []), { minX: -1, minY: -1, maxX: 11.2, maxY: 16.2 });
   });
 
-  it("el corte va a 1,20 m sobre el piso, en el centro del piso, en milímetros y horizontal", () => {
-    const c = corteDePlanta(losa);
-    assert.deepEqual(c, { positionX: 116000, positionY: 210000, positionZ: 10200, directionX: 0, directionY: 0, directionZ: 1 });
+  it("con un 📍 pequeño, la zona son los puntos de captura del piso con 3 m alrededor", () => {
+    const puntos = [
+      { x: 2, y: 3 },
+      { x: 8, y: 12 },
+    ];
+    assert.deepEqual(zonaDePlanta(pilar, puntos), { minX: -1, minY: 0, maxX: 11, maxY: 15 });
+  });
+
+  it("con un 📍 pequeño y sin puntos no hay zona (se deja la imagen completa)", () => {
+    assert.equal(zonaDePlanta(pilar, []), null);
+  });
+
+  it("el corte va a 1,20 m sobre el piso, horizontal, en milímetros y hacia +Z (medido en Trimble)", () => {
+    assert.deepEqual(corteDePlanta(losa), { positionX: 5100, positionY: 7600, positionZ: 4200, directionX: 0, directionY: 0, directionZ: 1 });
   });
 });
 
-describe("planta desde el modelo: encuadre de la cámara", () => {
-  it("la cámara mira recto hacia abajo, con el +Y del modelo arriba, en proyección ortogonal", () => {
-    const e = encuadrePlanta(losa, 16 / 10);
+describe("plano desde el modelo: cámara y marcas", () => {
+  it("la cámara mira recto abajo, con +Y arriba, sobre el centro de la zona", () => {
+    const e = encuadrePlanta(pilar, { minX: -1, minY: 0, maxX: 11, maxY: 15 }, 2000 / 1300);
+    assert.deepEqual([e.cx, e.cy], [5, 7.5]);
     assert.equal(e.camara.yaw, 0);
     assert.equal(e.camara.pitch, 0);
     assert.equal(e.camara.projectionType, "ortho");
-    assert.deepEqual([e.camara.position.x, e.camara.position.y], [116, 210]);
-    assert.ok(e.camara.position.z > 10.2, "la cámara queda por encima del corte");
+    assert.ok(e.camara.position.z > 1.2);
+    assert.equal(e.camara.orthoSize, 15);
   });
 
-  it("losa de 32 × 20 m en imagen 16:10: manda el fondo (20 m + 1 m a cada lado = 22 m)", () => {
-    const e = encuadrePlanta(losa, 16 / 10);
-    assert.equal(e.orthoSize, 22);
-    assert.equal(e.camara.orthoSize, 22);
+  it("sin zona, la cámara va sobre el 📍", () => {
+    const e = encuadrePlanta(pilar, null, 1.6);
+    assert.deepEqual([e.cx, e.cy], [5, 5]);
   });
 
-  it("piso muy ancho: manda el ancho (40 m + 2 m de margen / 1,6 = 26,25 m de alto)", () => {
-    assert.equal(encuadrePlanta({ min: [0, 0, 0], max: [40, 10, 0.2] }, 16 / 10).orthoSize, 26.25);
+  it("las dos marcas van a 3 m del centro de la cámara, en lados opuestos, sobre el piso", () => {
+    const [a, b] = puntosDeMarca(losa, { cx: 5.1, cy: 7.6 });
+    assert.deepEqual(a, { x: 2.1, y: 6.1, z: 3.1 });
+    assert.deepEqual(b, { x: 8.1, y: 9.1, z: 3.1 });
   });
 
-  it("piso alargado en Y: manda el alto (más el margen de 1 m a cada lado)", () => {
-    const e = encuadrePlanta({ min: [0, 0, 0], max: [10, 40, 0.2] }, 16 / 10);
-    assert.equal(e.orthoSize, 40 + 2 * MARGEN_PLANTA_M);
-  });
-
-  it("una proporción que no sirve usa 16:10", () => {
-    assert.equal(encuadrePlanta(losa, 0).orthoSize, encuadrePlanta(losa, 1.6).orthoSize);
-    assert.equal(encuadrePlanta(losa, Number.NaN).orthoSize, 22);
-  });
-});
-
-describe("planta desde el modelo: calibración exacta", () => {
-  const e = encuadrePlanta(losa, 1600 / 1000);
-  const cal = calibracionDePlanta(e, 1600, 1000);
-
-  it("el centro del piso cae en el centro de la imagen", () => {
-    const p = aPixel(cal, 116, 210);
-    cerca(p.u, 800, 1e-3);
-    cerca(p.v, 500, 1e-3);
-  });
-
-  it("el norte del modelo (+Y) queda arriba y el este (+X) a la derecha", () => {
-    const n = aPixel(cal, 116, 215);
-    const o = aPixel(cal, 121, 210);
-    assert.ok(n.v < 500);
-    assert.ok(o.u > 800);
-  });
-
-  it("la losa queda centrada y arriba le sobra exactamente 1 m de margen", () => {
-    const izq = aPixel(cal, 100, 210).u;
-    const der = aPixel(cal, 132, 210).u;
-    cerca(izq, 1600 - der, 1e-3);
-    cerca(aPixel(cal, 116, 220).v, 1000 / 22, 1e-2);
-    cerca(1000 - aPixel(cal, 116, 200).v, 1000 / 22, 1e-2);
-  });
-
-  it("ida y vuelta: un píxel vuelve al mismo punto del modelo", () => {
-    const p = aPixel(cal, 103.4, 217.9);
-    const m = dePixel(cal, p.u, p.v);
-    cerca(m.x, 103.4, 1e-4);
-    cerca(m.y, 217.9, 1e-4);
-  });
-});
-
-describe("planta desde el modelo: revisión de la imagen", () => {
-  it("con el encuadre correcto, el piso queda completo y no hay aviso", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    assert.equal(revisarPlanta(calibracionDePlanta(e, 1600, 1000), losa, 1600, 1000), null);
-  });
-
-  it("si la imagen sale de otra proporción que la pedida, una esquina queda afuera y se pide calibrar", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    assert.match(revisarPlanta(calibracionDePlanta(e, 1000, 1000), losa, 1000, 1000) ?? "", /no quedó completo/);
-  });
-
-  it("si la escala real del visor fuera muy distinta, el piso queda diminuto y se pide calibrar", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    const mala = calibracionDePlanta({ ...e, orthoSize: e.orthoSize * 5 }, 1600, 1000);
-    assert.match(revisarPlanta(mala, losa, 1600, 1000) ?? "", /muy pequeño/);
-  });
-
-  it("una imagen vacía se rechaza", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    assert.match(revisarPlanta(calibracionDePlanta(e, 1600, 1000), losa, 0, 0) ?? "", /vacía/);
-  });
-});
-
-describe("planta desde el modelo: prueba en Trimble (fase 2)", () => {
-  it("el corte se puede pedir con la dirección contraria", () => {
-    assert.equal(corteDePlanta(losa, -1).directionZ, -1);
-    assert.equal(corteDePlanta(losa, -1).positionZ, 10200);
-  });
-
-  it("tres hipótesis de escala: la supuesta (alto) coincide con la calibración de la planta", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    const h = hipotesisDeEscala(e, 1600, 1000);
-    assert.deepEqual(h.map((x) => x.clave), ["alto", "ancho", "mitad"]);
-    assert.deepEqual(h[0].calibracion, calibracionDePlanta(e, 1600, 1000));
-  });
-
-  it("con «ancho» el piso sale más grande y con «mitad» más pequeño que con «alto»", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    const [alto, ancho, mitad] = hipotesisDeEscala(e, 1600, 1000).map((x) => x.calibracion.a[0]);
-    assert.ok(mitad < alto && alto < ancho);
-    cerca(mitad, alto / 2, 1e-4);
-    cerca(ancho, alto * 1.6, 1e-4);
-  });
-
-  it("el contorno son las cuatro esquinas de la losa en píxeles", () => {
-    const e = encuadrePlanta(losa, 1.6);
-    const pts = contornoEnImagen(calibracionDePlanta(e, 1600, 1000), losa).split(" ");
-    assert.equal(pts.length, 4);
-    const [u, v] = pts[0].split(",").map(Number);
-    assert.ok(u > 0 && u < 800 && v > 500 && v < 1000, "la esquina suroeste queda abajo a la izquierda");
-  });
-});
-
-describe("planta desde el modelo: marcas en el visor (fase 2b)", () => {
-  // The column of TORRE4 · PISO3 in the owner's test of 04-12-2026, and what the viewer applied.
-  const pilar: Caja = { min: [4.85, 4.9, 0], max: [5.15, 5.1, 3] };
-
-  it("con el orthoSize leído del visor sale un cuarto contorno (rojo), primero", () => {
-    const e = encuadrePlanta(pilar, 2000 / 1300);
-    assert.equal(e.orthoSize, 2.2);
-    const h = hipotesisDeEscala(e, 2000, 1300, 21.45442809430961);
-    assert.deepEqual(h.map((x) => x.clave), ["leido", "alto", "ancho", "mitad"]);
-    cerca(orthoSizeDe(h[0].calibracion, 1300), 21.45, 0.01);
-  });
-
-  it("sin orthoSize leído (o inválido) quedan las tres hipótesis", () => {
-    const e = encuadrePlanta(pilar, 1.6);
-    assert.equal(hipotesisDeEscala(e, 1600, 1000, null).length, 3);
-    assert.equal(hipotesisDeEscala(e, 1600, 1000, Number.NaN).length, 3);
-  });
-
-  it("las dos marcas van a 3 m del centro, en lados opuestos, sobre el piso", () => {
-    const [a, b] = puntosDeMarca(pilar);
-    assert.deepEqual(a, { x: 2, y: 3.5, z: 0.1 });
-    assert.deepEqual(b, { x: 8, y: 6.5, z: 0.1 });
-  });
-
-  /** An RGBA image of grey with a disc of a colour. */
+  /** An RGBA image of grey with discs of colour. */
   function imagen(ancho: number, alto: number, discos: { u: number; v: number; r: number; color: readonly number[] }[]): Uint8ClampedArray {
     const d = new Uint8ClampedArray(ancho * alto * 4);
     for (let v = 0; v < alto; v++)
@@ -198,13 +93,86 @@ describe("planta desde el modelo: marcas en el visor (fase 2b)", () => {
     const d = imagen(100, 60, [{ u: 30, v: 30, r: 6, color: [90, 90, 90] }]);
     assert.equal(buscarMarca(d, 100, 60, COLORES_MARCA[0]), null);
   });
+});
 
-  it("con las dos marcas se calibra y la escala dice el orthoSize real del visor", () => {
-    const e = encuadrePlanta(pilar, 2000 / 1300);
-    const real: Calibracion = hipotesisDeEscala(e, 2000, 1300, 21.45442809430961)[0].calibracion;
-    const [a, b] = puntosDeMarca(pilar);
-    const cal = calibrarConDos(a, aPixel(real, a.x, a.y), b, aPixel(real, b.x, b.y));
-    assert.ok(typeof cal !== "string");
-    cerca(orthoSizeDe(cal, 1300), 21.45, 0.01);
+describe("plano desde el modelo: calibración con las marcas", () => {
+  // What the viewer really did in the owner's test: 25.0 m from top to bottom of a 2000 × 1300 image.
+  const W = 2000;
+  const H = 1300;
+  const e = encuadrePlanta(losa, zonaDePlanta(losa, []), W / H);
+  const real = calibracionDeVista(e.cx, e.cy, 25, W, H);
+  const marcas = puntosDeMarca(losa, e);
+  const en = (dx = 0, dy = 0) =>
+    marcas.map((m) => {
+      const p = aPixel(real, m.x, m.y);
+      return { u: p.u + dx, v: p.v + dy };
+    }) as [{ u: number; v: number }, { u: number; v: number }];
+
+  it("da la escala real del visor (52 px por metro) aunque haya pedido otra", () => {
+    const r = calibracionConMarcas([marcas[0], marcas[1]], en(), { x: e.cx, y: e.cy }, W, H);
+    assert.ok(typeof r !== "string");
+    cerca(r.calibracion.a[0], 52, 1e-4);
+    cerca(r.calibracion.a[1], 0, 1e-6);
+    assert.equal(r.desvioPx, 0);
+    const p = aPixel(r.calibracion, 10.2, 15.2);
+    const q = aPixel(real, 10.2, 15.2);
+    cerca(p.u, q.u, 1e-3);
+    cerca(p.v, q.v, 1e-3);
+  });
+
+  it("si el visor dibuja los círculos corridos (anclados por abajo), la calibración no cambia", () => {
+    const r = calibracionConMarcas([marcas[0], marcas[1]], en(0, -12), { x: e.cx, y: e.cy }, W, H);
+    assert.ok(typeof r !== "string");
+    const p = aPixel(r.calibracion, 0, 0);
+    const q = aPixel(real, 0, 0);
+    cerca(p.u, q.u, 1e-3);
+    cerca(p.v, q.v, 1e-3);
+    assert.equal(r.desvioPx, 12);
+  });
+
+  it("marcas que no cuadran con el centro de la cámara: no se calibra", () => {
+    assert.match(calibracionConMarcas([marcas[0], marcas[1]], en(300, 0), { x: e.cx, y: e.cy }, W, H) as string, /no cuadran/);
+  });
+
+  it("una imagen girada no se acepta", () => {
+    const [a, b] = en();
+    const girada: [{ u: number; v: number }, { u: number; v: number }] = [a, { u: b.u, v: b.v + 60 }];
+    assert.match(calibracionConMarcas([marcas[0], marcas[1]], girada, { x: e.cx, y: e.cy }, W, H) as string, /girada/);
+  });
+
+  it("dos marcas en el mismo sitio no sirven", () => {
+    const [a] = en();
+    assert.match(calibracionConMarcas([marcas[0], marcas[1]], [a, a], { x: e.cx, y: e.cy }, W, H) as string, /mismo sitio/);
+  });
+});
+
+describe("plano desde el modelo: recorte a la zona del piso", () => {
+  const W = 2000;
+  const H = 1300;
+  const zona = zonaDePlanta(losa, [])!;
+  const e = encuadrePlanta(losa, zona, W / H);
+  const cal = calibracionDeVista(e.cx, e.cy, 25, W, H);
+
+  it("recorta la losa con su margen (12,2 × 17,2 m a 52 px/m)", () => {
+    const r = recorteEnImagen(cal, zona, W, H);
+    assert.ok(r);
+    cerca(r.u1 - r.u0, 12.2 * 52, 2);
+    cerca(r.v1 - r.v0, Math.min(17.2 * 52, H), 2);
+  });
+
+  it("después de recortar (y achicar), un punto del modelo sigue cayendo en su sitio", () => {
+    const r = recorteEnImagen(cal, zona, W, H)!;
+    const nueva = calibracionRecortada(cal, r, 0.5);
+    const antes = aPixel(cal, 7.3, 2.1);
+    const despues = aPixel(nueva, 7.3, 2.1);
+    cerca(despues.u, (antes.u - r.u0) * 0.5, 1e-3);
+    cerca(despues.v, (antes.v - r.v0) * 0.5, 1e-3);
+    const vuelta = dePixel(nueva, despues.u, despues.v);
+    cerca(vuelta.x, 7.3, 1e-4);
+    cerca(vuelta.y, 2.1, 1e-4);
+  });
+
+  it("una zona que no cae en la imagen no se recorta", () => {
+    assert.equal(recorteEnImagen(cal, { minX: 500, minY: 500, maxX: 510, maxY: 510 }, W, H), null);
   });
 });
