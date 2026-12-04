@@ -17,7 +17,7 @@ import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { coloresDePuntos } from "../../lib/inspeccion-360/elementos";
 import { COLOR_ESTADO, type Estado, ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import type { EstadoResponse, PuntoVista, RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
-import { prepararModelos, selector } from "../../lib/presupuesto/viewerMap";
+import { selector } from "../../lib/presupuesto/viewerMap";
 import { modelosDelPiso } from "../../lib/inspeccion-360/pisos";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
@@ -33,7 +33,7 @@ import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
 import { compararPisos } from "../../lib/inspeccion-360/pisos";
 import type { AccionDeLista, ReferenciaPisoVista } from "../../lib/inspeccion-360/service";
 import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
-import { LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
+import { cargarModelos, LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
 import NuevoPunto, { type Toque } from "./NuevoPunto";
@@ -425,9 +425,11 @@ export default function PanelInspeccion({
       const delPiso = modelosDelPiso(torre, piso, puntos ?? [], referencias);
       if (delPiso.some((id) => !cargados.some((m) => m.id === id || m.versionId === id))) {
         setAislando(`Cargando el modelo de ${torre} · ${piso}…`);
-        const r = await prepararModelos(viewer, delPiso, { onProgress: setAislando });
-        if (r.cargados.length) await leerModelos();
-        if (r.noEncontrados.length === delPiso.length) throw new Error(`el modelo de ${torre} · ${piso} no está en el proyecto o no terminó de cargar (¿se movió o se borró el archivo?)`);
+        const versiones = new Map((puntos ?? []).filter((p) => p.versionId).map((p) => [p.modelId, p.versionId as string]));
+        const fallidos = await cargarModelos(viewer, delPiso, versiones, setAislando);
+        await leerModelos();
+        if (fallidos.length === delPiso.length)
+          throw new Error(`no se pudo cargar en el visor el modelo de ${torre} · ${piso} (archivo ${fallidos.join(", ")}). Ábralo desde «Modelos» del visor y vuelva a pulsar «Aislar piso»; si el archivo se borró o se movió a otro proyecto, asocie el piso a otro elemento con 📍.`);
         setAislando(`Buscando los elementos de ${torre} · ${piso}…`);
       }
       const n = await lector.aislarPiso(viewer, franja, setAislando);

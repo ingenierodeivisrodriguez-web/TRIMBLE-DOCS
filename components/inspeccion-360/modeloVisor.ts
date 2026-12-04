@@ -280,3 +280,51 @@ export async function ubicarElementos(viewer: ViewerAPI, lector: LectorModelo, r
   const u = await lector.mapa.ubicar(viewer, refs.map((r) => ({ ifcGuid: r.guid, modelId: r.modelId })), avisar);
   return { selector: selector(u.porModelo), encontrados: u.encontrados, faltan: u.noEncontrados + u.sinModelo };
 }
+
+const esDe = (m: ModelSpec, id: string) => m.id === id || m.versionId === id;
+
+/**
+ * Loads in the viewer the models (file ids) that are not loaded and waits until their elements can be
+ * read. A file in a folder the viewer's file tree has not opened yet is not in getModels(): it is loaded
+ * by its id anyway (or by its version, when known). Returns the ids that could not be loaded.
+ */
+export async function cargarModelos(
+  viewer: ViewerAPI,
+  ids: string[],
+  versiones: ReadonlyMap<string, string>,
+  avisar: (texto: string) => void,
+  opciones: { esperaMs?: number; intentos?: number } = {},
+): Promise<string[]> {
+  const espera = opciones.esperaMs ?? 1500;
+  const intentos = opciones.intentos ?? 40;
+  const cargados = ((await viewer.getModels("loaded").catch(() => [])) ?? []) as ModelSpec[];
+  const faltan = [...new Set(ids)].filter((id) => !cargados.some((m) => esDe(m, id)));
+  if (!faltan.length) return [];
+  const enArbol = ((await viewer.getModels().catch(() => [])) ?? []) as ModelSpec[];
+  const fallidos: string[] = [];
+  for (const id of faltan) {
+    const spec = enArbol.find((m) => esDe(m, id));
+    avisar(`Cargando ${spec?.name ?? "el modelo del piso"}…`);
+    const version = versiones.get(id);
+    // First by its id; if it does not show up, as a model version (the one a point of the floor knows, or the latest).
+    const formas = [() => viewer.toggleModel(spec?.id ?? id, true, false), () => viewer.toggleModelVersion(version ? { id, versionId: version } : { id }, true, false)];
+    let listo = false;
+    for (let f = 0; f < formas.length && !listo; f++) {
+      try {
+        await formas[f]();
+      } catch {
+        continue;
+      }
+      // The last way waits the whole time; the first one, a while.
+      const vueltas = f === formas.length - 1 ? intentos : Math.min(intentos, 8);
+      for (let i = 0; i < vueltas && !listo; i++) {
+        const ahora = ((await viewer.getModels("loaded").catch(() => [])) ?? []) as ModelSpec[];
+        const cargado = ahora.find((m) => esDe(m, id));
+        if (cargado) listo = (await listModelObjects(viewer as unknown as ViewerLike, cargado)).runtimeIds.length > 0;
+        if (!listo && espera > 0) await new Promise((r) => setTimeout(r, espera));
+      }
+    }
+    if (!listo) fallidos.push(id);
+  }
+  return fallidos;
+}

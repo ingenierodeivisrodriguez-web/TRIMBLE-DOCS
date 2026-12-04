@@ -5716,7 +5716,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    sobre el promedio de los trípodes. Elegir otro elemento deja el anterior inactivo con su motivo;
    editar el piso lo mueve con él y quitar el piso lo deja inactivo (`GET/POST /api/inspeccion-360/pisos`).
    Si el modelo del piso no está cargado en el visor, «Aislar piso» lo carga solo (el del elemento de
-   referencia y los de sus puntos, `modelosDelPiso` en `pisos.ts` + `prepararModelos`), espera a que
+   referencia y los de sus puntos, `modelosDelPiso` en `pisos.ts` + `cargarModelos` en `modeloVisor.ts`: por el id del archivo aunque esté en una carpeta del visor que no se ha abierto, o como versión del modelo), espera a que
    termine de cargar y aísla el piso; si el archivo ya no está en el proyecto, lo dice.
    **📍 Acciones sobre las fotos** (Fase 1, bloque 7 del SQL, 03-12-2026): abajo a la derecha de la
    foto (en el panel y en pantalla completa) está **Nueva acción**. Al pulsarlo, un mini pin sigue al
