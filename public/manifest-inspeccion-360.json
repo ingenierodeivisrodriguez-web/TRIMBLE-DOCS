@@ -1,0 +1,9 @@
+{
+  "url": "https://trimble-docs.vercel.app/inspeccion-360",
+  "title": "Inspección 360°",
+  "description": "Menú del proyecto de Inspección 360°: niveles configurados con sus puntos y fotos 360° por fecha, acciones marcadas sobre las fotos, seguimiento de obra y configuración (código del proyecto, editores y planos de los pisos). Los puntos se crean y los pisos se aíslan desde el panel del visor 3D.",
+  "icon": "https://trimble-docs.vercel.app/icon-inspeccion-360.svg",
+  "infoUrl": "https://trimble-docs.vercel.app",
+  "extensionType": ["project"],
+  "enabled": true
+}

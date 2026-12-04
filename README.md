@@ -17,7 +17,7 @@ ambos lugares** para Trimble Connect:
 | **Requisitos BIM (LOIN)** — qué se modela, con qué detalle y con qué información por disciplina y etapa, y (fases siguientes) la auditoría de los modelos contra eso | Menú lateral del proyecto (requisitos y matriz) **y** panel del visor 3D (asociación con los modelos) | `/loin` | `/manifest-loin.json` |
 | **Realidad aumentada** — modelos BIM preparados para verlos desde el celular a escala real, fijos en el punto de un QR (preparar el modelo, crear los QR, verlo en el celular con cortes, transparencia y colorear; guía en `/ra/guia`) | Menú lateral del proyecto (modelos preparados) **y** panel del visor 3D (preparar) | `/ra` | `/manifest-ra.json` |
 | **Publicar entre proyectos** — publicar documentos y carpetas en otro proyecto (carpeta de recepción por proyecto, versiones nuevas copiadas al abrir, cambios del destino nunca pisados, actividad) | Menú lateral del proyecto | `/publicar` | `/manifest-publicar.json` |
-| **Inspección 360°** — puntos de captura de fotos 360° ubicados en el modelo (código, torre, piso, unidad, espacio, zona, coordenadas), sus fotos por fecha, guardadas en la carpeta «Inspección 360» del CDE, y los elementos del modelo (IFCGUID) que ve cada punto | Panel del visor 3D | `/inspeccion-360/visor` | `/manifest-inspeccion-360-visor.json` |
+| **Inspección 360°** — puntos de captura de fotos 360° ubicados en el modelo (código, torre, piso, unidad, espacio, zona, coordenadas), sus fotos por fecha, guardadas en la carpeta «Inspección 360» del CDE, y los elementos del modelo (IFCGUID) que ve cada punto | Menú lateral del proyecto (niveles, puntos, acciones, seguimiento y configuración) **y** panel del visor 3D | `/inspeccion-360` y `/inspeccion-360/visor` | `/manifest-inspeccion-360.json` y `/manifest-inspeccion-360-visor.json` |
 | **Flujo de aprobación** — revisión y aprobación de entregables por flujos con título o hito, y copia de lo aprobado a la carpeta destino (fases 0 a 5 en código: configuración, registro, aprobar y rechazar con avisos, copia al destino, trazabilidad y PDF; desde el 06-11-2026 todo en una sola pantalla con panel de detalles, fecha de vencimiento, notas y comentarios; desde el 09-11-2026 quien crea el flujo marca sus archivos y elige el responsable de cada paso, sin carpeta destino, y al aprobar el último paso el responsable decide si pone la versión en una carpeta donde tenga permiso; falta la prueba completa en Trimble real) | Menú lateral del proyecto | `/flujo-aprobacion` | `/manifest-flujo-aprobacion.json` |
 
 Además, **`/bim-apps`** es la página web pública del negocio ("BIM Apps para
@@ -5715,6 +5715,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    «Aislar piso» crea la caja de sección de todo el piso aunque no tenga puntos, y el elemento manda
    sobre el promedio de los trípodes. Elegir otro elemento deja el anterior inactivo con su motivo;
    editar el piso lo mueve con él y quitar el piso lo deja inactivo (`GET/POST /api/inspeccion-360/pisos`).
+   **Menú lateral del proyecto** (04-12-2026, `/manifest-inspeccion-360.json` → `/inspeccion-360`,
+   `ProyectoInspeccion.tsx`): sin el visor 3D, con cuatro pestañas: **Niveles y puntos** (cada nivel
+   configurado por torre, con plano, elemento 📍, puntos, fotos y fecha de la última; ▸ despliega sus
+   puntos con «Ver en el visor», que abre el visor 3D con el modelo del punto), **Acciones**,
+   **Seguimiento de obra** y **⚙ Configuración** (editores y administradores). «🧊 Abrir en el visor 3D»
+   abre el modelo donde están la mayoría de los puntos. Crear puntos, tomar fotos y aislar pisos sigue
+   en el panel del visor.
    Si el modelo del piso no está cargado en el visor, «Aislar piso» lo carga solo (el del elemento de
    referencia y los de sus puntos, `modelosDelPiso` en `pisos.ts` + `cargarModelos` en `modeloVisor.ts`: por el id del archivo aunque esté en una carpeta del visor que no se ha abierto, o como versión del modelo), espera a que
    termine de cargar y aísla el piso; si el archivo ya no está en el proyecto, lo dice.
@@ -6189,6 +6196,7 @@ Repite estos pasos por cada extensión (necesitas ser administrador del proyecto
    | Requisitos BIM (LOIN) | `https://trimble-docs.vercel.app/manifest-loin.json` |
    | Realidad aumentada | `https://trimble-docs.vercel.app/manifest-ra.json` |
    | Publicar entre proyectos | `https://trimble-docs.vercel.app/manifest-publicar.json` |
+   | Inspección 360° (menú del proyecto) | `https://trimble-docs.vercel.app/manifest-inspeccion-360.json` |
    | Inspección 360° (panel del visor) | `https://trimble-docs.vercel.app/manifest-inspeccion-360-visor.json` |
    | Flujo de aprobación (ejecutar antes `supabase/flujo-aprobacion.sql`) | `https://trimble-docs.vercel.app/manifest-flujo-aprobacion.json` |
 
