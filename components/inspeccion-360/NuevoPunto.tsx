@@ -8,11 +8,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { errorSegmento, normalizarSegmento, siguienteNumero, unidadesDelPiso } from "../../lib/inspeccion-360/codigos";
-import { pisosDelProyecto } from "../../lib/inspeccion-360/mapa";
+import { type DatosMapa, limitesDe, pisosDelProyecto, type PuntoMapa } from "../../lib/inspeccion-360/mapa";
 import { alturaValida, codigoCortoNuevo, lenteDelTripode } from "../../lib/inspeccion-360/tripode";
 import { ALTURA_INICIAL_M, type PlanoVista, type PuntoVista, type Vec3 } from "../../lib/inspeccion-360/types";
 import { nombreDePiso } from "../../lib/inspeccion-360/unidades";
 import { baseInput, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
+import MapaPiso, { CanalVista } from "./MapaPiso";
+import { usePlanoFondo } from "./planoFondo";
 
 export interface Toque {
   piso3d: Vec3;
@@ -99,6 +101,29 @@ export default function NuevoPunto({
     if (alturaM === null) setReplanteoAbierto(true);
   }, [alturaM]);
   const lente = lenteDelTripode(toque.piso3d, alturaM ?? ALTURA_INICIAL_M);
+  // «Ubicación en plano 2D»: the floor's calibrated plan with its points in grey and the new one in blue.
+  const pisoListo = Boolean(partes.torre && partes.piso && !errorSegmento("torre", partes.torre) && !errorSegmento("piso", partes.piso));
+  const { fondo } = usePlanoFondo(api, pisoListo ? partes.torre : "", pisoListo ? partes.piso : "", true);
+  const canal = useMemo(() => new CanalVista(), []);
+  const datosMapa = useMemo<DatosMapa | null>(() => {
+    if (!fondo?.vista.calibracion) return null;
+    const existentes: PuntoMapa[] = puntos
+      .filter((p) => p.estado === "activo" && p.torre === partes.torre && p.piso === partes.piso)
+      .map((p) => ({ id: p.id, etiqueta: `C${String(p.numero).padStart(2, "0")}`, codigo: p.codigo, espacio: p.espacio, x: p.x, y: p.y, conFotos: false }));
+    const nuevo: PuntoMapa = { id: "nuevo", etiqueta: codigoCorto ?? "Nuevo", codigo: codigo || "Punto nuevo", espacio, x: toque.piso3d[0], y: toque.piso3d[1], conFotos: false };
+    const todos = [...existentes, nuevo];
+    const limites = limitesDe(todos);
+    if (!limites) return null;
+    return {
+      titulo: nombreDePiso(partes.torre, partes.piso, unidadesConstructivas ?? null),
+      actualId: "nuevo",
+      rumbo: null,
+      puntos: todos,
+      limites,
+      plano: null,
+      fondo: { url: fondo.url, blob: fondo.blob, ancho: fondo.vista.ancho, alto: fondo.vista.alto, calibracion: fondo.vista.calibracion },
+    };
+  }, [fondo, puntos, partes.torre, partes.piso, codigoCorto, codigo, espacio, toque.piso3d, unidadesConstructivas]);
   const falta = !partes.torre || !partes.piso ? "Falta el nivel (torre y piso)." : !partes.unidad ? "Falta la unidad." : errores[0] || (alturaM === null ? "La altura del trípode va de 0,50 a 2,50 m." : "");
 
   async function guardar() {
@@ -264,11 +289,26 @@ export default function NuevoPunto({
         </div>
 
         {errores.length > 0 && <Notice kind="warning">{errores[0]}</Notice>}
-        {sinPlano && errores.length === 0 && (
-          <Notice kind="info">
-            {partes.torre} · {partes.piso} no tiene plano configurado: puede crear el punto igual y ponerle el plano después en ⚙ → Planos de los pisos.
-          </Notice>
-        )}
+        <div style={{ border: "1px solid #E0E1E9", borderRadius: 4, padding: 8 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
+            <b style={{ flex: 1, fontSize: 12 }}>Ubicación en plano 2D</b>
+            <span style={{ fontSize: 11, color: "var(--tc-gray-500)", fontVariantNumeric: "tabular-nums" }}>
+              X {toque.piso3d[0].toFixed(2)} · Y {toque.piso3d[1].toFixed(2)}
+            </span>
+          </div>
+          {!pisoListo ? (
+            <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: 0 }}>Elija el nivel para ver el plano del piso.</p>
+          ) : fondo === undefined ? (
+            <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: 0 }}>⏳ Cargando el plano de {nombreDePiso(partes.torre, partes.piso, unidadesConstructivas ?? null)}…</p>
+          ) : datosMapa ? (
+            <MapaPiso datos={datosMapa} canal={canal} aspecto={1.6} ancho={380} notaSinRadar="El punto nuevo va en azul: otro clic en la losa del modelo lo mueve." />
+          ) : (
+            <Notice kind="info">
+              {sinPlano || !fondo ? "Este piso aún no tiene plano" : "El plano de este piso aún no está calibrado"}: puede guardar el punto con sus coordenadas 3D y
+              ponerle el plano después en ⚙ → Planos de los pisos.
+            </Notice>
+          )}
+        </div>
         {error && <Notice kind="error">{error}</Notice>}
       </div>
 

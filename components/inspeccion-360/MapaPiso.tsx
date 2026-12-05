@@ -77,6 +77,7 @@ export default function MapaPiso({
   soloLectura = false,
   aviso = "",
   alReintentar,
+  notaSinRadar = "Sin radar: calibre el rumbo del punto.",
 }: {
   datos: DatosMapa;
   canal: CanalVista;
@@ -104,6 +105,8 @@ export default function MapaPiso({
   /** Something could not be read (the points' states): shown in red, with Reintentar when given. */
   aviso?: string;
   alReintentar?: () => void;
+  /** The note under the map when there is no radar (the new point's form says something else). */
+  notaSinRadar?: string;
 }) {
   const [mov, setMov] = useState<{ dx: number; dy: number }>(() => (arrastrable && typeof window !== "undefined" ? posicionGuardada() : { dx: 0, dy: 0 }));
   const [encima, setEncima] = useState(false);
@@ -476,7 +479,7 @@ export default function MapaPiso({
       {!cargando && (sinPlano || rumbo === null) && (
         <div style={nota}>
           {sinPlano ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
-          {rumbo === null ? "Sin radar: calibre el rumbo del punto." : ""}
+          {rumbo === null ? notaSinRadar : ""}
         </div>
       )}
     </div>

@@ -5974,6 +5974,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    puntos activos en ese piso (`unidadesDelPiso` en `codigos.ts`). Altura, zona y referencia física van
    plegadas en «Detalles de replanteo», con la altura a la vista; se abren solas si la altura no es
    válida. El pie dice qué falta para guardar. Se guardan los mismos datos que antes.
+   **Plano 2D en vivo** (fase 2): debajo del formulario, «Ubicación en plano 2D» muestra el plano
+   calibrado del piso con sus puntos en gris y el punto nuevo en azul con su código; se mueve con cada clic
+   en la losa y arriba van sus coordenadas X e Y. Sin nivel elegido pide elegirlo; mientras lee el plano
+   dice «Cargando el plano…»; si el piso no tiene plano (o no está calibrado) avisa que el punto se puede
+   guardar igual y ponerle el plano después en ⚙. La lectura del plano es común con la ficha del punto
+   (`usePlanoFondo` en `components/inspeccion-360/planoFondo.ts`).
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

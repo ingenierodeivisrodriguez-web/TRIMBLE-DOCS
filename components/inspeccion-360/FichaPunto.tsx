@@ -33,7 +33,7 @@ import type { CambiosAccion, NuevaAccion } from "../../lib/inspeccion-360/accion
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import PlanoPiso from "./PlanoPiso";
-import type { PlanoVista } from "../../lib/inspeccion-360/types";
+import { usePlanoFondo } from "./planoFondo";
 import { type AccionMapa, conEstados, type DatosMapa, type EstadoPuntoMapa, estadosDePuntos, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
 import { COLOR_PRIORIDAD, NOMBRE_ESTADO_ACCION } from "../../lib/inspeccion-360/acciones";
 import { distanciaAlTripode, plantaDesdeFoto, posicionDeAccion, sitioDesdeMapa } from "../../lib/inspeccion-360/acciones3d";
@@ -170,7 +170,13 @@ export default function FichaPunto({
   const [plano, setPlano] = useState<Plano | null | undefined>(undefined);
   const [leyendoPlano, setLeyendoPlano] = useState("");
   // The floor's background plan (bloque 6): undefined while it is looked up, null when there is none.
-  const [fondo, setFondo] = useState<{ vista: PlanoVista; url: string; blob: Blob } | null | undefined>(undefined);
+  // The floor's background plan and its image: read the first time a photo or a comparison opens, then kept
+  // for the sheet (and read again after saving a new one).
+  const [pedirFondo, setPedirFondo] = useState(false);
+  useEffect(() => {
+    if (vista || pareja) setPedirFondo(true);
+  }, [vista, pareja]);
+  const { fondo, recargar: recargarFondo } = usePlanoFondo(api, punto.torre, punto.piso, pedirFondo);
   const [editandoPlano, setEditandoPlano] = useState(false);
   // Actions pinned on the photos (bloque 7): read again when the full screen tab changes one.
   const [versionAcciones, setVersionAcciones] = useState(0);
@@ -753,32 +759,6 @@ export default function FichaPunto({
 
   // The plan of the floor, read from the loaded models when a photo or a comparison is open.
   const mostrarMapa = Boolean(vista || pareja);
-  // The floor's background plan and its image (looked up once per sheet, and again after saving one).
-  useEffect(() => {
-    if (!mostrarMapa || fondo !== undefined) return;
-    let vivo = true;
-    let url = "";
-    (async () => {
-      try {
-        const vista = await api.plano(punto.torre, punto.piso);
-        if (!vista) return vivo && setFondo(null);
-        const blob = await api.imagenPlano(vista.id);
-        url = URL.createObjectURL(blob);
-        if (vivo) setFondo({ vista, url, blob });
-        else URL.revokeObjectURL(url);
-      } catch (err) {
-        // Without block 6 of the SQL (or the image) the map keeps the plan read from the model.
-        console.warn("[inspeccion-360] plano del piso:", err);
-        if (vivo) setFondo(null);
-      }
-    })();
-    return () => {
-      vivo = false;
-    };
-  }, [mostrarMapa, fondo, api, punto.torre, punto.piso]);
-  useEffect(() => () => {
-    if (fondo) setTimeout(() => URL.revokeObjectURL(fondo.url), 10_000);
-  }, [fondo]);
 
   useEffect(() => {
     // The plan read from the model only when the floor has no calibrated background plan.
@@ -1008,7 +988,7 @@ export default function FichaPunto({
           actual={fondo ? { vista: fondo.vista, url: fondo.url } : null}
           alGuardar={() => {
             setEditandoPlano(false);
-            setFondo(undefined);
+            recargarFondo();
           }}
           alCerrar={() => setEditandoPlano(false)}
         />
