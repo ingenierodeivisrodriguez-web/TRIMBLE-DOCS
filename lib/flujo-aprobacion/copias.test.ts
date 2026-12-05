@@ -64,3 +64,29 @@ test("el resumen de las copias en palabras", () => {
   assert.equal(textoCopias({ hechas: 1, total: 1, problemas: [], detenido: null }, "Obra / Aprobados"), "Se copió 1 de 1 a «Obra / Aprobados».");
   assert.equal(textoCopias({ hechas: 0, total: 3, problemas: ["x", "y", "z"], detenido: null }), "No se copió ninguno a la carpeta.");
 });
+
+test("ante un archivo con ese nombre en la carpeta, se pausa y se pregunta: nueva versión u omitir", async () => {
+  const preguntas: string[] = [];
+  const reemplazos: string[] = [];
+  const choca = new Set(["a2", "a3"]);
+  const r = await copiarUnoPorUno(
+    lista,
+    async (c) => (choca.has(c.archivoId) ? { traslado: { ...traslado("diferencia"), diferenciaVersionId: `otra-${c.archivoId}` }, mensaje: `En «Obra / Aprobados» ya hay un «${c.nombre}».` } : { traslado: traslado("hecho"), mensaje: "Copiado" }),
+    undefined,
+    {
+      preguntar: async (c, mensaje, quedan) => {
+        preguntas.push(`${c.nombre} (quedan ${quedan}): ${mensaje}`);
+        return c.archivoId === "a2" ? "nueva-version" : "omitir";
+      },
+      reemplazar: async (c, siVersion) => {
+        reemplazos.push(`${c.archivoId} si ${siVersion}`);
+        return { traslado: traslado("hecho"), mensaje: "Reemplazado" };
+      },
+    }
+  );
+  assert.deepEqual(preguntas, ["A-102.pdf (quedan 2): En «Obra / Aprobados» ya hay un «A-102.pdf».", "A-103.pdf (quedan 1): En «Obra / Aprobados» ya hay un «A-103.pdf»."]);
+  assert.deepEqual(reemplazos, ["a2 si otra-a2"], "only what the person said, with the version seen there");
+  assert.equal(r.hechas, 3);
+  assert.equal(r.problemas.length, 1);
+  assert.match(r.problemas[0], /^A-103.pdf: ya hay un archivo con ese nombre.*se omitió/);
+});

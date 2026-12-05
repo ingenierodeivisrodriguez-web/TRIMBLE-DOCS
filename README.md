@@ -5537,6 +5537,43 @@ Código: `PanelFlujo.tsx` (las pestañas usan `Pestanas` de `ui/`);
 `pestanasPanel` en [`vistas.ts`](lib/flujo-aprobacion/vistas.ts) decide si
 sale «Permisos» (prueba en `vistas.test.ts`). Sin SQL.
 
+### Nuevo diseño, fase 5 de 7: un solo cuadro de decisión (04-12-2026)
+
+- «Decidir» en un archivo y «Decidir N…» en la barra de los marcados abren el
+  **mismo cuadro flotante**:
+  - arriba, el interruptor **Aprobar / Rechazar** (verde o rojo);
+  - con varios, la lista de archivos con su paso y su versión «(fija)»; con
+    uno, la versión, el paso, «Ábrela en Trimble» y los avisos de siempre
+    (versión más nueva, «tú subiste esta versión»);
+  - en el último paso: «Dejar en la ubicación actual» o «Copiar a una
+    carpeta» (se propone la última usada; «Cambiar carpeta» abre el
+    explorador flotante);
+  - un comentario (opcional al aprobar) o motivo (obligatorio al rechazar)
+    para todos;
+  - abajo, «Cancelar» y «Aprobar N y copiar» / «Rechazar N».
+- Mientras copia se ve «Copiando 2 de 3: …» con una barra de avance.
+- **Pausa ante un archivo que ya existe:** si en la carpeta ya hay un archivo
+  con ese nombre que no llegó por el flujo, la copia **se detiene** y
+  pregunta:
+  - **«Crear nueva versión»**: la aprobada queda encima; la otra sigue en el
+    historial de versiones de Trimble.
+  - **«Omitir»**: no se toca nada; en la fila del archivo queda «Reemplazar
+    ahí» para hacerlo después.
+  - Con varios archivos, «Hacer lo mismo con los siguientes que choquen»
+    evita repetir la pregunta.
+- Antes, el archivo que chocaba quedaba en espera y había que buscarlo en la
+  lista; ahora se pregunta en el momento (regla 2: nada se sobrescribe sin
+  mostrarlo).
+
+Código: [`DecidirCuadro.tsx`](components/flujo-aprobacion/DecidirCuadro.tsx)
+(reemplaza `Decision` y `DecidirVarios` de `Archivos.tsx`); la pausa es
+el parámetro `pausa` de `copiarUnoPorUno` en
+[`copias.ts`](lib/flujo-aprobacion/copias.ts) (prueba en
+`copias.test.ts`). Un archivo se decide con `decidir` (el servidor copia)
+y, si choca, se pregunta y se usa `traslado("reemplazar")` con la versión
+vista ahí; varios, con `decidirVarios` y una copia por archivo. Sin cambios
+en el servidor. Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con

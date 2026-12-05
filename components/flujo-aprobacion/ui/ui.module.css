@@ -546,3 +546,94 @@
   font-size: var(--text-xs);
   font-weight: 700;
 }
+
+/* Decision box (redesign phase 5, 04-12-2026): Aprobar / Rechazar switch, file list, progress and the pause on a file already there. */
+.segmento {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.segmento button {
+  border: none;
+  background: var(--color-bg-surface);
+  color: var(--color-text-muted);
+  padding: 9px;
+  font: inherit;
+  font-weight: 600;
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+.segmento button + button {
+  border-left: 1px solid var(--color-border);
+}
+.segmento button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.segmento .segAprobar {
+  background: var(--color-status-approved-text);
+  color: #fff;
+}
+.segmento .segRechazar {
+  background: var(--color-status-rejected-text);
+  color: #fff;
+}
+.listaDecidir {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  max-height: 180px;
+  overflow-y: auto;
+}
+.listaDecidir li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+.listaDecidir li:last-child {
+  border-bottom: none;
+}
+.listaDecidir .version {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.cajaDestino {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  background: var(--color-bg-subtle);
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.progreso {
+  height: 6px;
+  background: var(--color-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.progreso > span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  transition: width 0.2s;
+}
+.choque {
+  background: var(--color-status-warning-bg);
+  border: 1px solid #f59e0b;
+  border-left: 4px solid var(--color-status-warning-text);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: var(--text-sm);
+  display: grid;
+  gap: 6px;
+}

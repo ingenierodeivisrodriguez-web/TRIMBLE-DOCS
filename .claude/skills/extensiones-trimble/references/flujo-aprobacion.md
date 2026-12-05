@@ -1040,3 +1040,16 @@ pestaña Permisos y al guardar, no en vivo.
   Archivos queda montado con `hidden` (no pierde selección ni decisión).
   `volver` (ancho < 768): el aside fijo ocupa 100 % y sale «← Volver»; entre
   768 y 1000 sigue el panel flotante de 560 px con ✕.
+- **Fase 5 (hecha):** `DecidirCuadro.tsx` (Modal) para 1..n archivos;
+  `Archivos` guarda una foto `decidiendo` (no cambia si la lista recarga) y
+  la barra de marcados solo dice «N seleccionados · Decidir N… · Quitar».
+  1 archivo → `api.decidir` (el servidor copia); si devuelve `traslado`
+  en `diferencia`, `copiarUnoPorUno` con ese resultado y `pausa`. Varios →
+  `decidirVarios` + `copiarUnoPorUno(…, pausa)`. `pausa.preguntar` espera
+  una promesa que resuelven «Crear nueva versión» / «Omitir»; «Hacer lo
+  mismo con los siguientes» recuerda la respuesta (solo si quedan más);
+  `pausa.reemplazar` = `traslado("reemplazar", id, diferenciaVersionId)`.
+  Omitir deja el archivo en `diferencia` (su fila conserva «Reemplazar
+  ahí»). Sin «Renombrar» (decisión del dueño). Propuesta de carpeta: la de la
+  aprobada anterior del archivo, si no la última del flujo. `PonerVarios` y
+  «Poner en una carpeta…» siguen igual (fase 6).

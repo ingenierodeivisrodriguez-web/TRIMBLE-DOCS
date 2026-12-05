@@ -8,11 +8,11 @@ import { nombreDeRuta } from "../../lib/flujo-aprobacion/flujos";
 import { ESPERANDO, textoEstado } from "../../lib/flujo-aprobacion/registro";
 import { tonoArchivo } from "../../lib/flujo-aprobacion/tonos";
 import { puedeTrasladar, textoTraslado, ultimaCarpeta } from "../../lib/flujo-aprobacion/traslado";
-import type { ArchivoInfo, EstadoArchivo, ResultadoVarios } from "../../lib/flujo-aprobacion/types";
-import { baseInput, C, labelStyle, message, Notice } from "../presupuesto/ui";
+import type { ArchivoInfo, EstadoArchivo } from "../../lib/flujo-aprobacion/types";
+import { baseInput, C, message, Notice } from "../presupuesto/ui";
 import { linkBtn, select, td, texto, th } from "../compras/estilos";
 import { Chip, claseBoton } from "./ui";
-import { ElegirCarpetaFlotante } from "./ElegirArchivos";
+import DecidirCuadro, { AvisoVersionNueva } from "./DecidirCuadro";
 import Explorador from "../publicar/Explorador";
 
 export type ModoArchivos = "por-revisar" | "mios" | "todos";
@@ -51,7 +51,9 @@ export default function Archivos({ api, projectId, flujoId, datos, error, onCamb
   const [vista, setVista] = useState<VistaArchivos>(meTocan ? "me-toca" : "todos");
   const [estado, setEstado] = useState("");
   const [buscar, setBuscar] = useState("");
-  const [abierto, setAbierto] = useState<{ id: string; que: "decidir" | "carpeta" } | null>(null);
+  const [abierto, setAbierto] = useState<string | null>(null);
+  // The files in the decision box (one, or the ones checked): a snapshot, so a reload doesn't change them under the person.
+  const [decidiendo, setDecidiendo] = useState<ArchivoInfo[] | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   // Files chosen to decide together (phase 1) or to put in one folder (phase 2), never mixed (26-11-2026).
   const [seleccion, setSeleccion] = useState<{ tanda: Tanda; ids: Set<string> } | null>(null);
@@ -172,7 +174,38 @@ export default function Archivos({ api, projectId, flujoId, datos, error, onCamb
         </p>
       )}
       {datos && tanda === "decidir" && (
-        <DecidirVarios api={api} projectId={projectId} flujoId={flujoId} archivos={marcados} carpetaPrevia={ultimaCarpeta(delFlujo)} onQuitar={quitar} onTrabajando={trabajando} onListo={listo} />
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10, padding: "8px 12px", border: "1px solid #b9cbe6", borderRadius: 4, background: "#f6f8fb", fontSize: 13.5 }}>
+          <strong>
+            {marcados.length} {marcados.length === 1 ? "archivo seleccionado" : "archivos seleccionados"}
+          </strong>
+          <button type="button" className={claseBoton("primario", true)} onClick={() => setDecidiendo(marcados)}>
+            Decidir {marcados.length}…
+          </button>
+          <button type="button" style={{ ...linkBtn, fontSize: 13 }} onClick={quitar}>
+            Quitar la selección
+          </button>
+        </div>
+      )}
+      {datos && decidiendo && (
+        <DecidirCuadro
+          api={api}
+          projectId={projectId}
+          flujoId={flujoId}
+          archivos={decidiendo}
+          yo={datos.yo}
+          carpetaPrevia={ultimaCarpeta(delFlujo)}
+          onCerrar={() => setDecidiendo(null)}
+          onListo={(r) => {
+            setDecidiendo(null);
+            listo(r);
+          }}
+          onAbierto={(a) =>
+            void api
+              .abierto(a.id)
+              .then((r) => r.anotado && onCambio())
+              .catch(() => undefined)
+          }
+        />
       )}
       {datos && tanda === "carpeta" && <PonerVarios api={api} projectId={projectId} archivos={marcados} carpetaPrevia={ultimaCarpeta(delFlujo)} onQuitar={quitar} onTrabajando={trabajando} onListo={listo} />}
       {datos && conCasillas && !tanda && (
@@ -230,18 +263,12 @@ export default function Archivos({ api, projectId, flujoId, datos, error, onCamb
                   puede={puedeDecidir(a, datos)}
                   columnaCasillas={conCasillas}
                   casilla={casillaDe(a)}
-                  propia={a.subidoPorId === datos.yo}
-                  abierto={abierto?.id === a.id ? abierto.que : null}
+                  abierto={abierto === a.id}
                   conEspera={conEspera}
                   conAcciones={conAcciones}
                   columnas={columnas}
-                  onDecidir={() => setAbierto(abierto?.id === a.id && abierto.que === "decidir" ? null : { id: a.id, que: "decidir" })}
-                  onCarpeta={() => setAbierto(abierto?.id === a.id && abierto.que === "carpeta" ? null : { id: a.id, que: "carpeta" })}
-                  onDecidido={(r) => {
-                    setResultado({ kind: "info", texto: [r.mensaje, r.aviso].filter(Boolean).join(" ") });
-                    setAbierto(null);
-                    onCambio();
-                  }}
+                  onDecidir={() => setDecidiendo([a])}
+                  onCarpeta={() => setAbierto(abierto === a.id ? null : a.id)}
                   trasladable={trasladableDe(a)}
                   onAbierto={() =>
                     // «Abrió el archivo» in the history (11-11-2026): never in the way of opening it.
@@ -272,14 +299,12 @@ function FilaArchivo({
   puede,
   columnaCasillas,
   casilla,
-  propia,
   abierto,
   conEspera,
   conAcciones,
   columnas,
   onDecidir,
   onCarpeta,
-  onDecidido,
   trasladable,
   onTraslado,
   onAbierto,
@@ -292,16 +317,14 @@ function FilaArchivo({
   columnaCasillas: boolean;
   /** This row's box (null: none). `apagada`: why it is off (the other kind is being chosen). */
   casilla: { marcado: boolean; onCambio: () => void; para: string; apagada: string } | null;
-  /** The caller uploaded the version under review. */
-  propia: boolean;
-  abierto: "decidir" | "carpeta" | null;
+  /** «Poner en una carpeta…» is open below the row. */
+  abierto: boolean;
   conEspera: boolean;
   conAcciones: boolean;
   /** How many columns the table shows (for the rows that open below). */
   columnas: number;
   onDecidir: () => void;
   onCarpeta: () => void;
-  onDecidido: (r: { mensaje: string; aviso: string | null }) => void;
   trasladable: boolean;
   onTraslado: (texto: string, error: boolean) => void;
   /** The file was opened from the extension (to note it in the history). */
@@ -365,25 +388,18 @@ function FilaArchivo({
           <td style={{ ...td, whiteSpace: "nowrap" }}>
             {puede && (
               <button type="button" className={claseBoton("primario", true)} style={{ display: "flex", marginBottom: 4 }} onClick={onDecidir}>
-                {abierto === "decidir" ? "Cerrar" : "Decidir"}
+                Decidir
               </button>
             )}
             {trasladable && esperaCarpeta(a) && (
               <button type="button" style={{ ...linkBtn, display: "block", marginBottom: 4 }} onClick={onCarpeta} title="Copiar la versión aprobada a una carpeta donde tengas permiso">
-                {abierto === "carpeta" ? "Cerrar" : a.traslado?.versionId === a.versionAprobadaId ? "Poner en otra carpeta…" : "Poner en una carpeta…"}
+                {abierto ? "Cerrar" : a.traslado?.versionId === a.versionAprobadaId ? "Poner en otra carpeta…" : "Poner en una carpeta…"}
               </button>
             )}
           </td>
         )}
       </tr>
-      {abierto === "decidir" && (
-        <tr>
-          <td style={{ ...td, background: "#f6f8fb" }} colSpan={columnas}>
-            <Decision api={api} projectId={projectId} a={a} propia={propia} onDecidido={onDecidido} onAbierto={onAbierto} />
-          </td>
-        </tr>
-      )}
-      {abierto === "carpeta" && (
+      {abierto && (
         <tr>
           <td style={{ ...td, background: "#f6f8fb" }} colSpan={columnas}>
             <PonerEnCarpeta api={api} projectId={projectId} a={a} onTraslado={onTraslado} />
@@ -391,26 +407,6 @@ function FilaArchivo({
         </tr>
       )}
     </>
-  );
-}
-
-/**
- * The notice of a newer version in Trimble (the flow keeps its own, 10-11-2026):
- * which one, who uploaded it and when, and a link to open it and compare.
- */
-function AvisoVersionNueva({ a }: { a: ArchivoInfo }) {
-  const v = a.versionNueva!;
-  return (
-    <div style={{ marginTop: 4, fontSize: 12, lineHeight: 1.4, color: "#7a4b00", background: "#fff7e6", border: "1px solid #f3d9a4", borderRadius: 4, padding: "4px 8px", maxWidth: 360 }}>
-      <strong>Hay una versión más nueva en Trimble:</strong> versión {v.revision ?? "?"}
-      {v.nombre && v.nombre !== a.nombre ? ` («${v.nombre}»)` : ""}, subida por {v.subidoPor || "—"}
-      {v.subido ? ` el ${fechaHora(v.subido)}` : ""}. Este flujo revisa la versión {a.revision ?? "?"}.{" "}
-      {a.enlaceNueva && (
-        <a href={a.enlaceNueva} target="_blank" rel="noopener noreferrer" style={{ ...linkBtn, fontSize: 12 }} title="Abrir en Trimble la versión más nueva, para comparar">
-          Ver la versión {v.revision ?? "nueva"}
-        </a>
-      )}
-    </div>
   );
 }
 
@@ -620,317 +616,6 @@ function PonerVarios({
           {ocupado ? "Copiando…" : !carpeta ? "Elige la carpeta" : `Poner ${van.length} en «${nombreDeRuta(carpeta.ruta)}»`}
         </button>
         <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Si ahí ya hay un archivo con ese nombre que no llegó por el flujo, ese queda en espera con su botón para reemplazarlo.</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Several files decided at once (26-11-2026): one comment or reason for all
- * and, for those on their last step, one folder chosen once. The server checks
- * each one as when deciding it alone and says which couldn't be decided; then
- * the approved versions are copied one after the other, with the progress on
- * screen (so many files don't run out of time).
- */
-function DecidirVarios({
-  api,
-  projectId,
-  flujoId,
-  archivos,
-  carpetaPrevia,
-  onQuitar,
-  onTrabajando,
-  onListo,
-}: {
-  api: FlujoApi;
-  projectId: string;
-  flujoId: string;
-  archivos: ArchivoInfo[];
-  /** The folder last used in this flow, proposed. */
-  carpetaPrevia: { id: string; ruta: string } | null;
-  onQuitar: () => void;
-  /** The files being decided (null: done), so the bar stays while the list reloads. */
-  onTrabajando: (ids: string[] | null) => void;
-  onListo: (r: Resultado) => void;
-}) {
-  const [comentario, setComentario] = useState("");
-  const [ocupado, setOcupado] = useState<"aprobar" | "rechazar" | null>(null);
-  const [copiando, setCopiando] = useState<{ n: number; de: number; nombre: string } | null>(null);
-  const [error, setError] = useState("");
-  const n = archivos.length;
-  const enUltimo = archivos.filter((a) => a.pasoActual === a.pasos.length - 1);
-  const eligeCarpeta = enUltimo.some((a) => !a.destino);
-  const [modo, setModo] = useState<"dejar" | "carpeta">(carpetaPrevia ? "carpeta" : "dejar");
-  const [carpeta, setCarpeta] = useState<{ id: string; ruta: string } | null>(carpetaPrevia);
-  const [explorando, setExplorando] = useState(false);
-  const conCarpeta = eligeCarpeta && modo === "carpeta";
-  const faltaCarpeta = conCarpeta && !carpeta;
-  const pasos = [...new Set(archivos.map((a) => a.pasoNombre).filter(Boolean))];
-  const conNueva = archivos.filter((a) => a.versionNueva).length;
-  const plural = (uno: string, varios: string) => (n === 1 ? uno : varios);
-
-  async function copiar(lista: ResultadoVarios["copiar"]): Promise<{ texto: string; problemas: string[]; detenido: boolean }> {
-    const r = await copiarUnoPorUno(
-      lista,
-      (c) => api.traslado("trasladar", c.archivoId, null, c.carpetaId),
-      (i, de, nombre) => setCopiando({ n: i, de, nombre })
-    );
-    setCopiando(null);
-    return { texto: textoCopias(r), problemas: r.problemas, detenido: !!r.detenido };
-  }
-
-  async function decidir(decision: "aprobar" | "rechazar") {
-    if (decision === "rechazar" && comentario.trim().length < 3) {
-      setError("Escribe el motivo del rechazo: el modelador lo necesita para corregir.");
-      return;
-    }
-    if (decision === "aprobar" && faltaCarpeta) {
-      setError("Elige la carpeta donde poner las versiones aprobadas, o marca «Dejarlas donde están».");
-      return;
-    }
-    setOcupado(decision);
-    setError("");
-    onTrabajando(archivos.map((a) => a.id));
-    try {
-      const r = await api.decidirVarios(
-        decision,
-        flujoId,
-        archivos.map((a) => ({ archivoId: a.id, versionId: a.versionId })),
-        comentario,
-        decision === "aprobar" && conCarpeta ? carpeta?.id : null
-      );
-      const copias = await copiar(r.copiar);
-      const fallidos = r.resultados.filter((x) => !x.ok).map((x) => `${x.nombre}: ${x.texto}`);
-      const ojos = r.resultados.filter((x) => x.ok && x.texto.includes("Ojo:")).map((x) => `${x.nombre}: ${x.texto}`);
-      const detalle = [...fallidos, ...copias.problemas, ...ojos];
-      onListo({ kind: fallidos.length || copias.problemas.length || copias.detenido ? "warning" : "info", texto: [r.mensaje, ...r.avisos, copias.texto].filter(Boolean).join(" "), detalle });
-    } catch (err) {
-      setError(message(err));
-      onTrabajando(null);
-    } finally {
-      setOcupado(null);
-      setCopiando(null);
-    }
-  }
-
-  return (
-    <div style={{ display: "grid", gap: 8, marginBottom: 10, padding: "10px 12px", border: "1px solid #b9cbe6", borderRadius: 4, background: "#f6f8fb" }}>
-      <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", fontSize: 13.5 }}>
-        <strong>
-          {n} {plural("archivo seleccionado", "archivos seleccionados")}
-        </strong>
-        {pasos.length > 0 && <span>en {pasos.map((p) => `«${p}»`).join(", ")}</span>}
-        <button type="button" style={{ ...linkBtn, fontSize: 13 }} onClick={onQuitar} disabled={!!ocupado}>
-          Quitar la selección
-        </button>
-      </div>
-      {conNueva > 0 && <div style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>{conNueva === 1 ? "1 tiene" : `${conNueva} tienen`} una versión más nueva en Trimble: esa no entra a este flujo.</div>}
-      {eligeCarpeta && (
-        <div style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: "8px 10px", background: "#fff", display: "grid", gap: 6 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--tc-gray-700)" }}>
-            {enUltimo.length === n ? `${plural("Está", "Están")} en el último paso` : `${enUltimo.length} de ellos están en el último paso`}: ¿qué hacer con las versiones aprobadas?
-          </div>
-          <label style={{ fontSize: 13.5, cursor: "pointer" }}>
-            <input type="radio" name="destino-varios" checked={modo === "dejar"} onChange={() => setModo("dejar")} /> Dejarlas donde están
-          </label>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13.5 }}>
-            <input
-              type="radio"
-              name="destino-varios"
-              aria-label="Guardar en carpeta"
-              checked={modo === "carpeta"}
-              onChange={() => {
-                setModo("carpeta");
-                if (!carpeta) setExplorando(true);
-              }}
-              style={{ margin: 0, cursor: "pointer" }}
-            />
-            <button
-              type="button"
-              className={claseBoton("secundario", true)}
-              onClick={() => {
-                setModo("carpeta");
-                setExplorando(true);
-              }}
-              title={carpetaPrevia && carpeta?.id === carpetaPrevia.id ? "Es la última carpeta que se usó en este flujo" : "La misma carpeta para todas"}
-            >
-              Guardar en carpeta
-            </button>
-            {modo === "carpeta" && carpeta && <strong title={carpeta.ruta}>«{carpeta.ruta}»</strong>}
-          </div>
-        </div>
-      )}
-      {explorando && (
-        <ElegirCarpetaFlotante
-          api={api}
-          projectId={projectId}
-          inicial={carpeta?.id ?? null}
-          onElegir={(c) => {
-            setCarpeta(c);
-            setModo("carpeta");
-            setExplorando(false);
-            setError("");
-          }}
-          onCancelar={() => {
-            setExplorando(false);
-            if (!carpeta) setModo("dejar");
-          }}
-        />
-      )}
-      <label>
-        <span style={labelStyle}>Comentario para todos (opcional al aprobar) o motivo del rechazo (obligatorio)</span>
-        <textarea value={comentario} onChange={(e) => setComentario(e.target.value)} maxLength={1000} rows={2} style={{ ...baseInput, width: "100%", fontSize: 14, resize: "vertical" }} placeholder="Por ejemplo: revisados, cumplen" />
-      </label>
-      {error && <Notice kind="error">{error}</Notice>}
-      {copiando && (
-        <Notice kind="info">
-          Copiando {copiando.n} de {copiando.de}: «{copiando.nombre}»…
-        </Notice>
-      )}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("aprobar")} className={claseBoton("aprobar", true)} style={{ opacity: faltaCarpeta ? 0.6 : 1 }} title={faltaCarpeta ? "Elige la carpeta primero" : undefined}>
-          {ocupado === "aprobar" ? (copiando ? "Copiando…" : "Aprobando…") : conCarpeta && carpeta ? `Aprobar ${n} y poner en «${nombreDeRuta(carpeta.ruta)}»` : `Aprobar ${n}`}
-        </button>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} className={claseBoton("peligro", true)}>
-          {ocupado === "rechazar" ? "Rechazando…" : `Rechazar ${n}`}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Approve (optional comment) or reject (reason required) the step the file
- * waits for, on the version shown. On the last step of a flow without
- * destination, the responsible also decides what to do with the approved
- * version: leave it where it is, or put it in a folder too (the one used
- * before is proposed).
- */
-function Decision({
-  api,
-  projectId,
-  a,
-  propia,
-  onDecidido,
-  onAbierto,
-}: {
-  api: FlujoApi;
-  projectId: string;
-  a: ArchivoInfo;
-  propia: boolean;
-  onDecidido: (r: { mensaje: string; aviso: string | null }) => void;
-  onAbierto: () => void;
-}) {
-  const [comentario, setComentario] = useState("");
-  const [ocupado, setOcupado] = useState<"aprobar" | "rechazar" | null>(null);
-  const [error, setError] = useState("");
-  const ultimo = a.pasoActual === a.pasos.length - 1;
-  const eligeCarpeta = ultimo && !a.destino;
-  const anterior = a.traslado?.carpetaId ? { id: a.traslado.carpetaId, ruta: a.traslado.carpetaRuta } : null;
-  const [modo, setModo] = useState<"dejar" | "carpeta">(anterior ? "carpeta" : "dejar");
-  const [carpeta, setCarpeta] = useState<{ id: string; ruta: string } | null>(anterior);
-  const [explorando, setExplorando] = useState(false);
-  const conCarpeta = eligeCarpeta && modo === "carpeta";
-  const faltaCarpeta = conCarpeta && !carpeta;
-
-  async function decidir(decision: "aprobar" | "rechazar") {
-    if (decision === "rechazar" && comentario.trim().length < 3) {
-      setError("Escribe el motivo del rechazo: el modelador lo necesita para corregir.");
-      return;
-    }
-    if (decision === "aprobar" && faltaCarpeta) {
-      setError("Elige la carpeta donde poner la versión aprobada, o marca «Dejarla donde está».");
-      return;
-    }
-    setOcupado(decision);
-    setError("");
-    try {
-      onDecidido(await api.decidir(decision, a.id, a.versionId, comentario, decision === "aprobar" && conCarpeta ? carpeta?.id : null));
-    } catch (err) {
-      setError(message(err));
-    } finally {
-      setOcupado(null);
-    }
-  }
-
-  return (
-    <div style={{ display: "grid", gap: 8, maxWidth: 760 }}>
-      <div style={{ fontSize: 13.5 }}>
-        Decides sobre la <strong>versión {a.revision ?? "?"}</strong> de «{a.nombre}» en el paso <strong>«{a.pasoNombre}»</strong>.{" "}
-        <a href={a.enlace} target="_blank" rel="noopener noreferrer" style={linkBtn} onClick={onAbierto}>
-          Ábrela en Trimble
-        </a>{" "}
-        antes de decidir.
-        {ultimo
-          ? a.destino
-            ? " Es el último paso: al aprobar, el archivo queda aprobado y se copia a la carpeta destino."
-            : " Es el último paso: al aprobar, el archivo queda aprobado y tú decides si lo pones también en una carpeta."
-          : ` Al aprobar pasa a «${a.pasos[a.pasoActual + 1]?.nombre}».`}
-        {propia && " Tú subiste esta versión: como responsable del paso puedes decidirla, y la firma queda anotada como «su propia versión»."}
-      </div>
-      {a.versionNueva && (
-        <div style={{ fontSize: 13 }}>
-          <AvisoVersionNueva a={a} />
-          <div style={{ marginTop: 4, color: "var(--tc-gray-700)" }}>
-            Tu decisión es sobre la versión {a.revision ?? "?"}, la de este flujo; la versión {a.versionNueva.revision ?? "nueva"} no entra a este flujo. Si la que vale es la nueva, puedes rechazar esta diciendo el motivo.
-          </div>
-        </div>
-      )}
-      {eligeCarpeta && (
-        <div style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: "8px 10px", background: "#fff", display: "grid", gap: 6 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--tc-gray-700)" }}>¿Qué hacer con la versión aprobada?</div>
-          <label style={{ fontSize: 13.5, cursor: "pointer" }}>
-            <input type="radio" name={`destino-${a.id}`} checked={modo === "dejar"} onChange={() => setModo("dejar")} /> Dejarla donde está
-          </label>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13.5 }}>
-            <label style={{ cursor: "pointer" }}>
-              <input
-                type="radio"
-                name={`destino-${a.id}`}
-                checked={modo === "carpeta"}
-                onChange={() => {
-                  setModo("carpeta");
-                  if (!carpeta) setExplorando(true);
-                }}
-              />{" "}
-              Ponerla también en una carpeta
-            </label>
-            {modo === "carpeta" && carpeta && <strong title={carpeta.ruta}>«{carpeta.ruta}»</strong>}
-            {modo === "carpeta" && (
-              <button type="button" style={linkBtn} onClick={() => setExplorando(!explorando)}>
-                {explorando ? "Cerrar el explorador" : carpeta ? "Cambiar" : "Elegir la carpeta"}
-              </button>
-            )}
-          </div>
-          {modo === "carpeta" && anterior && carpeta?.id === anterior.id && <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Es la carpeta donde quedó la versión aprobada anterior: esta llega encima como versión nueva.</div>}
-          {modo === "carpeta" && explorando && (
-            <ElegirCarpeta
-              api={api}
-              projectId={projectId}
-              carpeta={carpeta}
-              onElegir={(c) => {
-                setCarpeta(c);
-                setExplorando(false);
-              }}
-            />
-          )}
-        </div>
-      )}
-      <label>
-        <span style={labelStyle}>Comentario (opcional al aprobar) o motivo del rechazo (obligatorio)</span>
-        <textarea value={comentario} onChange={(e) => setComentario(e.target.value)} maxLength={1000} rows={3} style={{ ...baseInput, width: "100%", fontSize: 14, resize: "vertical" }} placeholder="Por ejemplo: faltan los ejes en la planta del piso 3" />
-      </label>
-      {error && <Notice kind="error">{error}</Notice>}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("aprobar")} className={claseBoton("aprobar", true)} style={{ opacity: faltaCarpeta ? 0.6 : 1 }} title={faltaCarpeta ? "Elige la carpeta primero" : undefined}>
-          {ocupado === "aprobar" ? "Aprobando…" : conCarpeta && carpeta ? `Aprobar y poner en «${nombreDeRuta(carpeta.ruta)}»` : `Aprobar «${a.pasoNombre}»`}
-        </button>
-        <button type="button" disabled={!!ocupado} onClick={() => decidir("rechazar")} className={claseBoton("peligro", true)}>
-          {ocupado === "rechazar" ? "Rechazando…" : "Rechazar"}
-        </button>
-        <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)", alignSelf: "center" }}>
-          Se avisa por correo a {ultimo ? "quien subió el archivo si lo rechazas" : "quien siga, o a quien subió el archivo si lo rechazas"}.
-        </span>
       </div>
     </div>
   );

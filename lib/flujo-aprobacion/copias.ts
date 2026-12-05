@@ -40,21 +40,49 @@ function frenaTodo(err: unknown): boolean {
 
 const motivo = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** The answer when the folder already has a file with that name that didn't come from the flow (redesign phase 5, 04-12-2026). */
+export type RespuestaChoque = "nueva-version" | "omitir";
+
+export interface PausaChoque {
+  /**
+   * Shows the file already there and waits for the person: «Crear nueva
+   * versión» (the approved one goes on top; the other stays in Trimble's
+   * version history) or «Omitir» (nothing is overwritten). Never decided
+   * without asking (owner's rule 2).
+   */
+  preguntar: (c: Copia, mensaje: string, quedan: number) => Promise<RespuestaChoque>;
+  /** The `reemplazar` request, with the version seen there (so a newer one there isn't overwritten unseen). */
+  reemplazar: (c: Copia, siVersion: string | null) => Promise<{ traslado: Traslado | null; mensaje: string }>;
+}
+
+const OMITIDO = "ya hay un archivo con ese nombre en la carpeta que no llegó por este flujo; se omitió (en su fila queda «Reemplazar ahí»).";
+
 /**
  * Copies the list one after the other with `copiarUno` (the `trasladar`
  * request). One that fails doesn't stop the others, except when the folder is
- * refused (read-only) or the session ended: then nothing else is tried.
+ * refused (read-only) or the session ended: then nothing else is tried. With
+ * `pausa`, a file with that name already there (not from the flow) stops the
+ * copying until the person answers; without it, that file is reported.
  */
 export async function copiarUnoPorUno(
   lista: Copia[],
   copiarUno: (c: Copia) => Promise<{ traslado: Traslado | null; mensaje: string }>,
-  avance?: (n: number, de: number, nombre: string) => void
+  avance?: (n: number, de: number, nombre: string) => void,
+  pausa?: PausaChoque
 ): Promise<ResumenCopias> {
   const r: ResumenCopias = { hechas: 0, total: lista.length, problemas: [], detenido: null };
   for (const [i, c] of lista.entries()) {
     avance?.(i + 1, lista.length, c.nombre);
     try {
-      const { traslado, mensaje } = await copiarUno(c);
+      let { traslado, mensaje } = await copiarUno(c);
+      if (traslado?.estado === "diferencia" && pausa) {
+        const respuesta = await pausa.preguntar(c, mensaje, lista.length - i - 1);
+        if (respuesta === "omitir") {
+          r.problemas.push(`${c.nombre}: ${OMITIDO}`);
+          continue;
+        }
+        ({ traslado, mensaje } = await pausa.reemplazar(c, traslado.diferenciaVersionId));
+      }
       if (traslado && (traslado.estado === "hecho" || traslado.estado === "en-curso")) r.hechas++;
       else r.problemas.push(`${c.nombre}: ${mensaje}`);
     } catch (err) {
