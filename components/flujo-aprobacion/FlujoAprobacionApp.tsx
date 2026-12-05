@@ -6,7 +6,7 @@ import { puedeCambiar } from "../../lib/flujo-aprobacion/flujos";
 import { filasFlujos, filtrarFilas, FiltroLista, opcionesFiltro, resumenTablero } from "../../lib/flujo-aprobacion/lista";
 import { diaColombia } from "../../lib/flujo-aprobacion/trazabilidad";
 import type { ArchivoInfo, Equipo, EstadoFlujos, Flujo } from "../../lib/flujo-aprobacion/types";
-import { baseInput, message, Modal, Notice } from "../presupuesto/ui";
+import { baseInput, message, Notice } from "../presupuesto/ui";
 import { descargarTrazabilidad } from "./descargas";
 import EditorFlujo from "./EditorFlujo";
 import ListaFlujos from "./ListaFlujos";
@@ -17,7 +17,7 @@ import PanelFlujo from "./PanelFlujo";
 import RevisionCarpetas from "./RevisionCarpetas";
 import Tablero from "./Tablero";
 import Trazabilidad from "./Trazabilidad";
-import { claseBoton, Pestanas, raiz } from "./ui";
+import { claseBoton, Modal, Pestanas, raiz } from "./ui";
 import { cuentaVistas, filasDeVista, Vista, vistaInicial } from "../../lib/flujo-aprobacion/vistas";
 
 type Panel = { tipo: "detalle"; id: string; desactivar?: boolean; reactivar?: boolean } | { tipo: "nuevo" } | { tipo: "editar"; id: string } | null;
@@ -183,6 +183,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
         projectId={projectId}
         flujo={panel.tipo === "editar" ? (seleccionada?.flujo ?? null) : null}
         equipo={equipo}
+        versiones={new Map((archivos?.archivos ?? []).map((x) => [x.fileId, x.revision]))}
         onGuardado={(e, id) => {
           cambio(e);
           // Its files were registered while saving.
@@ -338,7 +339,7 @@ export default function FlujoAprobacionApp({ api, projectId, projectName }: { ap
       {ventanaEditor}
 
       {ventana === "trazabilidad" && (
-        <Modal title="Trazabilidad de todos los flujos" onClose={() => setVentana(null)} width={1100}>
+        <Modal titulo="Trazabilidad de todos los flujos" onCerrar={() => setVentana(null)} ancho={1100}>
           <Trazabilidad api={api} flujos={datos?.flujos ?? []} projectName={projectName} />
         </Modal>
       )}

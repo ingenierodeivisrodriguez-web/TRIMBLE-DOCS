@@ -12,6 +12,8 @@ export interface ArchivoParaFlujo {
   nombre: string;
   /** "Proyecto / Planos / Estructura / plano.pdf", as the flow keeps it. */
   ruta: string;
+  /** Its latest version number now (the one fixed on saving). */
+  revision?: number | null;
 }
 
 type Carpeta = { id: string; ruta: string };
@@ -207,7 +209,7 @@ export default function ElegirArchivos({
   const [marcados, setMarcados] = useState<ArchivoParaFlujo[]>([]);
   const { info, cargando, ruta } = carpeta;
 
-  const archivoDe = (id: string, nombre: string): ArchivoParaFlujo => ({ id, nombre, ruta: `${ruta} / ${nombre}` });
+  const archivoDe = (id: string, nombre: string): ArchivoParaFlujo => ({ id, nombre, ruta: `${ruta} / ${nombre}`, revision: info?.items.find((x) => x.id === id)?.revision ?? null });
   const libres = info ? filtrarPorTipo(info.items, tipo).filter((it) => it.tipo === "archivo" && !yaElegidos.includes(it.id)) : [];
   const todosAqui = libres.length > 0 && libres.every((it) => marcados.some((m) => m.id === it.id));
   const pasado = marcados.length > maximo;

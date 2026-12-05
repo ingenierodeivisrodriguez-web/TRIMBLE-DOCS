@@ -6,7 +6,7 @@
  * loading / empty / error view. Pure interface: none of them talks to Trimble
  * or the server.
  */
-import { ButtonHTMLAttributes, ReactNode, useEffect, useRef } from "react";
+import { ButtonHTMLAttributes, KeyboardEvent as TeclaReact, ReactNode, useEffect, useId, useRef } from "react";
 import type { EstadoPaso, Tono } from "../../../lib/flujo-aprobacion/tonos";
 import s from "./ui.module.css";
 
@@ -89,7 +89,8 @@ function useCaja(onCerrar: () => void) {
   useEffect(() => {
     const caja = ref.current;
     const antes = document.activeElement as HTMLElement | null;
-    caja?.querySelector<HTMLElement>(ENFOCABLES)?.focus();
+    // The field marked `data-enfocar` (e.g. the form's title), else the first control.
+    (caja?.querySelector<HTMLElement>("[data-enfocar]") ?? caja?.querySelector<HTMLElement>(ENFOCABLES))?.focus();
     function tecla(e: KeyboardEvent) {
       if (!caja) return;
       const cajas = document.querySelectorAll("[data-caja-flotante]");
@@ -137,11 +138,12 @@ export function Modal({
   children: ReactNode;
 }) {
   const ref = useCaja(onCerrar);
+  const idTitulo = useId();
   return (
     <div className={s.fondo} role="presentation">
-      <div ref={ref} data-caja-flotante="" role="dialog" aria-modal="true" aria-label={typeof titulo === "string" ? titulo : undefined} className={s.modal} style={{ width: ancho, height: alto }}>
+      <div ref={ref} data-caja-flotante="" role="dialog" aria-modal="true" aria-labelledby={idTitulo} className={s.modal} style={{ width: ancho, height: alto }}>
         <header className={s.cabecera}>
-          <h2>{titulo}</h2>
+          <h2 id={idTitulo}>{titulo}</h2>
           <button type="button" className={s.cerrar} onClick={onCerrar} aria-label="Cerrar" title="Cerrar">
             ✕
           </button>
@@ -218,10 +220,19 @@ export function Pestanas<T extends string>({
   onCambiar: (clave: T) => void;
   etiqueta: string;
 }) {
+  // Phase 7: like any tab list, ← → (and Inicio / Fin) move between tabs; Tab enters only the open one.
+  function tecla(e: TeclaReact<HTMLDivElement>) {
+    const i = pestanas.findIndex((p) => p.clave === activa);
+    const j = e.key === "ArrowRight" ? (i + 1) % pestanas.length : e.key === "ArrowLeft" ? (i - 1 + pestanas.length) % pestanas.length : e.key === "Home" ? 0 : e.key === "End" ? pestanas.length - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault();
+    onCambiar(pestanas[j].clave);
+    (e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[j] as HTMLButtonElement | undefined)?.focus();
+  }
   return (
-    <div className={s.pestanas} role="tablist" aria-label={etiqueta}>
+    <div className={s.pestanas} role="tablist" aria-label={etiqueta} onKeyDown={tecla}>
       {pestanas.map((p) => (
-        <button key={p.clave} type="button" role="tab" aria-selected={p.clave === activa} className={unir(s.pestana, p.clave === activa && s.pestanaActiva)} title={p.ayuda} onClick={() => onCambiar(p.clave)}>
+        <button key={p.clave} type="button" role="tab" aria-selected={p.clave === activa} tabIndex={p.clave === activa ? 0 : -1} className={unir(s.pestana, p.clave === activa && s.pestanaActiva)} title={p.ayuda} onClick={() => onCambiar(p.clave)}>
           {p.texto}
           {p.cuenta !== undefined && <span className={unir(s.contador, p.fuerte && p.cuenta > 0 && s.contadorFuerte)}>{p.cuenta}</span>}
         </button>

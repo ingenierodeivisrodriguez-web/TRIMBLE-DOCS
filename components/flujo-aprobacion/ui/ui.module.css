@@ -10,7 +10,8 @@
   --color-border: #d1d5db;
   --color-border-strong: #9ca3af;
   --color-text: #1f2937;
-  --color-text-muted: #6b7280;
+  /* Darkened from Modus #6b7280 / #1e8a44 / #da212c to reach 4.5:1 on their backgrounds (phase 7). */
+  --color-text-muted: #5f6672;
 
   --color-primary: #0063a3;
   --color-primary-hover: #004f82;
@@ -21,9 +22,9 @@
   --color-status-approve-bg: #e0f2fe;
   --color-status-approve-text: #0369a1;
   --color-status-approved-bg: #dcfce7;
-  --color-status-approved-text: #1e8a44;
+  --color-status-approved-text: #167a3b;
   --color-status-rejected-bg: #fee2e2;
-  --color-status-rejected-text: #da212c;
+  --color-status-rejected-text: #c11c26;
   --color-status-warning-bg: #fef3c7;
   --color-status-warning-text: #b45309;
   --color-status-closed-bg: #e5e7eb;
@@ -636,4 +637,10 @@
   font-size: var(--text-sm);
   display: grid;
   gap: 6px;
+}
+
+/* Phase 7: a list row reachable with the keyboard. */
+.filaFlujo:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }

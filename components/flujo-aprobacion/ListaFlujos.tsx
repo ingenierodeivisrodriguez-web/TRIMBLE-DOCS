@@ -249,7 +249,15 @@ export default function ListaFlujos({
               </thead>
               <tbody>
                 {filas.map((f) => (
-                  <tr key={f.flujo.id} onClick={() => onSeleccionar(f.flujo.id)} className={[s.filaFlujo, seleccionado === f.flujo.id && s.filaActiva].filter(Boolean).join(" ")}>
+                  <tr
+                    key={f.flujo.id}
+                    onClick={() => onSeleccionar(f.flujo.id)}
+                    // Phase 7: the row opens with Enter or Space too.
+                    tabIndex={0}
+                    aria-selected={seleccionado === f.flujo.id}
+                    aria-label={`Abrir ${[codigoFlujo(f.flujo.codigo), f.flujo.hito].filter(Boolean).join(" ")}`}
+                    onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), onSeleccionar(f.flujo.id))}
+                    className={[s.filaFlujo, seleccionado === f.flujo.id && s.filaActiva].filter(Boolean).join(" ")}>
                     <td style={{ ...td, minWidth: 220 }}>
                       <Titulo f={f} />
                     </td>

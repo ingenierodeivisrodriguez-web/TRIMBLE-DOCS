@@ -5602,19 +5602,52 @@ en `Archivos.tsx`; el filtro en
 [`explorador.ts`](lib/flujo-aprobacion/explorador.ts) (pruebas en
 `explorador.test.ts`). Sin SQL.
 
+### Nuevo diseño, fase 7 de 7: formulario, accesibilidad y cierre (04-12-2026)
+
+- **Formulario de crear o editar** con el diseño nuevo:
+  - el cursor empieza en «Título»; descripción y fecha dicen «(opcional)»;
+  - **Archivos** en lista, con el contador **«N/100»** y la versión de cada
+    uno: «v3 (fija)» para los que ya están en el flujo y «(se fija al
+    guardar)» para los recién agregados; ✕ quita uno;
+  - **Pasos numerados** (1 Realiza, 2…, el último aprueba), cada uno con su
+    nombre, su responsable (el borde se pone ámbar si falta) y los botones
+    ↑ ↓ ✕;
+  - Esc, ✕ o Cancelar con cambios preguntan «¿Cerrar sin guardar?».
+- **Accesibilidad**:
+  - Contraste: el verde de «aprobado», el rojo de «rechazado» y el gris de
+    los textos secundarios se oscurecieron un poco para llegar a 4,5:1 (lo
+    mínimo recomendado para texto pequeño); los botones verde y rojo
+    también.
+  - Teclado: las filas de la lista se abren con Enter o Espacio; las
+    pestañas se recorren con ← → (Tab entra solo a la abierta); cada cuadro
+    flotante pone el cursor adentro al abrir, lo mantiene adentro con Tab y
+    lo devuelve al cerrar; Esc cierra solo el cuadro de encima.
+  - Lectores de pantalla: cada cuadro se anuncia con su título; los botones
+    de solo ícono (↑ ↓ ✕) dicen qué paso o archivo mueven o quitan.
+- La ventana «Trazabilidad de todos los flujos» usa el mismo cuadro
+  flotante.
+
+Con esto termina el rediseño en 7 fases. Código: `EditorFlujo.tsx` (sobre el
+`Modal` de `ui/`; recibe `versiones` desde la app), `ui/index.tsx`
+(`data-enfocar`, `aria-labelledby`, flechas en `Pestanas`),
+`ui.module.css` (tonos y `.filaFlujo:focus-visible`). Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con
    `https://trimble-docs.vercel.app/manifest-flujo-aprobacion.json` y ejecute
    `supabase/flujo-aprobacion.sql` en Supabase (una vez; se puede repetir).
-2. **Nuevo** (cualquier miembro del proyecto): título o hito, **marque los
-   archivos** en el explorador (varios a la vez, de distintas carpetas), los
-   pasos (por ejemplo Revisa → Aprueba) con **su responsable** y, si quiere,
-   fecha de vencimiento y descripción (todo en un cuadro flotante). **Guardar**: los archivos quedan pendientes,
+2. **+ Nuevo flujo** (cualquier miembro del proyecto): título o hito,
+   **+ Agregar archivos** (explorador flotante: varios a la vez, de distintas
+   carpetas, con filtro por tipo), los pasos numerados (por ejemplo Revisa →
+   Aprueba) con **su responsable** y, si quiere, fecha de vencimiento y
+   descripción. Cada archivo queda fijo en la versión que tiene al guardar
+   («v3 (fija)»). **Guardar**: los archivos quedan pendientes,
    el responsable del primer paso recibe el correo de aviso y el flujo queda
    abierto en el panel de la derecha.
-3. **⋮ → Revisar permisos de Trimble**: corrija en Trimble lo que avise (por
-   ejemplo, un responsable sin acceso a la carpeta de los archivos).
+3. Quien creó el flujo (o un administrador) puede mirar la pestaña
+   **Permisos** del panel: corrija en Trimble lo que avise (por ejemplo, un
+   responsable sin acceso a la carpeta de los archivos).
 4. Cada flujo revisa la versión que tenía cada archivo al guardarlo. Si los
    modeladores suben una versión nueva, al abrir la extensión (o con **Revisar
    ahora**) el archivo muestra el aviso «Hay una versión más nueva en
@@ -5622,25 +5655,29 @@ en `Archivos.tsx`; el filtro en
    flujo pulsa **«Reactivar el flujo…»**. Un archivo nuevo se agrega editando
    el flujo (mientras no esté todo aprobado).
 5. Cada responsable abre la pestaña **«Mis pendientes»**, abre el flujo y
-   en **Archivos → Me toca → Decidir** abre el archivo en Trimble, aprueba (con
-   comentario si quiere) o rechaza con el motivo. Para decidir **varios a la
-   vez**, marca sus casillas (o la de arriba, para todos) y usa **Aprobar N** o
-   **Rechazar N** en la barra que aparece.
-6. Al aprobar el último paso, el responsable elige **Dejarla donde está** o
-   **Ponerla también en una carpeta** (una donde Trimble le deje subir
-   archivos). Si después la quiere poner en una carpeta, usa **«Poner en una
-   carpeta…»** en el archivo, o marca **varios aprobados** en **Archivos →
-   Todos** y los pone juntos eligiendo la carpeta una vez. Si algo queda en espera (otro archivo con ese
-   nombre) o falla, el archivo lo dice y quien aprobó o un administrador lo
-   resuelve. (En los flujos de antes con carpeta destino, la versión aprobada
+   en **Archivos → Me toca → Decidir** se abre el cuadro de decisión: abre el
+   archivo en Trimble, elige **Aprobar** (comentario opcional) o **Rechazar**
+   (con el motivo). Para decidir **varios a la vez**, marca sus casillas (o la
+   de arriba, para todos) y pulsa **Decidir N…**: es el mismo cuadro.
+6. Al aprobar el último paso, el responsable elige **Dejar en la ubicación
+   actual** o **Copiar a una carpeta** (se propone la última usada; solo
+   carpetas donde Trimble le deje subir archivos). Si en esa carpeta ya hay
+   un archivo con ese nombre que no llegó por el flujo, la copia **se pausa**
+   y pregunta **Crear nueva versión** u **Omitir**. Si después la quiere
+   poner en una carpeta, usa **«Poner en una carpeta…»** en el archivo, o
+   marca **varios aprobados** en **Archivos → Todos** y los pone juntos
+   eligiendo la carpeta una vez. Si una copia falla, el archivo lo dice y
+   quien aprobó o un administrador lo resuelve. (En los flujos de antes con carpeta destino, la versión aprobada
    pasa sola a esa carpeta.)
 7. Un rechazado: quien lo subió ve el motivo en **Archivos → Subidos por
    mí**, corrige y sube la versión nueva con el mismo nombre en la misma
    carpeta. Esa versión aparece como aviso en el archivo; entra al flujo
    cuando quien lo creó pulsa «Reactivar el flujo…». Cada aviso llega por
    correo (los flujos no crean tareas en Trimble).
-8. La columna **Estado** dice en qué va cada flujo (Por revisar, Por aprobar,
-   Aprobado en verde, Rechazado en rojo). Cuando **todos sus archivos quedan
+8. La lista muestra el **avance de pasos** (círculos), **Mis tareas**, el
+   **vencimiento** (con «Vencido», «Vence hoy» o «Mañana») y el **Estado**
+   (Por revisar, Por aprobar, Aprobado en verde, Rechazado en rojo); los
+   cerrados y desactivados están en la pestaña **Cerrados**. Cuando **todos sus archivos quedan
    aprobados** (la última decisión) el flujo queda **cerrado**: ya no se
    edita, activa ni desactiva. Antes se puede editar, por ejemplo para cambiar
    un responsable.

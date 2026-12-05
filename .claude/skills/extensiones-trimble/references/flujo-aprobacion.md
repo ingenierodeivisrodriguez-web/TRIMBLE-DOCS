@@ -1063,3 +1063,13 @@ pestaña Permisos y al guardar, no en vivo.
   para «Poner en una carpeta…» y `PonerVarios`. Arreglo en `useCaja`:
   `onCerrar` por ref y efecto con `[]` (antes, cada render volvía a enfocar
   el primer botón; afectaba escribir en `DecidirCuadro`).
+- **Fase 7 (hecha, cierra el rediseño):** `EditorFlujo` sobre `Modal` de `ui/`
+  (se quitó su propio manejo de Esc; `pedirCerrar` pregunta si hay
+  cambios), archivos en lista con «N/100» y «vN (fija)» / «(se fija al
+  guardar)» (`versiones`: fileId → revisión desde la app;
+  `ArchivoParaFlujo.revision` desde el explorador), pasos numerados con ↑ ↓ ✕
+  con aria-label. `useCaja` enfoca `[data-enfocar]` si existe;
+  `Modal` usa `aria-labelledby` (useId). `Pestanas`: ← → Inicio Fin y
+  tabIndex itinerante. Filas de la tabla con `tabIndex=0` y Enter/Espacio.
+  Tonos: `--color-text-muted #5f6672`, aprobado `#167a3b`, rechazado
+  `#c11c26` (≥ 4,5:1). Trazabilidad usa `Modal` de `ui/`.

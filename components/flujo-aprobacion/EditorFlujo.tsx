@@ -1,12 +1,12 @@
 "use client";
 
-import { CSSProperties, useEffect, useState } from "react";
+import { CSSProperties, useState } from "react";
 import type { FlujoApi } from "../../lib/flujo-aprobacion/client";
 import { claveHito, nombreDeRuta, revisarDatos } from "../../lib/flujo-aprobacion/flujos";
 import { Equipo, EstadoFlujos, Flujo, MAX_ARCHIVOS, MAX_PASOS, MIN_PASOS } from "../../lib/flujo-aprobacion/types";
 import { isoToDisplay, parseDisplayDate } from "../../lib/propiedades/values";
-import { linkBtn, select } from "../compras/estilos";
-import { claseBoton } from "./ui";
+import { select } from "../compras/estilos";
+import { claseBoton, Modal } from "./ui";
 import DateField from "../propiedades/DateField";
 import { baseInput, C, message, Notice } from "../presupuesto/ui";
 import ElegirArchivos, { ArchivoParaFlujo } from "./ElegirArchivos";
@@ -15,6 +15,8 @@ interface ArchivoElegido {
   id: string;
   nombre: string;
   ruta: string;
+  /** The version it has (fixed when the flow is saved), when known. */
+  revision?: number | null;
 }
 
 interface PasoForm {
@@ -26,29 +28,33 @@ interface PasoForm {
   nombreResponsable?: string;
 }
 
-const ROJO = "#b3261e";
-const AZUL = "#2f4f8f";
-const chip = { display: "inline-flex", gap: 6, alignItems: "center", border: `1px solid ${C.border}`, borderRadius: 12, padding: "2px 10px", fontSize: 13, background: "#f6f8fb", maxWidth: "100%" } as const;
-const flecha = { padding: "2px 8px", fontSize: 13 } as const;
-const etiqueta: CSSProperties = { display: "block", fontSize: 13.5, color: "var(--tc-gray-700)", marginBottom: 4 };
-const campo: CSSProperties = { ...baseInput, width: "100%", fontSize: 14.5, padding: "8px 10px" };
-const seccion: CSSProperties = { margin: "18px 0 6px", paddingTop: 14, borderTop: `1px solid ${C.grid}`, fontSize: 15, fontWeight: 600, color: "var(--tc-gray-800)" };
-const ayuda: CSSProperties = { fontSize: 12.5, color: "var(--tc-gray-500)", margin: "4px 0 0" };
-const botonTexto: CSSProperties = { border: "none", background: "transparent", color: "var(--tc-gray-700)", fontSize: 15, padding: "8px 14px", cursor: "pointer", fontFamily: "inherit" };
+const ROJO = "var(--color-status-rejected-text, #c11c26)";
+const etiqueta: CSSProperties = { display: "block", fontSize: 13.5, fontWeight: 600, color: "var(--color-text)", marginBottom: 4 };
+const campo: CSSProperties = { ...baseInput, width: "100%", fontSize: 14.5, padding: "8px 10px", boxSizing: "border-box" };
+const seccion: CSSProperties = { display: "flex", alignItems: "center", gap: 10, margin: "18px 0 8px", paddingTop: 14, borderTop: `1px solid ${C.grid}` };
+const tituloSeccion: CSSProperties = { margin: 0, fontSize: 15, fontWeight: 600, color: "var(--color-text)" };
+const ayuda: CSSProperties = { fontSize: 12.5, color: "var(--color-text-muted)", margin: "4px 0 0" };
+const caja: CSSProperties = { listStyle: "none", margin: 0, padding: 0, border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)" };
+const filaCaja: CSSProperties = { display: "flex", alignItems: "center", gap: 10, padding: "7px 10px", borderBottom: "1px solid var(--color-border)", fontSize: 13.5 };
+const icono: CSSProperties = { border: "1px solid var(--color-border)", background: "#fff", borderRadius: "var(--radius-sm)", width: 30, height: 30, cursor: "pointer", fontSize: 14, lineHeight: 1, color: "var(--color-text)", flex: "none", fontFamily: "inherit" };
+const numero: CSSProperties = { width: 24, height: 24, borderRadius: "50%", background: "var(--color-primary-light, #e6f0f8)", color: "var(--color-primary)", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12.5, fontWeight: 700, flex: "none" };
 
 /**
  * Creating or changing a flow, in a floating box over the darkened screen
  * (like Trimble's own dialogs): title, description, due date, the files that
- * go through it (several at once, from any folder) and its steps, each with
- * its responsible from Trimble's team. No destination folder: the approver
- * will decide. The same checks as the server run before sending. A click
- * outside does nothing, and closing with changes asks first.
+ * go through it (several at once, from any folder; «N/100» and the version
+ * each one fixes) and its numbered steps (↑ ↓ to reorder), each with its
+ * responsible from Trimble's team (redesign phase 7, 04-12-2026). No
+ * destination folder: the approver will decide. The same checks as the
+ * server run before sending. A click outside does nothing; closing (✕, Esc
+ * or Cancelar) with changes asks first.
  */
 export default function EditorFlujo({
   api,
   projectId,
   flujo,
   equipo,
+  versiones,
   onGuardado,
   onCancelar,
 }: {
@@ -57,13 +63,15 @@ export default function EditorFlujo({
   flujo: Flujo | null;
   /** Trimble's people and groups (null while loading). */
   equipo: Equipo | null;
+  /** The version each registered file is fixed at (Trimble file id → number). */
+  versiones?: Map<string, number | null>;
   onGuardado: (e: EstadoFlujos, id: string | null) => void;
   onCancelar: () => void;
 }) {
   const [hito, setHito] = useState(flujo?.hito ?? "");
   const [venceTexto, setVenceTexto] = useState(flujo?.vence ? isoToDisplay(flujo.vence) : "");
   const [notas, setNotas] = useState(flujo?.notas ?? "");
-  const [archivos, setArchivos] = useState<ArchivoElegido[]>(flujo?.archivos.map((a) => ({ id: a.id, nombre: nombreDeRuta(a.ruta), ruta: a.ruta })) ?? []);
+  const [archivos, setArchivos] = useState<ArchivoElegido[]>(flujo?.archivos.map((a) => ({ id: a.id, nombre: nombreDeRuta(a.ruta), ruta: a.ruta, revision: versiones?.get(a.id) ?? null })) ?? []);
   const [pasos, setPasos] = useState<PasoForm[]>(
     flujo?.pasos.map((p) => ({ id: p.id, nombre: p.nombre, responsable: p.responsable ? `${p.responsable.tipo}:${p.responsable.id}` : "", nombreResponsable: p.responsable?.nombre })) ?? [
       { nombre: "Revisa", responsable: "" },
@@ -95,18 +103,6 @@ export default function EditorFlujo({
     if (cambiado) setConfirmarCierre(true);
     else onCancelar();
   }
-
-  // Escape closes like the ✕ (asking first when something was typed).
-  useEffect(() => {
-    function tecla(e: KeyboardEvent) {
-      // While picking files, Escape closes only that box.
-      if (e.key !== "Escape" || ocupado || eligiendo) return;
-      if (cambiado) setConfirmarCierre(true);
-      else onCancelar();
-    }
-    window.addEventListener("keydown", tecla);
-    return () => window.removeEventListener("keydown", tecla);
-  }, [cambiado, ocupado, eligiendo, onCancelar]);
 
   function anadir(nuevos: ArchivoParaFlujo[]) {
     setArchivos((as) => [...as, ...nuevos.filter((n) => !as.some((x) => x.id === n.id))]);
@@ -177,159 +173,164 @@ export default function EditorFlujo({
 
   const nombreVentana = flujo ? `Editar «${flujo.hito}»` : "Crear flujo";
 
+  const enFlujo = new Set((flujo?.archivos ?? []).map((a) => a.id));
+  const pie = confirmarCierre ? (
+    <>
+      <span role="alert" style={{ fontSize: 14, color: "var(--color-text)", marginRight: "auto" }}>
+        ¿Cerrar sin guardar? Se pierde lo que escribiste.
+      </span>
+      <button type="button" className={claseBoton("secundario")} onClick={() => setConfirmarCierre(false)}>
+        Seguir editando
+      </button>
+      <button type="button" className={claseBoton("peligro")} onClick={onCancelar}>
+        Cerrar sin guardar
+      </button>
+    </>
+  ) : (
+    <>
+      {problema && !sinTitulo && <span style={{ fontSize: 13, color: "var(--color-text-muted)", marginRight: "auto", flex: "1 1 220px" }}>{problema}</span>}
+      <button type="button" className={claseBoton("secundario")} onClick={pedirCerrar} disabled={ocupado}>
+        Cancelar
+      </button>
+      <button type="button" className={claseBoton("primario")} onClick={() => void guardar()} disabled={ocupado} aria-disabled={!!problema} title={problema ?? "Guardar el flujo y registrar sus archivos"} style={{ opacity: problema ? 0.6 : 1 }}>
+        {ocupado ? "Guardando y registrando los archivos…" : "Guardar"}
+      </button>
+    </>
+  );
+
   return (
-    <div role="presentation" style={{ position: "fixed", inset: 0, background: "rgba(20,30,45,0.45)", zIndex: 55, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ventana-flujo-titulo"
-        style={{ width: 720, maxWidth: "100%", maxHeight: "100%", background: "#fff", borderRadius: 4, boxShadow: "0 16px 48px rgba(0,0,0,0.32)", display: "flex", flexDirection: "column", overflow: "hidden" }}
-      >
-        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "18px 24px 10px", flexShrink: 0 }}>
-          <h2 id="ventana-flujo-titulo" style={{ margin: 0, fontSize: 19, fontWeight: 700, color: "var(--tc-gray-800)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {nombreVentana}
-          </h2>
-          <button type="button" onClick={pedirCerrar} disabled={ocupado} aria-label="Cerrar" title="Cerrar" style={{ border: "none", background: "transparent", fontSize: 22, lineHeight: 1, color: "var(--tc-gray-700)", cursor: ocupado ? "default" : "pointer", padding: 4 }}>
-            ✕
-          </button>
-        </header>
+    <Modal titulo={nombreVentana} onCerrar={pedirCerrar} ancho={720} pie={pie}>
+      <label style={etiqueta} htmlFor="ventana-flujo-hito">
+        Título
+      </label>
+      <input
+        id="ventana-flujo-hito"
+        data-enfocar=""
+        value={hito}
+        onChange={(e) => setHito(e.target.value)}
+        maxLength={120}
+        placeholder="Por ejemplo: Aprobar diseño arquitectónico Torre 1"
+        aria-invalid={sinTitulo}
+        aria-describedby={sinTitulo ? "ventana-flujo-hito-error" : undefined}
+        style={{ ...campo, borderBottom: sinTitulo ? `2px solid ${ROJO}` : campo.border }}
+      />
+      {sinTitulo && (
+        <p id="ventana-flujo-hito-error" style={{ ...ayuda, color: ROJO, fontSize: 13 }}>
+          Se requiere este campo.
+        </p>
+      )}
 
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 24px 18px" }}>
-          <label style={etiqueta} htmlFor="ventana-flujo-hito">
-            Título
-          </label>
-          <input
-            id="ventana-flujo-hito"
-            autoFocus
-            value={hito}
-            onChange={(e) => setHito(e.target.value)}
-            maxLength={120}
-            placeholder="Por ejemplo: Aprobar diseño arquitectónico Torre 1"
-            aria-invalid={sinTitulo}
-            style={{ ...campo, borderBottom: sinTitulo ? `2px solid ${ROJO}` : campo.border }}
-          />
-          {sinTitulo && <p style={{ ...ayuda, color: ROJO, fontSize: 13 }}>Se requiere este campo.</p>}
+      <label style={{ ...etiqueta, marginTop: 14 }} htmlFor="ventana-flujo-descripcion">
+        Descripción <span style={{ color: "var(--color-text-muted)", fontWeight: 400, fontSize: 12.5 }}>(opcional)</span>
+      </label>
+      <textarea
+        id="ventana-flujo-descripcion"
+        value={notas}
+        onChange={(e) => setNotas(e.target.value)}
+        maxLength={2000}
+        rows={3}
+        placeholder="Por ejemplo: entrega del diseñador arquitectónico, revisar contra la lista de chequeo del contrato"
+        style={{ ...campo, resize: "vertical" }}
+      />
 
-          <label style={{ ...etiqueta, marginTop: 14 }} htmlFor="ventana-flujo-descripcion">
-            Descripción
-          </label>
-          <textarea
-            id="ventana-flujo-descripcion"
-            value={notas}
-            onChange={(e) => setNotas(e.target.value)}
-            maxLength={2000}
-            rows={3}
-            placeholder="Por ejemplo: entrega del diseñador arquitectónico, revisar contra la lista de chequeo del contrato"
-            style={{ ...campo, resize: "vertical" }}
-          />
+      <label style={{ ...etiqueta, marginTop: 14 }} htmlFor="ventana-flujo-vence">
+        Fecha de vencimiento <span style={{ color: "var(--color-text-muted)", fontWeight: 400, fontSize: 12.5 }}>(opcional)</span>
+      </label>
+      <div style={{ width: 210 }}>
+        <DateField id="ventana-flujo-vence" text={venceTexto} placeholder="DD-MM-AAAA" invalid={venceMal} onText={setVenceTexto} />
+      </div>
+      {venceMal && <p style={{ ...ayuda, color: ROJO }}>Escribe la fecha como DD-MM-AAAA, por ejemplo 30-11-2026.</p>}
 
-          <label style={{ ...etiqueta, marginTop: 14 }} htmlFor="ventana-flujo-vence">
-            Fecha de vencimiento <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>(opcional)</span>
-          </label>
-          <div style={{ width: 210 }}>
-            <DateField id="ventana-flujo-vence" text={venceTexto} placeholder="DD-MM-AAAA" invalid={venceMal} onText={setVenceTexto} />
-          </div>
-          {venceMal && <p style={{ ...ayuda, color: ROJO }}>Escribe la fecha como DD-MM-AAAA, por ejemplo 30-11-2026.</p>}
+      <div style={seccion}>
+        <h3 style={tituloSeccion}>Archivos</h3>
+        <span style={{ fontSize: 13, color: archivos.length >= MAX_ARCHIVOS ? ROJO : "var(--color-text-muted)" }} title={`Un flujo admite hasta ${MAX_ARCHIVOS} archivos`}>
+          {archivos.length}/{MAX_ARCHIVOS}
+        </span>
+        <button
+          type="button"
+          className={claseBoton("secundario", true)}
+          style={{ marginLeft: "auto" }}
+          onClick={() => setEligiendo(true)}
+          disabled={archivos.length >= MAX_ARCHIVOS}
+          title={archivos.length >= MAX_ARCHIVOS ? `Un flujo admite hasta ${MAX_ARCHIVOS} archivos.` : undefined}
+        >
+          + Agregar archivos
+        </button>
+      </div>
+      {archivos.length === 0 ? (
+        <p style={{ ...ayuda, fontSize: 13.5, margin: 0 }}>Ninguno todavía: usa «+ Agregar archivos».</p>
+      ) : (
+        <ul style={{ ...caja, maxHeight: 210, overflowY: "auto" }} aria-label="Archivos del flujo">
+          {archivos.map((a, i) => (
+            <li key={a.id} style={{ ...filaCaja, borderBottom: i === archivos.length - 1 ? "none" : filaCaja.borderBottom }}>
+              <span aria-hidden="true">📄</span>
+              <span title={a.ruta} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                {a.nombre}
+              </span>
+              <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--color-text-muted)", whiteSpace: "nowrap" }} title="La versión que revisa este flujo: si después suben otra, el flujo la avisa pero sigue con esta">
+                {a.revision != null ? `v${a.revision} ${enFlujo.has(a.id) ? "(fija)" : "(se fija al guardar)"}` : enFlujo.has(a.id) ? "versión fija" : "se fija al guardar"}
+              </span>
+              <button type="button" style={{ ...icono, width: 26, height: 26, fontSize: 12 }} onClick={() => setArchivos((as) => as.filter((x) => x.id !== a.id))} aria-label={`Quitar ${a.nombre}`} title="Quitar este archivo del flujo">
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {flujo?.destino && <p style={ayuda}>Este flujo se creó con carpeta destino («{flujo.destino.ruta}»): lo aprobado se sigue copiando ahí.</p>}
+      {eligiendo && <ElegirArchivos api={api} projectId={projectId} yaElegidos={archivos.map((a) => a.id)} maximo={MAX_ARCHIVOS - archivos.length} onAnadir={anadir} onCancelar={() => setEligiendo(false)} />}
 
-          <h3 style={seccion}>
-            Archivos {archivos.length > 0 && <span style={{ fontWeight: 400, fontSize: 13.5, color: "var(--tc-gray-500)" }}>({archivos.length} marcados)</span>}
-          </h3>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8, maxHeight: 132, overflowY: "auto" }}>
-            {archivos.length === 0 && <span style={{ fontSize: 13.5, color: "var(--tc-gray-500)" }}>Ninguno todavía.</span>}
-            {archivos.map((a) => (
-              <span key={a.id} style={chip} title={a.ruta}>
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.nombre}</span>
-                <button type="button" style={linkBtn} onClick={() => setArchivos((as) => as.filter((x) => x.id !== a.id))} aria-label={`Quitar ${a.nombre}`} title="Quitar este archivo del flujo">
+      <div style={seccion}>
+        <h3 style={tituloSeccion}>Pasos</h3>
+        <span style={{ fontSize: 13, color: "var(--color-text-muted)" }}>el último aprueba</span>
+        <button type="button" className={claseBoton("secundario", true)} style={{ marginLeft: "auto" }} onClick={() => setPasos((ps) => [...ps, { nombre: "", responsable: "" }])} disabled={pasos.length >= MAX_PASOS} title={pasos.length >= MAX_PASOS ? `Hasta ${MAX_PASOS} pasos después de «Realiza».` : undefined}>
+          + Adicionar paso
+        </button>
+      </div>
+      <ol style={caja} aria-label="Pasos del flujo">
+        <li style={filaCaja} title="Quien sube el archivo y lo corrige si lo rechazan (siempre es el primero).">
+          <span style={numero}>1</span>
+          <strong>Realiza</strong>
+          <span style={{ color: "var(--color-text-muted)", fontSize: 12.5 }}>quien sube cada versión y la corrige si la rechazan</span>
+        </li>
+        {pasos.map((p, i) => {
+          const n = i + 2;
+          const nombre = p.nombre.trim() || `paso ${n}`;
+          return (
+            <li key={p.id ?? `nuevo-${i}`} style={{ ...filaCaja, flexWrap: "wrap", borderBottom: i === pasos.length - 1 ? "none" : filaCaja.borderBottom }}>
+              <span style={numero}>{n}</span>
+              <input value={p.nombre} onChange={(e) => cambiarPaso(i, { nombre: e.target.value })} maxLength={40} placeholder="Nombre del paso" aria-label={`Nombre del paso ${n}`} style={{ ...baseInput, flex: "1 1 120px", minWidth: 110 }} />
+              <select
+                value={p.responsable}
+                onChange={(e) => cambiarPaso(i, { responsable: e.target.value })}
+                aria-label={`Responsable de «${nombre}»`}
+                aria-invalid={!p.responsable}
+                title={i === pasos.length - 1 ? "El responsable de este paso aprueba el archivo." : undefined}
+                style={{ ...select, flex: "2 1 170px", minWidth: 150, borderColor: p.responsable ? undefined : "var(--color-status-warning-text, #b45309)" }}
+              >
+                {opciones(p)}
+              </select>
+              <span style={{ display: "inline-flex", gap: 4 }}>
+                <button type="button" style={icono} onClick={() => moverPaso(i, -1)} disabled={i === 0} aria-label={`Subir «${nombre}»`} title="Subir">
+                  ↑
+                </button>
+                <button type="button" style={icono} onClick={() => moverPaso(i, 1)} disabled={i === pasos.length - 1} aria-label={`Bajar «${nombre}»`} title="Bajar">
+                  ↓
+                </button>
+                <button type="button" style={{ ...icono, color: ROJO }} onClick={() => setPasos((ps) => ps.filter((_, j) => j !== i))} disabled={pasos.length <= MIN_PASOS} aria-label={`Quitar «${nombre}»`} title={pasos.length <= MIN_PASOS ? "Un flujo necesita al menos un paso después de «Realiza»." : "Quitar este paso"}>
                   ✕
                 </button>
               </span>
-            ))}
-          </div>
-          <button
-            type="button"
-            className={claseBoton("secundario", true)}
-            onClick={() => setEligiendo(true)}
-            disabled={archivos.length >= MAX_ARCHIVOS}
-            title={archivos.length >= MAX_ARCHIVOS ? `Un flujo admite hasta ${MAX_ARCHIVOS} archivos.` : "Queda fija la versión que cada archivo tiene al guardar: si después suben una versión nueva, el flujo la avisa pero sigue con la suya."}
-          >
-            + Agregar archivos
-          </button>
-          {flujo?.destino && <p style={ayuda}>Este flujo se creó con carpeta destino («{flujo.destino.ruta}»): lo aprobado se sigue copiando ahí.</p>}
-
-          <h3 style={seccion}>Agregar pasos</h3>
-          <ol style={{ margin: "0 0 8px", paddingLeft: 22, display: "grid", gap: 8, fontSize: 14 }}>
-            <li title="Quien sube el archivo y lo corrige si lo rechazan (siempre es el primero).">
-              <strong>Realiza</strong>
             </li>
-            {pasos.map((p, i) => (
-              <li key={p.id ?? `nuevo-${i}`}>
-                <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                  <input value={p.nombre} onChange={(e) => cambiarPaso(i, { nombre: e.target.value })} maxLength={40} placeholder="Nombre del paso" aria-label={`Nombre del paso ${i + 2}`} style={{ ...baseInput, width: 150 }} />
-                  <button type="button" className={claseBoton("secundario", true)} style={flecha} onClick={() => moverPaso(i, -1)} disabled={i === 0} title="Subir">
-                    ↑
-                  </button>
-                  <button type="button" className={claseBoton("secundario", true)} style={flecha} onClick={() => moverPaso(i, 1)} disabled={i === pasos.length - 1} title="Bajar">
-                    ↓
-                  </button>
-                  <button type="button" className={claseBoton("secundario", true)} style={flecha} onClick={() => setPasos((ps) => ps.filter((_, j) => j !== i))} disabled={pasos.length <= MIN_PASOS} title="Quitar este paso">
-                    − quitar
-                  </button>
-                  <select
-                    value={p.responsable}
-                    onChange={(e) => cambiarPaso(i, { responsable: e.target.value })}
-                    aria-label={`Responsable del paso ${i + 2}`}
-                    title={i === pasos.length - 1 ? "El responsable de este paso aprueba el archivo." : undefined}
-                    style={{ ...select, flex: "1 1 170px", minWidth: 170, borderColor: p.responsable ? undefined : "#e0a800" }}
-                  >
-                    {opciones(p)}
-                  </select>
-                </span>
-              </li>
-            ))}
-          </ol>
-          <button type="button" className={claseBoton("secundario", true)} onClick={() => setPasos((ps) => [...ps, { nombre: "", responsable: "" }])} disabled={pasos.length >= MAX_PASOS}>
-            + Adicionar paso
-          </button>
-          {pasos.length >= MAX_PASOS && <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)", marginLeft: 8 }}>Hasta {MAX_PASOS} pasos después de «Realiza».</span>}
+          );
+        })}
+      </ol>
 
-          {error && (
-            <Notice kind="error" style={{ marginTop: 14 }}>
-              {error}
-            </Notice>
-          )}
-        </div>
-        {eligiendo && <ElegirArchivos api={api} projectId={projectId} yaElegidos={archivos.map((a) => a.id)} maximo={MAX_ARCHIVOS - archivos.length} onAnadir={anadir} onCancelar={() => setEligiendo(false)} />}
-
-        <footer style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "12px 24px", borderTop: `1px solid ${C.border}`, flexShrink: 0 }}>
-          {confirmarCierre ? (
-            <>
-              <span style={{ fontSize: 14, color: "var(--tc-gray-700)", marginRight: "auto" }}>¿Cerrar sin guardar? Se pierde lo que escribiste.</span>
-              <button type="button" onClick={() => setConfirmarCierre(false)} style={botonTexto}>
-                Seguir editando
-              </button>
-              <button type="button" onClick={onCancelar} style={{ ...botonTexto, background: ROJO, color: "#fff", borderRadius: 3, fontWeight: 600 }}>
-                Cerrar sin guardar
-              </button>
-            </>
-          ) : (
-            <>
-              {problema && !sinTitulo && <span style={{ fontSize: 13, color: "var(--tc-gray-500)", marginRight: "auto", flex: "1 1 220px" }}>{problema}</span>}
-              <button type="button" onClick={pedirCerrar} disabled={ocupado} style={botonTexto}>
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => void guardar()}
-                disabled={ocupado}
-                title={problema ?? "Guardar el flujo y registrar sus archivos"}
-                style={{ border: "none", background: AZUL, color: "#fff", borderRadius: 3, padding: "9px 22px", fontSize: 15, fontWeight: 600, cursor: ocupado ? "default" : "pointer", fontFamily: "inherit", opacity: problema || ocupado ? 0.5 : 1 }}
-              >
-                {ocupado ? "Guardando y registrando los archivos…" : "Guardar"}
-              </button>
-            </>
-          )}
-        </footer>
-      </div>
-    </div>
+      {error && (
+        <Notice kind="error" style={{ marginTop: 14 }}>
+          {error}
+        </Notice>
+      )}
+    </Modal>
   );
 }
