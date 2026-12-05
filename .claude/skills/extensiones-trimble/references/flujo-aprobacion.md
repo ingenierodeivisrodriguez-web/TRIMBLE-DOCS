@@ -1073,3 +1073,5 @@ pestaña Permisos y al guardar, no en vivo.
   tabIndex itinerante. Filas de la tabla con `tabIndex=0` y Enter/Espacio.
   Tonos: `--color-text-muted #5f6672`, aprobado `#167a3b`, rechazado
   `#c11c26` (≥ 4,5:1). Trazabilidad usa `Modal` de `ui/`.
+
+**Ajuste 04-12-2026 (tras la fase 7):** se quitó la pestaña Permisos del panel (el dueño la pidió fuera; `Permisos.tsx` se conserva). Cada archivo guarda sus propios pasos (`a.pasos`) y editar los pasos del flujo no los cambia: `avanceFlujo` dibuja los pasos propios cuando todos los archivos coinciden y, si no, los del flujo ubicando cada archivo por id de paso. Caso real: FLUJO-13 mostraba «Aprueba» en verde con su archivo rechazado en «Revisa».

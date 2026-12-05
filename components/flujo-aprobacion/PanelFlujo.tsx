@@ -15,11 +15,10 @@ import { descargarTrazabilidad } from "./descargas";
 import Historial from "./Historial";
 import { ayudaEstado, EtiquetaEstado } from "./ListaFlujos";
 import MenuPuntos from "./MenuPuntos";
-import Permisos from "./Permisos";
 
 const icono = { border: "none", background: "transparent", borderRadius: 4, width: 32, height: 32, cursor: "pointer", fontSize: 17, color: "var(--tc-gray-700)" } as const;
 
-const TEXTO_PESTANA: Record<PestanaPanel, string> = { archivos: "Archivos", historial: "Historial", permisos: "Permisos", comentarios: "Comentarios" };
+const TEXTO_PESTANA: Record<PestanaPanel, string> = { archivos: "Archivos", historial: "Historial", comentarios: "Comentarios" };
 
 function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
   return (
@@ -110,7 +109,7 @@ export default function PanelFlujo({
   }
   useEffect(() => setAviso(null), [f.id]);
 
-  const pestanas = pestanasPanel(puede);
+  const pestanas = pestanasPanel();
   const abierta = pestanas.includes(pestana) ? pestana : "archivos";
   const sinResponsable = f.pasos.filter((p) => !p.responsable);
 
@@ -303,9 +302,7 @@ export default function PanelFlujo({
                   fuerte: fila.porRevisar > 0,
                   ayuda: fila.porRevisar ? `${fila.porRevisar} de ${fila.archivos} te tocan` : `${fila.archivos} ${fila.archivos === 1 ? "archivo" : "archivos"}`,
                 }
-              : p === "permisos"
-                ? { clave: p, texto: TEXTO_PESTANA[p], ayuda: "Los permisos de Trimble de las carpetas de los archivos (solo lectura)" }
-                : { clave: p, texto: TEXTO_PESTANA[p] },
+              : { clave: p, texto: TEXTO_PESTANA[p] },
           )}
         />
       </div>
@@ -317,11 +314,6 @@ export default function PanelFlujo({
         {abierta === "historial" && (
           <div role="tabpanel">
             <Historial api={api} flujoId={f.id} recarga={recarga} />
-          </div>
-        )}
-        {abierta === "permisos" && (
-          <div role="tabpanel">
-            <Permisos api={api} flujoId={f.id} />
           </div>
         )}
         {abierta === "comentarios" && (

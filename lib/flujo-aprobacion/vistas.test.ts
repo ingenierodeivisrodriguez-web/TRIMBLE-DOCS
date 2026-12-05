@@ -38,7 +38,6 @@ test("al abrir: Mis pendientes si algo me espera; si no, Todos los flujos", () =
   assert.equal(vistaInicial([fila("muros-sotano", 0)]), "todos");
 });
 
-test("panel del flujo: Permisos solo para quien puede cambiar el flujo", () => {
-  assert.deepEqual(pestanasPanel(true), ["archivos", "historial", "permisos", "comentarios"]);
-  assert.deepEqual(pestanasPanel(false), ["archivos", "historial", "comentarios"]);
+test("panel del flujo: Archivos, Historial y Comentarios (sin Permisos)", () => {
+  assert.deepEqual(pestanasPanel(), ["archivos", "historial", "comentarios"]);
 });

@@ -5632,6 +5632,21 @@ Con esto termina el rediseño en 7 fases. Código: `EditorFlujo.tsx` (sobre el
 (`data-enfocar`, `aria-labelledby`, flechas en `Pestanas`),
 `ui.module.css` (tonos y `.filaFlujo:focus-visible`). Sin SQL.
 
+### Ajuste del 04-12-2026: sin pestaña Permisos y avance de pasos de flujos editados
+
+- El panel del flujo ya no muestra la pestaña **Permisos** (pedido del dueño).
+  El código (`Permisos.tsx`, la ruta `permisos`) se conserva por si se
+  quiere volver a mostrar.
+- **Avance de pasos de un flujo editado**: cada archivo guarda los pasos con
+  que entró al flujo; si después se editan los pasos del flujo, los archivos
+  que ya estaban siguen con los suyos. La lista dibujaba los pasos nuevos del
+  flujo y por eso FLUJO-13 mostraba «Aprueba» en verde aunque su archivo se
+  rechazó en «Revisa» (un paso que el flujo ya no tiene). Ahora, cuando todos
+  los archivos tienen los mismos pasos, la lista dibuja esos; si no, los del
+  flujo, y cada archivo se ubica por el paso que tiene (un paso que el archivo
+  no tiene no se da por hecho). Código: `avanceFlujo` en
+  `lib/flujo-aprobacion/lista.ts` (pruebas en `avance.test.ts`). Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con
@@ -5645,9 +5660,9 @@ Con esto termina el rediseño en 7 fases. Código: `EditorFlujo.tsx` (sobre el
    («v3 (fija)»). **Guardar**: los archivos quedan pendientes,
    el responsable del primer paso recibe el correo de aviso y el flujo queda
    abierto en el panel de la derecha.
-3. Quien creó el flujo (o un administrador) puede mirar la pestaña
-   **Permisos** del panel: corrija en Trimble lo que avise (por ejemplo, un
-   responsable sin acceso a la carpeta de los archivos).
+3. El panel del flujo tiene tres pestañas: **Archivos**, **Historial** y
+   **Comentarios** (la de Permisos se quitó el 04-12-2026). Revise en Trimble
+   que cada responsable tenga acceso a la carpeta de los archivos.
 4. Cada flujo revisa la versión que tenía cada archivo al guardarlo. Si los
    modeladores suben una versión nueva, al abrir la extensión (o con **Revisar
    ahora**) el archivo muestra el aviso «Hay una versión más nueva en

@@ -9,7 +9,7 @@
 import { codigoFlujo, nombreResponsable } from "./flujos";
 import { ESPERANDO } from "./registro";
 import type { EstadoPaso, Tono } from "./tonos";
-import type { ArchivoInfo, Cierre, Flujo, Responsable } from "./types";
+import type { ArchivoInfo, Cierre, Flujo, PasoFlujo, Responsable } from "./types";
 
 /**
  * Where a flow's documents stand: waiting for a step that isn't the last one
@@ -58,16 +58,30 @@ export interface PasoAvance {
  * is rejected when a file was rejected there, active when a file waits there,
  * done when every file went past it (or is approved), pending otherwise.
  * Retired files don't count; without files every step is pending.
+ *
+ * Each file keeps the steps it was registered with: editing the flow's steps
+ * later doesn't change files already in it (04-12-2026, FLUJO-13 showed its
+ * only step in green while its file was rejected at a step the flow no longer
+ * has). So when every file carries the same steps, those are drawn; otherwise
+ * the flow's, each file matched to them by step id.
  */
-export function avanceFlujo(f: Pick<Flujo, "pasos">, archivos: Pick<ArchivoInfo, "estado" | "pasoActual">[]): PasoAvance[] {
+export function avanceFlujo(
+  f: Pick<Flujo, "pasos">,
+  archivos: (Pick<ArchivoInfo, "estado" | "pasoActual"> & Partial<Pick<ArchivoInfo, "pasos">>)[],
+): PasoAvance[] {
   const vigentes = archivos.filter((a) => a.estado !== "retirado");
-  return f.pasos.map((p, i) => {
-    const aqui = vigentes.filter((a) => a.pasoActual === i);
+  const huella = (pasos: PasoFlujo[]) => pasos.map((p) => `${p.id}:${p.nombre}`).join("|");
+  const propios = vigentes[0]?.pasos;
+  const pasos = propios && vigentes.every((a) => a.pasos && huella(a.pasos) === huella(propios)) ? propios : f.pasos;
+  return pasos.map((p, i) => {
+    // Where this step sits in each file's own steps (-1: that file doesn't have it).
+    const posicion = (a: (typeof vigentes)[number]) => (a.pasos ? a.pasos.findIndex((x) => x.id === p.id) : i);
+    const aqui = vigentes.filter((a) => a.pasoActual === posicion(a));
     const estado: EstadoPaso = aqui.some((a) => a.estado === "rechazado")
       ? "rechazado"
       : aqui.some((a) => ESPERANDO.includes(a.estado))
         ? "activo"
-        : vigentes.length > 0 && vigentes.every((a) => a.estado === "aprobado" || a.pasoActual > i)
+        : vigentes.length > 0 && vigentes.every((a) => a.estado === "aprobado" || (posicion(a) >= 0 && a.pasoActual > posicion(a)))
           ? "completado"
           : "pendiente";
     return { nombre: p.nombre, responsable: p.responsable ? nombreResponsable(p.responsable) : "", estado };

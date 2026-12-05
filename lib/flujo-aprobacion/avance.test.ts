@@ -42,3 +42,32 @@ test("aviso de vencimiento: vencido, hoy y mañana; nada si no hay archivos espe
   assert.equal(avisoVence({ activo: true, vence: "2026-12-03" }, 0, hoy), null);
   assert.equal(avisoVence({ activo: false, vence: "2026-12-03" }, 2, hoy), null);
 });
+
+test("flujo editado después: los círculos siguen los pasos propios del archivo rechazado", () => {
+  // The flow now has only «Aprueba», but its file kept four steps and was rejected at «Revisa».
+  const editado = { pasos: [{ id: "p1", nombre: "Aprueba", responsable: null }] };
+  const propios = [
+    { id: "p1", nombre: "Aprueba" },
+    { id: "p2", nombre: "Revisa" },
+    { id: "p3", nombre: "Revisar" },
+    { id: "p4", nombre: "Revisar ajuste" },
+  ];
+  const a = avanceFlujo(editado, [{ estado: "rechazado", pasoActual: 1, pasos: propios }]);
+  assert.deepEqual(a.map((p) => [p.nombre, p.estado]), [
+    ["Aprueba", "completado"],
+    ["Revisa", "rechazado"],
+    ["Revisar", "pendiente"],
+    ["Revisar ajuste", "pendiente"],
+  ]);
+});
+
+test("archivos con pasos distintos: se dibujan los del flujo y un paso que el archivo no tiene no se da por hecho", () => {
+  const editado = { pasos: [{ id: "p1", nombre: "Aprueba", responsable: null }] };
+  const viejos = [{ id: "p9", nombre: "Revisa" }, { id: "p8", nombre: "Aprueba" }];
+  const nuevos = [{ id: "p1", nombre: "Aprueba" }];
+  const a = avanceFlujo(editado, [
+    { estado: "rechazado", pasoActual: 1, pasos: viejos },
+    { estado: "aprobado", pasoActual: 0, pasos: nuevos },
+  ]);
+  assert.deepEqual(a.map((p) => p.estado), ["pendiente"]);
+});

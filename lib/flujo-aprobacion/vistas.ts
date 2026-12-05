@@ -37,13 +37,12 @@ export function vistaInicial(filas: FilaVista[]): Vista {
 }
 
 /** The tabs of a flow's side panel (redesign phase 4, 04-12-2026). */
-export type PestanaPanel = "archivos" | "historial" | "permisos" | "comentarios";
+export type PestanaPanel = "archivos" | "historial" | "comentarios";
 
 /**
- * The panel's tabs in order. «Permisos» (Trimble's folder permissions, read
- * only) is shown only to whoever can change the flow: its creator or a project
- * administrator.
+ * The panel's tabs in order. «Permisos» was taken out at the owner's request
+ * (04-12-2026); `Permisos.tsx` and its route stay, to show it again if asked.
  */
-export function pestanasPanel(puedeCambiar: boolean): PestanaPanel[] {
-  return puedeCambiar ? ["archivos", "historial", "permisos", "comentarios"] : ["archivos", "historial", "comentarios"];
+export function pestanasPanel(): PestanaPanel[] {
+  return ["archivos", "historial", "comentarios"];
 }
