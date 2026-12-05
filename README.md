@@ -5934,6 +5934,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    aparece el filtro **Todas las unidades**. El grupo del piso elegido no se pliega. Los avisos usan el
    nombre de la unidad («Torre 1 · S00»; `gruposDeUnidad` y `nombreDePiso` en `unidades.ts`). Si el
    bloque 11 no se ha corrido, la lista se agrupa por código de torre como antes.
+   **Trípode provisional** (04-12-2026, fase 1 del plan del dueño): en «+ Nuevo punto», al hacer clic en la
+   losa el visor 3D dibuja el trípode en azul Trimble (#0063A3): la varilla desde la losa hasta el lente
+   (1,50 m), tres patas cortas y la etiqueta «Trípode (1.50 m)», con las marcas del visor
+   (`addLineMarkups` y `addTextMarkup`, en milímetros; `marcasTripode` en `lib/inspeccion-360/tripode.ts`).
+   Se borra al cancelar, al guardar o al cerrar el panel, y solo se quitan sus propias marcas, nunca las
+   del usuario. Si el visor no acepta las marcas, queda un ícono a la altura del lente con un aviso. La
+   altura en tiempo real y el código del punto en la etiqueta llegan en la fase 2; mover el trípode con
+   otro clic, en la fase 3.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

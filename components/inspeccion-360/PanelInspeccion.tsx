@@ -16,7 +16,9 @@ import { type I360Api, i360Api } from "../../lib/inspeccion-360/client";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { coloresDePuntos } from "../../lib/inspeccion-360/elementos";
 import { COLOR_ESTADO, type Estado, ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
-import type { EstadoResponse, PuntoVista, RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
+import { ALTURA_INICIAL_M, type EstadoResponse, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
+import { etiquetaTripode, lenteDelTripode } from "../../lib/inspeccion-360/tripode";
+import { borrarTripode, dibujarTripode } from "./tripodeVisor";
 import { selector } from "../../lib/presupuesto/viewerMap";
 import { modelosDelPiso } from "../../lib/inspeccion-360/pisos";
 import { leerToque } from "../../lib/ra/anclaje";
@@ -57,6 +59,7 @@ const ICONO_UNIDAD: Record<TipoUnidad, string> = { torre: "🏢", tramo: "🛣",
 
 export default function PanelInspeccion({
   viewer,
+  markup,
   subscribe,
   projectId,
   projectName,
@@ -70,6 +73,8 @@ export default function PanelInspeccion({
   const [elegidoId, setElegidoId] = useState<string | null>(null);
   const [modo, setModo] = useState<Modo>("lista");
   const [toque, setToque] = useState<Toque | null>(null);
+  /** Where the provisional tripod's lens goes as an icon when the viewer refuses markups (fallback). */
+  const [tripodeIcono, setTripodeIcono] = useState<Vec3 | null>(null);
   const [verInactivos, setVerInactivos] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -190,6 +195,8 @@ export default function PanelInspeccion({
         deAcciones.set(id, accion);
         lista.push({ id, iconPath: icono, position: { x: posicion[0], y: posicion[1], z: posicion[2] }, size: 34 });
       }
+      // The provisional tripod, as an icon at its lens, when the viewer does not draw markups.
+      if (tripodeIcono) lista.push({ id: lista.length + 1, iconPath: ICONOS.elegido, position: { x: tripodeIcono[0], y: tripodeIcono[1], z: tripodeIcono[2] }, size: 36 });
       if (cancelado) return;
       iconos.current = mapa;
       iconosAccion.current = deAcciones;
@@ -198,7 +205,33 @@ export default function PanelInspeccion({
     return () => {
       cancelado = true;
     };
-  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto, modoColores, anillos, accionesEnModelo]);
+  }, [viewer, puntos, cargados, elegidoId, colores, coloresPunto, modoColores, anillos, accionesEnModelo, tripodeIcono]);
+
+  // The provisional tripod of the new point: drawn where the floor was touched, removed when the form closes
+  // (cancel, save or leaving the panel). Without markups in the viewer, an icon at the lens stands in.
+  useEffect(() => {
+    if (!toque) return;
+    const alturaM = ALTURA_INICIAL_M;
+    let vivo = true;
+    let ids: number[] = [];
+    (async () => {
+      try {
+        if (!markup) throw new Error("el visor no entregó la herramienta de marcas");
+        const creados = await dibujarTripode(markup, toque.piso3d, alturaM, etiquetaTripode(null, alturaM));
+        if (!vivo) return void borrarTripode(markup, creados);
+        ids = creados;
+      } catch (err) {
+        if (!vivo) return;
+        setTripodeIcono(lenteDelTripode(toque.piso3d, alturaM));
+        setAviso(`El visor no dibujó el trípode provisional (${message(err)}); queda un ícono a la altura del lente.`);
+      }
+    })();
+    return () => {
+      vivo = false;
+      if (markup) void borrarTripode(markup, ids);
+      setTripodeIcono(null);
+    };
+  }, [toque, markup]);
 
   /** Where the list's actions are in the model: a ray from each tripod toward its pin (boxes read once). */
   async function ponerAccionesEnModelo(lista: AccionDeLista[]) {

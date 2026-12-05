@@ -16,6 +16,8 @@ export interface ShellContext {
   projectName: string;
   /** Only in the 3D viewer. */
   viewer: WorkspaceAPI.ViewerAPI | null;
+  /** The viewer's markup API (lines and texts drawn in the 3D view); only in the 3D viewer. */
+  markup?: WorkspaceAPI.MarkupAPI | null;
   subscribe: (listener: ViewerEventListener) => () => void;
   /** The user's Trimble token; `fresh` asks Trimble Connect for it again. */
   getAccessToken: (fresh?: boolean) => Promise<string>;
@@ -58,6 +60,7 @@ export default function ExtensionShell({
   const [host, setHost] = useState<Host>(forceHost ?? "project");
   const [project, setProject] = useState({ id: "", name: "" });
   const [viewer, setViewer] = useState<WorkspaceAPI.ViewerAPI | null>(null);
+  const [markup, setMarkup] = useState<WorkspaceAPI.MarkupAPI | null>(null);
   const token = useRef({ value: "", source: "" });
   const workspace = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
   const listeners = useRef(new Set<ViewerEventListener>());
@@ -112,6 +115,7 @@ export default function ExtensionShell({
           });
         } else {
           setViewer(api.viewer);
+          setMarkup(api.markup ?? null);
         }
 
         const current = await api.project.getProject();
@@ -195,7 +199,7 @@ export default function ExtensionShell({
   }
 
   if (status === "ready") {
-    return <>{children({ host, projectId: project.id, projectName: project.name, viewer, subscribe, getAccessToken, tokenSource, abrirVisor })}</>;
+    return <>{children({ host, projectId: project.id, projectName: project.name, viewer, markup, subscribe, getAccessToken, tokenSource, abrirVisor })}</>;
   }
 
   const screens: Record<Exclude<Status, "ready">, { title: string; body: string }> = {
