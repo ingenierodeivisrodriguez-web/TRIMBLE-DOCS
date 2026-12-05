@@ -13,7 +13,7 @@ import { baseInput, C, message, Notice } from "../presupuesto/ui";
 import { linkBtn, select, td, texto, th } from "../compras/estilos";
 import { Chip, claseBoton } from "./ui";
 import DecidirCuadro, { AvisoVersionNueva } from "./DecidirCuadro";
-import Explorador from "../publicar/Explorador";
+import { ElegirCarpetaFlotante } from "./ElegirArchivos";
 
 export type ModoArchivos = "por-revisar" | "mios" | "todos";
 
@@ -457,14 +457,54 @@ function EstadoTraslado({ api, a, trasladable, onTraslado }: { api: FlujoApi; a:
   );
 }
 
-/** A folder of the project, chosen in the explorer (only where the caller isn't read-only). */
-function ElegirCarpeta({ api, projectId, carpeta, onElegir }: { api: FlujoApi; projectId: string; carpeta: { id: string; ruta: string } | null; onElegir: (c: { id: string; ruta: string }) => void }) {
+/**
+ * The chosen folder in one line, and «Elegir carpeta» / «Cambiar carpeta» to
+ * open the floating explorer (redesign phase 6: the same explorer everywhere).
+ */
+function LineaCarpeta({
+  api,
+  projectId,
+  carpeta,
+  nota,
+  deshabilitado,
+  onElegir,
+}: {
+  api: FlujoApi;
+  projectId: string;
+  carpeta: { id: string; ruta: string } | null;
+  nota?: string;
+  deshabilitado?: boolean;
+  onElegir: (c: { id: string; ruta: string }) => void;
+}) {
+  const [explorando, setExplorando] = useState(false);
   return (
-    <div>
-      <Explorador api={api} proyecto={projectId} elegir="carpeta" seleccionados={carpeta ? [carpeta.id] : []} onElegir={(e) => onElegir({ id: e.id, ruta: e.ruta })} />
-      <p style={{ fontSize: 12.5, color: "var(--tc-gray-500)", margin: "4px 0 0" }}>
-        Abre la carpeta y pulsa «Usar esta carpeta». Solo sirven carpetas donde Trimble te deja subir archivos, y no la carpeta donde está el archivo. Si ahí ya hay un archivo con ese nombre que llegó por el flujo, queda encima como versión nueva; si no llegó por el flujo, se pregunta antes de reemplazarlo.
-      </p>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: "#fff", border: `1px solid ${C.border}`, borderRadius: 4, padding: "7px 10px", fontSize: 13.5 }}>
+      <span aria-hidden="true">📁</span>
+      {carpeta ? (
+        <strong title={carpeta.ruta} style={{ overflowWrap: "anywhere" }}>
+          {carpeta.ruta}
+        </strong>
+      ) : (
+        <span style={{ color: "var(--tc-gray-500)" }}>sin elegir</span>
+      )}
+      {carpeta && nota && <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>· {nota}</span>}
+      <button type="button" className={claseBoton("enlace", true)} style={{ marginLeft: "auto" }} onClick={() => setExplorando(true)} disabled={deshabilitado}>
+        {carpeta ? "Cambiar carpeta" : "Elegir carpeta"}
+      </button>
+      {explorando && (
+        <ElegirCarpetaFlotante
+          api={api}
+          projectId={projectId}
+          inicial={carpeta?.id ?? null}
+          titulo="Poner en una carpeta"
+          boton="Usar esta carpeta"
+          onElegir={(c) => {
+            onElegir(c);
+            setExplorando(false);
+          }}
+          onCancelar={() => setExplorando(false)}
+        />
+      )}
     </div>
   );
 }
@@ -492,7 +532,8 @@ function PonerEnCarpeta({ api, projectId, a, onTraslado }: { api: FlujoApi; proj
       <div style={{ fontSize: 13.5 }}>
         ¿Dónde poner la <strong>versión {a.revisionAprobada ?? "?"} aprobada</strong> de «{a.nombre}»? Se copia con el mismo nombre; el archivo sigue también donde está.
       </div>
-      <ElegirCarpeta api={api} projectId={projectId} carpeta={carpeta} onElegir={setCarpeta} />
+      <LineaCarpeta api={api} projectId={projectId} carpeta={carpeta} deshabilitado={ocupado} onElegir={setCarpeta} />
+      <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Solo sirven carpetas donde Trimble te deja subir archivos, y no la carpeta donde está el archivo. Si ahí ya hay un archivo con ese nombre que no llegó por el flujo, se pregunta antes de reemplazarlo.</div>
       {error && <Notice kind="error">{error}</Notice>}
       <div>
         <button type="button" disabled={!carpeta || ocupado} onClick={() => void poner()} className={claseBoton("primario", true)}>
@@ -530,7 +571,6 @@ function PonerVarios({
   onListo: (r: Resultado) => void;
 }) {
   const [carpeta, setCarpeta] = useState(carpetaPrevia);
-  const [explorando, setExplorando] = useState(!carpetaPrevia);
   const [copiando, setCopiando] = useState<{ n: number; de: number; nombre: string } | null>(null);
   const [error, setError] = useState("");
   const n = archivos.length;
@@ -551,7 +591,6 @@ function PonerVarios({
       if (r.detenido && !r.hechas) {
         // Refused for all of them (read-only folder, session ended): choose again here.
         setError(r.detenido);
-        setExplorando(true);
         onTrabajando(null);
         return;
       }
@@ -577,28 +616,17 @@ function PonerVarios({
         </button>
       </div>
       <div style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>Se copia la versión aprobada de cada uno, con el mismo nombre; los archivos siguen también donde están. La carpeta se elige una sola vez para todos.</div>
-      <div style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: "8px 10px", background: "#fff", display: "grid", gap: 6 }}>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13.5 }}>
-          <span style={{ fontWeight: 600, color: "var(--tc-gray-700)" }}>Carpeta:</span>
-          {carpeta ? <strong title={carpeta.ruta}>«{carpeta.ruta}»</strong> : <span style={{ color: "var(--tc-gray-500)" }}>sin elegir</span>}
-          <button type="button" style={linkBtn} onClick={() => setExplorando(!explorando)} disabled={ocupado}>
-            {explorando ? "Cerrar el explorador" : carpeta ? "Cambiar" : "Elegir la carpeta"}
-          </button>
-        </div>
-        {carpetaPrevia && carpeta?.id === carpetaPrevia.id && <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>Es la última carpeta que se usó en este flujo.</div>}
-        {explorando && (
-          <ElegirCarpeta
-            api={api}
-            projectId={projectId}
-            carpeta={carpeta}
-            onElegir={(c) => {
-              setCarpeta(c);
-              setExplorando(false);
-              setError("");
-            }}
-          />
-        )}
-      </div>
+      <LineaCarpeta
+        api={api}
+        projectId={projectId}
+        carpeta={carpeta}
+        nota={carpetaPrevia && carpeta?.id === carpetaPrevia.id ? "última usada" : undefined}
+        deshabilitado={ocupado}
+        onElegir={(c) => {
+          setCarpeta(c);
+          setError("");
+        }}
+      />
       {carpeta && enEsa.length > 0 && (
         <Notice kind="warning">
           {enEsa.length === n ? (n === 1 ? "Ese archivo ya está" : "Todos ya están") : `${enEsa.length} de ellos ya ${enEsa.length === 1 ? "está" : "están"}`} en «{carpeta.ruta}»: la copia sería una versión nueva del mismo archivo y volvería a revisión, así que{" "}

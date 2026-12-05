@@ -1053,3 +1053,13 @@ pestaña Permisos y al guardar, no en vivo.
   ahí»). Sin «Renombrar» (decisión del dueño). Propuesta de carpeta: la de la
   aprobada anterior del archivo, si no la última del flujo. `PonerVarios` y
   «Poner en una carpeta…» siguen igual (fase 6).
+- **Fase 6 (hecha):** `ElegirArchivos.tsx` = `useCarpeta` (carpeta abierta;
+  la inicial que ya no existe abre la raíz) + `Explorador` (marco sobre
+  `Modal` de `ui/`, alto 640) con `ElegirArchivos` (casillas, filtro
+  `tipoArchivo`/`tiposPresentes`/`filtrarPorTipo` de `explorador.ts`,
+  «Ya añadido» con `Chip tono="cerrado"`) y `ElegirCarpetaFlotante`
+  (`titulo`, `boton`; READ no se usa). Flujos ya no importa
+  `publicar/Explorador`: `LineaCarpeta` en `Archivos.tsx` abre el flotante
+  para «Poner en una carpeta…» y `PonerVarios`. Arreglo en `useCaja`:
+  `onCerrar` por ref y efecto con `[]` (antes, cada render volvía a enfocar
+  el primer botón; afectaba escribir en `DecidirCuadro`).

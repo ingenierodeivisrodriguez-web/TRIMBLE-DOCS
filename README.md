@@ -5574,6 +5574,34 @@ y, si choca, se pregunta y se usa `traslado("reemplazar")` con la versión
 vista ahí; varios, con `decidirVarios` y una copia por archivo. Sin cambios
 en el servidor. Sin SQL.
 
+### Nuevo diseño, fase 6 de 7: un solo explorador flotante (04-12-2026)
+
+- «+ Agregar archivos» (formulario del flujo), «Copiar a una carpeta» (cuadro
+  de decisión) y «Poner en una carpeta…» / «Poner N en una carpeta» (pestaña
+  Archivos) usan **el mismo explorador flotante**, de una columna como el de
+  Trimble: ruta de carpetas arriba, carpetas que se abren con un clic y los
+  archivos.
+- **Filtro por tipo** al agregar archivos: PDF, Planos CAD, Modelos,
+  Imágenes, Office u Otros (solo los tipos que hay en la carpeta). Las
+  carpetas siempre se ven; abajo se avisa cuántos archivos oculta el filtro.
+  «Marcar todos» marca solo los que se ven.
+- Los archivos que ya están en el flujo salen con **«Ya añadido»** y no se
+  pueden marcar otra vez.
+- Al elegir carpeta: una carpeta de solo lectura no se puede usar («Solo
+  tienes lectura aquí: abre otra carpeta»).
+- Se quitó el explorador que se abría dentro de la fila del archivo.
+- Arreglos:
+  - **Esc** en el explorador cierra solo el explorador, no el cuadro de
+    decisión que está detrás.
+  - El cursor ya no salta al primer botón del cuadro mientras se escribe el
+    comentario (venía de la fase 1).
+
+Código: `ElegirArchivos.tsx` (un `Explorador` interno sobre el `Modal` de
+`ui/`, con `ElegirArchivos` y `ElegirCarpetaFlotante`); `LineaCarpeta`
+en `Archivos.tsx`; el filtro en
+[`explorador.ts`](lib/flujo-aprobacion/explorador.ts) (pruebas en
+`explorador.test.ts`). Sin SQL.
+
 ### Guía rápida
 
 1. Instale la extensión con

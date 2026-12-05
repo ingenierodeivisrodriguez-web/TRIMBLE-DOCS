@@ -75,9 +75,17 @@ export function Pasos({ pasos, soloActivo }: { pasos: { nombre: string; estado: 
 
 const ENFOCABLES = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Keeps Tab inside the box and gives Escape to close it (only the top box answers). */
+/**
+ * Keeps Tab inside the box and gives Escape to close it (only the top box
+ * answers). The focus moves in once, when the box opens: `onCerrar` is read
+ * through a ref, so a parent re-rendering (typing in a field) doesn't move it.
+ */
 function useCaja(onCerrar: () => void) {
   const ref = useRef<HTMLDivElement>(null);
+  const cerrar = useRef(onCerrar);
+  useEffect(() => {
+    cerrar.current = onCerrar;
+  });
   useEffect(() => {
     const caja = ref.current;
     const antes = document.activeElement as HTMLElement | null;
@@ -88,7 +96,7 @@ function useCaja(onCerrar: () => void) {
       if (cajas[cajas.length - 1] !== caja) return;
       if (e.key === "Escape") {
         e.stopPropagation();
-        onCerrar();
+        cerrar.current();
       } else if (e.key === "Tab") {
         const lista = [...caja.querySelectorAll<HTMLElement>(ENFOCABLES)];
         if (!lista.length) return;
@@ -108,7 +116,7 @@ function useCaja(onCerrar: () => void) {
       window.removeEventListener("keydown", tecla);
       antes?.focus?.();
     };
-  }, [onCerrar]);
+  }, []);
   return ref;
 }
 
