@@ -65,3 +65,35 @@ export function validarUnidad(o: unknown, torre: string, otras: readonly Pick<Un
 export function ordenarUnidades<T extends Pick<UnidadConstructiva, "orden" | "nombre" | "torre">>(l: readonly T[]): T[] {
   return [...l].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es", { numeric: true }) || a.torre.localeCompare(b.torre, "es", { numeric: true }));
 }
+
+// ---------------------------------------------------------------- the panel's list by unit (fase 3)
+
+/** A group of the panel's floor list: one unit (its code), every code without a unit, or one code while there are no units (bloque 11 not run). */
+export interface GrupoUnidad {
+  clave: string;
+  unidad: Pick<UnidadConstructiva, "torre" | "tipo" | "nombre" | "orden"> | null;
+  /** The tower codes whose floors go in it. */
+  torres: string[];
+  /** True for the group of the codes without a unit. */
+  sinUnidad: boolean;
+}
+
+const porCodigo = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true });
+
+/**
+ * The groups of the floors' tower codes: the units in list order, then «Sin unidad» with the codes that
+ * have none. `unidades` null (they could not be read): one group per code, as before the units.
+ */
+export function gruposDeUnidad(torres: readonly string[], unidades: readonly Pick<UnidadConstructiva, "torre" | "tipo" | "nombre" | "orden">[] | null): GrupoUnidad[] {
+  const codigos = [...new Set(torres)].sort(porCodigo);
+  if (!unidades) return codigos.map((t) => ({ clave: `t:${t}`, unidad: null, torres: [t], sinUnidad: false }));
+  const con = ordenarUnidades(unidades.filter((u) => codigos.includes(u.torre)));
+  const sin = codigos.filter((t) => !con.some((u) => u.torre === t));
+  return [...con.map((u) => ({ clave: `u:${u.torre}`, unidad: u, torres: [u.torre], sinUnidad: false })), ...(sin.length ? [{ clave: "sin", unidad: null, torres: sin, sinUnidad: true }] : [])];
+}
+
+/** A floor named by its unit when it has one ("Torre 1 · S00"), else by its code ("TR · P01"). */
+export function nombreDePiso(torre: string, piso: string, unidades: readonly Pick<UnidadConstructiva, "torre" | "nombre">[] | null): string {
+  const u = unidades?.find((x) => x.torre === torre);
+  return `${u ? u.nombre : torre} · ${piso}`;
+}

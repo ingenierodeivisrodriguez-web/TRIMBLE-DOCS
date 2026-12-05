@@ -21,11 +21,13 @@ import { selector } from "../../lib/presupuesto/viewerMap";
 import { modelosDelPiso } from "../../lib/inspeccion-360/pisos";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
-import { C, linkButton, message, Notice } from "../presupuesto/ui";
+import { baseInput, C, linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
 import ListaAcciones, { hoyBogota } from "./ListaAcciones";
 import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/acciones";
 import { franjaDelPiso, limitesDe, pisosDelProyecto, pisosPendientes, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
+import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
+import type { UnidadVista } from "../../lib/inspeccion-360/service";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo, iconoPin } from "./iconoColor";
@@ -50,6 +52,8 @@ function seleccionDe(datos: unknown): SeleccionVisor {
   return Array.isArray(dentro) ? (dentro as SeleccionVisor) : [];
 }
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
+/** The icon of a constructive unit by its type. */
+const ICONO_UNIDAD: Record<TipoUnidad, string> = { torre: "🏢", tramo: "🛣", bloque: "🧱", sotano: "⬇", otro: "◇" };
 
 export default function PanelInspeccion({
   viewer,
@@ -75,6 +79,10 @@ export default function PanelInspeccion({
   const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
   /** The floor of a row's «+ Punto»: the new point's form comes with it chosen. */
   const [pisoNuevo, setPisoNuevo] = useState<{ torre: string; piso: string } | null>(null);
+  // The constructive units (bloque 11; null while it is not run: one group per tower code, as before).
+  const [unidades, setUnidades] = useState<UnidadVista[] | null>(null);
+  const [filtroUnidad, setFiltroUnidad] = useState("todas");
+  const [gruposPlegados, setGruposPlegados] = useState<Set<string>>(() => new Set());
   const [referencias, setReferencias] = useState<ReferenciaPisoVista[]>([]);
   // The floors open in the main list ("torre|piso"); the rest show only their header.
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set());
@@ -130,6 +138,8 @@ export default function PanelInspeccion({
       api.planos().then(setPlanos, () => setPlanos(null));
       // Without block 10 there are no reference elements: floors are found by their points.
       api.referenciasPisos().then(setReferencias, () => setReferencias([]));
+      // Without block 11 there are no units: the floors are grouped by tower code.
+      api.unidades().then(setUnidades, () => setUnidades(null));
       // Without block 7 there are no actions: no counts either.
       api.accionesProyecto().then((l) => setResumenAcc(resumenAcciones(l, hoyBogota())), () => setResumenAcc(null));
     } catch (err) {
@@ -543,6 +553,7 @@ export default function PanelInspeccion({
   const inactivos = (puntos ?? []).filter((p) => p.estado === "inactivo").length;
   const sinCodigo = estado && !estado.config.codigoProyecto;
   const pendientes = planos ? pisosPendientes(pisosDelProyecto(puntos ?? [], planos)) : [];
+  const grupos = gruposDeUnidad(niveles.map(([, n]) => n.torre), unidades);
   const sugerencia = elegido ? { torre: elegido.torre, piso: elegido.piso, unidad: elegido.unidad } : pisoNuevo ? { ...pisoNuevo, unidad: "" } : null;
 
   return (
@@ -832,7 +843,7 @@ export default function PanelInspeccion({
           )}
           {estado?.puedeEditar && planos && pendientes.length > 0 && (
             <Notice kind="warning" style={{ marginTop: 6 }}>
-              Configuración pendiente: {pendientes.length === 1 ? "el piso" : `${pendientes.length} pisos`} {pendientes.slice(0, 4).map((p) => `${p.torre} · ${p.piso}`).join(", ")}
+              Configuración pendiente: {pendientes.length === 1 ? "el piso" : `${pendientes.length} pisos`} {pendientes.slice(0, 4).map((p) => nombreDePiso(p.torre, p.piso, unidades)).join(", ")}
               {pendientes.length > 4 ? "…" : ""} {pendientes.length === 1 ? "tiene" : "tienen"} puntos pero no un plano calibrado.{" "}
               <button
                 style={{ ...boton, marginLeft: 4 }}
@@ -851,18 +862,75 @@ export default function PanelInspeccion({
           {cargados.length === 0 && (puntos?.length ?? 0) > 0 && <Notice kind="info" style={{ marginTop: 8 }}>Cargue un modelo en el visor para ver los puntos como íconos.</Notice>}
           {niveles.length > 1 && (
             <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 8 }}>
-              <button style={{ ...boton, fontSize: 11, padding: "2px 7px" }} onClick={() => setAbiertos(new Set(niveles.map(([k]) => k)))}>Desplegar todos</button>
+              <button
+                style={{ ...boton, fontSize: 11, padding: "2px 7px" }}
+                onClick={() => {
+                  setGruposPlegados(new Set());
+                  setAbiertos(new Set(niveles.map(([k]) => k)));
+                }}
+              >
+                Desplegar todos
+              </button>
               <button style={{ ...boton, fontSize: 11, padding: "2px 7px" }} onClick={() => setAbiertos(new Set())}>Plegar todos</button>
             </div>
           )}
-          {niveles.map(([k, nivel], i) => {
+          {grupos.length > 1 && (
+            <select aria-label="Filtrar por unidad constructiva" value={filtroUnidad} onChange={(e) => setFiltroUnidad(e.target.value)} style={{ ...baseInput, fontSize: 12.5, height: 30, padding: "2px 6px", marginTop: 8, width: "auto", minWidth: 180 }}>
+              <option value="todas">Todas las unidades</option>
+              {grupos.map((g) => (
+                <option key={g.clave} value={g.clave}>
+                  {g.unidad ? g.unidad.nombre : g.sinUnidad ? "Sin unidad" : `Torre ${g.torres[0]}`}
+                </option>
+              ))}
+            </select>
+          )}
+          {grupos
+            .filter((g) => filtroUnidad === "todas" || g.clave === filtroUnidad || !grupos.some((x) => x.clave === filtroUnidad))
+            .map((g) => {
+            const delGrupo = niveles.filter(([, n]) => g.torres.includes(n.torre));
+            const plegado = gruposPlegados.has(g.clave) && !delGrupo.some(([k]) => k === pisoElegido);
+            const nPuntos = delGrupo.reduce((n, [, x]) => n + x.puntos.length, 0);
+            const nFotos = delGrupo.reduce((n, [, x]) => n + x.puntos.reduce((m, p) => m + (p.capturas || 0), 0), 0);
+            const titulo = g.unidad ? g.unidad.nombre : g.sinUnidad ? "Sin unidad" : `Torre ${g.torres[0]}`;
+            return (
+            <div key={g.clave} style={{ marginTop: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0 3px" }}>
+                <button
+                  onClick={() => setGruposPlegados((s) => { const n = new Set(s); if (n.has(g.clave)) n.delete(g.clave); else n.add(g.clave); return n; })}
+                  aria-expanded={!plegado}
+                  title={plegado ? `Desplegar los pisos de ${titulo}` : `Plegar los pisos de ${titulo}`}
+                  style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0, border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}
+                >
+                  <span style={{ fontSize: 11, width: 12, color: "var(--tc-gray-500)" }}>{plegado ? "▸" : "▾"}</span>
+                  <span aria-hidden="true" style={{ fontSize: 13 }}>{g.unidad ? ICONO_UNIDAD[g.unidad.tipo] : g.sinUnidad ? "❔" : "🏢"}</span>
+                  <b style={{ fontSize: 13, letterSpacing: 0.3, textTransform: "uppercase", color: g.sinUnidad ? "#6d4c00" : "#1d2b36", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titulo}</b>
+                  {g.unidad && <span style={{ fontSize: 10.5, padding: "0 6px", borderRadius: 9, background: "#e8f1f8", color: "#0c447c", border: "1px solid #b9d4ea", whiteSpace: "nowrap" }}>{NOMBRE_TIPO_UNIDAD[g.unidad.tipo]}</span>}
+                  {(g.unidad || g.sinUnidad) && <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap" }} title="Código de torre de los pisos">{g.torres.join(", ")}</span>}
+                  <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                    {delGrupo.length} piso{delGrupo.length === 1 ? "" : "s"} · {nPuntos ? `${nPuntos} punto${nPuntos === 1 ? "" : "s"} · ${nFotos} foto${nFotos === 1 ? "" : "s"}` : "sin puntos"}
+                  </span>
+                </button>
+                {g.sinUnidad && estado?.puedeEditar && (
+                  <button
+                    style={{ border: "none", background: "transparent", color: "#0063A3", fontSize: 11.5, cursor: "pointer", fontFamily: "inherit", padding: 0, whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      setPestanaConfig("planos");
+                      setModo("config");
+                    }}
+                    title="Asignar a estos códigos su unidad constructiva en ⚙ › Planos de los pisos"
+                  >
+                    Asignar unidad…
+                  </button>
+                )}
+              </div>
+          {!plegado && delGrupo.map(([k, nivel], j) => {
             const abierto = abiertos.has(k) || k === pisoElegido;
             const lista = nivel.puntos;
             const fotos = lista.reduce((n, p) => n + (p.capturas || 0), 0);
-            const nuevaTorre = i === 0 || niveles[i - 1][1].torre !== nivel.torre;
+            const otroCodigo = g.sinUnidad && g.torres.length > 1 && (j === 0 || delGrupo[j - 1][1].torre !== nivel.torre);
             return (
             <div key={k}>
-              {nuevaTorre && <div style={{ marginTop: 12, fontSize: 11, fontWeight: 700, color: "var(--tc-gray-500)", textTransform: "uppercase", letterSpacing: 0.4 }}>Torre {nivel.torre}</div>}
+              {otroCodigo && <div style={{ margin: "6px 0 0 18px", fontSize: 11, fontWeight: 700, color: "var(--tc-gray-500)" }}>{nivel.torre}</div>}
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, padding: "5px 6px", background: abierto ? "#eef4f8" : "#fff", border: "1px solid var(--tc-gray-300)", borderRadius: 4 }}>
                 <button
                   onClick={() => alternarNivel(k)}
@@ -939,6 +1007,9 @@ export default function PanelInspeccion({
                 </button>
                 </div>
               ))}
+            </div>
+            );
+          })}
             </div>
             );
           })}

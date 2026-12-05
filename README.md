@@ -5859,8 +5859,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    inactiva con su motivo, y **×** la quita (el código vuelve a «sin unidad»). Si otra persona la cambió
    primero, se rechaza. Guardadas en `i360_unidades` (`GET/POST /api/inspeccion-360/unidades`,
    `POST /api/inspeccion-360/unidades/quitar`). Los grupos de «Planos de los pisos» ya muestran el
-   nombre de la unidad; la lista de puntos del panel se agrupa por unidad en la fase 3. Al editar el
+   nombre de la unidad. Al editar el
    código de torre de un piso, la unidad se queda con el código anterior: asigne la del código nuevo.
+   **Lista del panel por unidad** (04-12-2026, fase 3 del plan del dueño): en el panel del visor 3D los
+   pisos se agrupan por unidad constructiva, en el orden configurado. Cada grupo tiene encabezado con
+   ▸/▾ para plegarlo, ícono y nombre de la unidad, su tipo, los códigos de torre y el resumen «N pisos ·
+   N puntos · N fotos». Los códigos sin unidad van al final en «Sin unidad» (con subtítulo por código
+   y, para los editores, **Asignar unidad…**, que abre ⚙ › «Planos de los pisos»). Con más de un grupo
+   aparece el filtro **Todas las unidades**. El grupo del piso elegido no se pliega. Los avisos usan el
+   nombre de la unidad («Torre 1 · S00»; `gruposDeUnidad` y `nombreDePiso` en `unidades.ts`). Si el
+   bloque 11 no se ha corrido, la lista se agrupa por código de torre como antes.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en
