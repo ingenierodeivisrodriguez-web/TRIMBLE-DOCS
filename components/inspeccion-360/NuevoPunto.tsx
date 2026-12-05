@@ -24,6 +24,16 @@ export interface Toque {
   runtimeId?: number;
 }
 
+/** What «Guardar y otro» keeps for the next point (and the message of the one just saved). */
+export interface Continuacion {
+  torre: string;
+  piso: string;
+  unidad: string;
+  altura: string;
+  zona: string;
+  aviso: string;
+}
+
 /** Trimble blue (Modus), the form's accent. */
 const AZUL = "#0063A3";
 
@@ -41,6 +51,8 @@ export default function NuevoPunto({
   alMoverTripode,
   aislado,
   unidadesConstructivas,
+  continuar,
+  alGuardarYOtro,
 }: {
   api: I360Api;
   codigoProyecto: string;
@@ -61,15 +73,19 @@ export default function NuevoPunto({
   aislado?: { torre: string; piso: string } | null;
   /** The constructive units (Torre 1, Tramo 1), to name the floor; null when they could not be read. */
   unidadesConstructivas?: readonly { torre: string; nombre: string }[] | null;
+  /** After «Guardar y otro»: the floor, unit, height and zone of the point just saved, kept for this one. */
+  continuar?: Continuacion | null;
+  /** «Guardar y otro»: saves and gets ready for the next point (what to keep goes along). */
+  alGuardarYOtro?: (p: PuntoVista, sigue: Continuacion) => void;
 }) {
-  const inicial = aislado ?? sugerencia;
+  const inicial = continuar ?? aislado ?? sugerencia;
   const [torre, setTorre] = useState(inicial?.torre ?? "");
   const [piso, setPiso] = useState(inicial?.piso ?? "");
-  const [unidad, setUnidad] = useState(sugerencia?.unidad ?? "");
+  const [unidad, setUnidad] = useState(continuar?.unidad ?? sugerencia?.unidad ?? "");
   const [espacio, setEspacio] = useState("");
-  const [zona, setZona] = useState("");
+  const [zona, setZona] = useState(continuar?.zona ?? "");
   const [referencia, setReferencia] = useState("");
-  const [altura, setAltura] = useState(String(ALTURA_INICIAL_M));
+  const [altura, setAltura] = useState(continuar?.altura ?? String(ALTURA_INICIAL_M));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   // With a floor already known (isolated or suggested), the tower and floor fields stay folded behind «Cambiar».
@@ -126,7 +142,7 @@ export default function NuevoPunto({
   }, [fondo, puntos, partes.torre, partes.piso, codigoCorto, codigo, espacio, toque.piso3d, unidadesConstructivas]);
   const falta = !partes.torre || !partes.piso ? "Falta el nivel (torre y piso)." : !partes.unidad ? "Falta la unidad." : errores[0] || (alturaM === null ? "La altura del trípode va de 0,50 a 2,50 m." : "");
 
-  async function guardar() {
+  async function guardar(siguiente = false) {
     const h = alturaValida(altura);
     if (h === null) {
       setReplanteoAbierto(true);
@@ -135,7 +151,9 @@ export default function NuevoPunto({
     setGuardando(true);
     setError("");
     try {
-      alGuardar(await api.crearPunto({ ...partes, espacio, zona, referenciaFisica: referencia, alturaM: h, modelId: toque.modelId, versionId: toque.versionId, piso3d: toque.piso3d }));
+      const p = await api.crearPunto({ ...partes, espacio, zona, referenciaFisica: referencia, alturaM: h, modelId: toque.modelId, versionId: toque.versionId, piso3d: toque.piso3d });
+      if (siguiente && alGuardarYOtro) alGuardarYOtro(p, { ...partes, altura, zona, aviso: `Punto ${p.codigo} guardado. Haga clic en la losa para ubicar el siguiente.` });
+      else alGuardar(p);
     } catch (err) {
       setError(message(err));
       setGuardando(false);
@@ -170,6 +188,10 @@ export default function NuevoPunto({
     <div style={{ border: "1px solid var(--tc-gray-300)", borderRadius: 6, marginTop: 8, background: "#fff", overflow: "hidden" }}>
       <div style={{ padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
         <b style={{ fontSize: 13 }}>Nuevo punto de captura</b>
+
+        {continuar?.aviso && (
+          <div style={{ background: "#E8F5EC", border: "1px solid #9BD3AE", color: "#1E6B3A", borderRadius: 4, padding: "6px 9px", fontSize: 12 }}>✓ {continuar.aviso}</div>
+        )}
 
         <div style={{ background: AZUL, color: "#fff", borderRadius: 4, padding: "7px 10px", fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
           Código a crear: {codigo ? <b>{codigo}</b> : <span style={{ opacity: 0.85 }}>complete el nivel y la unidad</span>}
@@ -317,9 +339,19 @@ export default function NuevoPunto({
         <button style={{ ...linkButton, fontSize: 12.5 }} onClick={alCancelar} disabled={guardando}>
           ✕ Cancelar
         </button>
+        {alGuardarYOtro && (
+          <button
+            style={{ background: "#fff", color: AZUL, border: `1px solid ${AZUL}`, borderRadius: 4, padding: "5px 10px", fontSize: 12.5, cursor: completo && !guardando ? "pointer" : "default", opacity: completo && !guardando ? 1 : 0.5 }}
+            onClick={() => guardar(true)}
+            disabled={!completo || guardando}
+            title={falta || "Guarda el punto y deja listo el siguiente en el mismo piso y unidad"}
+          >
+            Guardar y otro
+          </button>
+        )}
         <button
           style={{ background: AZUL, color: "#fff", border: "none", borderRadius: 4, padding: "6px 14px", fontSize: 12.5, fontWeight: 600, cursor: completo && !guardando ? "pointer" : "default", opacity: completo && !guardando ? 1 : 0.5 }}
-          onClick={guardar}
+          onClick={() => guardar()}
           disabled={!completo || guardando}
           title={falta || "Guarda el punto y abre su ficha"}
         >

@@ -5980,6 +5980,11 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    dice «Cargando el plano…»; si el piso no tiene plano (o no está calibrado) avisa que el punto se puede
    guardar igual y ponerle el plano después en ⚙. La lectura del plano es común con la ficha del punto
    (`usePlanoFondo` en `components/inspeccion-360/planoFondo.ts`).
+   **Guardar y otro** (fase 3): guarda el punto y deja listo el siguiente: conserva el piso, la unidad, la
+   altura y la zona, borra el espacio y la referencia, quita el trípode y deja activo el clic en la losa
+   con el aviso verde «Punto … guardado. Haga clic en la losa para ubicar el siguiente.». El número
+   siguiente (C02, C03…) sale de los puntos guardados, leídos otra vez, no de sumar en pantalla.
+   «Guardar punto» guarda y abre la ficha, como antes; Esc o «Cancelar» terminan la serie.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

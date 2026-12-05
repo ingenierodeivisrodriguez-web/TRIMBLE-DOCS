@@ -40,7 +40,7 @@ import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
 import { cargarModelos, LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
-import NuevoPunto, { type Toque } from "./NuevoPunto";
+import NuevoPunto, { type Continuacion, type Toque } from "./NuevoPunto";
 import SeguimientoObra, { pesoGuardado } from "./SeguimientoObra";
 import { PINTURA_SEMAFORO, type Semaforo, SEMAFORO, SEMAFOROS } from "../../lib/inspeccion-360/seguimiento";
 
@@ -79,6 +79,8 @@ export default function PanelInspeccion({
   const [tripode, setTripode] = useState<{ alturaM: number; codigoCorto: string | null }>({ alturaM: ALTURA_INICIAL_M, codigoCorto: null });
   /** The element under the click (IFC GUID), shown in the new point's form. */
   const [elementoTocado, setElementoTocado] = useState<string | null>(null);
+  /** After «Guardar y otro»: what the next point keeps (floor, unit, height, zone) and the saved message. */
+  const [continuar, setContinuar] = useState<Continuacion | null>(null);
   const [verInactivos, setVerInactivos] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -546,6 +548,7 @@ export default function PanelInspeccion({
 
   async function empezarPunto() {
     setError("");
+    setContinuar(null);
     setToque(null);
     setModo("tomando");
     try {
@@ -564,6 +567,7 @@ export default function PanelInspeccion({
   function cancelarPunto() {
     viewer.activateTool("reset").catch(() => {});
     setError("");
+    setContinuar(null);
     setToque(null);
     setModo("lista");
   }
@@ -822,7 +826,11 @@ export default function PanelInspeccion({
 
       {modo === "tomando" && (
         <div style={{ marginTop: 8 }}>
-          <Notice kind="info">Haga clic en el piso del modelo donde va el trípode.</Notice>
+          {continuar?.aviso ? (
+            <div style={{ background: "#E8F5EC", border: "1px solid #9BD3AE", color: "#1E6B3A", borderRadius: 4, padding: "6px 9px", fontSize: 13 }}>✓ {continuar.aviso}</div>
+          ) : (
+            <Notice kind="info">Haga clic en el piso del modelo donde va el trípode.</Notice>
+          )}
           <button style={{ ...boton, marginTop: 6 }} onClick={cancelarPunto}>Cancelar</button>
         </div>
       )}
@@ -840,9 +848,20 @@ export default function PanelInspeccion({
           alCambiarTripode={cambiarTripode}
           aislado={aislado}
           unidadesConstructivas={unidades}
+          continuar={continuar}
+          alGuardarYOtro={async (_p, sigue) => {
+            // The tripod goes away with the touch; the click stays on for the next point.
+            setContinuar(sigue);
+            setToque(null);
+            setModo("tomando");
+            activarClicTripode().catch((err) => setError(`No se pudo activar el clic en el modelo: ${message(err)}`));
+            // The next number (C02…) comes from the saved points, read again.
+            await recargar();
+          }}
           alMoverTripode={() => activarClicTripode().catch((err) => setError(`No se pudo activar el clic en el modelo: ${message(err)}`))}
           alGuardar={async (p) => {
             viewer.activateTool("reset").catch(() => {});
+            setContinuar(null);
             setToque(null);
             setModo("lista");
             await recargar();
