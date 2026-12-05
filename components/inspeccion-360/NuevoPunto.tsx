@@ -4,10 +4,11 @@
 // floors configured in «Planos de los pisos» are offered to choose from (owner's request of
 // 02-12-2026), and the tower and floor fields suggest the known ones.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { errorSegmento, normalizarSegmento, siguienteNumero } from "../../lib/inspeccion-360/codigos";
 import { pisosDelProyecto } from "../../lib/inspeccion-360/mapa";
+import { alturaValida, codigoCortoNuevo, lenteDelTripode } from "../../lib/inspeccion-360/tripode";
 import { ALTURA_INICIAL_M, type PlanoVista, type PuntoVista, type Vec3 } from "../../lib/inspeccion-360/types";
 import { acceptButton, baseInput, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 
@@ -15,6 +16,8 @@ export interface Toque {
   piso3d: Vec3;
   modelId: string;
   versionId: string | null;
+  /** The viewer's runtime id of the touched element, to read its IFC GUID. */
+  runtimeId?: number;
 }
 
 export default function NuevoPunto({
@@ -26,6 +29,8 @@ export default function NuevoPunto({
   planos,
   alGuardar,
   alCancelar,
+  elementoTocado,
+  alCambiarTripode,
 }: {
   api: I360Api;
   codigoProyecto: string;
@@ -36,6 +41,10 @@ export default function NuevoPunto({
   planos?: PlanoVista[] | null;
   alGuardar: (p: PuntoVista) => void;
   alCancelar: () => void;
+  /** The touched element (name or IFC GUID), read from the viewer after the click; null while unknown. */
+  elementoTocado?: string | null;
+  /** Called when the tripod's height or the point's short code change, to redraw the provisional tripod. */
+  alCambiarTripode?: (t: { alturaM: number; codigoCorto: string | null }) => void;
 }) {
   const [torre, setTorre] = useState(sugerencia?.torre ?? "");
   const [piso, setPiso] = useState(sugerencia?.piso ?? "");
@@ -59,10 +68,17 @@ export default function NuevoPunto({
   const completo = partes.torre && partes.piso && partes.unidad && errores.length === 0;
   const numero = useMemo(() => siguienteNumero(puntos, partes.torre, partes.piso, partes.unidad), [puntos, partes.torre, partes.piso, partes.unidad]);
   const codigo = completo ? `${codigoProyecto}-${partes.torre}-${partes.piso}-${partes.unidad}-C${String(numero).padStart(2, "0")}` : "";
+  // The provisional tripod in the viewer follows a valid height and the point's short code.
+  const alturaM = alturaValida(altura);
+  const codigoCorto = codigoCortoNuevo(numero, Boolean(completo));
+  useEffect(() => {
+    if (alturaM !== null) alCambiarTripode?.({ alturaM, codigoCorto });
+  }, [alturaM, codigoCorto, alCambiarTripode]);
+  const lente = lenteDelTripode(toque.piso3d, alturaM ?? ALTURA_INICIAL_M);
 
   async function guardar() {
-    const h = Number(altura.replace(",", "."));
-    if (!Number.isFinite(h) || h < 0.5 || h > 2.5) return setError("La altura del trípode va de 0,50 a 2,50 m.");
+    const h = alturaValida(altura);
+    if (h === null) return setError("La altura del trípode va de 0,50 a 2,50 m.");
     setGuardando(true);
     setError("");
     try {
@@ -83,9 +99,16 @@ export default function NuevoPunto({
   return (
     <div style={{ border: "1px solid var(--tc-gray-300)", borderRadius: 6, padding: 10, marginTop: 8, background: "#fbfcfe" }}>
       <b style={{ fontSize: 13 }}>Nuevo punto de captura</b>
-      <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 8px" }}>
-        Piso tocado en x {toque.piso3d[0].toFixed(3)}, y {toque.piso3d[1].toFixed(3)}, z {toque.piso3d[2].toFixed(3)} m. El trípode queda {altura || "?"} m más arriba.
-      </p>
+      <div style={{ border: "1px solid #0063A3", background: "#E6F1FB", color: "#0C447C", borderRadius: 6, padding: "6px 9px", margin: "6px 0 8px", fontSize: 11.5, lineHeight: 1.5 }}>
+        <b style={{ fontSize: 12 }}>📍 Trípode provisional ubicado</b>
+        <div style={{ fontVariantNumeric: "tabular-nums" }}>
+          Losa x {toque.piso3d[0].toFixed(3)} · y {toque.piso3d[1].toFixed(3)} · z {toque.piso3d[2].toFixed(3)} m
+        </div>
+        <div style={{ fontVariantNumeric: "tabular-nums" }}>
+          {alturaM === null ? "Altura no válida: el trípode se queda con la última altura válida." : `Lente a z ${lente[2].toFixed(3)} m (${alturaM.toFixed(2)} m sobre la losa)`}
+        </div>
+        {elementoTocado && <div title={elementoTocado} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Sobre: {elementoTocado}</div>}
+      </div>
       {configurados.length > 0 && (
         <div style={{ marginBottom: 6 }}>
           <label style={{ ...labelStyle, fontSize: 12, marginBottom: 2 }}>Piso con plano configurado</label>

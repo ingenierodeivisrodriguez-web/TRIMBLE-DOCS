@@ -63,3 +63,20 @@ export function marcasTripode(piso: Vec3, alturaM: number, etiqueta: string, col
   const texto: TextoMarca = { start: aMarca(lente), end: aMarca([lente[0] + 0.25, lente[1], lente[2] + 0.15]), color, text: etiqueta };
   return { lineas: [{ start: aMarca(piso), end: aMarca(lente), color }, ...patas], texto };
 }
+
+/** Tripod heights the form accepts, in metres. */
+export const ALTURA_MIN_M = 0.5;
+export const ALTURA_MAX_M = 2.5;
+
+/** The tripod height typed in the form («1,65» or «1.65»), or null when it is not a valid height (0,50 to 2,50 m). */
+export function alturaValida(texto: string): number | null {
+  const t = texto.trim().replace(",", ".");
+  if (!t) return null;
+  const h = Number(t);
+  return Number.isFinite(h) && h >= ALTURA_MIN_M && h <= ALTURA_MAX_M ? h : null;
+}
+
+/** The short code of the point being created (C01, C02…), only once tower, floor and unit are complete. */
+export function codigoCortoNuevo(numero: number, completo: boolean): string | null {
+  return completo && numero > 0 ? `C${String(numero).padStart(2, "0")}` : null;
+}

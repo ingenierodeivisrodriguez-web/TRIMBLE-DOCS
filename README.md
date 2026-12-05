@@ -5939,9 +5939,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    (1,50 m), tres patas cortas y la etiqueta «Trípode (1.50 m)», con las marcas del visor
    (`addLineMarkups` y `addTextMarkup`, en milímetros; `marcasTripode` en `lib/inspeccion-360/tripode.ts`).
    Se borra al cancelar, al guardar o al cerrar el panel, y solo se quitan sus propias marcas, nunca las
-   del usuario. Si el visor no acepta las marcas, queda un ícono a la altura del lente con un aviso. La
-   altura en tiempo real y el código del punto en la etiqueta llegan en la fase 2; mover el trípode con
-   otro clic, en la fase 3.
+   del usuario. Si el visor no acepta las marcas, queda un ícono a la altura del lente con un aviso.
+   **Fase 2** (04-12-2026): al cambiar «Altura trípode (m)» el trípode se redibuja (una vez, un momento
+   después de dejar de escribir) solo con alturas válidas de 0,50 a 2,50 m (`alturaValida`); con una no
+   válida se queda con la última y el formulario lo avisa. Con torre, piso y unidad completos la etiqueta
+   lleva el código corto del punto que se va a crear («C01 (1.65 m)»). El texto del piso tocado pasó a un
+   recuadro azul «Trípode provisional ubicado» con la losa (x, y, z), la z del lente y el elemento tocado
+   (su IFC GUID, solo lectura). Mover el trípode con otro clic llega en la fase 3.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

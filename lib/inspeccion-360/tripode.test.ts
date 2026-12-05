@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { aMarca, COLOR_TRIPODE, etiquetaTripode, lenteDelTripode, marcasTripode } from "./tripode";
+import { aMarca, alturaValida, codigoCortoNuevo, COLOR_TRIPODE, etiquetaTripode, lenteDelTripode, marcasTripode } from "./tripode";
 
 describe("trípode provisional", () => {
   it("pasa los metros del visor a milímetros del markup", () => {
@@ -31,5 +31,25 @@ describe("trípode provisional", () => {
     assert.deepEqual(texto.start, lineas[0].end);
     assert.equal(texto.text, "C01 (1.50 m)");
     assert.deepEqual(texto.color, COLOR_TRIPODE);
+  });
+});
+
+describe("trípode provisional: altura y código del formulario", () => {
+  it("acepta la altura con coma o punto entre 0,50 y 2,50 m", () => {
+    assert.equal(alturaValida("1,65"), 1.65);
+    assert.equal(alturaValida(" 1.5 "), 1.5);
+    assert.equal(alturaValida("0.5"), 0.5);
+    assert.equal(alturaValida("2.5"), 2.5);
+    assert.equal(alturaValida(""), null);
+    assert.equal(alturaValida("0.4"), null);
+    assert.equal(alturaValida("3"), null);
+    assert.equal(alturaValida("1."), 1);
+    assert.equal(alturaValida("abc"), null);
+  });
+
+  it("da el código corto solo con torre, piso y unidad completos", () => {
+    assert.equal(codigoCortoNuevo(1, true), "C01");
+    assert.equal(codigoCortoNuevo(12, true), "C12");
+    assert.equal(codigoCortoNuevo(3, false), null);
   });
 });

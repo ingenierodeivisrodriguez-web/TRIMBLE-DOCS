@@ -75,6 +75,10 @@ export default function PanelInspeccion({
   const [toque, setToque] = useState<Toque | null>(null);
   /** Where the provisional tripod's lens goes as an icon when the viewer refuses markups (fallback). */
   const [tripodeIcono, setTripodeIcono] = useState<Vec3 | null>(null);
+  /** The provisional tripod's height and label, as the new point's form has them. */
+  const [tripode, setTripode] = useState<{ alturaM: number; codigoCorto: string | null }>({ alturaM: ALTURA_INICIAL_M, codigoCorto: null });
+  /** The element under the click (IFC GUID), shown in the new point's form. */
+  const [elementoTocado, setElementoTocado] = useState<string | null>(null);
   const [verInactivos, setVerInactivos] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -211,13 +215,14 @@ export default function PanelInspeccion({
   // (cancel, save or leaving the panel). Without markups in the viewer, an icon at the lens stands in.
   useEffect(() => {
     if (!toque) return;
-    const alturaM = ALTURA_INICIAL_M;
+    const { alturaM, codigoCorto } = tripode;
     let vivo = true;
     let ids: number[] = [];
-    (async () => {
+    // A short wait, so typing a height redraws the tripod once and not on every key.
+    const espera = setTimeout(async () => {
       try {
         if (!markup) throw new Error("el visor no entregó la herramienta de marcas");
-        const creados = await dibujarTripode(markup, toque.piso3d, alturaM, etiquetaTripode(null, alturaM));
+        const creados = await dibujarTripode(markup, toque.piso3d, alturaM, etiquetaTripode(codigoCorto, alturaM));
         if (!vivo) return void borrarTripode(markup, creados);
         ids = creados;
       } catch (err) {
@@ -225,13 +230,32 @@ export default function PanelInspeccion({
         setTripodeIcono(lenteDelTripode(toque.piso3d, alturaM));
         setAviso(`El visor no dibujó el trípode provisional (${message(err)}); queda un ícono a la altura del lente.`);
       }
-    })();
+    }, 250);
     return () => {
       vivo = false;
+      clearTimeout(espera);
       if (markup) void borrarTripode(markup, ids);
       setTripodeIcono(null);
     };
-  }, [toque, markup]);
+  }, [toque, markup, tripode]);
+
+  // The element under the click, read once per click (only for showing it; nothing is written to the model).
+  useEffect(() => {
+    setElementoTocado(null);
+    if (!toque?.runtimeId) return;
+    let vivo = true;
+    viewer
+      .convertToObjectIds(toque.modelId, [toque.runtimeId])
+      .then((ids) => vivo && setElementoTocado(ids?.[0] ? `IFC ${ids[0]}` : null))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [toque, viewer]);
+
+  const cambiarTripode = useCallback((t: { alturaM: number; codigoCorto: string | null }) => {
+    setTripode((antes) => (antes.alturaM === t.alturaM && antes.codigoCorto === t.codigoCorto ? antes : t));
+  }, []);
 
   /** Where the list's actions are in the model: a ray from each tripod toward its pin (boxes read once). */
   async function ponerAccionesEnModelo(lista: AccionDeLista[]) {
@@ -452,7 +476,8 @@ export default function PanelInspeccion({
           if (!esCaraDePiso(t.normal)) return setError("Ese clic no fue sobre un piso (la cara no mira hacia arriba). Haga clic en la losa o el piso donde va el trípode.");
           setError("");
           viewer.activateTool("reset").catch(() => {});
-          setToque({ piso3d: t.posicion, modelId: t.modelId, versionId: cargados.find((m) => m.id === t.modelId)?.versionId ?? null });
+          setTripode({ alturaM: ALTURA_INICIAL_M, codigoCorto: null });
+          setToque({ piso3d: t.posicion, modelId: t.modelId, versionId: cargados.find((m) => m.id === t.modelId)?.versionId ?? null, runtimeId: t.runtimeId });
           setModo("nuevo");
         }
       }),
@@ -785,6 +810,8 @@ export default function PanelInspeccion({
           sugerencia={sugerencia}
           planos={planos}
           alCancelar={cancelarPunto}
+          elementoTocado={elementoTocado}
+          alCambiarTripode={cambiarTripode}
           alGuardar={async (p) => {
             setToque(null);
             setModo("lista");
