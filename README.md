@@ -5966,6 +5966,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    altura incluida). Un clic fuera del piso avisa y deja el trípode donde estaba. Si el visor apaga el
    clic, **✥ Mover trípode** lo vuelve a activar. **Esc** o «Cancelar» cierran el formulario y borran el
    trípode; salir del formulario de otra forma (un ícono de punto, otra pestaña) también apaga el clic.
+   **Formulario rediseñado** (04-12-2026, fase 1 del plan del dueño): «Nuevo punto de captura» muestra
+   arriba la cápsula azul «Código a crear: LAB-TR4-P01-APT501-C01», que cambia mientras se escribe. El
+   nivel sale del piso aislado en el visor (o del punto elegido) en una fila «Nivel: Tramo 1 · P01 (plano
+   calibrado ✓)» con **Cambiar**, que abre la lista de pisos con plano y los campos de torre y piso; sin
+   nivel conocido, esa lista sale abierta. **Unidad *** tiene chips con las unidades que ya tienen
+   puntos activos en ese piso (`unidadesDelPiso` en `codigos.ts`). Altura, zona y referencia física van
+   plegadas en «Detalles de replanteo», con la altura a la vista; se abren solas si la altura no es
+   válida. El pie dice qué falta para guardar. Se guardan los mismos datos que antes.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

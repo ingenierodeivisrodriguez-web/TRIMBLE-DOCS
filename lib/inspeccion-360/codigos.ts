@@ -52,6 +52,13 @@ export function siguienteNumero(puntos: { torre: string; piso: string; unidad: s
   return mayor + 1;
 }
 
+/** The units that already have active points on a floor (APT501, APT502…), in natural order, for the new point's chips. */
+export function unidadesDelPiso(puntos: { torre: string; piso: string; unidad: string; estado?: string }[], torre: string, piso: string): string[] {
+  const unidades = new Set<string>();
+  for (const p of puntos) if (p.torre === torre && p.piso === piso && (p.estado ?? "activo") === "activo" && p.unidad) unidades.add(p.unidad);
+  return [...unidades].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
+}
+
 /**
  * File name in the CDE: MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg (date as AAAAMMDD-HHMM only
  * in the name, so the folder sorts by date; screens always show DD-MM-AAAA). `repetido` adds -2, -3…

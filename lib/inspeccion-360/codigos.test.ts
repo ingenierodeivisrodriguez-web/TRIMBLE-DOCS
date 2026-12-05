@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { armarCodigo, leerCodigo, nombreArchivo, normalizarSegmento, rutaCarpetas, siguienteNumero } from "./codigos";
+import { armarCodigo, leerCodigo, nombreArchivo, normalizarSegmento, rutaCarpetas, siguienteNumero, unidadesDelPiso } from "./codigos";
 
 describe("códigos de punto", () => {
   it("arma el código del ejemplo del plan", () => {
@@ -46,5 +46,20 @@ describe("nombres y carpetas en el CDE", () => {
 
   it("carpetas Inspección 360 / torre / piso / unidad / punto", () => {
     assert.deepEqual(rutaCarpetas("Inspección 360", { torre: "TR1", piso: "P05", unidad: "APT501", numero: 3 }), ["Inspección 360", "TR1", "P05", "APT501", "C03"]);
+  });
+});
+
+describe("unidades del piso para el punto nuevo", () => {
+  it("da las unidades con puntos activos del piso, sin repetir y en orden natural", () => {
+    const puntos = [
+      { torre: "TR4", piso: "P01", unidad: "APT510", estado: "activo" },
+      { torre: "TR4", piso: "P01", unidad: "APT502", estado: "activo" },
+      { torre: "TR4", piso: "P01", unidad: "APT502", estado: "activo" },
+      { torre: "TR4", piso: "P01", unidad: "APT509", estado: "inactivo" },
+      { torre: "TR4", piso: "P02", unidad: "APT601", estado: "activo" },
+      { torre: "TR1", piso: "P01", unidad: "APT101", estado: "activo" },
+    ];
+    assert.deepEqual(unidadesDelPiso(puntos, "TR4", "P01"), ["APT502", "APT510"]);
+    assert.deepEqual(unidadesDelPiso(puntos, "TR9", "P01"), []);
   });
 });

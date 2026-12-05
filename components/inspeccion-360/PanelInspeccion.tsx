@@ -838,6 +838,8 @@ export default function PanelInspeccion({
           alCancelar={cancelarPunto}
           elementoTocado={elementoTocado}
           alCambiarTripode={cambiarTripode}
+          aislado={aislado}
+          unidadesConstructivas={unidades}
           alMoverTripode={() => activarClicTripode().catch((err) => setError(`No se pudo activar el clic en el modelo: ${message(err)}`))}
           alGuardar={async (p) => {
             viewer.activateTool("reset").catch(() => {});
