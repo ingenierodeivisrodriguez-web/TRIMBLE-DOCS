@@ -31,6 +31,7 @@ export default function NuevoPunto({
   alCancelar,
   elementoTocado,
   alCambiarTripode,
+  alMoverTripode,
 }: {
   api: I360Api;
   codigoProyecto: string;
@@ -45,6 +46,8 @@ export default function NuevoPunto({
   elementoTocado?: string | null;
   /** Called when the tripod's height or the point's short code change, to redraw the provisional tripod. */
   alCambiarTripode?: (t: { alturaM: number; codigoCorto: string | null }) => void;
+  /** Turns the click in the model on again, to move the tripod (if the viewer turned it off). */
+  alMoverTripode?: () => void;
 }) {
   const [torre, setTorre] = useState(sugerencia?.torre ?? "");
   const [piso, setPiso] = useState(sugerencia?.piso ?? "");
@@ -108,6 +111,14 @@ export default function NuevoPunto({
           {alturaM === null ? "Altura no válida: el trípode se queda con la última altura válida." : `Lente a z ${lente[2].toFixed(3)} m (${alturaM.toFixed(2)} m sobre la losa)`}
         </div>
         {elementoTocado && <div title={elementoTocado} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Sobre: {elementoTocado}</div>}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2, color: "#185FA5" }}>
+          <span style={{ flex: 1 }}>Haga clic en otro punto del piso para moverlo; Esc o «Cancelar» lo borran.</span>
+          {alMoverTripode && (
+            <button onClick={alMoverTripode} title="Vuelve a activar el clic en el modelo para mover el trípode" style={{ ...linkButton, fontSize: 11.5, color: "#0063A3", whiteSpace: "nowrap" }}>
+              ✥ Mover trípode
+            </button>
+          )}
+        </div>
       </div>
       {configurados.length > 0 && (
         <div style={{ marginBottom: 6 }}>

@@ -5945,7 +5945,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    válida se queda con la última y el formulario lo avisa. Con torre, piso y unidad completos la etiqueta
    lleva el código corto del punto que se va a crear («C01 (1.65 m)»). El texto del piso tocado pasó a un
    recuadro azul «Trípode provisional ubicado» con la losa (x, y, z), la z del lente y el elemento tocado
-   (su IFC GUID, solo lectura). Mover el trípode con otro clic llega en la fase 3.
+   (su IFC GUID, solo lectura).
+   **Fase 3** (04-12-2026): con el formulario abierto el clic en el modelo sigue activo: otro clic sobre un
+   piso mueve el trípode y actualiza las coordenadas y el elemento, sin borrar lo que se escribió (la
+   altura incluida). Un clic fuera del piso avisa y deja el trípode donde estaba. Si el visor apaga el
+   clic, **✥ Mover trípode** lo vuelve a activar. **Esc** o «Cancelar» cierran el formulario y borran el
+   trípode; salir del formulario de otra forma (un ícono de punto, otra pestaña) también apaga el clic.
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

@@ -214,7 +214,7 @@ export default function PanelInspeccion({
   // The provisional tripod of the new point: drawn where the floor was touched, removed when the form closes
   // (cancel, save or leaving the panel). Without markups in the viewer, an icon at the lens stands in.
   useEffect(() => {
-    if (!toque) return;
+    if (!toque || modo !== "nuevo") return;
     const { alturaM, codigoCorto } = tripode;
     let vivo = true;
     let ids: number[] = [];
@@ -237,7 +237,25 @@ export default function PanelInspeccion({
       if (markup) void borrarTripode(markup, ids);
       setTripodeIcono(null);
     };
-  }, [toque, markup, tripode]);
+  }, [toque, markup, tripode, modo]);
+
+  // Leaving the new point's form any other way (a point icon, another tab) turns the click in the model off.
+  const modoAntes = useRef<Modo>("lista");
+  useEffect(() => {
+    const antes = modoAntes.current;
+    modoAntes.current = modo;
+    if ((antes === "nuevo" || antes === "tomando") && modo !== "nuevo" && modo !== "tomando") viewer.activateTool("reset").catch(() => {});
+  }, [modo, viewer]);
+
+  // Esc closes the new point's form and removes the provisional tripod.
+  useEffect(() => {
+    if (modo !== "nuevo" && modo !== "tomando") return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancelarPunto();
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [modo]);
 
   // The element under the click, read once per click (only for showing it; nothing is written to the model).
   useEffect(() => {
@@ -409,7 +427,6 @@ export default function PanelInspeccion({
         if (vigente()) setPintando("");
       });
     // coloresPunto changes only when the list of active points does.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer, api, lector, modoColores, verde, versionColores, coloresPunto, modoColores === "semaforo" ? peso : 0]);
 
   // Leaving the panel puts the model's colours back.
@@ -470,13 +487,16 @@ export default function PanelInspeccion({
           responder({ x: t.posicion[0], y: t.posicion[1], z: t.posicion[2] });
           return;
         }
-        if (evento === "viewer.onPicked" && modoRef.current === "tomando") {
+        // With the form open the click stays on: another click on a floor moves the provisional tripod and keeps
+        // what was typed (height included); a click elsewhere leaves the tripod where it was.
+        if (evento === "viewer.onPicked" && (modoRef.current === "tomando" || modoRef.current === "nuevo")) {
+          const moviendo = modoRef.current === "nuevo";
+          const quedaDonde = moviendo ? " El trípode se queda donde estaba." : "";
           const t = leerToque(datos);
-          if (!t) return setError("Haga clic sobre el piso del modelo (no en el vacío).");
-          if (!esCaraDePiso(t.normal)) return setError("Ese clic no fue sobre un piso (la cara no mira hacia arriba). Haga clic en la losa o el piso donde va el trípode.");
+          if (!t) return setError(`Haga clic sobre el piso del modelo (no en el vacío).${quedaDonde}`);
+          if (!esCaraDePiso(t.normal)) return setError(`Ese clic no fue sobre un piso (la cara no mira hacia arriba). Haga clic en la losa o el piso donde va el trípode.${quedaDonde}`);
           setError("");
-          viewer.activateTool("reset").catch(() => {});
-          setTripode({ alturaM: ALTURA_INICIAL_M, codigoCorto: null });
+          if (!moviendo) setTripode({ alturaM: ALTURA_INICIAL_M, codigoCorto: null });
           setToque({ piso3d: t.posicion, modelId: t.modelId, versionId: cargados.find((m) => m.id === t.modelId)?.versionId ?? null, runtimeId: t.runtimeId });
           setModo("nuevo");
         }
@@ -529,15 +549,21 @@ export default function PanelInspeccion({
     setToque(null);
     setModo("tomando");
     try {
-      await viewer.activateTool("picking", { instruction: { title: "Nuevo punto 360", text: "Haga clic en el piso donde va el trípode." } });
+      await activarClicTripode();
     } catch (err) {
       setModo("lista");
       setError(`No se pudo activar el clic en el modelo: ${message(err)}`);
     }
   }
 
+  /** Turns on the click in the model for the tripod (again, if the viewer turned it off after a click). */
+  function activarClicTripode() {
+    return viewer.activateTool("picking", { instruction: { title: "Nuevo punto 360", text: "Haga clic en el piso donde va el trípode; otro clic lo mueve." } });
+  }
+
   function cancelarPunto() {
     viewer.activateTool("reset").catch(() => {});
+    setError("");
     setToque(null);
     setModo("lista");
   }
@@ -812,7 +838,9 @@ export default function PanelInspeccion({
           alCancelar={cancelarPunto}
           elementoTocado={elementoTocado}
           alCambiarTripode={cambiarTripode}
+          alMoverTripode={() => activarClicTripode().catch((err) => setError(`No se pudo activar el clic en el modelo: ${message(err)}`))}
           alGuardar={async (p) => {
+            viewer.activateTool("reset").catch(() => {});
             setToque(null);
             setModo("lista");
             await recargar();
