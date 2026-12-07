@@ -195,19 +195,19 @@ describe("fotos por fecha", () => {
     return s;
   }
 
-  it("sube la foto al CDE en Inspección 360/TR1/P05/APT501/C01 con nombre fijo y borra la copia temporal", async () => {
+  it("sube la foto al CDE en Inspección 360/TR1/P05/APT501 con nombre fijo y borra la copia temporal", async () => {
     const e = entorno();
     await conCodigo(e, ["luis2"]);
     const p = await crearPunto(e.ctx(ADMIN), nuevoPunto);
     const s = await subir(e, LUIS, p.id, "2026-11-26T09:30:00-05:00");
     assert.equal(s.captura.estado, "subiendo");
-    assert.equal(s.captura.foto?.nombreArchivo, "MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg");
+    assert.equal(s.captura.foto?.nombreArchivo, "2026-11-26_MAL-TR1-P05-APT501-C01.jpg");
     const lista = await confirmarSubida(e.ctx(LUIS), s.captura.foto!.id);
     assert.equal(lista.estado, "lista");
     assert.equal(lista.foto?.estado, "en_cde");
     const archivo = [...e.tc.archivos.values()][0];
-    assert.deepEqual(e.tc.rutaDe(archivo.carpeta), ["Inspección 360", "TR1", "P05", "APT501", "C01"]);
-    assert.equal(archivo.name, "MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg");
+    assert.deepEqual(e.tc.rutaDe(archivo.carpeta), ["Inspección 360", "TR1", "P05", "APT501"]);
+    assert.equal(archivo.name, "2026-11-26_MAL-TR1-P05-APT501-C01.jpg");
     assert.equal(e.archivos.contenido.size, 0);
     assert.deepEqual(await archivoFoto(e.ctx(MARTA), lista.foto!.id), { fileId: archivo.id, versionId: archivo.versionId, nombre: archivo.name });
   });
@@ -229,13 +229,14 @@ describe("fotos por fecha", () => {
     assert.equal(punto.ultimaCaptura, "2026-11-25T10:00:00-05:00");
   });
 
-  it("dos fotos del mismo punto en el mismo minuto no chocan de nombre", async () => {
+  it("dos fotos del mismo punto el mismo día no chocan de nombre", async () => {
     const e = entorno();
     await conCodigo(e);
     const p = await crearPunto(e.ctx(ADMIN), nuevoPunto);
     const a = await subir(e, ADMIN, p.id, "2026-11-26T09:30:10-05:00");
-    const b = await subir(e, ADMIN, p.id, "2026-11-26T09:30:50-05:00");
-    assert.equal(b.captura.foto?.nombreArchivo, "MAL-TR1-P05-APT501-C01_20261126-0930_360-2.jpg");
+    const b = await subir(e, ADMIN, p.id, "2026-11-26T16:45:00-05:00");
+    assert.equal(a.captura.foto?.nombreArchivo, "2026-11-26_MAL-TR1-P05-APT501-C01.jpg");
+    assert.equal(b.captura.foto?.nombreArchivo, "2026-11-26_MAL-TR1-P05-APT501-C01_2.jpg");
     assert.notEqual(a.captura.foto?.nombreArchivo, b.captura.foto?.nombreArchivo);
   });
 

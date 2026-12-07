@@ -5775,9 +5775,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
 4. **Subir foto 360**: se elige el JPG equirrectangular (2:1, hasta 60 MB). El panel lee de la
    foto su tamaño y la **fecha de la cámara** (o propone la del archivo), hace la miniatura,
    y la persona confirma fecha, hora y observaciones. La foto queda en el CDE en
-   `Inspección 360/TR1/P05/APT501/C01/MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg` (fecha
-   AAAAMMDD-HHMM solo en el nombre, para que la carpeta ordene por fecha; en pantalla
-   DD-MM-AAAA).
+   `Inspección 360/TR1/P04/APTO03/2026-11-28_LAB-TR1-P04-APTO03-C01.jpg`: carpeta raíz, torre,
+   piso y unidad, sin carpeta por punto (estructura del dueño del 07-12-2026). La fecha AAAA-MM-DD va
+   primero y solo en el nombre, para que la carpeta de la unidad ordene por fecha; en pantalla
+   DD-MM-AAAA. Si el punto ya tiene foto ese día, la siguiente lleva `_2`, `_3`… (nunca se
+   sobrescribe). Las fotos subidas antes del 07-12-2026 siguen en la estructura anterior
+   (`…/APT501/C01/MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg`) y abren igual.
 5. **Fotos por fecha**: clic en una fecha la descarga (desde el CDE, a través del servidor) y
    la muestra en el visor 360; **Pantalla completa ↗** la abre en una pestaña propia. Arriba a
    la derecha de esa pestaña, **Fecha · DD-MM-AAAA HH:MM ▼** despliega las fotos del punto

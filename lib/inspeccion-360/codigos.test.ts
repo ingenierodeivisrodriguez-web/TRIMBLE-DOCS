@@ -38,14 +38,15 @@ describe("códigos de punto", () => {
 });
 
 describe("nombres y carpetas en el CDE", () => {
-  it("nombre con la fecha AAAAMMDD-HHMM y sufijo si se repite el minuto", () => {
-    const l = { anio: 2026, mes: 11, dia: 26, hora: 9, minuto: 30 };
-    assert.equal(nombreArchivo("MAL-TR1-P05-APT501-C01", l), "MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg");
-    assert.equal(nombreArchivo("MAL-TR1-P05-APT501-C01", l, 2), "MAL-TR1-P05-APT501-C01_20261126-0930_360-2.jpg");
+  it("nombre con la fecha AAAA-MM-DD primero y _2, _3… si el punto ya tiene foto ese día", () => {
+    const l = { anio: 2026, mes: 11, dia: 28, hora: 9, minuto: 30 };
+    assert.equal(nombreArchivo("LAB-TR1-P04-APTO03-C01", l), "2026-11-28_LAB-TR1-P04-APTO03-C01.jpg");
+    assert.equal(nombreArchivo("LAB-TR1-P04-APTO03-C01", l, 2), "2026-11-28_LAB-TR1-P04-APTO03-C01_2.jpg");
+    assert.equal(nombreArchivo("LAB-TR4-P01-APTO501-C01", { anio: 2026, mes: 1, dia: 7 }), "2026-01-07_LAB-TR4-P01-APTO501-C01.jpg");
   });
 
-  it("carpetas Inspección 360 / torre / piso / unidad / punto", () => {
-    assert.deepEqual(rutaCarpetas("Inspección 360", { torre: "TR1", piso: "P05", unidad: "APT501", numero: 3 }), ["Inspección 360", "TR1", "P05", "APT501", "C03"]);
+  it("carpetas Inspección 360 / torre / piso / unidad, sin carpeta por punto", () => {
+    assert.deepEqual(rutaCarpetas("Inspección 360", { torre: "TR1", piso: "P04", unidad: "APTO03" }), ["Inspección 360", "TR1", "P04", "APTO03"]);
   });
 });
 

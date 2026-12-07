@@ -60,17 +60,17 @@ export function unidadesDelPiso(puntos: { torre: string; piso: string; unidad: s
 }
 
 /**
- * File name in the CDE: MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg (date as AAAAMMDD-HHMM only
- * in the name, so the folder sorts by date; screens always show DD-MM-AAAA). `repetido` adds -2, -3…
- * when that point already has a photo at the same minute.
+ * File name in the CDE (owner's folder structure of 07-12-2026): 2026-11-28_LAB-TR1-P04-APTO03-C01.jpg, the
+ * date first as AAAA-MM-DD only in the name, so the unit's folder sorts by date (screens always show
+ * DD-MM-AAAA). `repetido` adds _2, _3… when that point already has a photo that day.
  */
-export function nombreArchivo(codigo: string, local: { anio: number; mes: number; dia: number; hora: number; minuto: number }, repetido = 1): string {
+export function nombreArchivo(codigo: string, local: { anio: number; mes: number; dia: number }, repetido = 1): string {
   const d = (n: number, l = 2) => String(n).padStart(l, "0");
-  const sufijo = repetido > 1 ? `-${repetido}` : "";
-  return `${codigo}_${d(local.anio, 4)}${d(local.mes)}${d(local.dia)}-${d(local.hora)}${d(local.minuto)}_360${sufijo}.jpg`;
+  const sufijo = repetido > 1 ? `_${repetido}` : "";
+  return `${d(local.anio, 4)}-${d(local.mes)}-${d(local.dia)}_${codigo}${sufijo}.jpg`;
 }
 
-/** Folders of a point under the root folder: Inspección 360 / TR1 / P05 / APT501 / C01. */
-export function rutaCarpetas(carpetaRaiz: string, p: { torre: string; piso: string; unidad: string; numero: number }): string[] {
-  return [carpetaRaiz, p.torre, p.piso, p.unidad, `C${String(p.numero).padStart(2, "0")}`];
+/** Folders of a point's photos under the root folder: Inspección 360 / TR1 / P04 / APTO03 (no folder per point). */
+export function rutaCarpetas(carpetaRaiz: string, p: { torre: string; piso: string; unidad: string }): string[] {
+  return [carpetaRaiz, p.torre, p.piso, p.unidad];
 }
