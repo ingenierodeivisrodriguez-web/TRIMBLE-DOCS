@@ -27,6 +27,12 @@ function depsDe(accessToken: string, projectId: string): DepsI360 {
       return { config, cliente: clienteVision(process.env, config) };
     },
     presupuesto: lecturaPresupuesto,
+    async descargar(url) {
+      // An old photo (up to 60 MB) read back from Trimble's storage to copy it to its new folder.
+      const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(180_000) });
+      if (!res.ok) throw new Error(`el almacenamiento de Trimble no entregó la foto (HTTP ${res.status})`);
+      return new Uint8Array(await res.arrayBuffer());
+    },
     async enviar(url, datos) {
       // A Blob without a type: no Content-Type header, as Trimble's signed URL expects. A 60 MB
       // photo gets three minutes.

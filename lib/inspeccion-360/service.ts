@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type Accion, AccionInvalida, permisoAccion, validarDatosAccion, validarPlanta, validarUbicacion } from "./acciones";
-import { buscarEnCarpeta, type Carpeta, type ClienteTrimble, crearCarpeta, estadoSubida, explicarEstado, iniciarSubida as iniciarSubidaCde, leerCarpeta } from "../compras/cde";
+import { buscarEnCarpeta, type Carpeta, type ClienteTrimble, crearCarpeta, estadoSubida, explicarEstado, iniciarSubida as iniciarSubidaCde, leerCarpeta, urlDescarga } from "../compras/cde";
 import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
@@ -15,6 +15,7 @@ import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, propon
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import { leerCalibracion } from "./plano";
+import { type FotoAMover, type FotoMovida, esNombreAntiguo, mismoContenido, planReorganizacion } from "./reorganizar";
 import { type CopiaPlanoCde, MAX_BYTES_PLANO, type NuevoPlano, type PlanoPiso, type PlanoVista } from "./types";
 import type { LecturaPresupuesto } from "../lecturas/presupuesto";
 import { PESO_EN_EJECUCION, PESOS_EN_EJECUCION, Seguimiento, type SeguimientoResponse } from "./seguimiento";
@@ -64,6 +65,8 @@ export interface DepsI360 {
   cde?: () => Promise<{ cliente: ClienteTrimble; rootId: string }>;
   /** PUT of the photo to Trimble's signed upload URL (no token, no content type). */
   enviar?: (url: string, datos: Uint8Array) => Promise<number>;
+  /** GET of a file's content from Trimble's signed download URL (throws with the reason when it fails). */
+  descargar?: (url: string) => Promise<Uint8Array>;
   esperar?: (ms: number) => Promise<void>;
   /** The AI's settings (Vercel variables) and the model client (null when it is off). */
   ia?: () => { config: ConfigIA; cliente: ClienteVision | null };
@@ -449,6 +452,83 @@ export async function archivoFoto(ctx: Ctx, fotoId: string): Promise<{ fileId: s
   if (!foto) throw new ServiceError("Esa foto no existe en este proyecto.", 404, "no-existe");
   if (foto.estado !== "en_cde" || !foto.cdeFileId || !foto.cdeVersionId) throw new ServiceError("La foto todavía no está en Trimble Connect.", 409, "no-en-cde");
   return { fileId: foto.cdeFileId, versionId: foto.cdeVersionId, nombre: foto.nombreArchivo };
+}
+
+// ------------------------------------------------------------------ photos of the old folder structure (fase 3b)
+
+function exigirAdmin(ctx: Ctx): void {
+  if (!ctx.caller.isAdmin) throw new ServiceError("Solo los administradores del proyecto reorganizan las fotos en Trimble Connect.", 403, "sin-permiso");
+}
+
+async function planDelProyecto(ctx: Ctx, c: ConfigI360): Promise<FotoAMover[]> {
+  const [capturas, puntos] = await Promise.all([ctx.store.listarCapturas(ctx.projectId), ctx.store.listarPuntos(ctx.projectId)]);
+  const fotos = await ctx.store.fotosDe(ctx.projectId, capturas.map((x) => x.id));
+  return planReorganizacion(c.carpetaNombre, fotos, capturas, puntos);
+}
+
+/** The photos still in «Inspección 360 / torre / piso / unidad / Cnn» with the old name, and where each goes (administrators). */
+export async function fotosAntiguas(ctx: Ctx): Promise<FotoAMover[]> {
+  exigirAdmin(ctx);
+  return planDelProyecto(ctx, await config(ctx));
+}
+
+/** A file's content from the CDE (a version of it). */
+async function bajarDelCde(ctx: Ctx, cliente: ClienteTrimble, fileId: string, versionId: string | null): Promise<Uint8Array> {
+  const descargar = ctx.deps.descargar;
+  if (!descargar) throw new Error("la conexión con Trimble Connect no está disponible");
+  const r = await urlDescarga(cliente, fileId, versionId);
+  if (!r.url) throw new Error(`Trimble no dio el enlace para leer la foto (${explicarEstado(r.respuesta.estado)})`);
+  return descargar(r.url);
+}
+
+/**
+ * Copies one old photo to its unit's folder with the new name and points its record to the copy
+ * (administrators). The original stays in its old folder: nothing is deleted, the person removes it by
+ * hand once the photos open well. A retry never makes a second file: if Trimble already has a file with
+ * that name and it is this same photo (an earlier attempt), it is only registered; if it is a different
+ * file, it is not touched and the person is told (rule 2).
+ */
+export async function reorganizarFoto(ctx: Ctx, fotoId: string): Promise<FotoMovida> {
+  exigirAdmin(ctx);
+  const c = await config(ctx);
+  const id = validarId(fotoId);
+  const foto = await ctx.store.obtenerFoto(ctx.projectId, id);
+  if (!foto) throw new ServiceError("Esa foto no existe en este proyecto.", 404, "no-existe");
+  if (!esNombreAntiguo(foto.nombreArchivo)) {
+    return { fotoId: id, nombreNuevo: foto.nombreArchivo, ruta: foto.nombreArchivo, carpetaAntigua: "", yaEstaba: true };
+  }
+  if (foto.estado !== "en_cde" || !foto.cdeFileId) throw new ServiceError("La foto todavía no está en Trimble Connect: no hay nada que reorganizar.", 409, "no-en-cde");
+  const plan = (await planDelProyecto(ctx, c)).find((x) => x.fotoId === id);
+  if (!plan) throw new ServiceError("No se encontró la captura o el punto de la foto.", 404, "no-existe");
+  if (!ctx.deps.cde || !ctx.deps.enviar || !ctx.deps.descargar) throw new ServiceError("La conexión con Trimble Connect no está disponible.", 503, "sin-trimble");
+  const ruta = [...plan.carpetaNueva, plan.nombreNuevo].join(" / ");
+  try {
+    const { cliente, rootId } = await ctx.deps.cde();
+    const datos = await bajarDelCde(ctx, cliente, foto.cdeFileId, foto.cdeVersionId);
+    if (foto.tamano > 0 && datos.length !== foto.tamano) throw new Error(`la foto llegó incompleta desde Trimble (${datos.length} de ${foto.tamano} bytes)`);
+    if (!leerCabeceraJpeg(datos.subarray(0, 1 << 20))) throw new Error("el archivo que entregó Trimble no es una imagen JPG");
+    const carpeta = await carpetaDeRuta(cliente, rootId, plan.carpetaNueva);
+    let fileId: string;
+    let versionId: string;
+    const existente = await buscarEnCarpeta(cliente, carpeta.id, plan.nombreNuevo, "FILE");
+    if (existente) {
+      const otro = await bajarDelCde(ctx, cliente, existente.id, existente.versionId);
+      if (!mismoContenido(datos, otro) || !existente.versionId) {
+        throw new ServiceError(`En ${plan.carpetaNueva.join(" / ")} ya hay otro archivo llamado ${plan.nombreNuevo} que no es esta foto: no se tocó. Revíselo en Trimble Connect (cámbiele el nombre o bórrelo si sobra) y vuelva a intentar.`, 409, "otro-archivo");
+      }
+      fileId = existente.id;
+      versionId = existente.versionId;
+    } else {
+      ({ fileId, versionId } = await subirAlCde(ctx, cliente, carpeta.id, plan.nombreNuevo, datos, { soloNuevo: true }, "la foto"));
+    }
+    await ctx.store.actualizarFoto(ctx.projectId, foto.id, { nombreArchivo: plan.nombreNuevo, cdeCarpetaId: carpeta.id, cdeFileId: fileId, cdeVersionId: versionId });
+    return { fotoId: id, nombreNuevo: plan.nombreNuevo, ruta, carpetaAntigua: plan.carpetaAntigua.join(" / "), yaEstaba: false };
+  } catch (err) {
+    if (err instanceof ServiceError) throw err;
+    if (err instanceof TrimbleApiError && err.status === 401) throw err;
+    const mensaje = err instanceof Error ? err.message : String(err);
+    throw new ServiceError(`La foto sigue en su carpeta antigua y abre igual; no se pudo copiar a la nueva: ${mensaje}. Puede reintentar.`, 502, "cde");
+  }
 }
 
 // ------------------------------------------------------------------ AI analysis of a photo (Fase B)

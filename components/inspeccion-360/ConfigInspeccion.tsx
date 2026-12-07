@@ -9,8 +9,9 @@ import { normalizarSegmento } from "../../lib/inspeccion-360/codigos";
 import type { ConfigI360, PuntoVista } from "../../lib/inspeccion-360/types";
 import type { ViewerAPI } from "trimble-connect-workspace-api";
 import PlanosPisos from "./PlanosPisos";
+import FotosAntiguas from "./FotosAntiguas";
 
-export type PestanaConfig = "proyecto" | "planos";
+export type PestanaConfig = "proyecto" | "planos" | "fotos";
 import { acceptButton, baseInput, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 
 export default function ConfigInspeccion({
@@ -71,19 +72,27 @@ export default function ConfigInspeccion({
     <div style={{ border: "1px solid var(--tc-gray-300)", borderRadius: 6, padding: 10, marginTop: 8, background: "#fbfcfe" }}>
       <b style={{ fontSize: 13 }}>Configuración inicial de Inspección 360°</b>
       <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-        {(esAdmin ? (["proyecto", "planos"] as const) : (["planos"] as const)).map((p, i) => (
+        {(esAdmin ? (["proyecto", "planos", "fotos"] as const) : (["planos"] as const)).map((p, i) => (
           <button
             key={p}
             onClick={() => setPestana(p)}
             style={{ ...linkButton, fontSize: 12, padding: "4px 10px", border: "1px solid var(--tc-gray-300)", ...(pestana === p ? { background: "#263238", color: "#fff", borderColor: "#263238" } : {}) }}
           >
-            {esAdmin ? `${i + 1}. ` : ""}{p === "proyecto" ? "Proyecto y editores" : "Planos de los pisos"}
+            {esAdmin ? `${i + 1}. ` : ""}{p === "proyecto" ? "Proyecto y editores" : p === "planos" ? "Planos de los pisos" : "Fotos antiguas"}
           </button>
         ))}
       </div>
       {pestana === "planos" && (
         <>
           <PlanosPisos api={api} puntos={puntos} viewer={viewer} puedeEditar alPedirClicModelo={alPedirClicModelo} alCancelarClicModelo={alCancelarClicModelo} alCambiar={alCambiarPlanos} alCambiarPisos={alCambiarPisos} />
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <button style={linkButton} onClick={alCerrar}>Cerrar</button>
+          </div>
+        </>
+      )}
+      {pestana === "fotos" && esAdmin && (
+        <>
+          <FotosAntiguas api={api} />
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
             <button style={linkButton} onClick={alCerrar}>Cerrar</button>
           </div>

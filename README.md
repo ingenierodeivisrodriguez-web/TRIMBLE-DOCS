@@ -5779,8 +5779,21 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    piso y unidad, sin carpeta por punto (estructura del dueño del 07-12-2026). La fecha AAAA-MM-DD va
    primero y solo en el nombre, para que la carpeta de la unidad ordene por fecha; en pantalla
    DD-MM-AAAA. Si el punto ya tiene foto ese día, la siguiente lleva `_2`, `_3`… (nunca se
-   sobrescribe). Las fotos subidas antes del 07-12-2026 siguen en la estructura anterior
-   (`…/APT501/C01/MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg`) y abren igual.
+   sobrescribe). Las fotos subidas antes del 07-12-2026 quedaron en la estructura anterior
+   (`…/APT501/C01/MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg`) y abren igual hasta que se reorganizan.
+   **Fotos antiguas** (fase 3b, 07-12-2026, solo administradores): ⚙ › «3. Fotos antiguas» lista cada foto
+   de la estructura anterior con su **de → a** (la carpeta antigua sale del código del nombre viejo, aunque el
+   piso se haya renombrado después). «⇄ Reorganizar las N fotos» las copia una por una: el servidor baja la
+   foto de Trimble (comprueba tamaño y que sea JPG), la sube a la carpeta de su unidad con el nombre nuevo y
+   la ficha pasa a abrir la copia; también la de una captura anulada (sigue anulada). Las del mismo punto y
+   día toman `_2`, `_3`… en el orden en que se tomaron, después de los nombres ya usados. **La original no se
+   borra**: al terminar, la pantalla lista las carpetas `C01`, `C02`… que ya no se usan, para borrarlas a
+   mano en Trimble cuando se compruebe que las fotos abren (una carpeta con alguna foto sin copiar no se
+   lista). Un reintento no duplica: si ya hay un archivo con ese nombre y es la misma foto, byte por byte (un
+   intento anterior), solo se registra; si es otro archivo, no se toca y se avisa. Avance y «Reintentar las
+   que fallaron». Rutas `GET /api/inspeccion-360/fotos/antiguas` y `POST /api/inspeccion-360/fotos/[id]/reorganizar`
+   (`fotosAntiguas` y `reorganizarFoto` en `service.ts`; el plan en `lib/inspeccion-360/reorganizar.ts`).
+   Sin SQL nuevo.
    **Planos en Trimble** (fase 2, 07-12-2026): al guardar un plano nuevo de un piso (archivo, vista del
    visor o desde el modelo), se copia también a `Inspección 360/_Configuracion_y_Planos/TR1-P04_plano-calibrado.jpg`
    (un archivo por piso; un plano posterior entra como **versión nueva** del mismo archivo y Trimble guarda

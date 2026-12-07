@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ClienteTrimble, Respuesta } from "../compras/cde";
 import type { Caller } from "../propiedades/service";
-import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, copiarPlanoACde, elementosDelProyecto, crearPunto, Ctx, editarPunto, elementosDePunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos, subirPlano } from "./service";
+import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, copiarPlanoACde, elementosDelProyecto, crearPunto, Ctx, editarPunto, elementosDePunto, estado, fotosAntiguas, guardarConfig, iniciarSubida, listarCapturas, listarPuntos, reorganizarFoto, subirPlano } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 
 const P = "BUJGfcZ3AEI";
@@ -26,6 +26,9 @@ function trimbleFalso() {
   const archivos = new Map<string, { id: string; versionId: string; name: string; carpeta: string; bytes: number; versiones: number }>();
   // `aplicada`: the content is already in the file (a new file at once; a new version when its status is read).
   const subidas = new Map<string, { carpeta: string; name: string; recibido: number | null; aplicada: boolean }>();
+  // Each version's content (to read it back) and each upload's content while it arrives.
+  const contenidos = new Map<string, Uint8Array>();
+  const datosSubida = new Map<string, Uint8Array>();
   let n = 0;
   const r = (estado: number, cuerpo: unknown): Respuesta => ({ estado, cuerpo });
   const cliente: ClienteTrimble = {
@@ -45,6 +48,11 @@ function trimbleFalso() {
         }
         const a = [...archivos.values()].find((x) => x.carpeta === padre && x.name === nombre);
         return a ? r(200, { id: a.id, versionId: a.versionId }) : r(404, null);
+      }
+      if (metodo === "GET" && (m = /^\/files\/fs\/([^/]+)\/downloadurl$/.exec(u.pathname))) {
+        const a = archivos.get(decodeURIComponent(m[1]));
+        const v = u.searchParams.get("versionId") ?? a?.versionId;
+        return a && v && contenidos.has(v) ? r(200, { url: `https://s3.test/descarga/${v}` }) : r(404, null);
       }
       if (metodo === "POST" && u.pathname === "/folders") {
         const { name, parentId } = opciones.cuerpo as { name: string; parentId: string };
@@ -71,8 +79,10 @@ function trimbleFalso() {
         if (!a) {
           a = { id: `f${++n}`, versionId: `v${++n}`, name: s.name, carpeta: s.carpeta, bytes: s.recibido, versiones: 1 };
           archivos.set(a.id, a);
+          contenidos.set(a.versionId, datosSubida.get(id)!);
         } else if (!s.aplicada) {
           Object.assign(a, { versionId: `v${++n}`, bytes: s.recibido, versiones: a.versiones + 1 });
+          contenidos.set(a.versionId, datosSubida.get(id)!);
         }
         s.aplicada = true;
         return r(200, { uploadId: id, status: "DONE", fileId: a.id, versionId: a.versionId, revision: 1 });
@@ -84,10 +94,13 @@ function trimbleFalso() {
     const s = subidas.get(url.split("/").pop()!);
     if (!s) return 403;
     s.recibido = datos.length;
+    datosSubida.set(url.split("/").pop()!, datos);
     // Trimble registers the file as soon as the content arrives.
     if (![...archivos.values()].some((x) => x.carpeta === s.carpeta && x.name === s.name)) {
       const id = `f${++n}`;
-      archivos.set(id, { id, versionId: `v${++n}`, name: s.name, carpeta: s.carpeta, bytes: datos.length, versiones: 1 });
+      const versionId = `v${++n}`;
+      archivos.set(id, { id, versionId, name: s.name, carpeta: s.carpeta, bytes: datos.length, versiones: 1 });
+      contenidos.set(versionId, datos);
       s.aplicada = true;
     }
     return 200;
@@ -96,7 +109,12 @@ function trimbleFalso() {
     const c = carpetas.get(id)!;
     return c.padre ? [...rutaDe(c.padre), c.name] : [];
   };
-  return { cliente, enviar, carpetas, archivos, rutaDe };
+  const descargar = async (url: string) => {
+    const b = contenidos.get(url.split("/").pop()!);
+    if (!b) throw new Error("el almacenamiento no tiene ese archivo");
+    return b;
+  };
+  return { cliente, enviar, descargar, carpetas, archivos, contenidos, rutaDe };
 }
 
 function entorno() {
@@ -108,7 +126,7 @@ function entorno() {
     caller,
     store,
     ahora: () => AHORA,
-    deps: { cde: async () => ({ cliente: tc.cliente, rootId: "raiz" }), enviar: tc.enviar, esperar: async () => {} },
+    deps: { cde: async () => ({ cliente: tc.cliente, rootId: "raiz" }), enviar: tc.enviar, descargar: tc.descargar, esperar: async () => {} },
   });
   return { store, archivos, tc, ctx };
 }
@@ -519,5 +537,95 @@ describe("plano del piso en Trimble Connect", () => {
     const caido: Ctx = { ...base, deps: { ...base.deps, enviar: async () => 500 } };
     await assert.rejects(copiarPlanoACde(caido, p.id), /quedó guardado, pero no se copió a Trimble Connect: el almacenamiento de Trimble rechazó el plano \(HTTP 500\)/);
     assert.equal(e.tc.archivos.size, 0);
+  });
+});
+
+describe("fotos de la estructura antigua (fase 3b)", () => {
+  const ANTIGUO = "MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg";
+  const NUEVO = "2026-11-26_MAL-TR1-P05-APT501-C01.jpg";
+
+  /** A photo as it was uploaded before 07-12-2026: in the point's folder C01, with the old name. */
+  async function fotoAntigua(e: ReturnType<typeof entorno>, puntoId: string, tomadaEn: string, nombre: string, bytes = jpeg()) {
+    const s = await iniciarSubida(e.ctx(ADMIN), { puntoId, tomadaEn, nombreOriginal: "IMG_001.jpg", tamano: bytes.length, ancho: 2048, alto: 1024, miniatura: MINI });
+    e.archivos.contenido.set(`${P}/${s.captura.foto!.id}.jpg`, bytes);
+    const lista = await confirmarSubida(e.ctx(ADMIN), s.captura.foto!.id);
+    const archivo = e.tc.archivos.get(lista.foto!.cdeFileId!)!;
+    const unidad = archivo.carpeta;
+    const vieja = `vieja-${unidad}`;
+    if (!e.tc.carpetas.has(vieja)) e.tc.carpetas.set(vieja, { id: vieja, name: "C01", padre: unidad });
+    Object.assign(archivo, { carpeta: vieja, name: nombre });
+    await e.store.actualizarFoto(P, lista.foto!.id, { nombreArchivo: nombre, cdeCarpetaId: vieja });
+    return { fotoId: lista.foto!.id, original: archivo, unidad };
+  }
+
+  async function preparar() {
+    const e = entorno();
+    await conCodigo(e, ["luis2"]);
+    const p = await crearPunto(e.ctx(ADMIN), nuevoPunto);
+    return { e, p };
+  }
+
+  it("lista las fotos antiguas con su destino y solo un administrador las ve", async () => {
+    const { e, p } = await preparar();
+    await fotoAntigua(e, p.id, "2026-11-26T09:30:00-05:00", ANTIGUO);
+    const lista = await fotosAntiguas(e.ctx(ADMIN));
+    assert.equal(lista.length, 1);
+    assert.equal(lista[0].nombreNuevo, NUEVO);
+    assert.deepEqual(lista[0].carpetaAntigua, ["Inspección 360", "TR1", "P05", "APT501", "C01"]);
+    await assert.rejects(fotosAntiguas(e.ctx(LUIS)), /Solo los administradores/);
+    await assert.rejects(reorganizarFoto(e.ctx(LUIS), lista[0].fotoId), /Solo los administradores/);
+  });
+
+  it("copia la foto a torre / piso / unidad con el nombre nuevo, la ficha apunta a la copia y el original se queda", async () => {
+    const { e, p } = await preparar();
+    const bytes = jpeg(5000);
+    bytes[4999] = 7;
+    const { fotoId, original } = await fotoAntigua(e, p.id, "2026-11-26T09:30:00-05:00", ANTIGUO, bytes);
+    const r = await reorganizarFoto(e.ctx(ADMIN), fotoId);
+    assert.equal(r.ruta, `Inspección 360 / TR1 / P05 / APT501 / ${NUEVO}`);
+    assert.equal(r.carpetaAntigua, "Inspección 360 / TR1 / P05 / APT501 / C01");
+    assert.equal(e.tc.archivos.size, 2);
+    const copia = [...e.tc.archivos.values()].find((a) => a.name === NUEVO)!;
+    assert.deepEqual(e.tc.rutaDe(copia.carpeta), ["Inspección 360", "TR1", "P05", "APT501"]);
+    assert.deepEqual(e.tc.contenidos.get(copia.versionId), bytes);
+    assert.equal(e.tc.archivos.get(original.id)?.name, ANTIGUO);
+    assert.deepEqual(await archivoFoto(e.ctx(MARTA), fotoId), { fileId: copia.id, versionId: copia.versionId, nombre: NUEVO });
+    assert.deepEqual(await fotosAntiguas(e.ctx(ADMIN)), []);
+    const otraVez = await reorganizarFoto(e.ctx(ADMIN), fotoId);
+    assert.equal(otraVez.yaEstaba, true);
+    assert.equal(e.tc.archivos.size, 2);
+  });
+
+  it("si la copia quedó en Trimble pero no se registró, el reintento la registra sin subir otra", async () => {
+    const { e, p } = await preparar();
+    const { fotoId } = await fotoAntigua(e, p.id, "2026-11-26T09:30:00-05:00", ANTIGUO);
+    const base = e.ctx(ADMIN);
+    const caida: Ctx = { ...base, store: { ...e.store, actualizarFoto: async () => { throw new Error("se cayó la base de datos"); } } };
+    await assert.rejects(reorganizarFoto(caida, fotoId), /sigue en su carpeta antigua y abre igual; no se pudo copiar a la nueva: se cayó la base de datos/);
+    assert.equal(e.tc.archivos.size, 2);
+    const r = await reorganizarFoto(base, fotoId);
+    assert.equal(r.nombreNuevo, NUEVO);
+    assert.equal(e.tc.archivos.size, 2);
+    assert.equal((await e.store.obtenerFoto(P, fotoId))?.nombreArchivo, NUEVO);
+  });
+
+  it("no toca otro archivo que ya tenga ese nombre en la carpeta nueva", async () => {
+    const { e, p } = await preparar();
+    const { fotoId, unidad } = await fotoAntigua(e, p.id, "2026-11-26T09:30:00-05:00", ANTIGUO);
+    e.tc.archivos.set("ajeno", { id: "ajeno", versionId: "v-ajeno", name: NUEVO, carpeta: unidad, bytes: 100, versiones: 1 });
+    e.tc.contenidos.set("v-ajeno", jpeg(100));
+    await assert.rejects(reorganizarFoto(e.ctx(ADMIN), fotoId), /ya hay otro archivo llamado 2026-11-26_MAL-TR1-P05-APT501-C01\.jpg que no es esta foto: no se tocó/);
+    assert.equal(e.tc.archivos.get("ajeno")?.versiones, 1);
+    assert.equal((await e.store.obtenerFoto(P, fotoId))?.nombreArchivo, ANTIGUO);
+  });
+
+  it("si Trimble no entrega la foto, sigue en su carpeta antigua y se puede reintentar", async () => {
+    const { e, p } = await preparar();
+    const { fotoId } = await fotoAntigua(e, p.id, "2026-11-26T09:30:00-05:00", ANTIGUO);
+    const base = e.ctx(ADMIN);
+    const sinDescarga: Ctx = { ...base, deps: { ...base.deps, descargar: async () => { throw new Error("el almacenamiento de Trimble no entregó la foto (HTTP 403)"); } } };
+    await assert.rejects(reorganizarFoto(sinDescarga, fotoId), /sigue en su carpeta antigua y abre igual; no se pudo copiar a la nueva: el almacenamiento de Trimble no entregó la foto \(HTTP 403\)\. Puede reintentar/);
+    assert.equal(e.tc.archivos.size, 1);
+    assert.equal((await e.store.obtenerFoto(P, fotoId))?.nombreArchivo, ANTIGUO);
   });
 });

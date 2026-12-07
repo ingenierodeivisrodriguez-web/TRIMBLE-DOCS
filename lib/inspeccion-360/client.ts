@@ -5,6 +5,7 @@ import type { CambiosAccion, NuevaAccion } from "./acciones";
 import type { AccionDeLista, AccionVista, ReferenciaPisoVista, UnidadVista } from "./service";
 import type { DatosUnidad } from "./unidades";
 import type { Caja } from "./elementos";
+import type { FotoAMover, FotoMovida } from "./reorganizar";
 import { expiresSoon } from "../propiedades/token";
 import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista, CopiaPlanoCde } from "./types";
 
@@ -89,6 +90,10 @@ export interface I360Api {
   imagenPlano(id: string): Promise<Blob>;
   /** Copies the floor's plan in force to «<carpeta> / _Configuracion_y_Planos» in Trimble Connect (`soloSiFalta`: leaves a floor whose file is already there). */
   copiarPlanoCde(id: string, soloSiFalta?: boolean): Promise<CopiaPlanoCde>;
+  /** The photos still in the old folder structure and where each goes (administrators). */
+  fotosAntiguas(): Promise<FotoAMover[]>;
+  /** Copies one old photo to its unit's folder with the new name; the original stays (administrators). */
+  reorganizarFoto(fotoId: string): Promise<FotoMovida>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -185,6 +190,8 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     guardarUnidad: (torre, datos, version) => request<UnidadVista>("/unidades", json({ torre, ...datos, version })),
     quitarUnidad: (torre, version, motivo) => request<{ torre: string }>("/unidades/quitar", json({ torre, version, motivo })),
     asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
+    fotosAntiguas: () => request<FotoAMover[]>("/fotos/antiguas"),
+    reorganizarFoto: (fotoId) => request<FotoMovida>(`/fotos/${encodeURIComponent(fotoId)}/reorganizar`, { method: "POST" }),
     copiarPlanoCde: (id, soloSiFalta = false) => request<CopiaPlanoCde>(`/planos/${encodeURIComponent(id)}/cde${soloSiFalta ? "?soloSiFalta=1" : ""}`, { method: "POST" }),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),
     async imagenPlano(id) {
