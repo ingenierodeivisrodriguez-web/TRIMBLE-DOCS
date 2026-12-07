@@ -1,7 +1,9 @@
 // Two-way selection, fase 1 (owner's OK of 07-12-2026): one element of the point is "active" — touched in the
 // list of elements, as its number on the 360° photo or as its card of the AI — and stands out at once in the
 // 3D model (painted, the camera on the tripod looking at it), on the photo (turned to it, its outline thicker)
-// and in the lists. Nothing is stored: it is only how the panel shows it.
+// and in the lists. Fase 2 (owner's OK of 07-12-2026): one element of the point clicked in the 3D model becomes
+// the active one too (the photo turns to it, its row and card come into sight; the camera stays where the person
+// left it). Nothing is stored: it is only how the panel shows it.
 
 import { camaraTrimble, direccionCamara } from "./camara";
 import { type Caja, claveRef } from "./elementos";
@@ -31,10 +33,27 @@ export function camaraHacia(ojo: Vec3, objetivo: Vec3): { position: { x: number;
   return { position, ...camaraTrimble(azimut, elevacion) };
 }
 
+/** A direction on the photo without looking straight up or down (the photo turns there, not to the zenith). */
+export function limitarMirada(d: Direccion): Direccion {
+  return { yaw: d.yaw, pitch: Math.max(-1.2, Math.min(1.2, d.pitch)) };
+}
+
 /** Where the photo turns to look at an element (its number's spot), without looking straight up or down. */
 export function miradaAElemento(ojo: Vec3, rumbo: number, caja: Caja): Direccion {
-  const d = direccion(ojo, rumbo, objetivoDe(ojo, caja));
-  return { yaw: d.yaw, pitch: Math.max(-1.2, Math.min(1.2, d.pitch)) };
+  return limitarMirada(direccion(ojo, rumbo, objetivoDe(ojo, caja)));
+}
+
+/**
+ * Fase 2: what the 3D viewer has selected, read (elements with an IFC GUID): the element of the point it
+ * points at, or null. Only a selection of exactly one element of the point counts (several, with Ctrl + click,
+ * are for «Agregar al punto» / «Quitar del punto»), and only once: the same selection read again (after
+ * adding elements, say) does not highlight it again.
+ */
+export function elegidoEnModelo(seleccion: readonly RefElemento[], sinGuid: number, delPunto: readonly RefElemento[], anterior: string | null): string | null {
+  if (seleccion.length !== 1 || sinGuid > 0) return null;
+  const clave = claveRef(seleccion[0]);
+  if (clave === anterior) return null;
+  return delPunto.some((e) => claveRef(e) === clave) ? clave : null;
 }
 
 /** The text of the active element's label on the photo: «12 · Muro M-12» (a long name is cut). */

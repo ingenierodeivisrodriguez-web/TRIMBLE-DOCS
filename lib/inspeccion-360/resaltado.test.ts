@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { camaraHacia, clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA, colorResaltado, miradaAElemento, textoEtiqueta } from "./resaltado";
+import { camaraHacia, clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA, colorResaltado, elegidoEnModelo, limitarMirada, miradaAElemento, textoEtiqueta } from "./resaltado";
 import type { Vec3 } from "./types";
 
 const cerca = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 const OJO: Vec3 = [0, 0, 1.55];
 
-describe("elemento resaltado (selección foto ↔ modelo, fase 1)", () => {
+describe("elemento resaltado (selección foto ↔ modelo)", () => {
   it("violeta si la propuesta de la IA está pendiente, azul si no", () => {
     assert.equal(colorResaltado(true), COLOR_PROPUESTA_IA);
     assert.equal(colorResaltado(false), COLOR_ELEGIDO);
@@ -45,6 +45,29 @@ describe("elemento resaltado (selección foto ↔ modelo, fase 1)", () => {
     assert.ok(Math.abs(d.pitch) < 0.5);
     const losa = { min: [-0.5, -0.5, -0.2] as Vec3, max: [0.5, 0.5, 0] as Vec3 };
     assert.equal(miradaAElemento(OJO, 90, losa).pitch, -1.2);
+  });
+
+  it("la foto no mira al cenit ni al nadir aunque el número esté muy arriba o muy abajo", () => {
+    assert.deepEqual(limitarMirada({ yaw: 0.5, pitch: 1.5 }), { yaw: 0.5, pitch: 1.2 });
+    assert.deepEqual(limitarMirada({ yaw: -2, pitch: -0.3 }), { yaw: -2, pitch: -0.3 });
+  });
+
+  it("fase 2: un solo elemento del punto seleccionado en el modelo 3D lo resalta", () => {
+    const delPunto = [{ modelId: "m1", guid: "A" }, { modelId: "m1", guid: "B" }];
+    assert.equal(elegidoEnModelo([{ modelId: "m1", guid: "B" }], 0, delPunto, null), "m1|B");
+  });
+
+  it("fase 2: no resalta si se seleccionaron varios, uno sin IFCGUID o uno de otro punto", () => {
+    const delPunto = [{ modelId: "m1", guid: "A" }, { modelId: "m1", guid: "B" }];
+    assert.equal(elegidoEnModelo([{ modelId: "m1", guid: "A" }, { modelId: "m1", guid: "B" }], 0, delPunto, null), null);
+    assert.equal(elegidoEnModelo([{ modelId: "m1", guid: "A" }], 1, delPunto, null), null);
+    assert.equal(elegidoEnModelo([{ modelId: "m1", guid: "Z" }], 0, delPunto, null), null);
+    assert.equal(elegidoEnModelo([{ modelId: "m2", guid: "A" }], 0, delPunto, null), null);
+  });
+
+  it("fase 2: la misma selección leída otra vez no lo vuelve a resaltar", () => {
+    const delPunto = [{ modelId: "m1", guid: "A" }];
+    assert.equal(elegidoEnModelo([{ modelId: "m1", guid: "A" }], 0, delPunto, "m1|A"), null);
   });
 
   it("la etiqueta lleva número y nombre, recortado si es largo", () => {

@@ -5957,9 +5957,19 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    (vuelve a girar la foto hacia él) y **✕** (quita el resaltado). Al aceptar o corregir la
    propuesta pasa de violeta a azul. **No usa la selección de Trimble** (que taparía el color) y
    no guarda nada: al quitar el resaltado o elegir otro, el elemento vuelve al color que tenía
-   (por punto, por estado, semáforo o el del modelo). Pendiente con OK aparte: fase 2 (clic en el
-   modelo 3D → la foto gira y la lista se centra en ese elemento) y fase 3 (pantalla completa y
-   comparación).
+   (por punto, por estado, semáforo o el del modelo).
+   **Al revés, desde el modelo 3D** (fase 2, aprobada el 07-12-2026): con un punto abierto, un clic
+   sobre **un** elemento de ese punto en el modelo lo resalta igual: la foto abierta gira hacia él,
+   su fila de la lista y su tarjeta de la IA se centran dentro de su lista (la página del panel no
+   se mueve; si la fila ya se ve, la lista se queda quieta) y el modelo lo pinta; la cámara se
+   queda donde la dejó la persona. Si no hay foto abierta, al abrir una la foto **ya mira** al
+   elemento resaltado. Solo cuenta una selección de exactamente un elemento del punto: varios (Ctrl
+   + clic, para «Agregar al punto» / «Quitar del punto»), un elemento de otro punto, un espacio o el
+   piso no cambian nada, y la misma selección no vuelve a resaltarlo después de quitarlo con ✕
+   (hay que seleccionarlo otra vez). Mientras el elemento está seleccionado en Trimble se ve con el
+   color de selección de Trimble; el violeta o azul aparece al soltar la selección. Desde «Lo ve
+   C02 →» (sin punto abierto) el punto se abre con ese elemento ya resaltado. Pendiente con OK
+   aparte: fase 3 (pantalla completa y comparación).
    **▣ Aislar piso** (02-12-2026): cada grupo de la lista de puntos tiene este botón. Deja
    visibles en el modelo 3D solo los elementos de esa torre y piso (los que arrancan entre su nivel,
    el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
@@ -6283,6 +6293,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   cuál está activo y lo avisa al panel; el panel lo pinta en la **misma cola** que los colores
   de base y recuerda el color de base de cada objeto para devolverlo al quitar el resaltado
   (si el mismo elemento solo cambia de color, se pinta encima sin pasar por el de base).
+  Fase 2: `ElementosPunto.tsx` ya leía la selección del visor (para agregar o quitar);
+  `elegidoEnModelo` decide si esa selección resalta un elemento, y la ficha lo activa sin
+  mover la cámara. `centrarFila.ts` centra la fila dentro de su propia lista.
 - Análisis con IA: bloque 4 de `supabase/inspeccion-360.sql` — `i360_analisis` (una fila por
   llamada: modelo, versión de instrucciones, estado ok/error/rechazado, tokens, costo en USD y
   pesos, respuesta cruda), `i360_resultados_ia` (por elemento: estado de la IA, propuesta,

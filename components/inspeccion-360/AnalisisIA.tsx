@@ -18,6 +18,7 @@ import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import type { MarcaElemento } from "./Visor360";
 import { hacerVistas } from "./VistasIA";
+import { centrarFila } from "./centrarFila";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 const MORADO = "#6A1B9A";
@@ -235,6 +236,11 @@ export default function AnalisisIA({
     avisarPendientes.current?.(actual?.estado === "ok" ? clavesPendientes(actual.resultados) : []);
   }, [actual]);
   useEffect(() => () => avisarPendientes.current?.([]), []);
+  // The highlighted element's card is brought into sight in the list of cards (centred inside it).
+  const tarjetasRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (activo) centrarFila(tarjetasRef.current, activo);
+  }, [activo, actual]);
   const sePuede = puedeEditar && rumboCalibrado && hayElementos && ia?.habilitada && ia.nivel !== "agotado";
   const motivoNo = !puedeEditar
     ? ""
@@ -323,7 +329,7 @@ export default function AnalisisIA({
                   )}
                 </div>
               )}
-              <div style={{ background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4, maxHeight: 420, overflowY: "auto" }}>
+              <div ref={tarjetasRef} style={{ background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4, maxHeight: 420, overflowY: "auto" }}>
                 {actual.resultados.map((r) => (
                   <Fila
                     key={r.id}
@@ -394,7 +400,7 @@ function Fila({
     <span style={{ minWidth: 20, height: 18, borderRadius: 9, background: color ?? "#eee", border: "1px solid #111", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{r.numero}</span>
   );
   return (
-    <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12, ...(activo ? { background: `${colorActivo}14`, boxShadow: `inset 3px 0 0 ${colorActivo}` } : {}) }}>
+    <div data-clave={claveRef(r)} style={{ padding: "6px 8px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12, ...(activo ? { background: `${colorActivo}14`, boxShadow: `inset 3px 0 0 ${colorActivo}` } : {}) }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         {alElegir ? (
           <button

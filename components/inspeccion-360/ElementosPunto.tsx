@@ -12,9 +12,11 @@ import type * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { claveRef, esFisico, nombreClase } from "../../lib/inspeccion-360/elementos";
 import { ESTADOS, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
+import { elegidoEnModelo } from "../../lib/inspeccion-360/resaltado";
 import { type ElementoNuevo, type ElementoPunto, type ElementosPuntoResponse, type ElementoUbicado, type EstadoVigente, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, type PuntoVista, type RefElemento, type Vec3 } from "../../lib/inspeccion-360/types";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import { ChipEstado } from "./AnalisisIA";
+import { centrarFila } from "./centrarFila";
 import HistorialElemento from "./HistorialElemento";
 import { distanciaSeleccionado, type LectorModelo, leerSeleccion, type Seleccionado, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 
@@ -102,6 +104,7 @@ export default function ElementosPunto({
   activo = null,
   colorActivo,
   alElegir,
+  alSeleccionarEnModelo,
 }: {
   api: I360Api;
   viewer: WorkspaceAPI.ViewerAPI;
@@ -129,6 +132,8 @@ export default function ElementosPunto({
   colorActivo?: string;
   /** A click on an element of the list highlights it (without it, the element is selected in the model). */
   alElegir?: (e: ElementoPunto) => void;
+  /** Fase 2: one element of this point was clicked in the 3D model (it is highlighted like a click in the list). */
+  alSeleccionarEnModelo?: (e: ElementoPunto) => void;
 }) {
   const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
   const [error, setError] = useState("");
@@ -255,12 +260,27 @@ export default function ElementosPunto({
     }
   }
 
-  // The highlighted element's row is brought into sight in the open list.
+  // The highlighted element's row is brought into sight in the open list (centred inside it; the page stays).
   useEffect(() => {
-    if (!activo || !verLista) return;
-    const fila = [...(listaRef.current?.querySelectorAll<HTMLElement>("[data-clave]") ?? [])].find((x) => x.dataset.clave === activo);
-    fila?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (activo && verLista) centrarFila(listaRef.current, activo);
   }, [activo, verLista]);
+
+  // Fase 2: one element of this point clicked in the 3D model is highlighted (once per selection).
+  const avisarModelo = useRef(alSeleccionarEnModelo);
+  avisarModelo.current = alSeleccionarEnModelo;
+  const ultimaDelModelo = useRef<string | null>(null);
+  useEffect(() => {
+    const l = sel.leida;
+    if (!l) {
+      if (!sel.leyendo) ultimaDelModelo.current = null;
+      return;
+    }
+    if (!datos) return;
+    const clave = elegidoEnModelo(l.elementos, l.sinGuid, datos.elementos, ultimaDelModelo.current);
+    ultimaDelModelo.current = l.elementos.length === 1 ? claveRef(l.elementos[0]) : null;
+    const e = clave ? datos.elementos.find((x) => claveRef(x) === clave) : undefined;
+    if (e) avisarModelo.current?.(e);
+  }, [sel.leida, sel.leyendo, datos]);
 
   // ------------------------------------------------------------------ what the selection holds
   const leida = sel.leida;
@@ -393,9 +413,10 @@ export default function ElementosPunto({
           )}
         </div>
       )}
-      {editable && !leida && !sel.leyendo && (
+      {!leida && !sel.leyendo && (
         <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
-          Para corregir a mano, seleccione elementos en el modelo (clic, o Ctrl + clic para varios) y use «Agregar al punto» o «Quitar del punto».
+          {(datos?.elementos.length ?? 0) > 0 && alSeleccionarEnModelo ? "Un clic sobre un elemento de este punto en el modelo 3D lo resalta en la foto y en las listas. " : ""}
+          {editable ? "Para corregir a mano, seleccione elementos en el modelo (clic, o Ctrl + clic para varios) y use «Agregar al punto» o «Quitar del punto»." : ""}
         </p>
       )}
 

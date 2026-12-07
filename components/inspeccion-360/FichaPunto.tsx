@@ -22,7 +22,7 @@ import { acceptButton, baseInput, C, labelStyle, linkButton, message, Notice } f
 import Comparador360, { type VistaCamara } from "./Comparador360";
 import ElementosPunto from "./ElementosPunto";
 import { type LectorModelo, type SeleccionVisor } from "./modeloVisor";
-import { camaraHacia, colorResaltado, miradaAElemento, objetivoDe } from "../../lib/inspeccion-360/resaltado";
+import { camaraHacia, colorResaltado, limitarMirada, miradaAElemento, objetivoDe } from "../../lib/inspeccion-360/resaltado";
 import VistasIA from "./VistasIA";
 import AnalisisIA from "./AnalisisIA";
 import { megas, urlParaVisor } from "./imagen";
@@ -272,19 +272,25 @@ export default function FichaPunto({
   useEffect(() => () => resaltar.current?.(null), []);
 
   /**
-   * An element touched in the list, as its number on the photo or as its AI card: the 3D camera stands on the
-   * tripod and turns to look at it, and the photo (when open, and not touched there) turns to it too.
+   * An element touched in the list, as its number on the photo, as its AI card («lista») or clicked in the 3D
+   * model («modelo», fase 2) is highlighted everywhere. The 3D camera stands on the tripod and turns to look at
+   * it (not when it was clicked in the model: the person is moving there), and the open photo turns to it (not
+   * when it was touched on the photo). `elemento` comes with a click in the model: the sheet may have just opened
+   * and not know its elements yet.
    */
-  async function elegirElemento(clave: string, desdeFoto = false) {
-    const e = elementosPunto.find((x) => claveRef(x) === clave);
+  async function elegirElemento(clave: string, origen: "lista" | "foto" | "modelo" = "lista", elemento?: ElementoPunto) {
+    const e = elemento ?? elementosPunto.find((x) => claveRef(x) === clave);
     if (!e || !viewer || !lector) return;
     setActivo(clave);
+    const moverCamara = origen !== "modelo";
+    const girarFoto = origen !== "foto" && vista !== null && rumbo !== null;
+    if (!moverCamara && !girarFoto) return;
     try {
       const caja = (await lector.cajas(viewer, [e])).get(clave);
       if (!caja) return setError("Ese elemento no está en los modelos cargados en el visor: cargue su modelo para verlo.");
       const ojo: Vec3 = [punto.x, punto.y, punto.z];
-      await viewer.setCamera(camaraHacia(ojo, objetivoDe(ojo, caja)), { animationTime: 600 }).catch(() => {});
-      if (!desdeFoto && vista && rumbo !== null) setMirar((m) => ({ ...miradaAElemento(ojo, rumbo, caja), n: (m?.n ?? 0) + 1 }));
+      if (moverCamara) await viewer.setCamera(camaraHacia(ojo, objetivoDe(ojo, caja)), { animationTime: 600 }).catch(() => {});
+      if (girarFoto && rumbo !== null) setMirar((m) => ({ ...miradaAElemento(ojo, rumbo, caja), n: (m?.n ?? 0) + 1 }));
     } catch (err) {
       setError(message(err));
     }
@@ -582,7 +588,9 @@ export default function FichaPunto({
     setCargando({ id: c.id, texto: "Descargando…" });
     try {
       const foto = await obtener(c, (texto) => setCargando({ id: c.id, texto }));
-      setVistaAbrir(llegada);
+      // A highlighted element: the photo opens looking at it (arriving from another point keeps that view).
+      const marca = !llegada && activo ? marcas?.find((m) => m.clave === activo) : undefined;
+      setVistaAbrir(llegada ?? (marca ? { ...limitarMirada(marca.etiqueta), zoom: 0 } : undefined));
       setVista(foto);
     } catch (err) {
       setError(message(err));
@@ -1027,6 +1035,7 @@ export default function FichaPunto({
           activo={activo}
           colorActivo={colorActivo}
           alElegir={(e) => elegirElemento(claveRef(e))}
+          alSeleccionarEnModelo={(e) => elegirElemento(claveRef(e), "modelo", e)}
           alCambiarElementos={(id, l) => {
             setElementosPunto(l);
             alCambiarElementos?.(id, l);
@@ -1075,7 +1084,7 @@ export default function FichaPunto({
               canal.emitir(v);
             }}
             elementos={marcas ? (verMarcas ? marcas : marcas.filter((m) => m.clave === activo)) : undefined}
-            alElegirElemento={(clave) => elegirElemento(clave, true)}
+            alElegirElemento={(clave) => elegirElemento(clave, "foto")}
             elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
             acciones={acc.marcas}
             alElegirAccion={elegirEnFoto}
