@@ -5991,6 +5991,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    en amarillo «Este punto cae fuera del plano calibrado del piso… Recalibre el plano en ⚙ › Planos de
    los pisos». Vale para la ficha, la pantalla completa, la comparación y el plano 2D del punto nuevo
    (`fondoNoCubre` en `lib/inspeccion-360/mapa.ts`; un 3 % de holgura en el borde de la imagen).
+   **Ancho mínimo del panel** (07-12-2026): el contenido del panel del visor nunca baja de 540 px. El
+   ancho del panel lo pone Trimble Connect (se ensancha arrastrando su borde derecho; la Workspace API no
+   tiene cómo fijarlo desde la extensión), así que si se abre más angosto el contenido no se aprieta: se
+   desplaza hacia el lado y arriba queda fija una franja azul «↔ El panel está angosto (376 de 540 px):
+   arrastre su borde derecho hacia la derecha hasta que desaparezca este aviso.»
+   (`AnchoMinimoPanel` en `components/inspeccion-360/`, `ANCHO_MINIMO_PANEL` en `lib/inspeccion-360/anchoPanel.ts`).
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

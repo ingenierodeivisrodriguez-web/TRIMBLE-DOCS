@@ -1,5 +1,6 @@
 "use client";
 
+import AnchoMinimoPanel from "../../components/inspeccion-360/AnchoMinimoPanel";
 import PanelInspeccion from "../../components/inspeccion-360/PanelInspeccion";
 import ExtensionShell, { type ShellTexts } from "../../components/trimble/ExtensionShell";
 
@@ -11,11 +12,19 @@ const TEXTOS: ShellTexts = {
   consent: "Trimble Connect está pidiendo tu autorización para que Inspección 360° pueda identificarte, leer el proyecto y guardar las fotos en su carpeta. Acepta el mensaje para continuar.",
 };
 
-/** The 3D viewer panel: capture points as icons and their 360° photos by date. */
+/** The 3D viewer panel: capture points as icons and their 360° photos by date (never narrower than its minimum width). */
 export default function PaginaVisor() {
   return (
     <ExtensionShell forceHost="3dviewer" texts={TEXTOS}>
-      {(shell) => (shell.viewer ? <PanelInspeccion {...shell} viewer={shell.viewer} /> : <p style={{ padding: 12 }}>Abra Inspección 360° desde el visor 3D.</p>)}
+      {(shell) =>
+        shell.viewer ? (
+          <AnchoMinimoPanel>
+            <PanelInspeccion {...shell} viewer={shell.viewer} />
+          </AnchoMinimoPanel>
+        ) : (
+          <p style={{ padding: 12 }}>Abra Inspección 360° desde el visor 3D.</p>
+        )
+      }
     </ExtensionShell>
   );
 }
