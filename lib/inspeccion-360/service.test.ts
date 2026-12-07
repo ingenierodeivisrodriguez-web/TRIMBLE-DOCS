@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ClienteTrimble, Respuesta } from "../compras/cde";
 import type { Caller } from "../propiedades/service";
-import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, elementosDelProyecto, crearPunto, Ctx, editarPunto, elementosDePunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos } from "./service";
+import { alinearCaptura, anularCaptura, archivoFoto, asociarElementos, buscarElementos, confirmarSubida, copiarPlanoACde, elementosDelProyecto, crearPunto, Ctx, editarPunto, elementosDePunto, estado, guardarConfig, iniciarSubida, listarCapturas, listarPuntos, subirPlano } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 
 const P = "BUJGfcZ3AEI";
@@ -23,8 +23,9 @@ function jpeg(tamano = 4096): Uint8Array {
 /** A fake Trimble project: folders by name, uploads that finish when the content arrives. */
 function trimbleFalso() {
   const carpetas = new Map<string, { id: string; name: string; padre: string | null }>([["raiz", { id: "raiz", name: "Laboratorio", padre: null }]]);
-  const archivos = new Map<string, { id: string; versionId: string; name: string; carpeta: string; bytes: number }>();
-  const subidas = new Map<string, { carpeta: string; name: string; recibido: number | null }>();
+  const archivos = new Map<string, { id: string; versionId: string; name: string; carpeta: string; bytes: number; versiones: number }>();
+  // `aplicada`: the content is already in the file (a new file at once; a new version when its status is read).
+  const subidas = new Map<string, { carpeta: string; name: string; recibido: number | null; aplicada: boolean }>();
   let n = 0;
   const r = (estado: number, cuerpo: unknown): Respuesta => ({ estado, cuerpo });
   const cliente: ClienteTrimble = {
@@ -54,9 +55,12 @@ function trimbleFalso() {
       if (metodo === "POST" && u.pathname === "/files/fs/upload") {
         const nombre = (opciones.cuerpo as { name: string }).name;
         const carpeta = u.searchParams.get("parentId")!;
-        if (opciones.encabezados?.["If-None-Match"] === "*" && [...archivos.values()].some((a) => a.carpeta === carpeta && a.name === nombre)) return r(412, null);
+        const actual = [...archivos.values()].find((a) => a.carpeta === carpeta && a.name === nombre);
+        if (opciones.encabezados?.["If-None-Match"] === "*" && actual) return r(412, null);
+        const siVersion = opciones.encabezados?.["If-Match"];
+        if (siVersion && actual?.versionId !== siVersion) return r(412, null);
         const uploadId = `u${++n}`;
-        subidas.set(uploadId, { carpeta, name: nombre, recibido: null });
+        subidas.set(uploadId, { carpeta, name: nombre, recibido: null, aplicada: false });
         return r(200, { uploadId, status: "UPLOADABLE", contents: [{ url: `https://s3.test/${uploadId}` }] });
       }
       if (metodo === "GET" && u.pathname === "/files/fs/upload") {
@@ -65,9 +69,12 @@ function trimbleFalso() {
         if (s.recibido === null) return r(200, { uploadId: id, status: "UPLOADABLE" });
         let a = [...archivos.values()].find((x) => x.carpeta === s.carpeta && x.name === s.name);
         if (!a) {
-          a = { id: `f${++n}`, versionId: `v${++n}`, name: s.name, carpeta: s.carpeta, bytes: s.recibido };
+          a = { id: `f${++n}`, versionId: `v${++n}`, name: s.name, carpeta: s.carpeta, bytes: s.recibido, versiones: 1 };
           archivos.set(a.id, a);
+        } else if (!s.aplicada) {
+          Object.assign(a, { versionId: `v${++n}`, bytes: s.recibido, versiones: a.versiones + 1 });
         }
+        s.aplicada = true;
         return r(200, { uploadId: id, status: "DONE", fileId: a.id, versionId: a.versionId, revision: 1 });
       }
       return r(404, null);
@@ -80,7 +87,8 @@ function trimbleFalso() {
     // Trimble registers the file as soon as the content arrives.
     if (![...archivos.values()].some((x) => x.carpeta === s.carpeta && x.name === s.name)) {
       const id = `f${++n}`;
-      archivos.set(id, { id, versionId: `v${++n}`, name: s.name, carpeta: s.carpeta, bytes: datos.length });
+      archivos.set(id, { id, versionId: `v${++n}`, name: s.name, carpeta: s.carpeta, bytes: datos.length, versiones: 1 });
+      s.aplicada = true;
     }
     return 200;
   };
@@ -453,5 +461,49 @@ describe("elementos del modelo por punto (IFCGUID)", () => {
     const r = await asociarElementos(e.ctx(LUIS), b.id, { agregar: [muro(G1), muro(G3)] });
     assert.equal(r.agregados, 2);
     assert.deepEqual(r.conflictos, []);
+  });
+});
+
+describe("plano del piso en Trimble Connect", () => {
+  const imagen = () => `data:image/jpeg;base64,${Buffer.from(jpeg()).toString("base64")}`;
+  const plano = (e: ReturnType<typeof entorno>, caller: Caller = ADMIN) => subirPlano(e.ctx(caller), { torre: "TR1", piso: "P04", origen: "archivo", nombreOriginal: "planta.png", imagen: imagen(), calibracion: null });
+
+  it("copia el plano a Inspección 360 / _Configuracion_y_Planos con un archivo por piso", async () => {
+    const e = entorno();
+    await conCodigo(e);
+    const p = await plano(e);
+    const r = await copiarPlanoACde(e.ctx(ADMIN), p.id);
+    assert.equal(r.ruta, "Inspección 360 / _Configuracion_y_Planos / TR1-P04_plano-calibrado.jpg");
+    assert.equal(r.nuevaVersion, false);
+    const [archivo] = [...e.tc.archivos.values()];
+    assert.deepEqual(e.tc.rutaDe(archivo.carpeta), ["Inspección 360", "_Configuracion_y_Planos"]);
+    assert.equal(archivo.name, "TR1-P04_plano-calibrado.jpg");
+    assert.equal(archivo.id, r.fileId);
+  });
+
+  it("un plano nuevo del mismo piso entra como versión nueva del mismo archivo; el reemplazado ya no se copia", async () => {
+    const e = entorno();
+    await conCodigo(e);
+    const p1 = await plano(e);
+    const r1 = await copiarPlanoACde(e.ctx(ADMIN), p1.id);
+    const p2 = await plano(e);
+    const r2 = await copiarPlanoACde(e.ctx(ADMIN), p2.id);
+    assert.equal(r2.nuevaVersion, true);
+    assert.equal(r2.fileId, r1.fileId);
+    assert.notEqual(r2.versionId, r1.versionId);
+    assert.equal(e.tc.archivos.size, 1);
+    assert.equal([...e.tc.archivos.values()][0].versiones, 2);
+    await assert.rejects(copiarPlanoACde(e.ctx(ADMIN), p1.id), /reemplazado/);
+  });
+
+  it("solo los editores copian, y si Trimble falla el plano queda guardado con el aviso", async () => {
+    const e = entorno();
+    await conCodigo(e);
+    const p = await plano(e);
+    await assert.rejects(copiarPlanoACde(e.ctx(MARTA), p.id), /Solo los administradores/);
+    const base = e.ctx(ADMIN);
+    const caido: Ctx = { ...base, deps: { ...base.deps, enviar: async () => 500 } };
+    await assert.rejects(copiarPlanoACde(caido, p.id), /quedó guardado, pero no se copió a Trimble Connect: el almacenamiento de Trimble rechazó el plano \(HTTP 500\)/);
+    assert.equal(e.tc.archivos.size, 0);
   });
 });

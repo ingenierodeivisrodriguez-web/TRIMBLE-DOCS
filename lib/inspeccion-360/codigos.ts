@@ -70,6 +70,14 @@ export function nombreArchivo(codigo: string, local: { anio: number; mes: number
   return `${d(local.anio, 4)}-${d(local.mes)}-${d(local.dia)}_${codigo}${sufijo}.jpg`;
 }
 
+/** The folder of the floors' calibrated plans, under the root folder (owner's folder structure of 07-12-2026). */
+export const CARPETA_PLANOS = "_Configuracion_y_Planos";
+
+/** File name of a floor's plan in the CDE: TR1-P04_plano-calibrado.jpg (one file per floor; a newer plan is a new version of it). */
+export function nombreArchivoPlano(torre: string, piso: string): string {
+  return `${torre}-${piso}_plano-calibrado.jpg`;
+}
+
 /** Folders of a point's photos under the root folder: Inspección 360 / TR1 / P04 / APTO03 (no folder per point). */
 export function rutaCarpetas(carpetaRaiz: string, p: { torre: string; piso: string; unidad: string }): string[] {
   return [carpetaRaiz, p.torre, p.piso, p.unidad];

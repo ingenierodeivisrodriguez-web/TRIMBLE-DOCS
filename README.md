@@ -5781,6 +5781,14 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    DD-MM-AAAA. Si el punto ya tiene foto ese día, la siguiente lleva `_2`, `_3`… (nunca se
    sobrescribe). Las fotos subidas antes del 07-12-2026 siguen en la estructura anterior
    (`…/APT501/C01/MAL-TR1-P05-APT501-C01_20261126-0930_360.jpg`) y abren igual.
+   **Planos en Trimble** (fase 2, 07-12-2026): al guardar un plano nuevo de un piso (archivo, vista del
+   visor o desde el modelo), se copia también a `Inspección 360/_Configuracion_y_Planos/TR1-P04_plano-calibrado.jpg`
+   (un archivo por piso; un plano posterior entra como **versión nueva** del mismo archivo y Trimble guarda
+   las anteriores; un plano ya reemplazado no se copia). El mapa sigue leyendo el plano desde Supabase. Si la
+   copia falla, el plano queda guardado y la ventana del plano avisa con «Reintentar copia» o «Cerrar»; si
+   sale bien, la lista de ⚙ › Planos de los pisos dice dónde quedó. Recalibrar sin cambiar la imagen no vuelve
+   a copiar. Ruta `POST /api/inspeccion-360/planos/[id]/cde` (`copiarPlanoACde` en `service.ts`); los
+   planos guardados antes del 07-12-2026 no están en Trimble hasta que se vuelvan a poner.
 5. **Fotos por fecha**: clic en una fecha la descarga (desde el CDE, a través del servidor) y
    la muestra en el visor 360; **Pantalla completa ↗** la abre en una pestaña propia. Arriba a
    la derecha de esa pestaña, **Fecha · DD-MM-AAAA HH:MM ▼** despliega las fotos del punto

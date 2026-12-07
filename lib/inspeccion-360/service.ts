@@ -4,7 +4,7 @@ import { buscarEnCarpeta, type Carpeta, type ClienteTrimble, crearCarpeta, estad
 import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
-import { armarCodigo, nombreArchivo, rutaCarpetas, siguienteNumero } from "./codigos";
+import { armarCodigo, CARPETA_PLANOS, nombreArchivo, nombreArchivoPlano, rutaCarpetas, siguienteNumero } from "./codigos";
 import { planRenombrarPiso, type ReferenciaPiso, validarReferencia } from "./pisos";
 import { ordenarUnidades, type UnidadConstructiva, validarUnidad } from "./unidades";
 import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
@@ -15,7 +15,7 @@ import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, propon
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import { leerCalibracion } from "./plano";
-import { MAX_BYTES_PLANO, type NuevoPlano, type PlanoPiso, type PlanoVista } from "./types";
+import { type CopiaPlanoCde, MAX_BYTES_PLANO, type NuevoPlano, type PlanoPiso, type PlanoVista } from "./types";
 import type { LecturaPresupuesto } from "../lecturas/presupuesto";
 import { PESO_EN_EJECUCION, PESOS_EN_EJECUCION, Seguimiento, type SeguimientoResponse } from "./seguimiento";
 import {
@@ -326,7 +326,7 @@ export async function iniciarSubida(ctx: Ctx, body: unknown): Promise<SubidaResp
 }
 
 /** Finds or creates each folder of the path under the project's root. */
-async function carpetaDelPunto(cliente: ClienteTrimble, rootId: string, nombres: string[]): Promise<Carpeta> {
+async function carpetaDeRuta(cliente: ClienteTrimble, rootId: string, nombres: string[]): Promise<Carpeta> {
   const raiz = await leerCarpeta(cliente, rootId);
   if (!raiz.carpeta) throw new Error(`no se pudo leer la carpeta raíz del proyecto (${explicarEstado(raiz.respuesta.estado)})`);
   let padre = raiz.carpeta;
@@ -341,6 +341,24 @@ async function carpetaDelPunto(cliente: ClienteTrimble, rootId: string, nombres:
     padre = creada.carpeta;
   }
   return padre;
+}
+
+/** Uploads a file to a CDE folder and waits until Trimble registers it; throws with the reason (`que`: «la foto», «el plano»). */
+async function subirAlCde(ctx: Ctx, cliente: ClienteTrimble, carpetaId: string, nombre: string, datos: Uint8Array, opciones: { soloNuevo?: boolean; siVersion?: string }, que: string): Promise<{ fileId: string; versionId: string }> {
+  const enviar = ctx.deps.enviar;
+  if (!enviar) throw new Error("la conexión con Trimble Connect no está disponible");
+  const esperar = ctx.deps.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const s = await iniciarSubidaCde(cliente, carpetaId, nombre, opciones);
+  if (!s.uploadId || !s.url) throw new Error(`Trimble no aceptó iniciar la subida (${s.errorReason || explicarEstado(s.respuesta.estado)})`);
+  const http = await enviar(s.url, datos);
+  if (http < 200 || http >= 300) throw new Error(`el almacenamiento de Trimble rechazó ${que} (HTTP ${http})`);
+  let e = await estadoSubida(cliente, s.uploadId);
+  for (let i = 0; i < 20 && e.status !== "DONE" && e.status !== "ERROR" && e.status !== "EXPIRED"; i++) {
+    await esperar(1500);
+    e = await estadoSubida(cliente, s.uploadId);
+  }
+  if (e.status !== "DONE" || !e.fileId || !e.versionId) throw new Error(`Trimble no terminó de registrar ${que} (${e.status ?? "sin estado"}${e.errorReason ? `: ${e.errorReason}` : ""})`);
+  return { fileId: e.fileId, versionId: e.versionId };
 }
 
 /**
@@ -364,10 +382,9 @@ export async function confirmarSubida(ctx: Ctx, fotoId: string): Promise<Captura
   if (datos.length !== foto.tamano) throw new ServiceError(`La foto llegó incompleta (${datos.length} de ${foto.tamano} bytes): vuelva a subirla.`, 409, "incompleta");
   if (!leerCabeceraJpeg(datos.subarray(0, 1 << 20))) throw new ServiceError("El archivo no es una imagen JPG.", 400, "no-es-jpeg");
   if (!ctx.deps.cde || !ctx.deps.enviar) throw new ServiceError("La conexión con Trimble Connect no está disponible.", 503, "sin-trimble");
-  const esperar = ctx.deps.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   try {
     const { cliente, rootId } = await ctx.deps.cde();
-    const carpeta = await carpetaDelPunto(cliente, rootId, rutaCarpetas(c.carpetaNombre, punto));
+    const carpeta = await carpetaDeRuta(cliente, rootId, rutaCarpetas(c.carpetaNombre, punto));
     let fileId: string;
     let versionId: string;
     const existente = await buscarEnCarpeta(cliente, carpeta.id, foto.nombreArchivo, "FILE");
@@ -375,18 +392,7 @@ export async function confirmarSubida(ctx: Ctx, fotoId: string): Promise<Captura
       fileId = existente.id;
       versionId = existente.versionId;
     } else {
-      const s = await iniciarSubidaCde(cliente, carpeta.id, foto.nombreArchivo, { soloNuevo: true });
-      if (!s.uploadId || !s.url) throw new Error(`Trimble no aceptó iniciar la subida (${s.errorReason || explicarEstado(s.respuesta.estado)})`);
-      const http = await ctx.deps.enviar(s.url, datos);
-      if (http < 200 || http >= 300) throw new Error(`el almacenamiento de Trimble rechazó la foto (HTTP ${http})`);
-      let e = await estadoSubida(cliente, s.uploadId);
-      for (let i = 0; i < 20 && e.status !== "DONE" && e.status !== "ERROR" && e.status !== "EXPIRED"; i++) {
-        await esperar(1500);
-        e = await estadoSubida(cliente, s.uploadId);
-      }
-      if (e.status !== "DONE" || !e.fileId || !e.versionId) throw new Error(`Trimble no terminó de registrar la foto (${e.status ?? "sin estado"}${e.errorReason ? `: ${e.errorReason}` : ""})`);
-      fileId = e.fileId;
-      versionId = e.versionId;
+      ({ fileId, versionId } = await subirAlCde(ctx, cliente, carpeta.id, foto.nombreArchivo, datos, { soloNuevo: true }, "la foto"));
     }
     const lista = await ctx.store.actualizarFoto(ctx.projectId, foto.id, { estado: "en_cde", cdeCarpetaId: carpeta.id, cdeFileId: fileId, cdeVersionId: versionId, rutaTemporal: null, error: "" });
     const capturaLista = await ctx.store.actualizarCaptura(ctx.projectId, captura.id, { estado: "lista" });
@@ -822,6 +828,34 @@ export async function imagenPlano(ctx: Ctx, id: string): Promise<Uint8Array> {
   const datos = await ctx.store.archivos.leer(p.ruta);
   if (!datos) throw new ServiceError("La imagen del plano ya no está en el almacenamiento: vuelva a ponerle un plano al piso.", 404, "no-existe");
   return datos;
+}
+
+/**
+ * Copies the floor's plan in force to the CDE (editors): <root> / _Configuracion_y_Planos / TR1-P04_plano-calibrado.jpg.
+ * One file per floor: a newer plan goes in as a new version of it (Trimble keeps the previous ones). The map
+ * keeps reading the plan from Supabase; this copy is for the project's documents. A replaced plan is not copied.
+ */
+export async function copiarPlanoACde(ctx: Ctx, id: string): Promise<CopiaPlanoCde> {
+  const c = await exigirEditor(ctx);
+  const p = await ctx.store.obtenerPlano(ctx.projectId, validarId(id));
+  if (!p) throw new ServiceError("No se encontró el plano.", 404, "no-existe");
+  if (!p.activo) throw new ServiceError("Ese plano ya fue reemplazado por otro: no se copia a Trimble Connect.", 409, "plano-inactivo");
+  const datos = await ctx.store.archivos.leer(p.ruta);
+  if (!datos) throw new ServiceError("La imagen del plano ya no está en el almacenamiento: vuelva a ponerle un plano al piso.", 404, "no-existe");
+  if (!ctx.deps.cde || !ctx.deps.enviar) throw new ServiceError("La conexión con Trimble Connect no está disponible.", 503, "sin-trimble");
+  const ruta = [c.carpetaNombre, CARPETA_PLANOS];
+  const nombre = nombreArchivoPlano(p.torre, p.piso);
+  try {
+    const { cliente, rootId } = await ctx.deps.cde();
+    const carpeta = await carpetaDeRuta(cliente, rootId, ruta);
+    const existente = await buscarEnCarpeta(cliente, carpeta.id, nombre, "FILE");
+    const r = await subirAlCde(ctx, cliente, carpeta.id, nombre, datos, existente?.versionId ? { siVersion: existente.versionId } : { soloNuevo: true }, "el plano");
+    return { ruta: [...ruta, nombre].join(" / "), fileId: r.fileId, versionId: r.versionId, nuevaVersion: !!existente };
+  } catch (err) {
+    if (err instanceof TrimbleApiError && err.status === 401) throw err;
+    const mensaje = err instanceof Error ? err.message : String(err);
+    throw new ServiceError(`El plano quedó guardado, pero no se copió a Trimble Connect: ${mensaje}.`, 502, "cde");
+  }
 }
 
 // ---------------------------------------------------------------- actions pinned on the photos (bloque 7)

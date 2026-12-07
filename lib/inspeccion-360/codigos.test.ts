@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { armarCodigo, leerCodigo, nombreArchivo, normalizarSegmento, rutaCarpetas, siguienteNumero, unidadesDelPiso } from "./codigos";
+import { armarCodigo, CARPETA_PLANOS, leerCodigo, nombreArchivo, nombreArchivoPlano, normalizarSegmento, rutaCarpetas, siguienteNumero, unidadesDelPiso } from "./codigos";
 
 describe("códigos de punto", () => {
   it("arma el código del ejemplo del plan", () => {
@@ -43,6 +43,11 @@ describe("nombres y carpetas en el CDE", () => {
     assert.equal(nombreArchivo("LAB-TR1-P04-APTO03-C01", l), "2026-11-28_LAB-TR1-P04-APTO03-C01.jpg");
     assert.equal(nombreArchivo("LAB-TR1-P04-APTO03-C01", l, 2), "2026-11-28_LAB-TR1-P04-APTO03-C01_2.jpg");
     assert.equal(nombreArchivo("LAB-TR4-P01-APTO501-C01", { anio: 2026, mes: 1, dia: 7 }), "2026-01-07_LAB-TR4-P01-APTO501-C01.jpg");
+  });
+
+  it("plano del piso: un archivo por piso en _Configuracion_y_Planos", () => {
+    assert.equal(CARPETA_PLANOS, "_Configuracion_y_Planos");
+    assert.equal(nombreArchivoPlano("TR1", "P04"), "TR1-P04_plano-calibrado.jpg");
   });
 
   it("carpetas Inspección 360 / torre / piso / unidad, sin carpeta por punto", () => {

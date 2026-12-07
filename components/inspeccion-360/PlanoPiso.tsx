@@ -80,7 +80,8 @@ export default function PlanoPiso({
   /** Waits for a click in the 3D model (its position, or null if cancelled). */
   alPedirClicModelo?: () => Promise<Lugar3D | null>;
   alCancelarClicModelo?: () => void;
-  alGuardar: () => void;
+  /** Saved; `aviso`: where its copy went in Trimble Connect (for the list of floors). */
+  alGuardar: (aviso?: string) => void;
   alCerrar: () => void;
 }) {
   const [trabajo, setTrabajo] = useState<Trabajo | null>(() =>
@@ -92,6 +93,8 @@ export default function PlanoPiso({
   const [confirmarModelo, setConfirmarModelo] = useState(false);
   const [notaModelo, setNotaModelo] = useState<{ texto: string; tipo: "ok" | "aviso" } | null>(null);
   const [error, setError] = useState("");
+  // The plan was saved but its copy in Trimble Connect («_Configuracion_y_Planos») failed: retry or close.
+  const [copiaFallida, setCopiaFallida] = useState<{ id: string; error: string } | null>(null);
   const [zoom, setZoom] = useState(1);
   const par = useMemo(() => parInicial(puntos), [puntos]);
   const [idA, setIdA] = useState(par?.[0] ?? "");
@@ -243,14 +246,39 @@ export default function PlanoPiso({
     setError("");
     setOcupado("Guardando el plano…");
     try {
-      if (trabajo.nueva) await api.subirPlano({ torre, piso, origen: trabajo.nueva.origen, nombreOriginal: trabajo.nueva.nombre, imagen: trabajo.nueva.dataUrl, calibracion: trabajo.calibracion });
-      else if (actual && trabajo.calibracion) await api.calibrarPlano(actual.vista.id, actual.vista.version, trabajo.calibracion);
+      if (trabajo.nueva) {
+        const nuevo = await api.subirPlano({ torre, piso, origen: trabajo.nueva.origen, nombreOriginal: trabajo.nueva.nombre, imagen: trabajo.nueva.dataUrl, calibracion: trabajo.calibracion });
+        const aviso = await copiar(nuevo.id);
+        if (aviso !== null) alGuardar(aviso);
+        return;
+      }
+      if (actual && trabajo.calibracion) await api.calibrarPlano(actual.vista.id, actual.vista.version, trabajo.calibracion);
       alGuardar();
     } catch (err) {
       setError(message(err));
     } finally {
       setOcupado("");
     }
+  }
+
+  /** Copies the saved plan to Trimble Connect: the notice of where it went, or null (and Reintentar) when it failed. */
+  async function copiar(id: string): Promise<string | null> {
+    setOcupado("Copiando el plano a Trimble Connect…");
+    try {
+      const r = await api.copiarPlanoCde(id);
+      setCopiaFallida(null);
+      return `✓ Plano de ${torre} · ${piso} guardado. Copia en Trimble Connect: ${r.ruta}${r.nuevaVersion ? " (versión nueva; Trimble guarda las anteriores)" : ""}.`;
+    } catch (err) {
+      setCopiaFallida({ id, error: message(err) });
+      return null;
+    }
+  }
+
+  async function reintentarCopia() {
+    if (!copiaFallida) return;
+    const aviso = await copiar(copiaFallida.id);
+    setOcupado("");
+    if (aviso !== null) alGuardar(aviso);
   }
 
   const anchoArea = recorte?.desde && recorte.hasta ? Math.round(Math.abs(recorte.hasta.u - recorte.desde.u)) : 0;
@@ -272,6 +300,27 @@ export default function PlanoPiso({
           modelo2: "Sitio 2 de 2: ahora haga clic en ese mismo sitio en el modelo 3D.",
         }[cal.paso];
 
+  if (copiaFallida)
+    return (
+      <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#fff", overflow: "auto", padding: 10, fontSize: 13, fontFamily: "inherit" }}>
+        <b style={{ fontSize: 14 }}>🗺 Plano del piso {torre} · {piso}</b>
+        <Notice kind="warning" style={{ marginTop: 8 }}>
+          {copiaFallida.error.startsWith("El plano quedó guardado") ? copiaFallida.error : `El plano quedó guardado, pero no se copió a Trimble Connect: ${copiaFallida.error}`}
+        </Notice>
+        <p style={{ fontSize: 12, color: "var(--tc-gray-500)", margin: "6px 0 8px" }}>
+          El mapa ya usa el plano nuevo. La copia va en la carpeta de Inspección 360 › _Configuracion_y_Planos de Trimble Connect: puede reintentarla ahora.
+        </p>
+        {ocupado && <p style={{ fontSize: 12, margin: "0 0 6px" }}>⏳ {ocupado}</p>}
+        <div style={{ display: "flex", gap: 6 }}>
+          <button style={acceptButton} disabled={!!ocupado} onClick={reintentarCopia}>
+            Reintentar copia
+          </button>
+          <button style={boton} disabled={!!ocupado} onClick={() => alGuardar()}>
+            Cerrar
+          </button>
+        </div>
+      </div>
+    );
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#fff", overflow: "auto", padding: 10, fontSize: 13, fontFamily: "inherit" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

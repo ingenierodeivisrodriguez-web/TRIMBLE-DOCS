@@ -413,6 +413,15 @@ export interface PlanoPiso {
 /** A plan as the browser sees it (without the storage path). */
 export type PlanoVista = Omit<PlanoPiso, "ruta" | "projectId">;
 
+/** Where a floor's plan was copied in the CDE: "Inspección 360 / _Configuracion_y_Planos / TR1-P04_plano-calibrado.jpg". */
+export interface CopiaPlanoCde {
+  ruta: string;
+  fileId: string;
+  versionId: string;
+  /** The floor already had a plan file there: this one went in as a new version of it. */
+  nuevaVersion: boolean;
+}
+
 export interface NuevoPlano {
   torre: string;
   piso: string;

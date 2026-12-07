@@ -6,7 +6,7 @@ import type { AccionDeLista, AccionVista, ReferenciaPisoVista, UnidadVista } fro
 import type { DatosUnidad } from "./unidades";
 import type { Caja } from "./elementos";
 import { expiresSoon } from "../propiedades/token";
-import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista } from "./types";
+import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista, CopiaPlanoCde } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -87,6 +87,8 @@ export interface I360Api {
   calibrarPlano(id: string, version: number, calibracion: Calibracion): Promise<PlanoVista>;
   /** The plan's image. */
   imagenPlano(id: string): Promise<Blob>;
+  /** Copies the floor's plan in force to «<carpeta> / _Configuracion_y_Planos» in Trimble Connect. */
+  copiarPlanoCde(id: string): Promise<CopiaPlanoCde>;
 }
 
 /** PUT to the signed URL with upload progress (fetch has none for uploads). */
@@ -183,6 +185,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     guardarUnidad: (torre, datos, version) => request<UnidadVista>("/unidades", json({ torre, ...datos, version })),
     quitarUnidad: (torre, version, motivo) => request<{ torre: string }>("/unidades/quitar", json({ torre, version, motivo })),
     asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
+    copiarPlanoCde: (id) => request<CopiaPlanoCde>(`/planos/${encodeURIComponent(id)}/cde`, { method: "POST" }),
     calibrarPlano: (id, version, calibracion) => request<PlanoVista>(`/planos/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ version, calibracion }) }),
     async imagenPlano(id) {
       const res = await conToken(`/api/inspeccion-360/planos/${encodeURIComponent(id)}/imagen?projectId=${encodeURIComponent(projectId)}`);

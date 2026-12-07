@@ -409,8 +409,9 @@ export default function PlanosPisos({
           })()}
           alPedirClicModelo={alPedirClicModelo}
           alCancelarClicModelo={alCancelarClicModelo}
-          alGuardar={() => {
+          alGuardar={(avisoCopia) => {
             setEditando(null);
+            setAviso(avisoCopia ?? "");
             cargar();
             alCambiar?.();
           }}
