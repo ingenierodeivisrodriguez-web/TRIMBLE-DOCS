@@ -73,6 +73,9 @@ export default function PlanosPisos({
   const [miniaturas, setMiniaturas] = useState<Map<string, string>>(new Map());
   const [editando, setEditando] = useState<{ p: PisoConPlano; url: string | null } | null>(null);
   const [abriendo, setAbriendo] = useState("");
+  // Copying to Trimble the plans saved before the copy existed (fase 3a): progress and the result per floor.
+  const [copiando, setCopiando] = useState<{ hechos: number; total: number } | null>(null);
+  const [copias, setCopias] = useState<{ id: string; lugar: string; ok: boolean; texto: string }[] | null>(null);
   // The constructive units (bloque 11; null while it is not run, with the reason).
   const [unidades, setUnidades] = useState<UnidadVista[] | null>([]);
   const [errorUnidades, setErrorUnidades] = useState("");
@@ -219,6 +222,25 @@ export default function PlanosPisos({
     }
   }
 
+  /** Copies to «_Configuracion_y_Planos» each plan of the list whose floor file is not there yet, one after another. */
+  async function copiarFaltantes(lista: PlanoVista[]) {
+    if (!lista.length) return;
+    const resultados = new Map((copias ?? []).map((c) => [c.id, c]));
+    setCopiando({ hechos: 0, total: lista.length });
+    for (const [i, p] of lista.entries()) {
+      const lugar = `${p.torre} · ${p.piso}`;
+      try {
+        const r = await api.copiarPlanoCde(p.id, true);
+        resultados.set(p.id, { id: p.id, lugar, ok: true, texto: r.yaEstaba ? "ya estaba en Trimble" : "copiado" });
+      } catch (err) {
+        resultados.set(p.id, { id: p.id, lugar, ok: false, texto: message(err).replace(/^El plano quedó guardado, pero no se copió a Trimble Connect: /, "no se copió: ") });
+      }
+      setCopias([...resultados.values()]);
+      setCopiando({ hechos: i + 1, total: lista.length });
+    }
+    setCopiando(null);
+  }
+
   const delPisoEditado = editando ? puntos.filter((x) => x.estado === "activo" && x.torre === editando.p.torre && x.piso === editando.p.piso) : [];
 
   return (
@@ -229,6 +251,35 @@ export default function PlanosPisos({
       {planos === null && <p style={{ fontSize: 12 }}>Cargando los planos…</p>}
       {error && <Notice kind="error" style={{ marginBottom: 6 }}>{error}</Notice>}
       {aviso && <Notice kind="info" style={{ marginBottom: 6 }}>{aviso}</Notice>}
+      {puedeEditar && planos && planos.length > 0 && (
+        <div style={{ margin: "0 0 8px" }}>
+          <button
+            style={boton}
+            disabled={!!copiando}
+            onClick={() => copiarFaltantes(planos)}
+            title="Copia a «Inspección 360 › _Configuracion_y_Planos» de Trimble Connect el plano de cada piso que todavía no esté allí; los que ya están no se tocan"
+          >
+            {copiando ? `⏳ Copiando ${copiando.hechos} de ${copiando.total}…` : `⇪ Copiar a Trimble los planos que faltan (${planos.length})`}
+          </button>
+          {copias && (
+            <div style={{ fontSize: 11.5, marginTop: 4, padding: "4px 8px", border: "1px solid var(--tc-gray-200)", borderRadius: 4, background: "#f8fafc" }}>
+              <div style={{ color: "var(--tc-gray-500)", marginBottom: 2 }}>
+                {copias.filter((c) => c.ok && c.texto === "copiado").length} copiado(s) · {copias.filter((c) => c.ok && c.texto !== "copiado").length} ya estaba(n) · {copias.filter((c) => !c.ok).length} con error — en Inspección 360 › _Configuracion_y_Planos
+              </div>
+              {copias.map((c) => (
+                <div key={c.id} style={{ color: c.ok ? "#1e6b2e" : "#b3261e" }}>
+                  {c.ok ? "✓" : "✕"} {c.lugar}: {c.texto}
+                </div>
+              ))}
+              {!copiando && copias.some((c) => !c.ok) && (
+                <button style={{ ...boton, marginTop: 4 }} onClick={() => copiarFaltantes(planos.filter((p) => copias.some((c) => c.id === p.id && !c.ok)))}>
+                  Reintentar los que fallaron
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {planos !== null && pisos.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay pisos: agregue el primero abajo.</p>}
       {planos !== null && <UnidadesConstructivas api={api} torres={torres} unidades={unidades} error={errorUnidades} puedeEditar={puedeEditar} alCambiar={leerUnidades} />}
       {torres.map((t) => (

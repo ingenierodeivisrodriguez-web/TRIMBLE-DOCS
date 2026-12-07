@@ -5787,8 +5787,11 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    las anteriores; un plano ya reemplazado no se copia). El mapa sigue leyendo el plano desde Supabase. Si la
    copia falla, el plano queda guardado y la ventana del plano avisa con «Reintentar copia» o «Cerrar»; si
    sale bien, la lista de ⚙ › Planos de los pisos dice dónde quedó. Recalibrar sin cambiar la imagen no vuelve
-   a copiar. Ruta `POST /api/inspeccion-360/planos/[id]/cde` (`copiarPlanoACde` en `service.ts`); los
-   planos guardados antes del 07-12-2026 no están en Trimble hasta que se vuelvan a poner.
+   a copiar. Ruta `POST /api/inspeccion-360/planos/[id]/cde` (`copiarPlanoACde` en `service.ts`).
+   **Planos que faltan** (fase 3a, 07-12-2026): en ⚙ › Planos de los pisos, «⇪ Copiar a Trimble los planos
+   que faltan (N)» copia uno por uno los planos vigentes guardados antes de la fase 2 (`?soloSiFalta=1`: si el
+   archivo del piso ya está en `_Configuracion_y_Planos` no se toca, no se duplica). Muestra el avance y el
+   resultado por piso (copiado, ya estaba, o el error) con «Reintentar los que fallaron».
 5. **Fotos por fecha**: clic en una fecha la descarga (desde el CDE, a través del servidor) y
    la muestra en el visor 360; **Pantalla completa ↗** la abre en una pestaña propia. Arriba a
    la derecha de esa pestaña, **Fecha · DD-MM-AAAA HH:MM ▼** despliega las fotos del punto

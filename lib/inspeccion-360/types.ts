@@ -420,6 +420,8 @@ export interface CopiaPlanoCde {
   versionId: string;
   /** The floor already had a plan file there: this one went in as a new version of it. */
   nuevaVersion: boolean;
+  /** Only the missing ones were asked for and the floor's file was already there: nothing was uploaded. */
+  yaEstaba: boolean;
 }
 
 export interface NuevoPlano {

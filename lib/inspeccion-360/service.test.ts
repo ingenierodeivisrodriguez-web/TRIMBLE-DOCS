@@ -496,6 +496,20 @@ describe("plano del piso en Trimble Connect", () => {
     await assert.rejects(copiarPlanoACde(e.ctx(ADMIN), p1.id), /reemplazado/);
   });
 
+  it("copiar los que faltan sube el que no está y deja quieto el que ya está", async () => {
+    const e = entorno();
+    await conCodigo(e);
+    const p = await plano(e);
+    const r1 = await copiarPlanoACde(e.ctx(ADMIN), p.id, { soloSiFalta: true });
+    assert.equal(r1.yaEstaba, false);
+    const r2 = await copiarPlanoACde(e.ctx(ADMIN), p.id, { soloSiFalta: true });
+    assert.equal(r2.yaEstaba, true);
+    assert.equal(r2.fileId, r1.fileId);
+    assert.equal(r2.ruta, "Inspección 360 / _Configuracion_y_Planos / TR1-P04_plano-calibrado.jpg");
+    assert.equal(e.tc.archivos.size, 1);
+    assert.equal([...e.tc.archivos.values()][0].versiones, 1);
+  });
+
   it("solo los editores copian, y si Trimble falla el plano queda guardado con el aviso", async () => {
     const e = entorno();
     await conCodigo(e);

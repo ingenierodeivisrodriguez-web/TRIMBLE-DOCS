@@ -834,8 +834,9 @@ export async function imagenPlano(ctx: Ctx, id: string): Promise<Uint8Array> {
  * Copies the floor's plan in force to the CDE (editors): <root> / _Configuracion_y_Planos / TR1-P04_plano-calibrado.jpg.
  * One file per floor: a newer plan goes in as a new version of it (Trimble keeps the previous ones). The map
  * keeps reading the plan from Supabase; this copy is for the project's documents. A replaced plan is not copied.
+ * `soloSiFalta` (the plans saved before this copy existed): a floor whose file is already there is left alone.
  */
-export async function copiarPlanoACde(ctx: Ctx, id: string): Promise<CopiaPlanoCde> {
+export async function copiarPlanoACde(ctx: Ctx, id: string, opciones: { soloSiFalta?: boolean } = {}): Promise<CopiaPlanoCde> {
   const c = await exigirEditor(ctx);
   const p = await ctx.store.obtenerPlano(ctx.projectId, validarId(id));
   if (!p) throw new ServiceError("No se encontró el plano.", 404, "no-existe");
@@ -849,8 +850,9 @@ export async function copiarPlanoACde(ctx: Ctx, id: string): Promise<CopiaPlanoC
     const { cliente, rootId } = await ctx.deps.cde();
     const carpeta = await carpetaDeRuta(cliente, rootId, ruta);
     const existente = await buscarEnCarpeta(cliente, carpeta.id, nombre, "FILE");
+    if (existente && opciones.soloSiFalta) return { ruta: [...ruta, nombre].join(" / "), fileId: existente.id, versionId: existente.versionId ?? "", nuevaVersion: false, yaEstaba: true };
     const r = await subirAlCde(ctx, cliente, carpeta.id, nombre, datos, existente?.versionId ? { siVersion: existente.versionId } : { soloNuevo: true }, "el plano");
-    return { ruta: [...ruta, nombre].join(" / "), fileId: r.fileId, versionId: r.versionId, nuevaVersion: !!existente };
+    return { ruta: [...ruta, nombre].join(" / "), fileId: r.fileId, versionId: r.versionId, nuevaVersion: !!existente, yaEstaba: false };
   } catch (err) {
     if (err instanceof TrimbleApiError && err.status === 401) throw err;
     const mensaje = err instanceof Error ? err.message : String(err);
