@@ -11,6 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, NOMBRE_CAMBIO, NOMBRE_ESTADO, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
+import { claveRef } from "../../lib/inspeccion-360/elementos";
+import { clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA } from "../../lib/inspeccion-360/resaltado";
 import type { AnalisisVista, CapturaVista, EstadoIAResponse, ResultadoIA } from "../../lib/inspeccion-360/types";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
@@ -77,6 +79,9 @@ export default function AnalisisIA({
   alValidar,
   anterior,
   fechaCaptura,
+  activo = null,
+  alElegirElemento,
+  alCambiarPendientes,
 }: {
   api: I360Api;
   captura: CapturaVista;
@@ -97,6 +102,11 @@ export default function AnalisisIA({
   anterior: { capturaId: string; tomadaEn: string; giro: number; foto: () => Promise<Blob> } | null;
   /** The date of a photo of the point (to say what an analysis compared with). */
   fechaCaptura: (capturaId: string) => string | null;
+  /** The element highlighted in the model and the photo (modelId|guid); a click on a card highlights its element. */
+  activo?: string | null;
+  alElegirElemento?: (clave: string) => void;
+  /** The elements whose proposal in the analysis shown waits for a person (they are highlighted in violet). */
+  alCambiarPendientes?: (claves: string[]) => void;
 }) {
   const [ia, setIa] = useState<EstadoIAResponse | null>(null);
   const [lista, setLista] = useState<AnalisisVista[] | null>(null);
@@ -218,6 +228,13 @@ export default function AnalisisIA({
 
   const actual = lista?.[elegido] ?? null;
   const pendientes = actual?.resultados.filter((r) => !r.decision) ?? [];
+  // The sheet learns which proposals of the analysis shown are still pending (nothing while none is open).
+  const avisarPendientes = useRef(alCambiarPendientes);
+  avisarPendientes.current = alCambiarPendientes;
+  useEffect(() => {
+    avisarPendientes.current?.(actual?.estado === "ok" ? clavesPendientes(actual.resultados) : []);
+  }, [actual]);
+  useEffect(() => () => avisarPendientes.current?.([]), []);
   const sePuede = puedeEditar && rumboCalibrado && hayElementos && ia?.habilitada && ia.nivel !== "agotado";
   const motivoNo = !puedeEditar
     ? ""
@@ -323,6 +340,8 @@ export default function AnalisisIA({
                     alVerVista={r.vista ? () => verVista(actual, r.vista!) : undefined}
                     conAntes={Boolean(r.vista && (actual.vistasAnteriores ?? 0) >= r.vista)}
                     fechaAntes={actual.capturaAnteriorId ? fechaCaptura(actual.capturaAnteriorId) : null}
+                    activo={activo === claveRef(r)}
+                    alElegir={alElegirElemento ? () => alElegirElemento(claveRef(r)) : undefined}
                   />
                 ))}
               </div>
@@ -350,6 +369,8 @@ function Fila({
   alVerVista,
   conAntes,
   fechaAntes,
+  activo = false,
+  alElegir,
 }: {
   r: ResultadoIA;
   color?: string;
@@ -364,12 +385,33 @@ function Fila({
   alVerVista?: () => void;
   conAntes?: boolean;
   fechaAntes?: string | null;
+  /** Its element is the one highlighted in the model and the photo. */
+  activo?: boolean;
+  alElegir?: () => void;
 }) {
+  const colorActivo = r.decision ? COLOR_ELEGIDO : COLOR_PROPUESTA_IA;
+  const numero = (
+    <span style={{ minWidth: 20, height: 18, borderRadius: 9, background: color ?? "#eee", border: "1px solid #111", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{r.numero}</span>
+  );
   return (
-    <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12 }}>
+    <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12, ...(activo ? { background: `${colorActivo}14`, boxShadow: `inset 3px 0 0 ${colorActivo}` } : {}) }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <span style={{ minWidth: 20, height: 18, borderRadius: 9, background: color ?? "#eee", border: "1px solid #111", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{r.numero}</span>
-        <b style={{ flex: 1, minWidth: 120 }}>{r.nombre || r.clase}</b>
+        {alElegir ? (
+          <button
+            onClick={alElegir}
+            aria-pressed={activo}
+            title="Resaltarlo en el modelo 3D y en la foto"
+            style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 120, border: "none", background: "transparent", padding: 0, cursor: "pointer", textAlign: "left", fontFamily: "inherit", fontSize: 12, color: "inherit" }}
+          >
+            {numero}
+            <b>{r.nombre || r.clase}</b>
+          </button>
+        ) : (
+          <>
+            {numero}
+            <b style={{ flex: 1, minWidth: 120 }}>{r.nombre || r.clase}</b>
+          </>
+        )}
         {r.cambio && <ChipCambio cambio={r.cambio} fecha={fechaAntes} />}
         <ChipEstado estado={r.estadoPropuesto} />
         {r.confianza !== null && <span style={{ fontSize: 11, color: "var(--tc-gray-500)" }} title="Seguridad de la IA">{Math.round(r.confianza * 100)} %</span>}

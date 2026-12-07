@@ -4,8 +4,8 @@
 // photo is opened: it brings its own copy of three.js. It can show the neighbouring capture points
 // as markers on the floor (a click walks there), take a click on the photo (to calibrate the
 // rumbo) and open a photo looking a given way (when arriving from another point). It can also
-// draw the point's model elements: the edges of each box and its number (a click selects it in
-// the 3D model).
+// draw the point's model elements: the edges of each box and its number (a click highlights it in
+// the 3D model, the lists and here).
 
 import "@photo-sphere-viewer/core/index.css";
 import "@photo-sphere-viewer/markers-plugin/index.css";
@@ -13,6 +13,7 @@ import type { Viewer as VisorPSV } from "@photo-sphere-viewer/core";
 import type { MarkerConfig, MarkersPlugin } from "@photo-sphere-viewer/markers-plugin";
 import { useEffect, useRef, useState } from "react";
 import { giroEnRadianes } from "../../lib/inspeccion-360/comparar";
+import { textoEtiqueta } from "../../lib/inspeccion-360/resaltado";
 
 export const LANG = {
   zoom: "Zoom",
@@ -95,11 +96,20 @@ function htmlMarcador(etiqueta: string): string {
   );
 }
 
-function htmlNumero(numero: number, color: string): string {
+function htmlNumero(numero: number, color: string, tenue = false): string {
   return (
-    `<div style="min-width:24px;height:24px;padding:0 4px;box-sizing:border-box;border-radius:12px;background:${color};border:2px solid #111;` +
+    `<div style="min-width:24px;height:24px;padding:0 4px;box-sizing:border-box;border-radius:12px;background:${color};border:2px solid #111;opacity:${tenue ? 0.5 : 1};` +
     `display:flex;align-items:center;justify-content:center;color:#111;font:700 12px system-ui,sans-serif;cursor:pointer;` +
     `box-shadow:0 1px 6px rgba(0,0,0,.6)">${numero}</div>`
+  );
+}
+
+/** The active element's label: its number and name on its highlight colour. */
+function htmlEtiquetaActiva(texto: string, color: string): string {
+  return (
+    `<div style="height:26px;padding:0 9px;box-sizing:border-box;border-radius:13px;background:${color};border:2px solid #fff;` +
+    `display:flex;align-items:center;color:#fff;font:700 12px system-ui,sans-serif;cursor:pointer;white-space:nowrap;` +
+    `box-shadow:0 1px 8px rgba(0,0,0,.7)">${esc(texto)}</div>`
   );
 }
 
@@ -120,6 +130,7 @@ export default function Visor360({
   alMoverCamara,
   elementos,
   alElegirElemento,
+  elementoResaltado = null,
   acciones,
   alElegirAccion,
   accionResaltada = null,
@@ -144,6 +155,8 @@ export default function Visor360({
   /** The point's model elements to draw on the photo (needs the rumbo). */
   elementos?: MarcaElemento[];
   alElegirElemento?: (clave: string) => void;
+  /** The active element (two-way selection): its outline thicker in that colour, its number and name; the rest fainter. */
+  elementoResaltado?: { clave: string; color: string } | null;
   /** Actions pinned on the photo; a click on one opens it. */
   acciones?: MarcaAccion[];
   alElegirAccion?: (id: string) => void;
@@ -236,16 +249,28 @@ export default function Visor360({
       lista.push({ id: "calibracion", position: marcaCalibracion, html: MARCA_CALIBRACION, size: { width: 30, height: 30 }, anchor: "center center" });
     }
     if (!alClicFoto) {
-      for (const e of elementos ?? []) {
+      // The active element goes last, so it is drawn over the others.
+      const activo = elementoResaltado ? (elementos ?? []).find((e) => e.clave === elementoResaltado.clave) : undefined;
+      for (const e of [...(elementos ?? []).filter((x) => x !== activo), ...(activo ? [activo] : [])]) {
         const detalle = { content: esc(`${e.numero}. ${e.nombre}`), position: "top center" as const };
+        const esActivo = e === activo;
+        const tenue = Boolean(activo) && !esActivo;
+        const color = esActivo ? elementoResaltado!.color : e.color;
         lista.push({
           id: `el:${e.clave}`,
           polyline: e.contorno.map((d) => [d.yaw, d.pitch] as [number, number]),
-          svgStyle: { stroke: e.color, strokeWidth: "2px", fill: "none", strokeLinejoin: "round" },
+          svgStyle: { stroke: color, strokeWidth: esActivo ? "4px" : "2px", strokeOpacity: tenue ? "0.45" : "1", fill: "none", strokeLinejoin: "round" },
           tooltip: detalle,
           data: { elemento: e.clave },
         });
-        lista.push({ id: `en:${e.clave}`, position: e.etiqueta, html: htmlNumero(e.numero, e.color), anchor: "center center", tooltip: detalle, data: { elemento: e.clave } });
+        lista.push({
+          id: `en:${e.clave}`,
+          position: e.etiqueta,
+          html: esActivo ? htmlEtiquetaActiva(textoEtiqueta(e.numero, e.nombre.split(" · ")[0]), color) : htmlNumero(e.numero, e.color, tenue),
+          anchor: "center center",
+          tooltip: detalle,
+          data: { elemento: e.clave },
+        });
       }
       for (const a of acciones ?? []) {
         lista.push({
@@ -269,7 +294,7 @@ export default function Visor360({
       }
     }
     plugin.current.setMarkers(lista);
-  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos, acciones, accionResaltada]);
+  }, [listo, marcadores, marcaCalibracion, alClicFoto, elementos, elementoResaltado?.clave, elementoResaltado?.color, acciones, accionResaltada]);
 
   // «Mirar aquí»: the camera turns smoothly toward the spot.
   useEffect(() => {

@@ -21,7 +21,8 @@ import type { CapturaVista, ElementoPunto, PuntoVista, RefElemento, Vec3 } from 
 import { acceptButton, baseInput, C, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 import Comparador360, { type VistaCamara } from "./Comparador360";
 import ElementosPunto from "./ElementosPunto";
-import { type LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
+import { type LectorModelo, type SeleccionVisor } from "./modeloVisor";
+import { camaraHacia, colorResaltado, miradaAElemento, objetivoDe } from "../../lib/inspeccion-360/resaltado";
 import VistasIA from "./VistasIA";
 import AnalisisIA from "./AnalisisIA";
 import { megas, urlParaVisor } from "./imagen";
@@ -97,6 +98,7 @@ export default function FichaPunto({
   alVerAcciones,
   versionEstados,
   alCambiarEstados,
+  alResaltar,
 }: {
   api: I360Api;
   punto: PuntoVista;
@@ -135,6 +137,8 @@ export default function FichaPunto({
   versionEstados?: number;
   /** A person validated states from the AI's proposals. */
   alCambiarEstados?: () => void;
+  /** The panel paints the highlighted element over the other colours (null: none). */
+  alResaltar?: (r: { elemento: RefElemento; color: string } | null) => void;
 }) {
   const [capturas, setCapturas] = useState<CapturaVista[] | null>(null);
   const [error, setError] = useState("");
@@ -202,8 +206,13 @@ export default function FichaPunto({
   const [marcas, setMarcas] = useState<MarcaElemento[] | null>(null);
   const [notaMarcas, setNotaMarcas] = useState("");
   const rumbo = punto.rumboGrados;
+  // Two-way selection, fase 1: the element touched in the list, on the photo or in the AI's cards (modelId|guid),
+  // and the elements whose AI proposal in the open photo waits for a person (they are highlighted in violet).
+  const [activo, setActivo] = useState<string | null>(null);
+  const [pendientesIA, setPendientesIA] = useState<string[]>([]);
+  const hayActivo = activo !== null;
   useEffect(() => {
-    if (!(verMarcas || verVistasIA || quiereMarcasIA) || rumbo === null || !viewer || !lector) {
+    if (!(verMarcas || verVistasIA || quiereMarcasIA || hayActivo) || rumbo === null || !viewer || !lector) {
       setMarcas(null);
       setNotaMarcas("");
       return;
@@ -241,7 +250,45 @@ export default function FichaPunto({
     return () => {
       vivo = false;
     };
-  }, [verMarcas, verVistasIA, quiereMarcasIA, elementosPunto, rumbo, punto.x, punto.y, punto.z, viewer, lector]);
+  }, [verMarcas, verVistasIA, quiereMarcasIA, hayActivo, elementosPunto, rumbo, punto.x, punto.y, punto.z, viewer, lector]);
+
+  const elementoActivo = activo ? elementosPunto.find((x) => claveRef(x) === activo) : undefined;
+  const numeroActivo = elementoActivo ? elementosPunto.indexOf(elementoActivo) + 1 : 0;
+  const pendienteActivo = activo !== null && pendientesIA.includes(activo);
+  const colorActivo = colorResaltado(pendienteActivo);
+  // The panel paints it (violet while its proposal waits, blue otherwise); an element taken out of the point
+  // stops being highlighted.
+  const resaltar = useRef(alResaltar);
+  resaltar.current = alResaltar;
+  const hayElementoActivo = Boolean(elementoActivo);
+  useEffect(() => {
+    if (activo && !hayElementoActivo && elementosPunto.length) {
+      setActivo(null);
+      return;
+    }
+    resaltar.current?.(elementoActivo ? { elemento: { modelId: elementoActivo.modelId, guid: elementoActivo.guid }, color: colorActivo } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activo, hayElementoActivo, colorActivo]);
+  useEffect(() => () => resaltar.current?.(null), []);
+
+  /**
+   * An element touched in the list, as its number on the photo or as its AI card: the 3D camera stands on the
+   * tripod and turns to look at it, and the photo (when open, and not touched there) turns to it too.
+   */
+  async function elegirElemento(clave: string, desdeFoto = false) {
+    const e = elementosPunto.find((x) => claveRef(x) === clave);
+    if (!e || !viewer || !lector) return;
+    setActivo(clave);
+    try {
+      const caja = (await lector.cajas(viewer, [e])).get(clave);
+      if (!caja) return setError("Ese elemento no está en los modelos cargados en el visor: cargue su modelo para verlo.");
+      const ojo: Vec3 = [punto.x, punto.y, punto.z];
+      await viewer.setCamera(camaraHacia(ojo, objetivoDe(ojo, caja)), { animationTime: 600 }).catch(() => {});
+      if (!desdeFoto && vista && rumbo !== null) setMirar((m) => ({ ...miradaAElemento(ojo, rumbo, caja), n: (m?.n ?? 0) + 1 }));
+    } catch (err) {
+      setError(message(err));
+    }
+  }
 
   /** The point's photo just before this one (Fase C: the AI compares with it), or null. */
   function anteriorDe(capturaId: string) {
@@ -254,17 +301,6 @@ export default function FichaPunto({
     return { capturaId: previa.id, tomadaEn: previa.tomadaEn, giro: giroGuardado(previa.id), foto: async () => (await obtener(previa, () => {})).blob };
   }
 
-  /** A number clicked on the photo: that element is selected in the 3D model. */
-  async function elegirElementoEnModelo(clave: string) {
-    const e = elementosPunto.find((x) => claveRef(x) === clave);
-    if (!e || !viewer || !lector) return;
-    try {
-      const u = await ubicarElementos(viewer, lector, [e]);
-      if (u.encontrados) await viewer.setSelection(u.selector, "set");
-    } catch (err) {
-      setError(message(err));
-    }
-  }
   // Neighbours drawn in the photo; while confirming a calibration, with the new rumbo to check it.
   const rumboVigente = calib?.paso === "confirmar" ? calib.rumbo : punto.rumboGrados;
   const listaVecinos = useMemo(() => vecinos({ ...punto, rumboGrados: rumboVigente }, puntos), [punto, puntos, rumboVigente]);
@@ -957,6 +993,22 @@ export default function FichaPunto({
         />
       )}
 
+      {elementoActivo && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, padding: "4px 8px", border: `1px solid ${colorActivo}`, borderRadius: 4, background: `${colorActivo}0F`, fontSize: 12 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 2, background: colorActivo, flex: "none" }} />
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`IFCGUID ${elementoActivo.guid}`}>
+            Resaltado: <b>{numeroActivo}. {elementoActivo.nombre || nombreClase(elementoActivo.clase)}</b>
+            {pendienteActivo ? " · propuesta de la IA sin validar" : ""}
+          </span>
+          <button style={boton} onClick={() => elegirElemento(elementoActivo ? claveRef(elementoActivo) : "")} title="Volver a mirarlo en el modelo 3D y en la foto">
+            Mirar
+          </button>
+          <button style={boton} onClick={() => setActivo(null)} title="Quitar el resaltado: el elemento vuelve a su color">
+            ✕
+          </button>
+        </div>
+      )}
+
       {viewer && lector && (
         <ElementosPunto
           api={api}
@@ -972,6 +1024,9 @@ export default function FichaPunto({
           coloresActivos={Boolean(coloresActivos)}
           colorPunto={colorPunto}
           versionEstados={versionEstados ?? 0}
+          activo={activo}
+          colorActivo={colorActivo}
+          alElegir={(e) => elegirElemento(claveRef(e))}
           alCambiarElementos={(id, l) => {
             setElementosPunto(l);
             alCambiarElementos?.(id, l);
@@ -1019,8 +1074,9 @@ export default function FichaPunto({
               camaraFoto.current = v;
               canal.emitir(v);
             }}
-            elementos={verMarcas && marcas ? marcas : undefined}
-            alElegirElemento={elegirElementoEnModelo}
+            elementos={marcas ? (verMarcas ? marcas : marcas.filter((m) => m.clave === activo)) : undefined}
+            alElegirElemento={(clave) => elegirElemento(clave, true)}
+            elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
             acciones={acc.marcas}
             alElegirAccion={elegirEnFoto}
             accionResaltada={accionSel}
@@ -1074,7 +1130,7 @@ export default function FichaPunto({
                 onClick={() => setVerMarcas((v) => !v)}
                 disabled={rumbo === null || Boolean(calib)}
                 aria-pressed={verMarcas}
-                title={rumbo === null ? "Calibre el rumbo del punto para dibujar sus elementos sobre la foto" : "Dibuja sobre la foto los elementos del modelo de este punto, numerados (clic en un número: lo selecciona en el modelo)"}
+                title={rumbo === null ? "Calibre el rumbo del punto para dibujar sus elementos sobre la foto" : "Dibuja sobre la foto los elementos del modelo de este punto, numerados (clic en un número: lo resalta en el modelo 3D y en las listas)"}
               >
                 Elementos en la foto
               </button>
@@ -1093,7 +1149,7 @@ export default function FichaPunto({
           {(verMarcas || verVistasIA) && notaMarcas && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "#8a6d00" }}>{notaMarcas}</p>}
           {verMarcas && !notaMarcas && marcas && marcas.length > 0 && (
             <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
-              Cada elemento del punto se ve con el contorno de su caja y su número (el mismo de la lista de elementos). Si no caen sobre los elementos reales, recalibre el rumbo.
+              Cada elemento del punto se ve con el contorno de su caja y su número (el mismo de la lista de elementos). Toque un número para resaltarlo en el modelo 3D. Si no caen sobre los elementos reales, recalibre el rumbo.
             </p>
           )}
           {verVistasIA && marcas !== null && (
@@ -1113,6 +1169,9 @@ export default function FichaPunto({
               alValidar={() => alCambiarEstados?.()}
               anterior={anteriorDe(vista.capturaId)}
               fechaCaptura={(id) => capturaDe(id)?.tomadaEn ?? null}
+              activo={activo}
+              alElegirElemento={(clave) => elegirElemento(clave)}
+              alCambiarPendientes={setPendientesIA}
             />
           )}
           {calib && (

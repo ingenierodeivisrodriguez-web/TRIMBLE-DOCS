@@ -135,6 +135,13 @@ export default function PanelInspeccion({
   const [notaPintura, setNotaPintura] = useState("");
   const porPuntoRef = useRef(new Map<string, RefElemento[]>());
   const pintados = useRef<WorkspaceAPI.ObjectSelector[]>([]);
+  // The colour the painter left on each object ("modelo:runtimeId"), to put it back under a highlight.
+  const basePintada = useRef(new Map<string, string>());
+  // The element chosen in the point's sheet (two-way selection, fase 1), painted over the other colours.
+  const [resaltado, setResaltado] = useState<{ elemento: RefElemento; color: string } | null>(null);
+  const resaltadoRef = useRef(resaltado);
+  resaltadoRef.current = resaltado;
+  const resaltadoPintado = useRef<{ selector: WorkspaceAPI.ObjectSelector; color: string } | null>(null);
   const cola = useRef<Promise<void>>(Promise.resolve());
   const generacion = useRef(0);
   const modoRef = useRef<Modo>("lista");
@@ -325,8 +332,14 @@ export default function PanelInspeccion({
         if (!vigente()) return;
         const antes = pintados.current;
         pintados.current = [];
+        basePintada.current.clear();
         for (const s of antes) await viewer.setObjectState(s, { color: "reset" }).catch(() => {});
         setNotaPintura("");
+        const pintarBase = async (s: WorkspaceAPI.ObjectSelector, color: string) => {
+          pintados.current.push(s);
+          for (const g of s.modelObjectIds ?? []) for (const id of g.objectRuntimeIds ?? []) basePintada.current.set(`${g.modelId}:${id}`, color);
+          await viewer.setObjectState(s, { color });
+        };
         if (colores) {
           setPintando("Buscando los elementos de cada punto…");
           const todos = await api.elementosDelProyecto();
@@ -348,9 +361,7 @@ export default function PanelInspeccion({
               if (x) ids.set(x.viewerModelId, [...(ids.get(x.viewerModelId) ?? []), x.runtimeId]);
             }
             if (!ids.size) continue;
-            const s = selector(ids);
-            pintados.current.push(s);
-            await viewer.setObjectState(s, { color });
+            await pintarBase(selector(ids), color);
             if (!vigente()) return;
           }
           const faltan = u.noEncontrados + u.sinModelo;
@@ -373,9 +384,7 @@ export default function PanelInspeccion({
               if (x) ids.set(x.viewerModelId, [...(ids.get(x.viewerModelId) ?? []), x.runtimeId]);
             }
             if (!ids.size) continue;
-            const s = selector(ids);
-            pintados.current.push(s);
-            await viewer.setObjectState(s, { color: COLOR_ESTADO[estado] });
+            await pintarBase(selector(ids), COLOR_ESTADO[estado]);
             if (!vigente()) return;
           }
           const faltan = u.noEncontrados + u.sinModelo;
@@ -407,9 +416,7 @@ export default function PanelInspeccion({
               if (x) ids.set(x.viewerModelId, [...(ids.get(x.viewerModelId) ?? []), x.runtimeId]);
             }
             if (!ids.size) continue;
-            const sel = selector(ids);
-            pintados.current.push(sel);
-            await viewer.setObjectState(sel, { color });
+            await pintarBase(selector(ids), color);
             if (!vigente()) return;
           }
           const faltan = u.noEncontrados + u.sinModelo;
@@ -417,10 +424,12 @@ export default function PanelInspeccion({
         } else if (verde?.elementos.length) {
           const u = await ubicarElementos(viewer, lector, verde.elementos, (t) => vigente() && setPintando(t));
           if (!vigente()) return;
-          pintados.current.push(u.selector);
-          await viewer.setObjectState(u.selector, { color: VERDE });
+          await pintarBase(u.selector, VERDE);
           if (u.faltan) setNotaPintura(`${u.faltan.toLocaleString("es-CO")} ${u.faltan === 1 ? "elemento del punto no está" : "elementos del punto no están"} en los modelos cargados (¿falta cargar un modelo?).`);
         }
+        // The highlighted element stays on top of what was just painted.
+        const r = resaltadoPintado.current;
+        if (r && vigente()) await viewer.setObjectState(r.selector, { color: r.color }).catch(() => {});
       })
       .catch((err) => {
         if (vigente()) setAviso(`No se pudieron pintar los elementos: ${message(err)}`);
@@ -431,12 +440,47 @@ export default function PanelInspeccion({
     // coloresPunto changes only when the list of active points does.
   }, [viewer, api, lector, modoColores, verde, versionColores, coloresPunto, modoColores === "semaforo" ? peso : 0]);
 
+  // The element highlighted from the point's sheet: the one before gets back the colour the painter
+  // left under it (or the model's own) and the new one is painted on top, in the same queue.
+  useEffect(() => {
+    const r = resaltado;
+    cola.current = cola.current
+      .then(async () => {
+        const previo = resaltadoPintado.current;
+        resaltadoPintado.current = null;
+        const vigente = () => r !== null && resaltadoRef.current === r;
+        const u = vigente() ? await ubicarElementos(viewer, lector, [r!.elemento]) : null;
+        const nuevo = u?.encontrados && vigente() ? u.selector : null;
+        if (previo) {
+          // What stays highlighted is painted over at once (no flash through its base colour).
+          const sigue = new Set((nuevo?.modelObjectIds ?? []).flatMap((g) => (g.objectRuntimeIds ?? []).map((id) => `${g.modelId}:${id}`)));
+          const porColor = new Map<string, Map<string, number[]>>();
+          for (const g of previo.selector.modelObjectIds ?? []) {
+            for (const id of g.objectRuntimeIds ?? []) {
+              if (sigue.has(`${g.modelId}:${id}`)) continue;
+              const color = basePintada.current.get(`${g.modelId}:${id}`) ?? "reset";
+              const ids = porColor.get(color) ?? new Map<string, number[]>();
+              ids.set(g.modelId, [...(ids.get(g.modelId) ?? []), id]);
+              porColor.set(color, ids);
+            }
+          }
+          for (const [color, ids] of porColor) await viewer.setObjectState(selector(ids), { color }).catch(() => {});
+        }
+        if (!nuevo || !r) return;
+        resaltadoPintado.current = { selector: nuevo, color: r.color };
+        await viewer.setObjectState(nuevo, { color: r.color });
+      })
+      .catch(() => {});
+  }, [viewer, lector, resaltado]);
+
   // Leaving the panel puts the model's colours back.
   useEffect(
     () => () => {
       generacion.current++;
       for (const s of pintados.current) viewer.setObjectState(s, { color: "reset" }).catch(() => {});
       pintados.current = [];
+      if (resaltadoPintado.current) viewer.setObjectState(resaltadoPintado.current.selector, { color: "reset" }).catch(() => {});
+      resaltadoPintado.current = null;
     },
     [viewer],
   );
@@ -904,6 +948,7 @@ export default function PanelInspeccion({
               if (modoColores === "estados" || modoColores === "semaforo") setVersionColores((n) => n + 1);
             }}
             alCambiarElementos={alCambiarElementos}
+            alResaltar={setResaltado}
             alVerAcciones={(id) => {
               setFiltroAcciones({ estado: "todas", puntoId: id });
               setModo("acciones");

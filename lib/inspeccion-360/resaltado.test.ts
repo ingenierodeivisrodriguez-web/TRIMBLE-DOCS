@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { camaraHacia, clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA, colorResaltado, miradaAElemento, textoEtiqueta } from "./resaltado";
+import type { Vec3 } from "./types";
+
+const cerca = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+const OJO: Vec3 = [0, 0, 1.55];
+
+describe("elemento resaltado (selección foto ↔ modelo, fase 1)", () => {
+  it("violeta si la propuesta de la IA está pendiente, azul si no", () => {
+    assert.equal(colorResaltado(true), COLOR_PROPUESTA_IA);
+    assert.equal(colorResaltado(false), COLOR_ELEGIDO);
+    assert.equal(COLOR_PROPUESTA_IA, "#7C3AED");
+    assert.equal(COLOR_ELEGIDO, "#0063A3");
+  });
+
+  it("solo cuentan como pendientes las propuestas que nadie aceptó ni corrigió", () => {
+    const r = [
+      { modelId: "m1", guid: "A", decision: null },
+      { modelId: "m1", guid: "B", decision: "aceptado" },
+      { modelId: "m1", guid: "C", decision: "corregido" },
+      { modelId: "m1", guid: "A", decision: null },
+    ];
+    assert.deepEqual(clavesPendientes(r), ["m1|A"]);
+  });
+
+  it("la cámara se para en el trípode y mira de frente a un muro al este", () => {
+    const c = camaraHacia(OJO, [3, 0, 1.55]);
+    assert.deepEqual(c.position, { x: 0, y: 0, z: 1.55 });
+    assert.ok(cerca(c.yaw, -Math.PI / 2));
+    assert.ok(cerca(c.pitch, Math.PI / 2)); // level
+  });
+
+  it("para un elemento al norte y más abajo, la cámara gira y baja la mirada", () => {
+    const c = camaraHacia(OJO, [0, 1, 0.55]);
+    assert.ok(cerca(c.yaw, 0));
+    assert.ok(cerca(c.pitch, Math.PI / 4)); // 45° below the horizon
+  });
+
+  it("la foto gira hacia el número del elemento, sin mirar al cenit ni al nadir", () => {
+    // Rumbo 90°: the middle of the photo looks north (+Y); a wall to the north is at yaw 0.
+    const muro = { min: [-1, 2, 0] as Vec3, max: [1, 2.2, 2.6] as Vec3 };
+    const d = miradaAElemento(OJO, 90, muro);
+    assert.ok(cerca(d.yaw, 0));
+    assert.ok(Math.abs(d.pitch) < 0.5);
+    const losa = { min: [-0.5, -0.5, -0.2] as Vec3, max: [0.5, 0.5, 0] as Vec3 };
+    assert.equal(miradaAElemento(OJO, 90, losa).pitch, -1.2);
+  });
+
+  it("la etiqueta lleva número y nombre, recortado si es largo", () => {
+    assert.equal(textoEtiqueta(12, "Muro M-12"), "12 · Muro M-12");
+    assert.equal(textoEtiqueta(3, "Muro básico: Muro de mampostería 15 cm con pañete"), "3 · Muro básico: Muro de mamposterí…");
+  });
+});

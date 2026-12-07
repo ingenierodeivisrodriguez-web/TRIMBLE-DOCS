@@ -5897,7 +5897,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    usa **Agregar al punto** o **Quitar del punto**. **Un elemento está en un solo punto**: si
    alguno de la selección ya está en otro punto, el panel pide confirmar antes de pasarlo
    (**Pasarlos a este punto**). **Ver en el modelo** pinta de verde los elementos del punto;
-   **Ver lista** los muestra por clase (clic: lo selecciona en el modelo; ×: lo quita). Los
+   **Ver lista** los muestra por clase (clic: lo resalta en el modelo 3D y en la foto; ×: lo quita). Los
    elementos que ya estaban asociados automáticamente se conservan. Sin un punto abierto, al seleccionar un
    elemento en el modelo el panel dice **qué punto lo ve** y lo abre. Solo editores cambian la
    asociación; todos la ven.
@@ -5910,7 +5910,7 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    punto en lugar de «Ver en el modelo».
    Con una foto abierta y el **rumbo calibrado**, **Elementos en la foto** dibuja sobre la foto
    360 el contorno de la caja de cada elemento del punto con su **número** (el mismo de la
-   lista); clic en un número lo selecciona en el modelo. **Vistas para la IA** muestra las 8
+   lista); clic en un número lo resalta en el modelo 3D y en las listas. **Vistas para la IA** muestra las 8
    vistas de 90° alrededor del trípode, con los elementos marcados y numerados, que recibirá la
    IA (Fase A del plan de IA aprobado el 30-11-2026: por elemento, botón por foto, cupo
    mensual). Sirven para revisar que cada número caiga sobre su elemento antes de usar la IA;
@@ -5944,6 +5944,22 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    **historial** del elemento: en cada fecha, lo que propuso la IA, el cambio frente a la foto
    anterior, lo que se aceptó o corrigió (quién, cuándo, nota), las vistas de antes y después,
    y el estado vigente. Comparar cuesta un poco más (16 vistas en vez de 8).
+   **Elemento resaltado entre la foto, las listas y el modelo 3D** (selección bidireccional,
+   fase 1 aprobada el 07-12-2026): al tocar un elemento en **Ver lista**, su **número en la foto
+   360** o su **tarjeta de la IA**, ese elemento queda resaltado a la vez en todas partes: el
+   modelo 3D lo **pinta** (violeta `#7C3AED` si la IA propuso un estado que nadie ha aceptado
+   ni corregido en el último análisis de la foto abierta; azul `#0063A3` si no) y la cámara del
+   visor **se para en el trípode y gira suavemente** hasta mirarlo; la foto gira hacia él (si se
+   tocó en la lista o en la tarjeta; si se tocó en la foto se queda quieta) y dibuja su contorno
+   más grueso, con una etiqueta «12 · Muro M-12», aunque «Elementos en la foto» esté apagado; su
+   fila de la lista y su tarjeta de la IA quedan marcadas con el mismo color (la lista se
+   desplaza hasta la fila). Arriba de la lista, «Resaltado: …» dice cuál es, con **Mirar**
+   (vuelve a girar la foto hacia él) y **✕** (quita el resaltado). Al aceptar o corregir la
+   propuesta pasa de violeta a azul. **No usa la selección de Trimble** (que taparía el color) y
+   no guarda nada: al quitar el resaltado o elegir otro, el elemento vuelve al color que tenía
+   (por punto, por estado, semáforo o el del modelo). Pendiente con OK aparte: fase 2 (clic en el
+   modelo 3D → la foto gira y la lista se centra en ese elemento) y fase 3 (pantalla completa y
+   comparación).
    **▣ Aislar piso** (02-12-2026): cada grupo de la lista de puntos tiene este botón. Deja
    visibles en el modelo 3D solo los elementos de esa torre y piso (los que arrancan entre su nivel,
    el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
@@ -6260,6 +6276,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   `u = ancho · (0,5 + (yaw + giro) / 2π)`. Las vistas para la IA (`VistasIA.tsx`) se arman en
   el navegador desde la foto ya descargada (leída a 4096 px de ancho): 8 vistas de 90°, 768 px,
   con los contornos y números dibujados. Las cajas salen del visor (`LectorModelo.cajas`).
+- Elemento resaltado (`lib/inspeccion-360/resaltado.ts`, con pruebas): color según haya
+  propuesta pendiente, cámara del visor en el trípode mirando al punto del número
+  (`camaraHacia`, misma convención que «Ir al punto»), giro de la foto hacia ese punto (sin
+  pasar de ±1,2 rad arriba o abajo) y texto de la etiqueta. La ficha (`FichaPunto.tsx`) guarda
+  cuál está activo y lo avisa al panel; el panel lo pinta en la **misma cola** que los colores
+  de base y recuerda el color de base de cada objeto para devolverlo al quitar el resaltado
+  (si el mismo elemento solo cambia de color, se pinta encima sin pasar por el de base).
 - Análisis con IA: bloque 4 de `supabase/inspeccion-360.sql` — `i360_analisis` (una fila por
   llamada: modelo, versión de instrucciones, estado ok/error/rechazado, tokens, costo en USD y
   pesos, respuesta cruda), `i360_resultados_ia` (por elemento: estado de la IA, propuesta,

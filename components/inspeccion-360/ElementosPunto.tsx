@@ -99,6 +99,9 @@ export default function ElementosPunto({
   colorPunto,
   alCambiarElementos,
   versionEstados = 0,
+  activo = null,
+  colorActivo,
+  alElegir,
 }: {
   api: I360Api;
   viewer: WorkspaceAPI.ViewerAPI;
@@ -121,6 +124,11 @@ export default function ElementosPunto({
   alCambiarElementos: (puntoId: string, elementos: ElementoPunto[]) => void;
   /** Changes when validated states change: they are read again. */
   versionEstados?: number;
+  /** The element highlighted in the model and the photo (modelId|guid), and its colour. */
+  activo?: string | null;
+  colorActivo?: string;
+  /** A click on an element of the list highlights it (without it, the element is selected in the model). */
+  alElegir?: (e: ElementoPunto) => void;
 }) {
   const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
   const [error, setError] = useState("");
@@ -131,6 +139,7 @@ export default function ElementosPunto({
   // The element whose history (AI by date, validations) is open in the list.
   const [historialDe, setHistorialDe] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const listaRef = useRef<HTMLDivElement>(null);
   const ojo: Vec3 = [punto.x, punto.y, punto.z];
   const pisoZ = punto.z - punto.alturaM;
   const editable = puedeEditar && punto.estado === "activo";
@@ -245,6 +254,13 @@ export default function ElementosPunto({
       setError(message(err));
     }
   }
+
+  // The highlighted element's row is brought into sight in the open list.
+  useEffect(() => {
+    if (!activo || !verLista) return;
+    const fila = [...(listaRef.current?.querySelectorAll<HTMLElement>("[data-clave]") ?? [])].find((x) => x.dataset.clave === activo);
+    fila?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activo, verLista]);
 
   // ------------------------------------------------------------------ what the selection holds
   const leida = sel.leida;
@@ -384,18 +400,29 @@ export default function ElementosPunto({
       )}
 
       {verLista && datos && datos.elementos.length > 0 && (
-        <div style={{ marginTop: 8, maxHeight: 320, overflowY: "auto", background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4 }}>
+        <div ref={listaRef} style={{ marginTop: 8, maxHeight: 320, overflowY: "auto", background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4 }}>
           {[...grupos.entries()].map(([g, l]) => (
             <div key={g}>
               <div style={{ fontSize: 11.5, fontWeight: 600, padding: "4px 6px", background: "var(--tc-gray-100)", color: "var(--tc-gray-700)" }}>
                 {g} ({l.length})
               </div>
               {l.map((e) => (
-                <div key={e.id}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 6px", borderBottom: "1px solid var(--tc-gray-100)", fontSize: 12 }}>
+                <div key={e.id} data-clave={claveRef(e)}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "3px 6px",
+                    borderBottom: "1px solid var(--tc-gray-100)",
+                    fontSize: 12,
+                    ...(activo === claveRef(e) && colorActivo ? { background: `${colorActivo}14`, boxShadow: `inset 3px 0 0 ${colorActivo}` } : {}),
+                  }}
+                >
                   <button
-                    onClick={() => elegirEnModelo(e)}
-                    title={`Seleccionarlo en el modelo · IFCGUID ${e.guid}`}
+                    onClick={() => (alElegir ? alElegir(e) : elegirEnModelo(e))}
+                    aria-pressed={alElegir ? activo === claveRef(e) : undefined}
+                    title={alElegir ? `Resaltarlo en el modelo 3D y en la foto · IFCGUID ${e.guid}` : `Seleccionarlo en el modelo · IFCGUID ${e.guid}`}
                     style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                   >
                     <b style={{ color: "var(--tc-gray-500)", marginRight: 4 }}>{numeroDe.get(e.id)}.</b>
