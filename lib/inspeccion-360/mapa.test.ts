@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, fondoNoCubre, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -184,5 +184,27 @@ describe("del mapa en pantalla al modelo (arrastrar una acción)", () => {
     };
     vuelta(proyeccionSinFondo({ minX: 0, minY: 0, maxX: 20, maxY: 30 }, 220, 10));
     vuelta(proyeccionConFondo({ ancho: 1000, alto: 800, calibracion: { a: [8, 6], b: [300, 400] } }, [{ x: 0, y: 0 }, { x: 10, y: 5 }], 200, 10));
+  });
+});
+
+describe("plano de fondo que no cubre el punto", () => {
+  // 20 px per metre, the model's origin at the image's bottom left corner: 50 m × 40 m on a 1000 × 800 image.
+  const f = { ancho: 1000, alto: 800, calibracion: { a: [20, 0] as [number, number], b: [0, 800] as [number, number] } };
+  const p = (id: string, x: number, y: number) => ({ id, x, y });
+
+  it("el plano sirve si el punto actual cae dentro de la imagen, o apenas al borde", () => {
+    assert.equal(fondoNoCubre(f, [p("a", 25, 20), p("b", 400, 20)], "a"), false);
+    assert.equal(fondoNoCubre(f, [p("a", 51, -1)], "a"), false);
+  });
+
+  it("no sirve si el punto actual cae lejos de la imagen, aunque otros puntos queden dentro", () => {
+    assert.equal(fondoNoCubre(f, [p("a", 25, 20), p("b", 400, 20)], "b"), true);
+    assert.equal(fondoNoCubre(f, [p("b", -45, 70)], "b"), true);
+  });
+
+  it("sin punto actual mira todos: no sirve solo si ninguno cae en la imagen", () => {
+    assert.equal(fondoNoCubre(f, [p("a", 400, 20), p("b", 25, 20)], "nuevo"), false);
+    assert.equal(fondoNoCubre(f, [p("a", 400, 20), p("b", 25, 300)], "nuevo"), true);
+    assert.equal(fondoNoCubre(f, [], "nuevo"), false);
   });
 });

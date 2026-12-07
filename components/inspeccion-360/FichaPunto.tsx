@@ -34,7 +34,7 @@ import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import PlanoPiso from "./PlanoPiso";
 import { usePlanoFondo } from "./planoFondo";
-import { type AccionMapa, conEstados, type DatosMapa, type EstadoPuntoMapa, estadosDePuntos, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
+import { type AccionMapa, conEstados, type DatosMapa, type EstadoPuntoMapa, estadosDePuntos, fondoNoCubre, limitesDe, type Plano, puntosDelPiso, puntosParaCalibrar } from "../../lib/inspeccion-360/mapa";
 import { COLOR_PRIORIDAD, NOMBRE_ESTADO_ACCION } from "../../lib/inspeccion-360/acciones";
 import { distanciaAlTripode, plantaDesdeFoto, posicionDeAccion, sitioDesdeMapa } from "../../lib/inspeccion-360/acciones3d";
 
@@ -336,6 +336,11 @@ export default function FichaPunto({
   }, [api, punto.torre, punto.piso, acc.lista, leerEstados]);
   const delPiso = useMemo(() => conEstados(puntosDelPiso(punto, puntos), estadosPuntos), [punto, puntos, estadosPuntos]);
   const limitesMapa = useMemo(() => limitesDe(delPiso), [delPiso]);
+  // The floor's calibrated plan covers this point; when it misses it, the map reads the plan from the model instead.
+  const fondoCubre = useMemo(() => {
+    if (!fondo?.vista.calibracion) return false;
+    return !fondoNoCubre({ ancho: fondo.vista.ancho, alto: fondo.vista.alto, calibracion: fondo.vista.calibracion }, delPiso, punto.id);
+  }, [fondo, delPiso, punto.id]);
   // The point's actions on the floor map: where the person placed them, else worked out from the photo
   // against the loaded model (the same spot the 3D viewer gives them), never outside the map.
   const [accionesMapa, setAccionesMapa] = useState<AccionMapa[]>([]);
@@ -761,8 +766,8 @@ export default function FichaPunto({
   const mostrarMapa = Boolean(vista || pareja);
 
   useEffect(() => {
-    // The plan read from the model only when the floor has no calibrated background plan.
-    if (fondo === undefined || fondo?.vista.calibracion) return;
+    // The plan read from the model only when the floor has no calibrated background plan (or it misses the point).
+    if (fondo === undefined || fondoCubre) return;
     if (!mostrarMapa || !viewer || !lector || !limitesMapa || plano !== undefined) return;
     let vivo = true;
     setLeyendoPlano("Leyendo el plano del piso…");
@@ -776,7 +781,7 @@ export default function FichaPunto({
     return () => {
       vivo = false;
     };
-  }, [mostrarMapa, viewer, lector, limitesMapa, plano, punto.z, punto.alturaM, fondo]);
+  }, [mostrarMapa, viewer, lector, limitesMapa, plano, punto.z, punto.alturaM, fondo, fondoCubre]);
 
   // The comparison tabs follow the map (the plan arrives after they open).
   useEffect(() => {

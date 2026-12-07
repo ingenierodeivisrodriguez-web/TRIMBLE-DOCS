@@ -5985,6 +5985,12 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    con el aviso verde «Punto … guardado. Haga clic en la losa para ubicar el siguiente.». El número
    siguiente (C02, C03…) sale de los puntos guardados, leídos otra vez, no de sumar en pantalla.
    «Guardar punto» guarda y abre la ficha, como antes; Esc o «Cancelar» terminan la serie.
+   **Plano que no cubre el punto** (07-12-2026): si el plano calibrado del piso deja el punto actual
+   lejos de la imagen (por ejemplo, un plano calibrado con los puntos de otro modelo de la misma torre),
+   el mapa deja de lado ese plano y dibuja la planta leída del modelo, con el radar y los puntos, y avisa
+   en amarillo «Este punto cae fuera del plano calibrado del piso… Recalibre el plano en ⚙ › Planos de
+   los pisos». Vale para la ficha, la pantalla completa, la comparación y el plano 2D del punto nuevo
+   (`fondoNoCubre` en `lib/inspeccion-360/mapa.ts`; un 3 % de holgura en el borde de la imagen).
    **📍 Elemento de referencia del piso** (bloque 10 del SQL, 04-12-2026): en ⚙ › «Planos de los pisos»
    cada piso tiene **📍**: se selecciona en el visor 3D la losa del piso (o una columna, o varios
    elementos) y «Usar la selección del visor» guarda sus IFC GUID y su caja conjunta en

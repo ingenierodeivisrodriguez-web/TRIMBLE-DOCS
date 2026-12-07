@@ -17,7 +17,7 @@
 // their space below.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { anguloVisible, azimutDeVista, COLOR_ESTADO_PUNTO, type DatosMapa, NOMBRE_ESTADO_PUNTO, rumboDeBrujula, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
+import { anguloVisible, azimutDeVista, COLOR_ESTADO_PUNTO, type DatosMapa, fondoNoCubre, NOMBRE_ESTADO_PUNTO, rumboDeBrujula, proyeccionConFondo, proyeccionSinFondo, sectorEnPantalla } from "../../lib/inspeccion-360/mapa";
 import type { VistaFoto } from "./Visor360";
 import { dentroDelRango } from "../../lib/inspeccion-360/acciones3d";
 
@@ -183,7 +183,11 @@ export default function MapaPiso({
   const idRadar = `radar${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   useEffect(() => canal.escuchar(setVista), [canal]);
 
-  const { limites: l, puntos, plano, rumbo, actualId, fondo: imagenFondo } = datos;
+  const { limites: l, puntos, plano, rumbo, actualId, fondo: fondoDelPiso } = datos;
+  // A calibrated plan that misses the point (calibrated with another model's points, say) is set aside: the
+  // model's plan instead, with a notice, so the radar and the points still show.
+  const fueraDelFondo = useMemo(() => (fondoDelPiso ? fondoNoCubre(fondoDelPiso, puntos, actualId) : false), [fondoDelPiso, puntos, actualId]);
+  const imagenFondo = fueraDelFondo ? null : fondoDelPiso;
   const W = grande ? Math.round(ancho * 1.7) : ancho;
   // Over the calibrated plan when the floor has one; else the model's frame with the plan read from the boxes.
   const pr = useMemo(() => (imagenFondo ? proyeccionConFondo(imagenFondo, puntos, W) : proyeccionSinFondo(l, W)), [imagenFondo, puntos, l, W]);
@@ -476,9 +480,14 @@ export default function MapaPiso({
           )}
         </div>
       )}
-      {!cargando && (sinPlano || rumbo === null) && (
+      {fueraDelFondo && (
+        <div style={{ ...nota, color: "#92400E", borderColor: "#FCD34D", borderStyle: "solid", background: "#FFFBEB" }} role="status">
+          ⚠ {actual ? "Este punto cae" : "Los puntos caen"} fuera del plano calibrado del piso: {plano ? "se muestra la planta del modelo" : "se muestran sin plano"}. Recalibre el plano en ⚙ › Planos de los pisos.
+        </div>
+      )}
+      {!cargando && ((sinPlano && !fueraDelFondo) || rumbo === null) && (
         <div style={nota}>
-          {sinPlano ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
+          {sinPlano && !fueraDelFondo ? "Sin plano: cargue el modelo del piso en el visor 3D. " : ""}
           {rumbo === null ? notaSinRadar : ""}
         </div>
       )}

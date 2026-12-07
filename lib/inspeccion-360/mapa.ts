@@ -285,6 +285,26 @@ export function proyeccionConFondo(f: Pick<FondoMapa, "ancho" | "alto" | "calibr
   };
 }
 
+/** How far off the image a point may fall and still count as on it (share of the image's longer side). */
+export const HOLGURA_FONDO = 0.03;
+
+/**
+ * Whether the floor's calibrated plan misses the point the map is shown for: the current point (or, without
+ * one, every point) falls off the image, e.g. a plan calibrated with the points of another model. The map then
+ * draws the model's plan instead and says so.
+ */
+export function fondoNoCubre(f: Pick<FondoMapa, "ancho" | "alto" | "calibracion">, puntos: readonly { id: string; x: number; y: number }[], actualId: string): boolean {
+  const actual = puntos.find((p) => p.id === actualId);
+  const vistos = actual ? [actual] : puntos;
+  if (!vistos.length) return false;
+  const h = HOLGURA_FONDO * Math.max(f.ancho, f.alto);
+  const dentro = (p: { x: number; y: number }) => {
+    const { u, v } = aPixel(f.calibracion, p.x, p.y);
+    return u >= -h && u <= f.ancho + h && v >= -h && v <= f.alto + h;
+  };
+  return !vistos.some(dentro);
+}
+
 /**
  * Points to calibrate a floor's plan with: the active points of the whole tower. Floors stand one
  * over the other, so a point of another floor is in the same place on the plan (x, y); the ones of
