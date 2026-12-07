@@ -82,6 +82,8 @@ export interface I360Api {
   quitarUnidad(clave: string, version: number, motivo: string): Promise<{ clave: string }>;
   /** A tower code's name and unit (editors); `version`: the tower in force's, 0 without one. */
   guardarTorre(torre: string, datos: DatosTorre, version: number): Promise<TorreVista>;
+  /** The tower code goes back to no name, sigla or unit (editors; a tower added by mistake). */
+  quitarTorre(torre: string, version: number, motivo: string): Promise<{ torre: string }>;
   /** Saves the element(s) of the 3D model that say where a floor is (editors); `version` of the one in force, 0 without one. */
   asociarPiso(datos: { torre: string; piso: string; refs: RefElemento[]; nombre: string; caja: Caja; version: number }): Promise<ReferenciaPisoVista>;
   /** A new background plan for a floor (editors). */
@@ -192,6 +194,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     guardarUnidad: (clave, datos, version) => request<UnidadVista>("/unidades", json({ clave, ...datos, version })),
     quitarUnidad: (clave, version, motivo) => request<{ clave: string }>("/unidades/quitar", json({ clave, version, motivo })),
     guardarTorre: (torre, datos, version) => request<TorreVista>("/unidades/torre", json({ torre, ...datos, version })),
+    quitarTorre: (torre, version, motivo) => request<{ torre: string }>("/unidades/torre/quitar", json({ torre, version, motivo })),
     asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
     fotosAntiguas: () => request<FotoAMover[]>("/fotos/antiguas"),
     reorganizarFoto: (fotoId) => request<FotoMovida>(`/fotos/${encodeURIComponent(fotoId)}/reorganizar`, { method: "POST" }),

@@ -28,7 +28,7 @@ import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
 import ListaAcciones, { hoyBogota } from "./ListaAcciones";
 import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/acciones";
 import { franjaDelPiso, limitesDe, pisosDelProyecto, pisosPendientes, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
-import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, nombreTorre, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
+import { etiquetaUnidad, gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, nombreTorre, siglaTorre, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
 import type { UnidadesYTorres } from "../../lib/inspeccion-360/service";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
@@ -1037,7 +1037,7 @@ export default function PanelInspeccion({
               <option value="todas">Todas las unidades</option>
               {grupos.map((g) => (
                 <option key={g.clave} value={g.clave}>
-                  {g.unidad ? g.unidad.nombre : g.sinUnidad ? "Sin unidad" : `Torre ${g.torres[0]}`}
+                  {g.unidad ? etiquetaUnidad(g.unidad) : g.sinUnidad ? "Sin unidad" : `Torre ${g.torres[0]}`}
                 </option>
               ))}
             </select>
@@ -1062,6 +1062,7 @@ export default function PanelInspeccion({
                   <span style={{ fontSize: 11, width: 12, color: "var(--tc-gray-500)" }}>{plegado ? "▸" : "▾"}</span>
                   <span aria-hidden="true" style={{ fontSize: 13 }}>{g.unidad ? ICONO_UNIDAD[g.unidad.tipo] : g.sinUnidad ? "❔" : "🏢"}</span>
                   <b style={{ fontSize: 13, letterSpacing: 0.3, textTransform: "uppercase", color: g.sinUnidad ? "#6d4c00" : "#1d2b36", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titulo}</b>
+                  {g.unidad?.sigla && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 4, background: "#eef0f2", color: "#33424d", border: "1px solid #cfd6dc", whiteSpace: "nowrap", letterSpacing: 0.3 }} title="Sigla de la unidad">{g.unidad.sigla}</span>}
                   {g.unidad && <span style={{ fontSize: 10.5, padding: "0 6px", borderRadius: 9, background: "#e8f1f8", color: "#0c447c", border: "1px solid #b9d4ea", whiteSpace: "nowrap" }}>{NOMBRE_TIPO_UNIDAD[g.unidad.tipo]}</span>}
                   {(g.unidad || g.sinUnidad) && <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap" }} title={g.torres.map((t) => nombreTorre(t, unidades?.torres)).join(", ")}>{g.torres.length} torre{g.torres.length === 1 ? "" : "s"}</span>}
                   <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
@@ -1094,6 +1095,7 @@ export default function PanelInspeccion({
                 <div style={{ display: "flex", alignItems: "center", gap: 5, margin: "7px 0 0 18px", fontSize: 12, fontWeight: 700, color: "#3b4b57" }}>
                   <span aria-hidden="true">🏢</span>
                   {nombreT}
+                  {siglaTorre(nivel.torre, unidades?.torres) && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 4, background: "#eef0f2", color: "#33424d", border: "1px solid #cfd6dc", whiteSpace: "nowrap", letterSpacing: 0.3 }} title="Sigla de la torre">{siglaTorre(nivel.torre, unidades?.torres)}</span>}
                   {nombreT !== nivel.torre && <span style={{ fontWeight: 400, fontSize: 11, color: "var(--tc-gray-500)" }} title="Código de torre de los pisos">{nivel.torre}</span>}
                 </div>
               )}

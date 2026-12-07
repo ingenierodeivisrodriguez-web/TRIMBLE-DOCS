@@ -135,6 +135,8 @@ export interface I360Store {
   listarTorres(projectId: string): Promise<TorreObra[]>;
   /** Saves a tower code's new name and unit; `anterior` (the one in force, if any) becomes inactive with `motivo` only if it still has its version (else ConflictoVersion). */
   guardarTorre(t: TorreObra, anterior: { id: string; version: number } | null, motivo: string): Promise<TorreObra>;
+  /** The tower in force stops being so, with the reason (its code goes back to no name, sigla or unit). Only if it still has `version`. */
+  quitarTorre(projectId: string, id: string, version: number, motivo: string, quien: string): Promise<TorreObra>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -247,21 +249,21 @@ const deRefPiso = (f: Fila): ReferenciaPiso => {
 };
 
 const CAMPOS_UNIDAD: Record<keyof UnidadConstructiva, string> = {
-  id: "id", projectId: "project_id", clave: "clave", tipo: "tipo", nombre: "nombre", orden: "orden", activo: "activo", motivo: "motivo",
+  id: "id", projectId: "project_id", clave: "clave", tipo: "tipo", nombre: "nombre", sigla: "sigla", orden: "orden", activo: "activo", motivo: "motivo",
   version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
 };
 const deUnidad = (f: Fila): UnidadConstructiva => ({
   id: txt(f.id), projectId: txt(f.project_id), clave: txt(f.clave),
   tipo: (TIPOS_UNIDAD as readonly string[]).includes(txt(f.tipo)) ? (txt(f.tipo) as TipoUnidad) : "otro",
-  nombre: txt(f.nombre), orden: num(f.orden), activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
+  nombre: txt(f.nombre), sigla: txt(f.sigla), orden: num(f.orden), activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
   creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
 });
 const CAMPOS_TORRE: Record<keyof TorreObra, string> = {
-  id: "id", projectId: "project_id", torre: "torre", nombre: "nombre", unidad: "unidad", activo: "activo", motivo: "motivo",
+  id: "id", projectId: "project_id", torre: "torre", nombre: "nombre", sigla: "sigla", unidad: "unidad", activo: "activo", motivo: "motivo",
   version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
 };
 const deTorre = (f: Fila): TorreObra => ({
-  id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), nombre: txt(f.nombre), unidad: nul(f.unidad),
+  id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), nombre: txt(f.nombre), sigla: txt(f.sigla), unidad: nul(f.unidad),
   activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
   creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
 });
@@ -669,6 +671,15 @@ function supabaseStore(): I360Store | null {
       if (anterior) await retirar("i360_torres", t.projectId, anterior, motivo, t.creadoPor);
       return primera(await json<Fila[]>(`/i360_torres`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_TORRE, t)) }), deTorre, "la torre");
     },
+    async quitarTorre(projectId, id, version, motivo, quien) {
+      const filas = await json<Fila[]>(`/i360_torres?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ activo: false, motivo: motivo.slice(0, 300), version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien }),
+      });
+      if (!filas[0]) throw new ConflictoVersion();
+      return deTorre(filas[0]);
+    },
     async quitarUnidad(projectId, id, version, motivo, quien) {
       const filas = await json<Fila[]>(`/i360_unidades_obra?project_id=${eq(projectId)}&id=${eq(id)}&activo=is.true&version=eq.${version}`, {
         method: "PATCH",
@@ -1009,7 +1020,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     async guardarUnidad(u, anterior, motivo) {
       const enUso = unidades.find((x) => x.projectId === u.projectId && x.clave === u.clave && x.activo);
       if ((enUso?.id ?? null) !== (anterior?.id ?? null) || (enUso && enUso.version !== anterior?.version)) throw new ConflictoVersion();
-      if (unidades.some((x) => x.projectId === u.projectId && x.activo && x.clave !== u.clave && x.nombre.toLowerCase() === u.nombre.toLowerCase())) throw new Repetido(u.nombre);
+      if (unidades.some((x) => x.projectId === u.projectId && x.activo && x.clave !== u.clave && (x.nombre.toLowerCase() === u.nombre.toLowerCase() || (!!u.sigla && x.sigla === u.sigla)))) throw new Repetido(u.nombre);
       if (enUso) Object.assign(enUso, { activo: false, motivo: motivo.slice(0, 300), version: enUso.version + 1, actualizado: ahora(), actualizadoPor: u.creadoPor });
       unidades.push(copia(u));
       return copia(u);
@@ -1022,6 +1033,12 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       if ((enUso?.id ?? null) !== (anterior?.id ?? null) || (enUso && enUso.version !== anterior?.version)) throw new ConflictoVersion();
       if (enUso) Object.assign(enUso, { activo: false, motivo: motivo.slice(0, 300), version: enUso.version + 1, actualizado: ahora(), actualizadoPor: t.creadoPor });
       torres.push(copia(t));
+      return copia(t);
+    },
+    async quitarTorre(projectId, id, version, motivo, quien) {
+      const t = torres.find((x) => x.projectId === projectId && x.id === id && x.activo);
+      if (!t || t.version !== version) throw new ConflictoVersion();
+      Object.assign(t, { activo: false, motivo: motivo.slice(0, 300), version: version + 1, actualizado: ahora(), actualizadoPor: quien });
       return copia(t);
     },
     async quitarUnidad(projectId, id, version, motivo, quien) {

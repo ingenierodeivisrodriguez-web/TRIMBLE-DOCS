@@ -19,7 +19,7 @@ import { baseInput, linkButton, message, Notice } from "../presupuesto/ui";
 import PlanoPiso from "./PlanoPiso";
 import UnidadesConstructivas from "./UnidadesConstructivas";
 import type { UnidadesYTorres } from "../../lib/inspeccion-360/service";
-import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreTorre } from "../../lib/inspeccion-360/unidades";
+import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreTorre, siglaTorre } from "../../lib/inspeccion-360/unidades";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "3px 8px" };
 const CODIGO = /^[A-Z0-9]{2,6}$/;
@@ -288,13 +288,14 @@ export default function PlanosPisos({
           {(g.unidad || g.sinUnidad) && (
             <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.3, textTransform: "uppercase", color: g.sinUnidad ? "#6d4c00" : "#1d2b36", margin: "10px 0 2px" }}>
               {g.unidad ? g.unidad.nombre : "Sin unidad"}
+              {g.unidad?.sigla && <span style={{ letterSpacing: 0.3 }}> · {g.unidad.sigla}</span>}
               {g.unidad && <span style={{ fontWeight: 400, letterSpacing: 0, textTransform: "none", color: "var(--tc-gray-500)" }}> · {NOMBRE_TIPO_UNIDAD[g.unidad.tipo]}</span>}
             </div>
           )}
           {g.torres.map((t) => (
         <div key={t} style={{ marginBottom: 8, marginLeft: g.unidad || g.sinUnidad ? 10 : 0 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-500)", margin: "4px 0" }}>
-            {nombreTorre(t, unidades?.torres) === t ? t : `${nombreTorre(t, unidades?.torres)} (${t})`}
+            {nombreTorre(t, unidades?.torres) === t ? t : `${nombreTorre(t, unidades?.torres)}${siglaTorre(t, unidades?.torres) ? ` · ${siglaTorre(t, unidades?.torres)}` : ""} (${t})`}
           </div>
           {pisos
             .filter((p) => p.torre === t)
@@ -447,7 +448,15 @@ export default function PlanosPisos({
       {puedeEditar && (
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 6, fontSize: 12 }}>
           + Agregar piso:
-          <input value={torre} onChange={(e) => setTorre(e.target.value)} placeholder="Torre (TR1)" maxLength={12} style={{ ...baseInput, width: 90, fontSize: 12 }} />
+          <input value={torre} onChange={(e) => setTorre(e.target.value)} placeholder="Torre (TR1)" maxLength={12} list="i360-codigos-torre" title="Código de la torre: escríbalo o escoja una de la lista" style={{ ...baseInput, width: 90, fontSize: 12 }} />
+          {/* The towers already known (with floors, or added in «Torres» without floors yet). */}
+          <datalist id="i360-codigos-torre">
+            {[...new Set([...torres, ...(unidades?.torres ?? []).map((x) => x.torre)])].map((t) => (
+              <option key={t} value={t}>
+                {nombreTorre(t, unidades?.torres)}
+              </option>
+            ))}
+          </datalist>
           <input value={piso} onChange={(e) => setPiso(e.target.value)} placeholder="Piso (P04)" maxLength={12} style={{ ...baseInput, width: 90, fontSize: 12 }} onKeyDown={(e) => e.key === "Enter" && agregar()} />
           <button style={boton} onClick={agregar}>Agregar</button>
         </div>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
-import { type Ctx, guardarTorre, guardarUnidad, quitarUnidad, unidadesDelProyecto } from "./service";
+import { type Ctx, guardarTorre, guardarUnidad, quitarTorre, quitarUnidad, unidadesDelProyecto } from "./service";
 import { memoryStore } from "./store";
 
 const P = "BUJGfcZ3AEI";
@@ -84,5 +84,27 @@ describe("unidades constructivas: servicio", () => {
     assert.equal(t.nombre, "Torre 1");
     await assert.rejects(guardarTorre(ctx(ADMIN), { torre: "TR1", nombre: "Torre 1", unidad: u.clave, version: t.version }), /ya no existe/);
     await guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 1", version: 0 });
+  });
+
+  it("unidades y torres guardan su sigla escrita a mano; la de la unidad no se repite", async () => {
+    const { ctx } = preparar();
+    const e1 = await guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 1", sigla: " et1 ", orden: 1, version: 0 });
+    assert.equal(e1.sigla, "ET1");
+    await assert.rejects(guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 2", sigla: "ET1", version: 0 }), /La sigla «ET1» ya es de «Etapa 1»/);
+    const t = await guardarTorre(ctx(ADMIN), { torre: "TR2", nombre: "Torre 3", sigla: "t3", unidad: e1.clave, version: 0 });
+    assert.deepEqual([t.torre, t.nombre, t.sigla], ["TR2", "Torre 3", "T3"]);
+    const l = await unidadesDelProyecto(ctx(MARTA));
+    assert.equal(l.unidades[0].sigla, "ET1");
+    assert.equal(l.torres[0].sigla, "T3");
+  });
+
+  it("una torre nueva sin pisos todavía se agrega, y si fue por error se quita (queda inactiva)", async () => {
+    const { store, ctx } = preparar();
+    const t = await guardarTorre(ctx(ADMIN), { torre: "TR5", nombre: "Torre 5", sigla: "T5", unidad: null, version: 0 });
+    await assert.rejects(quitarTorre(ctx(MARTA), { torre: "TR5", version: t.version }), /Solo los administradores/);
+    await assert.rejects(quitarTorre(ctx(ADMIN), { torre: "TR5", version: 9 }), esConflicto);
+    assert.deepEqual(await quitarTorre(ctx(ADMIN), { torre: "TR5", version: t.version, motivo: "Agregada por error" }), { torre: "TR5" });
+    assert.deepEqual(await store.listarTorres(P), []);
+    await guardarTorre(ctx(ADMIN), { torre: "TR5", nombre: "Torre 5", unidad: null, version: 0 });
   });
 });

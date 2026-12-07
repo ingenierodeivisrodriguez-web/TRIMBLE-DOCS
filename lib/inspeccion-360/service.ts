@@ -1191,7 +1191,7 @@ export async function guardarUnidad(ctx: Ctx, body: unknown): Promise<UnidadVist
   try {
     return vistaUnidad(await ctx.store.guardarUnidad(nueva, actual ? { id: actual.id, version: actual.version } : null, `Cambiada por: ${d.nombre}`));
   } catch (e) {
-    if (e instanceof Repetido) throw new ServiceError(`Ya hay una unidad llamada «${d.nombre}»: use otro nombre.`, 409);
+    if (e instanceof Repetido) throw new ServiceError(`Ya hay una unidad con el nombre «${d.nombre}»${d.sigla ? ` o con la sigla «${d.sigla}»` : ""}: use otro.`, 409);
     throw e;
   }
 }
@@ -1228,6 +1228,17 @@ export async function guardarTorre(ctx: Ctx, body: unknown): Promise<TorreVista>
   const antes = actual ? unidades.find((u) => u.clave === unidadDeTorre(actual, unidades)) : undefined;
   const motivo = `Cambiada por: ${d.nombre}${unidad ? ` en ${unidad.nombre}` : " sin unidad"}${antes ? ` (antes en ${antes.nombre})` : ""}`;
   return vistaTorre(await ctx.store.guardarTorre(nueva, actual ? { id: actual.id, version: actual.version } : null, motivo));
+}
+
+/** { torre, version, motivo }: the tower code goes back to no name, sigla or unit (editors; a tower added by mistake). Nothing is deleted. */
+export async function quitarTorre(ctx: Ctx, body: unknown): Promise<{ torre: string }> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const actual = (await ctx.store.listarTorres(ctx.projectId)).find((t) => t.torre === o.torre);
+  if (!actual || actual.version !== o.version) throw new ConflictoVersion();
+  const motivo = typeof o.motivo === "string" && o.motivo.trim() ? o.motivo.trim().slice(0, 300) : "Quitada";
+  await ctx.store.quitarTorre(ctx.projectId, actual.id, actual.version, motivo, ctx.caller.name || ctx.caller.id);
+  return { torre: actual.torre };
 }
 
 /** The reference element in force of every floor (any member). */

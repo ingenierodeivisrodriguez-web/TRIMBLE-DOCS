@@ -721,3 +721,17 @@ grant select, insert, update on public.i360_torres to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (12, 'Unidades constructivas (fase, etapa, tramo, sector) por encima de las torres, y el nombre de cada torre')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 13 · Siglas de las unidades constructivas y de las torres (07-12-2026)
+-- Cada unidad (ET1) y cada torre (T3) puede llevar una sigla escrita a mano: mayúsculas, números o
+-- guiones, hasta 10. La sigla de la torre va aparte de su código (TR2), que es el que va en el código
+-- de los puntos y nunca cambia. Dos unidades vigentes no comparten sigla. Se puede ejecutar varias veces.
+-- =====================================================================================================
+alter table public.i360_unidades_obra add column if not exists sigla text not null default '' check (sigla ~ '^[A-Z0-9-]{0,10}$');
+alter table public.i360_torres add column if not exists sigla text not null default '' check (sigla ~ '^[A-Z0-9-]{0,10}$');
+create unique index if not exists i360_unidades_obra_sigla on public.i360_unidades_obra (project_id, sigla) where activo and sigla <> '';
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (13, 'Siglas de las unidades constructivas y de las torres')
+on conflict (bloque) do nothing;
