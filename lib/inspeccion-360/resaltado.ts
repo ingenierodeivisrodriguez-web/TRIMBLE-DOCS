@@ -61,3 +61,50 @@ export function textoEtiqueta(numero: number, nombre: string, largo = 32): strin
   const n = nombre.trim();
   return `${numero} · ${n.length > largo ? `${n.slice(0, largo - 1)}…` : n}`;
 }
+
+// ------------------------------------------------------------------ fase 3: the full screen tabs
+// The tab has no Trimble session: the panel hands it the marks it computed and the element highlighted,
+// through postMessage, so the tab checks everything it gets.
+
+/** A model element drawn on a photo, as the full screen tab gets it. */
+export interface MarcaRecibida {
+  clave: string;
+  numero: number;
+  nombre: string;
+  color: string;
+  contorno: Direccion[];
+  etiqueta: Direccion;
+}
+
+const esNumero = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+const esColor = (c: unknown): c is string => typeof c === "string" && /^#[0-9A-Fa-f]{6}$/.test(c);
+const esDireccion = (d: unknown): d is Direccion => !!d && esNumero((d as Direccion).yaw) && esNumero((d as Direccion).pitch);
+
+/** The element marks handed over to the tab (at most `max`, each outline at most 2000 points); anything else is left out. */
+export function leerMarcasElemento(v: unknown, max = 2000): MarcaRecibida[] {
+  if (!Array.isArray(v)) return [];
+  const lista: MarcaRecibida[] = [];
+  for (const m of v.slice(0, max)) {
+    const o = m as Partial<MarcaRecibida> | null;
+    if (!o || typeof o.clave !== "string" || !esNumero(o.numero) || typeof o.nombre !== "string" || !esColor(o.color) || !esDireccion(o.etiqueta)) continue;
+    if (!Array.isArray(o.contorno) || o.contorno.length > 2000 || !o.contorno.every(esDireccion)) continue;
+    lista.push({ clave: o.clave, numero: o.numero, nombre: o.nombre, color: o.color, contorno: o.contorno.map((d) => ({ yaw: d.yaw, pitch: d.pitch })), etiqueta: { yaw: o.etiqueta.yaw, pitch: o.etiqueta.pitch } });
+  }
+  return lista;
+}
+
+/** The highlighted element handed over to the tab: its key and colour, or null. */
+export function leerResaltado(v: unknown): { clave: string; color: string } | null {
+  const o = v as { clave?: unknown; color?: unknown } | null;
+  return o && typeof o.clave === "string" && esColor(o.color) ? { clave: o.clave, color: o.color } : null;
+}
+
+/**
+ * A turn toward the highlighted element asked by the panel. Only one newer than the last one the tab saw
+ * (`desde`) turns its photo: a photo just handed over, or a colour that changed, does not turn it again.
+ */
+export function mirarNuevo(v: unknown, desde: number): { yaw: number; pitch: number; n: number } | null {
+  const o = v as { yaw?: unknown; pitch?: unknown; n?: unknown } | null;
+  if (!o || !esNumero(o.yaw) || !esNumero(o.pitch) || !esNumero(o.n) || o.n <= desde) return null;
+  return { ...limitarMirada({ yaw: o.yaw, pitch: o.pitch }), n: o.n };
+}

@@ -28,7 +28,7 @@ import AnalisisIA from "./AnalisisIA";
 import { megas, urlParaVisor } from "./imagen";
 import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
-import { abrirPantallaFoto, alPedirAccionDesdePantalla, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
+import { abrirPantallaFoto, alElegirElementoDesdePantalla, alPedirAccionDesdePantalla, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
 import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
 import type { CambiosAccion, NuevaAccion } from "../../lib/inspeccion-360/acciones";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
@@ -188,10 +188,12 @@ export default function FichaPunto({
   // cameras were last asked to look («Mirar aquí») and whether the comparison shows its floor map.
   const [accionSel, setAccionSel] = useState<string | null>(null);
   const [mirar, setMirar] = useState<{ yaw: number; pitch: number; n: number } | null>(null);
+  // Fase 3: where the full screen tabs turn to look at the highlighted element (only element turns travel there).
+  const [mirarPantalla, setMirarPantalla] = useState<{ yaw: number; pitch: number; n: number } | null>(null);
   const [verMapa, setVerMapa] = useState(true);
   useEffect(() => setAccionSel(null), [punto.id]);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
-  const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion; ubicarDesdeMapa: typeof ubicarDesdeMapa; moverEnFoto: typeof moverEnFoto } | null>(null);
+  const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion; ubicarDesdeMapa: typeof ubicarDesdeMapa; moverEnFoto: typeof moverEnFoto; elegirElemento: typeof elegirElemento } | null>(null);
 
   const comparables = useMemo(() => capturasComparables(capturas ?? []), [capturas]);
   const capturaDe = (id: string) => capturas?.find((c) => c.id === id);
@@ -256,6 +258,9 @@ export default function FichaPunto({
   const numeroActivo = elementoActivo ? elementosPunto.indexOf(elementoActivo) + 1 : 0;
   const pendienteActivo = activo !== null && pendientesIA.includes(activo);
   const colorActivo = colorResaltado(pendienteActivo);
+  // What the photo draws: every element with «Elementos en la foto», else only the highlighted one.
+  const marcasVisibles = useMemo(() => (marcas ? (verMarcas ? marcas : marcas.filter((m) => m.clave === activo)) : undefined), [marcas, verMarcas, activo]);
+  const marcaActiva = activo ? marcas?.find((m) => m.clave === activo) : undefined;
   // The panel paints it (violet while its proposal waits, blue otherwise); an element taken out of the point
   // stops being highlighted.
   const resaltar = useRef(alResaltar);
@@ -278,19 +283,25 @@ export default function FichaPunto({
    * when it was touched on the photo). `elemento` comes with a click in the model: the sheet may have just opened
    * and not know its elements yet.
    */
-  async function elegirElemento(clave: string, origen: "lista" | "foto" | "modelo" = "lista", elemento?: ElementoPunto) {
+  async function elegirElemento(clave: string, origen: "lista" | "foto" | "modelo" | "pantalla" = "lista", elemento?: ElementoPunto) {
     const e = elemento ?? elementosPunto.find((x) => claveRef(x) === clave);
     if (!e || !viewer || !lector) return;
     setActivo(clave);
     const moverCamara = origen !== "modelo";
-    const girarFoto = origen !== "foto" && vista !== null && rumbo !== null;
-    if (!moverCamara && !girarFoto) return;
+    // The photo open here, or both photos of the comparison (fase 3), and the full screen tabs (not the one
+    // where the number was clicked).
+    const girarFoto = origen !== "foto" && (vista !== null || comparadas !== null) && rumbo !== null;
+    const girarPantallas = origen !== "pantalla" && rumbo !== null && (pantallaFotoAbierta() || [...ventanasComparar.current].some((w) => !w.closed));
+    if (!moverCamara && !girarFoto && !girarPantallas) return;
     try {
       const caja = (await lector.cajas(viewer, [e])).get(clave);
       if (!caja) return setError("Ese elemento no está en los modelos cargados en el visor: cargue su modelo para verlo.");
       const ojo: Vec3 = [punto.x, punto.y, punto.z];
       if (moverCamara) await viewer.setCamera(camaraHacia(ojo, objetivoDe(ojo, caja)), { animationTime: 600 }).catch(() => {});
-      if (girarFoto && rumbo !== null) setMirar((m) => ({ ...miradaAElemento(ojo, rumbo, caja), n: (m?.n ?? 0) + 1 }));
+      if (rumbo === null) return;
+      const d = miradaAElemento(ojo, rumbo, caja);
+      if (girarFoto) setMirar((m) => ({ ...d, n: (m?.n ?? 0) + 1 }));
+      if (girarPantallas) setMirarPantalla((m) => ({ ...d, n: (m?.n ?? 0) + 1 }));
     } catch (err) {
       setError(message(err));
     }
@@ -538,9 +549,11 @@ export default function FichaPunto({
   useEffect(() => {
     alPedirPuntoDesdePantalla((id, v) => acciones.current?.irA(id, v));
     alPedirFechaDesdePantalla((id, v) => acciones.current?.verDesdePantalla(id, v));
+    alElegirElementoDesdePantalla((clave) => acciones.current?.elegirElemento(clave, "pantalla"));
     return () => {
       alPedirPuntoDesdePantalla(null);
       alPedirFechaDesdePantalla(null);
+      alElegirElementoDesdePantalla(null);
     };
   }, []);
 
@@ -751,7 +764,7 @@ export default function FichaPunto({
       setCargando(null);
     }
   }
-  acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion, ubicarDesdeMapa, moverEnFoto };
+  acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion, ubicarDesdeMapa, moverEnFoto, elegirElemento };
 
   // The action chosen, under the photo: what it is, how far from the tripod, and its buttons.
   const accionElegida = accionSel ? acc.lista.find((a) => a.id === accionSel && !a.anulada) ?? null : null;
@@ -791,6 +804,10 @@ export default function FichaPunto({
       fechas: opcionesFecha(capturas ?? [], [f.capturaId]),
       mapa: datosMapa,
       acciones: { puedeCrear: puedeEditar, version: versionAcciones },
+      // Fase 3: the elements drawn on the photo, the highlighted one and the last turn toward it.
+      elementos: marcasVisibles ?? [],
+      resaltado: marcaActiva ? { clave: marcaActiva.clave, color: colorActivo } : null,
+      mirar: mirarPantalla,
     };
   }
 
@@ -804,7 +821,13 @@ export default function FichaPunto({
   useEffect(() => {
     if (vista && pantallaFotoAbierta()) enviarAPantallaFoto(datosPantallaFoto(vista, vistaAbrir));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vista, vistaAbrir, marcadores, capturas, datosMapa, versionAcciones]);
+  }, [vista, vistaAbrir, marcadores, capturas, datosMapa, versionAcciones, marcasVisibles, marcaActiva, colorActivo, mirarPantalla]);
+
+  // Fase 3: the comparison tabs show the highlighted element on both photos and turn to it with the panel.
+  useEffect(() => {
+    const datos = { tipo: "i360-elemento", elemento: marcaActiva ? { marca: marcaActiva, color: colorActivo } : null, mirar: mirarPantalla };
+    for (const w of ventanasComparar.current) if (!w.closed) w.postMessage(datos, window.location.origin);
+  }, [marcaActiva, colorActivo, mirarPantalla]);
 
   // The plan of the floor, read from the loaded models when a photo or a comparison is open.
   const mostrarMapa = Boolean(vista || pareja);
@@ -893,6 +916,8 @@ export default function FichaPunto({
       puedeAlinear: puedeEditar,
       mapa: datosMapa,
       acciones: { puedeCrear: puedeEditar, version: versionAcciones },
+      elemento: marcaActiva ? { marca: marcaActiva, color: colorActivo } : null,
+      mirar: mirarPantalla,
     });
   }
 
@@ -1083,7 +1108,7 @@ export default function FichaPunto({
               camaraFoto.current = v;
               canal.emitir(v);
             }}
-            elementos={marcas ? (verMarcas ? marcas : marcas.filter((m) => m.clave === activo)) : undefined}
+            elementos={marcasVisibles}
             alElegirElemento={(clave) => elegirElemento(clave, "foto")}
             elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
             acciones={acc.marcas}
@@ -1254,6 +1279,7 @@ export default function FichaPunto({
               alElegirAccion={elegirEnFoto}
               accionResaltada={accionSel}
               mirar={mirar}
+              elemento={marcaActiva ? { marca: marcaActiva, color: colorActivo } : null}
               alPantallaCompleta={pantallaCompletaComparar}
               mapaVisible={!!datosMapa && verMapa}
               alMapa={datosMapa ? () => setVerMapa((v) => !v) : undefined}

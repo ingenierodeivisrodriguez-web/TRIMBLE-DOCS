@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { borrarGiroLocal, divisionConTecla, divisionDesdePuntero, giroEnRadianes, giroInicial, leerGiroLocal, motivoFechaNo, normalizarGiro, type OpcionFecha } from "../../lib/inspeccion-360/comparar";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { BotonFecha, ListaFechas } from "./ElegirFecha";
-import { htmlPin, LANG, type MarcaAccion, tamanoPin } from "./Visor360";
+import { htmlPin, LANG, type MarcaAccion, type MarcaElemento, marcasDeElementos, tamanoPin } from "./Visor360";
 
 export interface FotoComparada {
   /** The capture's id: the turn is saved under it. */
@@ -68,6 +68,7 @@ export default function Comparador360({
   alElegirAccion,
   accionResaltada = null,
   mirar = null,
+  elemento = null,
   alPantallaCompleta,
   mapaVisible,
   alMapa,
@@ -100,6 +101,8 @@ export default function Comparador360({
   accionResaltada?: string | null;
   /** Turn the cameras to look there («Mirar aquí»); a new `n` turns again to the same spot. */
   mirar?: { yaw: number; pitch: number; n: number } | null;
+  /** The element highlighted in the model and the lists (fase 3): its outline and «N · name» on both photos. */
+  elemento?: { marca: MarcaElemento; color: string } | null;
   /** Given: a «Pantalla completa» button on the photos. */
   alPantallaCompleta?: () => void;
   /** Given (with mapaVisible): a «Mapa radar» button on the photos that shows or hides the floor map. */
@@ -293,12 +296,15 @@ export default function Comparador360({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gD, despues.id]);
 
-  // The actions' pins on both photos (the frames are aligned: the same spot on each).
+  // The actions' pins on both photos (the frames are aligned: the same spot on each), and the highlighted
+  // element's outline under them.
   useEffect(() => {
     if (!listos) return;
+    const resaltado = elemento && !pinCursor ? marcasDeElementos([elemento.marca], { clave: elemento.marca.clave, color: elemento.color }) : [];
     const poner = (plugin: MarkersPlugin | null, lista: MarcaAccion[]) =>
-      plugin?.setMarkers(
-        lista.map<MarkerConfig>((a) => ({
+      plugin?.setMarkers([
+        ...resaltado,
+        ...lista.map<MarkerConfig>((a) => ({
           id: `a:${a.id}`,
           position: { yaw: a.yaw, pitch: a.pitch },
           html: htmlPin(a.color, a.tenue, a.id === accionResaltada),
@@ -306,10 +312,10 @@ export default function Comparador360({
           anchor: "bottom center",
           tooltip: { content: a.detalle.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), position: "top center" },
         })),
-      );
+      ]);
     poner(marcasAntes.current, pinCursor ? [] : acciones?.antes ?? []);
     poner(marcasDespues.current, pinCursor ? [] : acciones?.despues ?? []);
-  }, [listos, acciones, pinCursor, accionResaltada]);
+  }, [listos, acciones, pinCursor, accionResaltada, elemento?.marca, elemento?.color]);
 
   // Back to «Sincronizadas»: the «después» camera goes to where the «antes» one looks.
   useEffect(() => {

@@ -9,6 +9,8 @@ import type { VistaFoto } from "./Visor360";
 
 type AlPedirPunto = (puntoId: string, vista: VistaFoto | undefined) => void;
 type AlPedirFecha = (capturaId: string, vista: VistaFoto | undefined) => void;
+/** A model element's number clicked in the tab: the panel highlights it in the model and the lists. */
+type AlElegirElemento = (clave: string) => void;
 /** An action request from the tab (it has no Trimble session): the panel does it and answers. */
 export type AlPedirAccion = (op: string, datos: unknown) => Promise<{ resultado?: unknown; error?: string; codigo?: string }>;
 
@@ -18,6 +20,7 @@ let ultimo: Record<string, unknown> | null = null;
 let alPedirPunto: AlPedirPunto | null = null;
 let alPedirFecha: AlPedirFecha | null = null;
 let alPedirAccion: AlPedirAccion | null = null;
+let alElegirElemento: AlElegirElemento | null = null;
 let quitar: (() => void) | null = null;
 
 function vistaValida(v: unknown): VistaFoto | undefined {
@@ -48,7 +51,7 @@ export function abrirPantallaFoto(datos: Record<string, unknown>): string | null
   const origen = window.location.origin;
   const alMensaje = async (ev: MessageEvent) => {
     if (ev.source !== v || ev.origin !== origen) return;
-    const d = ev.data as { tipo?: string; puntoId?: unknown; capturaId?: unknown; vista?: unknown; pedido?: unknown; op?: unknown; datos?: unknown } | null;
+    const d = ev.data as { tipo?: string; puntoId?: unknown; capturaId?: unknown; vista?: unknown; pedido?: unknown; op?: unknown; datos?: unknown; clave?: unknown } | null;
     if (d?.tipo === "i360-accion" && typeof d.pedido === "number" && typeof d.op === "string") {
       const r = alPedirAccion ? await alPedirAccion(d.op, d.datos) : { error: "El panel ya no muestra este punto: ábralo de nuevo en el panel." };
       if (!v.closed) v.postMessage({ tipo: "i360-accion-hecha", pedido: d.pedido, ...r }, origen);
@@ -59,6 +62,8 @@ export function abrirPantallaFoto(datos: Record<string, unknown>): string | null
       v.postMessage(ultimo, origen);
     } else if (d?.tipo === "i360-ir-a-punto" && typeof d.puntoId === "string") {
       alPedirPunto?.(d.puntoId, vistaValida(d.vista));
+    } else if (d?.tipo === "i360-elegir-elemento" && typeof d.clave === "string") {
+      alElegirElemento?.(d.clave);
     } else if (d?.tipo === "i360-ver-fecha" && typeof d.capturaId === "string") {
       if (alPedirFecha) alPedirFecha(d.capturaId, vistaValida(d.vista));
       else avisarPantallaFoto("El panel ya no muestra este punto: ábralo de nuevo en el panel para cambiar de fecha.", true);
@@ -101,6 +106,11 @@ export function alPedirFechaDesdePantalla(fn: AlPedirFecha | null): void {
 /** Who does the actions asked in the tab: the point sheet on screen (null when none is). */
 export function alPedirAccionDesdePantalla(fn: AlPedirAccion | null): void {
   alPedirAccion = fn;
+}
+
+/** Who highlights an element whose number was clicked in the tab: the point sheet on screen (null when none is). */
+export function alElegirElementoDesdePantalla(fn: AlElegirElemento | null): void {
+  alElegirElemento = fn;
 }
 
 /** Who walks to a point clicked in the tab: the point sheet on screen (null when none is). */

@@ -11,7 +11,8 @@ import { normalizarGiro, type OpcionFecha, opcionesFechaDe } from "../../lib/ins
 import Comparador360, { type FotoComparada, type Lado, type VistaCamara } from "./Comparador360";
 import { BotonFecha, ListaFechas } from "./ElegirFecha";
 import { maxTextura, urlParaVisor } from "./imagen";
-import Visor360, { type MarcadorPunto, type VistaFoto } from "./Visor360";
+import Visor360, { type MarcadorPunto, type MarcaElemento, type VistaFoto } from "./Visor360";
+import { leerMarcasElemento, leerResaltado, mirarNuevo } from "../../lib/inspeccion-360/resaltado";
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
 import type { DatosMapa } from "../../lib/inspeccion-360/mapa";
@@ -44,11 +45,33 @@ type Mensaje = {
   mapa?: unknown;
   acciones?: unknown;
   resultado?: unknown;
+  // Fase 3: the elements drawn on the photo, the highlighted one and a turn toward it.
+  elementos?: unknown;
+  resaltado?: unknown;
+  elemento?: unknown;
+  mirar?: unknown;
 };
 
+type Mirar = { yaw: number; pitch: number; n: number };
+type ElementoComparado = { marca: MarcaElemento; color: string };
+
 type Contenido =
-  | { tipo: "foto"; capturaId: string | null; url: string; titulo: string; giro: number; marcadores: MarcadorPunto[]; vista?: VistaFoto; volver: { puntoId: string; etiqueta: string } | null; fechas: OpcionFecha[]; puedeCrearAcciones: boolean; versionAcciones: number }
-  | { tipo: "comparar"; codigo: string; antes: FotoComparada; despues: FotoComparada; division: number; vista?: VistaCamara; puedeAlinear: boolean; girosIniciales: Record<string, number>; fechas: OpcionFecha[]; puedeCrearAcciones: boolean };
+  | { tipo: "foto"; capturaId: string | null; url: string; titulo: string; giro: number; marcadores: MarcadorPunto[]; vista?: VistaFoto; volver: { puntoId: string; etiqueta: string } | null; fechas: OpcionFecha[]; puedeCrearAcciones: boolean; versionAcciones: number; elementos: MarcaElemento[]; resaltado: { clave: string; color: string } | null; mirar: Mirar | null }
+  | { tipo: "comparar"; codigo: string; antes: FotoComparada; despues: FotoComparada; division: number; vista?: VistaCamara; puedeAlinear: boolean; girosIniciales: Record<string, number>; fechas: OpcionFecha[]; puedeCrearAcciones: boolean; elemento: ElementoComparado | null; mirar: Mirar | null };
+
+/** The highlighted element for the comparison: its mark and colour (checked; it comes through postMessage). */
+function elementoDe(v: unknown): ElementoComparado | null {
+  const o = v as { marca?: unknown; color?: unknown } | null;
+  const [marca] = leerMarcasElemento(o ? [o.marca] : []);
+  const r = marca ? leerResaltado({ clave: marca.clave, color: o?.color }) : null;
+  return marca && r ? { marca, color: r.color } : null;
+}
+
+/** The number of a turn the panel sends (0 without one). */
+const nDe = (v: unknown) => {
+  const n = (v as { n?: unknown } | null)?.n;
+  return typeof n === "number" && Number.isFinite(n) ? n : 0;
+};
 
 function ladoValido(l: LadoRecibido | undefined): l is LadoRecibido & { id: string; blob: Blob; fecha: string } {
   return !!l && typeof l.id === "string" && l.blob instanceof Blob && typeof l.fecha === "string";
@@ -120,6 +143,8 @@ export default function PantallaCompleta() {
   const actual = useRef<Contenido | null>(null);
   actual.current = contenido;
   const camara = useRef<VistaFoto | undefined>(undefined);
+  // The last turn toward the highlighted element seen: a photo handed over again does not turn back to it.
+  const ultimoMirar = useRef(0);
   // Single photo: what the tab is waiting for from the panel (another point or date), or why it failed.
   const [espera, setEspera] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
@@ -174,6 +199,11 @@ export default function PantallaCompleta() {
           esperar(null);
           setAviso(d.texto);
         } else esperar(fechaPedida.current ? `Foto del ${fechaPedida.current}: ${d.texto}` : d.texto);
+      } else if (d.tipo === "i360-elemento") {
+        // Fase 3: the element highlighted in the panel, on both photos of the comparison; a new turn turns them.
+        const giro = mirarNuevo(d.mirar, ultimoMirar.current);
+        if (giro) ultimoMirar.current = giro.n;
+        setContenido((c) => (c?.tipo === "comparar" ? { ...c, elemento: elementoDe(d.elemento), mirar: giro ?? c.mirar } : c));
       } else if (d.tipo === "i360-mapa") {
         setMapa(mapaDe(d.mapa));
       } else if (d.tipo === "i360-foto" && d.blob instanceof Blob) {
@@ -188,15 +218,21 @@ export default function PantallaCompleta() {
           fechas: opcionesFechaDe(d.fechas),
           puedeCrearAcciones: acc.puedeCrear === true,
           versionAcciones: typeof acc.version === "number" ? acc.version : 0,
+          elementos: leerMarcasElemento(d.elementos),
+          resaltado: leerResaltado(d.resaltado),
         };
         const previo = actual.current;
         if (previo?.tipo === "foto" && capturaId && previo.capturaId === capturaId) {
-          // The same photo: only its neighbours, turn, dates or «Volver» changed.
-          setContenido({ ...previo, ...datos });
+          // The same photo: only its neighbours, turn, dates, «Volver» or elements changed (a new turn toward
+          // the highlighted element turns it).
+          const giro = mirarNuevo(d.mirar, ultimoMirar.current);
+          if (giro) ultimoMirar.current = giro.n;
+          setContenido({ ...previo, ...datos, mirar: giro ?? previo.mirar });
         } else {
           const url = await urlParaVisor(d.blob, d.ancho ?? null, maxTextura());
           if (previo?.tipo === "foto") setTimeout(() => URL.revokeObjectURL(previo.url), 5000);
-          setContenido({ tipo: "foto", capturaId, url, vista: vistaDe(d.vista), ...datos });
+          ultimoMirar.current = Math.max(ultimoMirar.current, nDe(d.mirar));
+          setContenido({ tipo: "foto", capturaId, url, vista: vistaDe(d.vista), ...datos, mirar: null });
         }
         esperar(null);
         setAviso("");
@@ -213,7 +249,8 @@ export default function PantallaCompleta() {
           if (typeof l.giroVisto === "number" && giroDe(l.giroVisto) !== f.giro) girosIniciales[f.id] = giroDe(l.giroVisto);
         }
         const codigo = typeof d.codigo === "string" ? d.codigo : "";
-        setContenido({ tipo: "comparar", codigo, antes, despues, division, vista: d.vista, puedeAlinear: d.puedeAlinear === true, girosIniciales, fechas: opcionesFechaDe(d.fechas), puedeCrearAcciones: (d.acciones as { puedeCrear?: unknown } | undefined)?.puedeCrear === true });
+        ultimoMirar.current = Math.max(ultimoMirar.current, nDe(d.mirar));
+        setContenido({ tipo: "comparar", codigo, antes, despues, division, vista: d.vista, puedeAlinear: d.puedeAlinear === true, girosIniciales, fechas: opcionesFechaDe(d.fechas), puedeCrearAcciones: (d.acciones as { puedeCrear?: unknown } | undefined)?.puedeCrear === true, elemento: elementoDe(d.elemento), mirar: null });
         setMapa(mapaDe(d.mapa));
         // The radar starts where the comparison was looking in the panel.
         const inicial = vistaDe(d.vista);
@@ -382,6 +419,13 @@ export default function PantallaCompleta() {
     panel.postMessage({ tipo: "i360-ver-fecha", capturaId, vista: camara.current }, window.location.origin);
   }
 
+  /** A model element's number clicked on the photo: the panel highlights it in the 3D model and its lists. */
+  function elegirElemento(clave: string) {
+    const panel = window.opener as Window | null;
+    if (!panel || panel.closed) return setAviso("El panel Inspección 360° que abrió esta pestaña ya no está abierto: para resaltar un elemento en el modelo, ábralo de nuevo desde el panel.");
+    panel.postMessage({ tipo: "i360-elegir-elemento", clave }, window.location.origin);
+  }
+
   /** A point clicked on the comparison's map: the panel walks there (this tab keeps the comparison). */
   function irDesdeComparar(puntoId: string, etiqueta: string) {
     const panel = window.opener as Window | null;
@@ -412,6 +456,10 @@ export default function PantallaCompleta() {
           alElegirAccion={acc.alElegirAccion}
           pinCursor={acc.pinCursor}
           alClicFoto={acc.alClicFoto}
+          elementos={contenido.elementos}
+          elementoResaltado={contenido.resaltado}
+          alElegirElemento={elegirElemento}
+          mirar={contenido.mirar}
         >
           {acc.capa}
         </Visor360>
@@ -471,6 +519,8 @@ export default function PantallaCompleta() {
           fechas={contenido.fechas}
           alElegirFecha={elegirFecha}
           estadoFecha={estadoFecha}
+          elemento={contenido.elemento}
+          mirar={contenido.mirar}
           alMoverCamara={(v) => canal.emitir(v)}
           acciones={accionesComparadas}
           alElegirAccion={acc.alElegirAccion}

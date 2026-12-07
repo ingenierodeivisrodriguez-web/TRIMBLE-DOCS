@@ -5968,8 +5968,17 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    piso no cambian nada, y la misma selección no vuelve a resaltarlo después de quitarlo con ✕
    (hay que seleccionarlo otra vez). Mientras el elemento está seleccionado en Trimble se ve con el
    color de selección de Trimble; el violeta o azul aparece al soltar la selección. Desde «Lo ve
-   C02 →» (sin punto abierto) el punto se abre con ese elemento ya resaltado. Pendiente con OK
-   aparte: fase 3 (pantalla completa y comparación).
+   C02 →» (sin punto abierto) el punto se abre con ese elemento ya resaltado.
+   **En la comparación y en pantalla completa** (fase 3, aprobada el 07-12-2026): en **Comparar
+   fechas** las dos fotos («antes» y «después») giran juntas hacia el elemento resaltado y las dos
+   dibujan su contorno con la etiqueta, así se ve cómo estaba y cómo está ese mismo elemento. La
+   pestaña de **Pantalla completa** de una foto dibuja los mismos elementos que la foto del panel
+   (todos con «Elementos en la foto», si no solo el resaltado) y gira hacia el elemento cuando se
+   resalta en el panel; un clic en un número dentro de la pestaña lo resalta en el modelo 3D y en
+   las listas del panel (la cámara del visor gira hacia él; la pestaña se queda quieta). La
+   pestaña de pantalla completa de la comparación también muestra el elemento resaltado en las
+   dos fotos y gira con el panel (en ella los números no se tocan). Solo cuenta lo que se resalta
+   en el panel mientras la foto o la comparación sigue abierta allí.
    **▣ Aislar piso** (02-12-2026): cada grupo de la lista de puntos tiene este botón. Deja
    visibles en el modelo 3D solo los elementos de esa torre y piso (los que arrancan entre su nivel,
    el promedio del piso bajo sus trípodes, y el del piso siguiente de la torre, o 3,5 m más arriba),
@@ -6296,6 +6305,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   Fase 2: `ElementosPunto.tsx` ya leía la selección del visor (para agregar o quitar);
   `elegidoEnModelo` decide si esa selección resalta un elemento, y la ficha lo activa sin
   mover la cámara. `centrarFila.ts` centra la fila dentro de su propia lista.
+  Fase 3: las marcas de los elementos se arman con `marcasDeElementos` (`Visor360.tsx`), que
+  también usa `Comparador360.tsx`. A la pestaña de pantalla completa (sin sesión de Trimble) el
+  panel le manda por `postMessage` las marcas que calculó, el elemento resaltado y cada giro
+  hacia él (numerados: `mirarNuevo` solo gira con uno nuevo, no al recibir otra vez la foto o
+  un cambio de color); la pestaña revisa todo lo que recibe (`leerMarcasElemento`,
+  `leerResaltado`) y un clic en un número vuelve al panel como `i360-elegir-elemento`
+  (`enlacePantalla.ts`).
 - Análisis con IA: bloque 4 de `supabase/inspeccion-360.sql` — `i360_analisis` (una fila por
   llamada: modelo, versión de instrucciones, estado ok/error/rechazado, tokens, costo en USD y
   pesos, respuesta cruda), `i360_resultados_ia` (por elemento: estado de la IA, propuesta,

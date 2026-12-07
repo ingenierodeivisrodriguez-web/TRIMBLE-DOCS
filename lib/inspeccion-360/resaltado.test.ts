@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { camaraHacia, clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA, colorResaltado, elegidoEnModelo, limitarMirada, miradaAElemento, textoEtiqueta } from "./resaltado";
+import { camaraHacia, clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA, colorResaltado, elegidoEnModelo, leerMarcasElemento, leerResaltado, limitarMirada, miradaAElemento, mirarNuevo, textoEtiqueta } from "./resaltado";
 import type { Vec3 } from "./types";
 
 const cerca = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -68,6 +68,29 @@ describe("elemento resaltado (selección foto ↔ modelo)", () => {
   it("fase 2: la misma selección leída otra vez no lo vuelve a resaltar", () => {
     const delPunto = [{ modelId: "m1", guid: "A" }];
     assert.equal(elegidoEnModelo([{ modelId: "m1", guid: "A" }], 0, delPunto, "m1|A"), null);
+  });
+
+  it("fase 3: la pantalla completa acepta las marcas bien formadas y descarta las demás", () => {
+    const buena = { clave: "m1|A", numero: 3, nombre: "Muro M-12 · Muro", color: "#FFEB3B", contorno: [{ yaw: 0, pitch: 0 }, { yaw: 0.1, pitch: 0.2 }], etiqueta: { yaw: 0.05, pitch: 0.1 }, extra: "<b>" };
+    const marcas = leerMarcasElemento([buena, { ...buena, color: "red" }, { ...buena, numero: "3" }, { ...buena, contorno: [{ yaw: "x", pitch: 0 }] }, null, 7]);
+    assert.equal(marcas.length, 1);
+    assert.deepEqual(Object.keys(marcas[0]).sort(), ["clave", "color", "contorno", "etiqueta", "nombre", "numero"]);
+    assert.deepEqual(leerMarcasElemento("no"), []);
+    assert.equal(leerMarcasElemento([buena, buena, buena], 2).length, 2);
+  });
+
+  it("fase 3: el elemento resaltado llega con su clave y un color válido", () => {
+    assert.deepEqual(leerResaltado({ clave: "m1|A", color: "#7C3AED" }), { clave: "m1|A", color: "#7C3AED" });
+    assert.equal(leerResaltado({ clave: "m1|A", color: "javascript:alert(1)" }), null);
+    assert.equal(leerResaltado(null), null);
+  });
+
+  it("fase 3: la foto de la pestaña gira solo con un pedido nuevo del panel", () => {
+    assert.deepEqual(mirarNuevo({ yaw: 1, pitch: 2, n: 5 }, 4), { yaw: 1, pitch: 1.2, n: 5 });
+    assert.equal(mirarNuevo({ yaw: 1, pitch: 0, n: 5 }, 5), null);
+    assert.equal(mirarNuevo({ yaw: 1, pitch: 0, n: 3 }, 5), null);
+    assert.equal(mirarNuevo({ yaw: Number.NaN, pitch: 0, n: 9 }, 5), null);
+    assert.equal(mirarNuevo(null, 0), null);
   });
 
   it("la etiqueta lleva número y nombre, recortado si es largo", () => {

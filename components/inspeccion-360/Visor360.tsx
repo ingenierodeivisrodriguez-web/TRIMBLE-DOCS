@@ -113,6 +113,37 @@ function htmlEtiquetaActiva(texto: string, color: string): string {
   );
 }
 
+/**
+ * The markers of the point's elements on a photo: each box's edges and its number. The highlighted one goes
+ * last (drawn over the others), thicker, in its colour and with «N · name»; the others fainter.
+ */
+export function marcasDeElementos(elementos: readonly MarcaElemento[], resaltado: { clave: string; color: string } | null): MarkerConfig[] {
+  const lista: MarkerConfig[] = [];
+  const activo = resaltado ? elementos.find((e) => e.clave === resaltado.clave) : undefined;
+  for (const e of [...elementos.filter((x) => x !== activo), ...(activo ? [activo] : [])]) {
+    const detalle = { content: esc(`${e.numero}. ${e.nombre}`), position: "top center" as const };
+    const esActivo = e === activo;
+    const tenue = Boolean(activo) && !esActivo;
+    const color = esActivo ? resaltado!.color : e.color;
+    lista.push({
+      id: `el:${e.clave}`,
+      polyline: e.contorno.map((d) => [d.yaw, d.pitch] as [number, number]),
+      svgStyle: { stroke: color, strokeWidth: esActivo ? "4px" : "2px", strokeOpacity: tenue ? "0.45" : "1", fill: "none", strokeLinejoin: "round" },
+      tooltip: detalle,
+      data: { elemento: e.clave },
+    });
+    lista.push({
+      id: `en:${e.clave}`,
+      position: e.etiqueta,
+      html: esActivo ? htmlEtiquetaActiva(textoEtiqueta(e.numero, e.nombre.split(" · ")[0]), color) : htmlNumero(e.numero, e.color, tenue),
+      anchor: "center center",
+      tooltip: detalle,
+      data: { elemento: e.clave },
+    });
+  }
+  return lista;
+}
+
 const MARCA_CALIBRACION =
   `<div style="width:30px;height:30px;border-radius:50%;border:3px solid #ff1744;box-shadow:0 0 0 2px #fff;` +
   `background:rgba(255,23,68,.18)"></div>`;
@@ -249,29 +280,7 @@ export default function Visor360({
       lista.push({ id: "calibracion", position: marcaCalibracion, html: MARCA_CALIBRACION, size: { width: 30, height: 30 }, anchor: "center center" });
     }
     if (!alClicFoto) {
-      // The active element goes last, so it is drawn over the others.
-      const activo = elementoResaltado ? (elementos ?? []).find((e) => e.clave === elementoResaltado.clave) : undefined;
-      for (const e of [...(elementos ?? []).filter((x) => x !== activo), ...(activo ? [activo] : [])]) {
-        const detalle = { content: esc(`${e.numero}. ${e.nombre}`), position: "top center" as const };
-        const esActivo = e === activo;
-        const tenue = Boolean(activo) && !esActivo;
-        const color = esActivo ? elementoResaltado!.color : e.color;
-        lista.push({
-          id: `el:${e.clave}`,
-          polyline: e.contorno.map((d) => [d.yaw, d.pitch] as [number, number]),
-          svgStyle: { stroke: color, strokeWidth: esActivo ? "4px" : "2px", strokeOpacity: tenue ? "0.45" : "1", fill: "none", strokeLinejoin: "round" },
-          tooltip: detalle,
-          data: { elemento: e.clave },
-        });
-        lista.push({
-          id: `en:${e.clave}`,
-          position: e.etiqueta,
-          html: esActivo ? htmlEtiquetaActiva(textoEtiqueta(e.numero, e.nombre.split(" · ")[0]), color) : htmlNumero(e.numero, e.color, tenue),
-          anchor: "center center",
-          tooltip: detalle,
-          data: { elemento: e.clave },
-        });
-      }
+      lista.push(...marcasDeElementos(elementos ?? [], elementoResaltado ?? null));
       for (const a of acciones ?? []) {
         lista.push({
           id: `a:${a.id}`,
