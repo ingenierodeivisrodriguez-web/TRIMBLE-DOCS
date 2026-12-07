@@ -5991,26 +5991,39 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    o si falta cargar el modelo. Cada fila muestra el piso, el chip **Plano ✓ / Sin calibrar / Sin
    plano**, «N puntos · M fotos» (o «Sin puntos») y, para los editores en los pisos sin puntos,
    **+ Punto**, que activa el clic en el modelo con ese piso ya elegido en el formulario.
-   **Unidades constructivas** (bloque 11 del SQL, 04-12-2026, fase 2 del plan del dueño): en ⚙ ›
-   «Planos de los pisos», la sección **Unidades constructivas** tiene una fila por cada código de torre
-   de los pisos con su **tipo** (Torre, Tramo, Bloque, Sótano u Otro), su **nombre** («Torre 1»,
-   «Tramo 1») y su **orden** en la lista. Un código sin unidad sale marcado «sin unidad» con una
-   sugerencia (TR1 → Torre 1, `sugerenciaUnidad`) que se guarda con **Asignar**; el nombre no puede
-   repetir el de otra unidad (sin importar mayúsculas ni tildes, `validarUnidad` en `unidades.ts`).
-   Solo los editores las cambian; el resto las ve. Nada se borra: cambiar una unidad deja la anterior
-   inactiva con su motivo, y **×** la quita (el código vuelve a «sin unidad»). Si otra persona la cambió
-   primero, se rechaza. Guardadas en `i360_unidades` (`GET/POST /api/inspeccion-360/unidades`,
-   `POST /api/inspeccion-360/unidades/quitar`). Los grupos de «Planos de los pisos» ya muestran el
-   nombre de la unidad. Al editar el
-   código de torre de un piso, la unidad se queda con el código anterior: asigne la del código nuevo.
-   **Lista del panel por unidad** (04-12-2026, fase 3 del plan del dueño): en el panel del visor 3D los
-   pisos se agrupan por unidad constructiva, en el orden configurado. Cada grupo tiene encabezado con
-   ▸/▾ para plegarlo, ícono y nombre de la unidad, su tipo, los códigos de torre y el resumen «N pisos ·
-   N puntos · N fotos». Los códigos sin unidad van al final en «Sin unidad» (con subtítulo por código
-   y, para los editores, **Asignar unidad…**, que abre ⚙ › «Planos de los pisos»). Con más de un grupo
-   aparece el filtro **Todas las unidades**. El grupo del piso elegido no se pliega. Los avisos usan el
-   nombre de la unidad («Torre 1 · S00»; `gruposDeUnidad` y `nombreDePiso` en `unidades.ts`). Si el
-   bloque 11 no se ha corrido, la lista se agrupa por código de torre como antes.
+   **Unidades constructivas por encima de las torres** (bloque 12 del SQL, 07-12-2026, corrección del
+   dueño; reemplaza el bloque 11, cuya tabla `i360_unidades` queda sin uso y no se borra). La unidad
+   constructiva es una **fase, etapa, tramo o sector** del proyecto y está por encima de la torre:
+   **proyecto › unidad constructiva › torre › piso › punto**. Una unidad agrupa una o varias torres y
+   cada torre pertenece a una sola unidad (o a ninguna). En ⚙ › «Planos de los pisos», la sección
+   **Unidades constructivas** tiene dos partes:
+   - **Unidades**: cada una con su **tipo** (Fase, Etapa, Tramo, Sector u Otro), su **nombre** y su
+     **orden** en las listas, y debajo «🏢 N torres: Torre 1 (TR1), Torre 2 (TR2)». **+ Nueva unidad**
+     propone la siguiente «Etapa N» libre (`sugerenciaUnidad`). El nombre no puede repetir el de otra
+     unidad (sin importar mayúsculas ni tildes, `validarUnidad`). **×** la quita, con confirmación: sus
+     torres quedan sin unidad.
+   - **Torres de los pisos**: cada código de torre de los pisos con su **nombre** (propuesto con el
+     número del código, TR4 → «Torre 4», `sugerenciaTorre`) y la lista de la **unidad** a la que
+     pertenece («Sin unidad» o una de las unidades). El nombre no puede repetir el de otra torre de la
+     misma unidad (`validarTorre`). Guardar una fila no borra lo que se cambió en las otras.
+   Solo los editores las cambian; el resto las ve. Nada se borra: cambiar una unidad o una torre deja la
+   fila anterior inactiva con su motivo; la unidad conserva su `clave` en todas sus versiones, así sus
+   torres siguen en ella al renombrarla. Si otra persona la cambió primero, se rechaza. Guardadas en
+   `i360_unidades_obra` y `i360_torres` (`GET/POST /api/inspeccion-360/unidades`,
+   `POST /api/inspeccion-360/unidades/quitar`, `POST /api/inspeccion-360/unidades/torre`; reglas en
+   `lib/inspeccion-360/unidades.ts`). La lista de planos de esa misma pestaña va igual: unidad › torre ›
+   pisos, y al final «Sin unidad». Al editar el código de torre de un piso, el nombre y la unidad se
+   quedan con el código anterior: asígnelos al código nuevo.
+   **Lista del panel Unidad › Torre › Piso**: en el panel del visor 3D los pisos se agrupan por unidad
+   constructiva, en el orden configurado. Cada grupo tiene encabezado con ▸/▾ para plegarlo, ícono y
+   nombre de la unidad, su tipo, «N torres» (al pasar el ratón, sus nombres) y el resumen «N pisos ·
+   N puntos · N fotos»; dentro, cada torre abre con «🏢 Torre 1 TR1» y sus pisos van debajo, con
+   sangría. Las torres sin unidad van al final en «Sin unidad» (para los editores, **Asignar
+   unidad…**, que abre ⚙ › «Planos de los pisos»). Con más de un grupo aparece el filtro **Todas las
+   unidades**. El grupo del piso elegido no se pliega. Los avisos y «+ Nuevo punto» nombran el piso por
+   su torre («Torre 4 · PISO2», o «TR4 · PISO2» si la torre no tiene nombre; `gruposDeUnidad`,
+   `nombreTorre` y `nombreDePiso`). Al cerrar ⚙ la lista vuelve a leer las unidades. Si el bloque 12
+   no se ha corrido, la lista se agrupa por código de torre y la sección pide ejecutarlo.
    **Trípode provisional** (04-12-2026, fase 1 del plan del dueño): en «+ Nuevo punto», al hacer clic en la
    losa el visor 3D dibuja el trípode en azul Trimble (#0063A3): la varilla desde la losa hasta el lente
    (1,50 m), tres patas cortas y la etiqueta «Trípode (1.50 m)», con las marcas del visor

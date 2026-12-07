@@ -1,62 +1,99 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { gruposDeUnidad, nombreDePiso, ordenarUnidades, sugerenciaUnidad, validarUnidad } from "./unidades";
+import { gruposDeUnidad, nombreDePiso, nombreTorre, ordenarUnidades, sugerenciaTorre, sugerenciaUnidad, unidadDeTorre, validarTorre, validarUnidad } from "./unidades";
 
 describe("unidades constructivas: reglas", () => {
-  it("sugiere una torre con el número del código", () => {
-    assert.deepEqual(sugerenciaUnidad("TR1"), { tipo: "torre", nombre: "Torre 1", orden: 1 });
-    assert.deepEqual(sugerenciaUnidad("T04"), { tipo: "torre", nombre: "Torre 4", orden: 4 });
-    assert.deepEqual(sugerenciaUnidad("TR"), { tipo: "torre", nombre: "Torre TR", orden: 0 });
+  it("propone la siguiente etapa libre, después de la última en orden", () => {
+    assert.deepEqual(sugerenciaUnidad([]), { tipo: "etapa", nombre: "Etapa 1", orden: 1 });
+    assert.deepEqual(sugerenciaUnidad([{ nombre: "ETAPA 1", orden: 3 }, { nombre: "Tramo 2", orden: 1 }]), { tipo: "etapa", nombre: "Etapa 2", orden: 4 });
   });
 
-  it("acepta tipo, nombre (sin espacios de más) y orden", () => {
-    assert.deepEqual(validarUnidad({ tipo: "tramo", nombre: "  Tramo   1 ", orden: 2 }, "TR4", []), { tipo: "tramo", nombre: "Tramo 1", orden: 2 });
-    assert.deepEqual(validarUnidad({ tipo: "torre", nombre: "Torre 1" }, "TR1", []), { tipo: "torre", nombre: "Torre 1", orden: 0 });
+  it("propone el nombre de la torre con el número del código", () => {
+    assert.equal(sugerenciaTorre("TR1"), "Torre 1");
+    assert.equal(sugerenciaTorre("T04"), "Torre 4");
+    assert.equal(sugerenciaTorre("TR"), "Torre TR");
   });
 
-  it("rechaza tipo, nombre u orden no válidos", () => {
-    assert.match(validarUnidad({ tipo: "casa", nombre: "X" }, "TR1", []) as string, /Tipo/);
-    assert.match(validarUnidad({ tipo: "torre", nombre: "  " }, "TR1", []) as string, /nombre/);
-    assert.match(validarUnidad({ tipo: "torre", nombre: "x".repeat(41) }, "TR1", []) as string, /nombre/);
-    assert.match(validarUnidad({ tipo: "torre", nombre: "T", orden: 1.5 }, "TR1", []) as string, /Orden/);
-    assert.match(validarUnidad({ tipo: "torre", nombre: "T", orden: 1000 }, "TR1", []) as string, /Orden/);
+  it("acepta fase, etapa, tramo, sector u otro, con nombre sin espacios de más y orden", () => {
+    assert.deepEqual(validarUnidad({ tipo: "tramo", nombre: "  Tramo   1 ", orden: 2 }, null, []), { tipo: "tramo", nombre: "Tramo 1", orden: 2 });
+    assert.deepEqual(validarUnidad({ tipo: "etapa", nombre: "Etapa 1" }, null, []), { tipo: "etapa", nombre: "Etapa 1", orden: 0 });
+    assert.equal(typeof validarUnidad({ tipo: "fase", nombre: "Fase A" }, null, []), "object");
+    assert.equal(typeof validarUnidad({ tipo: "sector", nombre: "Sector norte" }, null, []), "object");
+  });
+
+  it("una torre no es una unidad constructiva; rechaza nombre u orden no válidos", () => {
+    assert.match(validarUnidad({ tipo: "torre", nombre: "Torre 1" }, null, []) as string, /Tipo/);
+    assert.match(validarUnidad({ tipo: "etapa", nombre: "  " }, null, []) as string, /nombre/);
+    assert.match(validarUnidad({ tipo: "etapa", nombre: "x".repeat(41) }, null, []) as string, /nombre/);
+    assert.match(validarUnidad({ tipo: "etapa", nombre: "E", orden: 1.5 }, null, []) as string, /Orden/);
+    assert.match(validarUnidad({ tipo: "etapa", nombre: "E", orden: 1000 }, null, []) as string, /Orden/);
   });
 
   it("no deja repetir el nombre de otra unidad (sin importar mayúsculas ni tildes), sí el de la misma", () => {
-    const otras = [{ torre: "TR1", nombre: "Torre Única" }];
-    assert.match(validarUnidad({ tipo: "torre", nombre: "torre unica" }, "TR2", otras) as string, /Ya hay una unidad llamada «Torre Única» \(código TR1\)/);
-    assert.equal(typeof validarUnidad({ tipo: "bloque", nombre: "Torre única" }, "TR1", otras), "object");
+    const otras = [{ clave: "u1", nombre: "Etapa Única" }];
+    assert.match(validarUnidad({ tipo: "etapa", nombre: "etapa unica" }, null, otras) as string, /Ya hay una unidad llamada «Etapa Única»/);
+    assert.equal(typeof validarUnidad({ tipo: "fase", nombre: "Etapa única" }, "u1", otras), "object");
   });
 
   it("ordena por orden, luego por nombre", () => {
-    const l = [{ torre: "TR4", nombre: "Tramo 1", orden: 2 }, { torre: "TR2", nombre: "Torre 10", orden: 1 }, { torre: "TR1", nombre: "Torre 2", orden: 1 }];
-    assert.deepEqual(ordenarUnidades(l).map((u) => u.torre), ["TR1", "TR2", "TR4"]);
+    const l = [{ clave: "c", nombre: "Tramo 1", orden: 2 }, { clave: "b", nombre: "Etapa 10", orden: 1 }, { clave: "a", nombre: "Etapa 2", orden: 1 }];
+    assert.deepEqual(ordenarUnidades(l).map((u) => u.clave), ["a", "b", "c"]);
   });
 });
 
-describe("unidades constructivas: la lista del panel", () => {
+describe("unidades constructivas: torres", () => {
+  const unidades = [{ clave: "u1", nombre: "Etapa 1" }, { clave: "u2", nombre: "Etapa 2" }];
+  it("una torre lleva su nombre y una unidad vigente, o ninguna", () => {
+    assert.deepEqual(validarTorre({ nombre: " Torre  2 ", unidad: "u1" }, "TR2", unidades, []), { nombre: "Torre 2", unidad: "u1" });
+    assert.deepEqual(validarTorre({ nombre: "Torre 2", unidad: "" }, "TR2", unidades, []), { nombre: "Torre 2", unidad: null });
+    assert.match(validarTorre({ nombre: "Torre 2", unidad: "u9" }, "TR2", unidades, []) as string, /ya no existe/);
+    assert.match(validarTorre({ nombre: "", unidad: null }, "TR2", unidades, []) as string, /nombre de la torre/);
+  });
+
+  it("dos torres con el mismo nombre solo en unidades distintas", () => {
+    const torres = [{ torre: "TR1", nombre: "Torre 1", unidad: "u1" }];
+    assert.match(validarTorre({ nombre: "torre 1", unidad: "u1" }, "E2T1", unidades, torres) as string, /Ya hay una torre llamada «Torre 1» \(código TR1\) en «Etapa 1»/);
+    assert.equal(typeof validarTorre({ nombre: "Torre 1", unidad: "u2" }, "E2T1", unidades, torres), "object");
+    assert.equal(typeof validarTorre({ nombre: "Torre 1", unidad: "u1" }, "TR1", unidades, torres), "object");
+  });
+
+  it("si su unidad se quitó, la torre queda sin unidad", () => {
+    assert.equal(unidadDeTorre({ unidad: "u1" }, unidades), "u1");
+    assert.equal(unidadDeTorre({ unidad: "u9" }, unidades), null);
+    assert.equal(unidadDeTorre(undefined, unidades), null);
+  });
+});
+
+describe("unidades constructivas: la lista Unidad › Torre › Piso", () => {
   const unidades = [
-    { torre: "TR4", tipo: "tramo" as const, nombre: "Tramo 1", orden: 2 },
-    { torre: "TR1", tipo: "torre" as const, nombre: "Torre 1", orden: 1 },
-    { torre: "TR9", tipo: "torre" as const, nombre: "Torre 9", orden: 9 },
+    { clave: "u2", tipo: "tramo" as const, nombre: "Tramo 1", orden: 2 },
+    { clave: "u1", tipo: "etapa" as const, nombre: "Etapa 1", orden: 1 },
+    { clave: "u9", tipo: "fase" as const, nombre: "Fase 9", orden: 9 },
   ];
-  it("agrupa por unidad en su orden y deja los códigos sin unidad al final (las unidades sin pisos no salen)", () => {
-    const g = gruposDeUnidad(["TR4", "TR1", "TR", "TR1", "S1"], unidades);
+  const torres = [
+    { torre: "TR4", nombre: "Torre 4", unidad: "u1" },
+    { torre: "TR1", nombre: "Torre 1", unidad: "u1" },
+    { torre: "V1", nombre: "Vía 1", unidad: "u2" },
+    { torre: "TR7", nombre: "Torre 7", unidad: "quitada" },
+  ];
+  it("una unidad agrupa varias torres; las unidades sin pisos no salen y las torres sin unidad van al final", () => {
+    const g = gruposDeUnidad(["TR4", "TR1", "V1", "TR7", "S1", "TR1"], unidades, torres);
     assert.deepEqual(g.map((x) => [x.clave, x.unidad?.nombre ?? null, x.torres, x.sinUnidad]), [
-      ["u:TR1", "Torre 1", ["TR1"], false],
-      ["u:TR4", "Tramo 1", ["TR4"], false],
-      ["sin", null, ["S1", "TR"], true],
+      ["u:u1", "Etapa 1", ["TR1", "TR4"], false],
+      ["u:u2", "Tramo 1", ["V1"], false],
+      ["sin", null, ["S1", "TR7"], true],
     ]);
   });
-  it("sin unidades leídas (falta el bloque 11), un grupo por código como antes", () => {
-    assert.deepEqual(gruposDeUnidad(["TR4", "TR1"], null).map((x) => [x.clave, x.sinUnidad]), [["t:TR1", false], ["t:TR4", false]]);
+  it("sin unidades leídas (falta el bloque 12), un grupo por torre", () => {
+    assert.deepEqual(gruposDeUnidad(["TR4", "TR1"], null, null).map((x) => [x.clave, x.sinUnidad]), [["t:TR1", false], ["t:TR4", false]]);
   });
-  it("todos con unidad: no hay grupo «Sin unidad»", () => {
-    assert.equal(gruposDeUnidad(["TR1"], unidades).some((x) => x.sinUnidad), false);
+  it("sin unidades creadas, todas las torres van en «Sin unidad»", () => {
+    assert.deepEqual(gruposDeUnidad(["TR1", "TR2"], [], torres).map((x) => [x.clave, x.torres]), [["sin", ["TR1", "TR2"]]]);
   });
-  it("nombra el piso por su unidad, o por su código si no tiene", () => {
-    assert.equal(nombreDePiso("TR1", "S00", unidades), "Torre 1 · S00");
-    assert.equal(nombreDePiso("TR", "P01", unidades), "TR · P01");
+  it("nombra la torre y el piso por el nombre de la torre, o por su código si no tiene", () => {
+    assert.equal(nombreTorre("TR1", torres), "Torre 1");
+    assert.equal(nombreDePiso("TR4", "S00", torres), "Torre 4 · S00");
+    assert.equal(nombreDePiso("TR", "P01", torres), "TR · P01");
     assert.equal(nombreDePiso("TR1", "P01", null), "TR1 · P01");
   });
 });

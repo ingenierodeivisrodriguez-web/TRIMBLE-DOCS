@@ -4,12 +4,12 @@ import { guardarUnidad, unidadesDelProyecto } from "../../../../lib/inspeccion-3
 
 export const dynamic = "force-dynamic";
 
-/** The constructive units in force (bloque 11). */
+/** The constructive units and towers in force (bloque 12). */
 export async function GET(req: NextRequest) {
   return handle(req, async (ctx) => NextResponse.json(await unidadesDelProyecto(ctx)));
 }
 
-/** { torre, tipo, nombre, orden, version }: a tower code's unit (editors). */
+/** { clave, tipo, nombre, orden, version }: creates or changes a constructive unit (editors). */
 export async function POST(req: NextRequest) {
   return handle(req, async (ctx) => NextResponse.json(await guardarUnidad(ctx, await readJson(req))));
 }

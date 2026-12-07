@@ -2,8 +2,8 @@ import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
-import type { AccionDeLista, AccionVista, ReferenciaPisoVista, UnidadVista } from "./service";
-import type { DatosUnidad } from "./unidades";
+import type { AccionDeLista, AccionVista, ReferenciaPisoVista, TorreVista, UnidadesYTorres, UnidadVista } from "./service";
+import type { DatosTorre, DatosUnidad } from "./unidades";
 import type { Caja } from "./elementos";
 import type { FotoAMover, FotoMovida } from "./reorganizar";
 import { expiresSoon } from "../propiedades/token";
@@ -74,12 +74,14 @@ export interface I360Api {
   quitarPiso(torre: string, piso: string, motivo: string): Promise<{ plano: boolean }>;
   /** The reference element in force of every floor. */
   referenciasPisos(): Promise<ReferenciaPisoVista[]>;
-  /** The constructive units in force (bloque 11). */
-  unidades(): Promise<UnidadVista[]>;
-  /** A tower code's unit (editors); `version`: the unit in force's, 0 without one. */
-  guardarUnidad(torre: string, datos: DatosUnidad, version: number): Promise<UnidadVista>;
-  /** The code goes back to «sin unidad» (editors). */
-  quitarUnidad(torre: string, version: number, motivo: string): Promise<{ torre: string }>;
+  /** The constructive units and the towers in force (bloque 12). */
+  unidades(): Promise<UnidadesYTorres>;
+  /** Creates a unit (`clave` null, version 0) or changes one (editors); `version`: the unit in force's. */
+  guardarUnidad(clave: string | null, datos: DatosUnidad, version: number): Promise<UnidadVista>;
+  /** The unit stops being in force; its towers are left without a unit (editors). */
+  quitarUnidad(clave: string, version: number, motivo: string): Promise<{ clave: string }>;
+  /** A tower code's name and unit (editors); `version`: the tower in force's, 0 without one. */
+  guardarTorre(torre: string, datos: DatosTorre, version: number): Promise<TorreVista>;
   /** Saves the element(s) of the 3D model that say where a floor is (editors); `version` of the one in force, 0 without one. */
   asociarPiso(datos: { torre: string; piso: string; refs: RefElemento[]; nombre: string; caja: Caja; version: number }): Promise<ReferenciaPisoVista>;
   /** A new background plan for a floor (editors). */
@@ -186,9 +188,10 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     renombrarPiso: (torre, piso, nuevaTorre, nuevoPiso) => request<{ torre: string; piso: string; puntos: number; plano: boolean }>("/pisos/renombrar", json({ torre, piso, nuevaTorre, nuevoPiso })),
     quitarPiso: (torre, piso, motivo) => request<{ plano: boolean }>("/pisos/quitar", json({ torre, piso, motivo })),
     referenciasPisos: () => request<ReferenciaPisoVista[]>("/pisos"),
-    unidades: () => request<UnidadVista[]>("/unidades"),
-    guardarUnidad: (torre, datos, version) => request<UnidadVista>("/unidades", json({ torre, ...datos, version })),
-    quitarUnidad: (torre, version, motivo) => request<{ torre: string }>("/unidades/quitar", json({ torre, version, motivo })),
+    unidades: () => request<UnidadesYTorres>("/unidades"),
+    guardarUnidad: (clave, datos, version) => request<UnidadVista>("/unidades", json({ clave, ...datos, version })),
+    quitarUnidad: (clave, version, motivo) => request<{ clave: string }>("/unidades/quitar", json({ clave, version, motivo })),
+    guardarTorre: (torre, datos, version) => request<TorreVista>("/unidades/torre", json({ torre, ...datos, version })),
     asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
     fotosAntiguas: () => request<FotoAMover[]>("/fotos/antiguas"),
     reorganizarFoto: (fotoId) => request<FotoMovida>(`/fotos/${encodeURIComponent(fotoId)}/reorganizar`, { method: "POST" }),

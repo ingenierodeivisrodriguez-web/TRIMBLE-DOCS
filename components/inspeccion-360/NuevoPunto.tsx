@@ -50,7 +50,7 @@ export default function NuevoPunto({
   alCambiarTripode,
   alMoverTripode,
   aislado,
-  unidadesConstructivas,
+  nombresTorres,
   continuar,
   alGuardarYOtro,
 }: {
@@ -71,8 +71,8 @@ export default function NuevoPunto({
   alMoverTripode?: () => void;
   /** The floor isolated in the 3D viewer: the new point goes there unless the person changes it. */
   aislado?: { torre: string; piso: string } | null;
-  /** The constructive units (Torre 1, Tramo 1), to name the floor; null when they could not be read. */
-  unidadesConstructivas?: readonly { torre: string; nombre: string }[] | null;
+  /** The towers' names (Torre 4), to name the floor; null when they could not be read. */
+  nombresTorres?: readonly { torre: string; nombre: string }[] | null;
   /** After «Guardar y otro»: the floor, unit, height and zone of the point just saved, kept for this one. */
   continuar?: Continuacion | null;
   /** «Guardar y otro»: saves and gets ready for the next point (what to keep goes along). */
@@ -131,7 +131,7 @@ export default function NuevoPunto({
     const limites = limitesDe(todos);
     if (!limites) return null;
     return {
-      titulo: nombreDePiso(partes.torre, partes.piso, unidadesConstructivas ?? null),
+      titulo: nombreDePiso(partes.torre, partes.piso, nombresTorres),
       actualId: "nuevo",
       rumbo: null,
       puntos: todos,
@@ -139,7 +139,7 @@ export default function NuevoPunto({
       plano: null,
       fondo: { url: fondo.url, blob: fondo.blob, ancho: fondo.vista.ancho, alto: fondo.vista.alto, calibracion: fondo.vista.calibracion },
     };
-  }, [fondo, puntos, partes.torre, partes.piso, codigoCorto, codigo, espacio, toque.piso3d, unidadesConstructivas]);
+  }, [fondo, puntos, partes.torre, partes.piso, codigoCorto, codigo, espacio, toque.piso3d, nombresTorres]);
   const falta = !partes.torre || !partes.piso ? "Falta el nivel (torre y piso)." : !partes.unidad ? "Falta la unidad." : errores[0] || (alturaM === null ? "La altura del trípode va de 0,50 a 2,50 m." : "");
 
   async function guardar(siguiente = false) {
@@ -200,7 +200,7 @@ export default function NuevoPunto({
         {!cambiandoNivel ? (
           <div style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid #CBCDD6", borderRadius: 4, padding: "6px 9px", fontSize: 12 }}>
             <span style={{ flex: 1 }}>
-              Nivel: <b>{nombreDePiso(partes.torre, partes.piso, unidadesConstructivas ?? null)}</b>{" "}
+              Nivel: <b>{nombreDePiso(partes.torre, partes.piso, nombresTorres)}</b>{" "}
               <span style={{ color: elegido?.plano?.calibracion ? "#1E8A44" : "var(--tc-gray-500)" }}>({estadoPlano})</span>
               {aislado && aislado.torre === partes.torre && aislado.piso === partes.piso && <span style={{ color: "var(--tc-gray-500)" }}> · piso aislado</span>}
             </span>
@@ -226,7 +226,7 @@ export default function NuevoPunto({
                   <option value="">— Elegir torre y piso —</option>
                   {configurados.map((p) => (
                     <option key={`${p.torre}|${p.piso}`} value={`${p.torre}|${p.piso}`}>
-                      {nombreDePiso(p.torre, p.piso, unidadesConstructivas ?? null)} — {p.plano?.calibracion ? "plano calibrado" : "plano sin calibrar"}
+                      {nombreDePiso(p.torre, p.piso, nombresTorres)} — {p.plano?.calibracion ? "plano calibrado" : "plano sin calibrar"}
                       {p.puntos ? ` · ${p.puntos} punto${p.puntos === 1 ? "" : "s"}` : ""}
                     </option>
                   ))}
@@ -321,7 +321,7 @@ export default function NuevoPunto({
           {!pisoListo ? (
             <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: 0 }}>Elija el nivel para ver el plano del piso.</p>
           ) : fondo === undefined ? (
-            <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: 0 }}>⏳ Cargando el plano de {nombreDePiso(partes.torre, partes.piso, unidadesConstructivas ?? null)}…</p>
+            <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: 0 }}>⏳ Cargando el plano de {nombreDePiso(partes.torre, partes.piso, nombresTorres)}…</p>
           ) : datosMapa ? (
             <MapaPiso datos={datosMapa} canal={canal} aspecto={1.6} ancho={380} notaSinRadar="El punto nuevo va en azul: otro clic en la losa del modelo lo mueve." />
           ) : (

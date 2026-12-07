@@ -28,8 +28,8 @@ import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
 import ListaAcciones, { hoyBogota } from "./ListaAcciones";
 import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/acciones";
 import { franjaDelPiso, limitesDe, pisosDelProyecto, pisosPendientes, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
-import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
-import type { UnidadVista } from "../../lib/inspeccion-360/service";
+import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, nombreTorre, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
+import type { UnidadesYTorres } from "../../lib/inspeccion-360/service";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
 import { iconoConAnillo, iconoPin } from "./iconoColor";
@@ -55,7 +55,7 @@ function seleccionDe(datos: unknown): SeleccionVisor {
 }
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 /** The icon of a constructive unit by its type. */
-const ICONO_UNIDAD: Record<TipoUnidad, string> = { torre: "🏢", tramo: "🛣", bloque: "🧱", sotano: "⬇", otro: "◇" };
+const ICONO_UNIDAD: Record<TipoUnidad, string> = { fase: "◆", etapa: "🏗", tramo: "🛣", sector: "▦", otro: "◇" };
 
 export default function PanelInspeccion({
   viewer,
@@ -90,8 +90,8 @@ export default function PanelInspeccion({
   const [aislado, setAislado] = useState<{ torre: string; piso: string; elementos: number } | null>(null);
   /** The floor of a row's «+ Punto»: the new point's form comes with it chosen. */
   const [pisoNuevo, setPisoNuevo] = useState<{ torre: string; piso: string } | null>(null);
-  // The constructive units (bloque 11; null while it is not run: one group per tower code, as before).
-  const [unidades, setUnidades] = useState<UnidadVista[] | null>(null);
+  // The constructive units and towers (bloque 12; null while it is not run: one group per tower code).
+  const [unidades, setUnidades] = useState<UnidadesYTorres | null>(null);
   const [filtroUnidad, setFiltroUnidad] = useState("todas");
   const [gruposPlegados, setGruposPlegados] = useState<Set<string>>(() => new Set());
   const [referencias, setReferencias] = useState<ReferenciaPisoVista[]>([]);
@@ -156,7 +156,7 @@ export default function PanelInspeccion({
       api.planos().then(setPlanos, () => setPlanos(null));
       // Without block 10 there are no reference elements: floors are found by their points.
       api.referenciasPisos().then(setReferencias, () => setReferencias([]));
-      // Without block 11 there are no units: the floors are grouped by tower code.
+      // Without block 12 there are no units: the floors are grouped by tower code.
       api.unidades().then(setUnidades, () => setUnidades(null));
       // Without block 7 there are no actions: no counts either.
       api.accionesProyecto().then((l) => setResumenAcc(resumenAcciones(l, hoyBogota())), () => setResumenAcc(null));
@@ -685,7 +685,7 @@ export default function PanelInspeccion({
   const inactivos = (puntos ?? []).filter((p) => p.estado === "inactivo").length;
   const sinCodigo = estado && !estado.config.codigoProyecto;
   const pendientes = planos ? pisosPendientes(pisosDelProyecto(puntos ?? [], planos)) : [];
-  const grupos = gruposDeUnidad(niveles.map(([, n]) => n.torre), unidades);
+  const grupos = gruposDeUnidad(niveles.map(([, n]) => n.torre), unidades?.unidades ?? null, unidades?.torres ?? null);
   const sugerencia = elegido ? { torre: elegido.torre, piso: elegido.piso, unidad: elegido.unidad } : pisoNuevo ? { ...pisoNuevo, unidad: "" } : null;
 
   return (
@@ -831,7 +831,11 @@ export default function PanelInspeccion({
           alCancelarClicModelo={cancelarClicModelo}
           alCambiarPlanos={() => api.planos().then(setPlanos, () => {})}
           alCambiarPisos={recargar}
-          alCerrar={() => setModo("lista")}
+          alCerrar={() => {
+            setModo("lista");
+            // The units and towers may have changed in «Planos de los pisos»: the list reads them again.
+            api.unidades().then(setUnidades, () => setUnidades(null));
+          }}
           alGuardar={() => {
             setModo("lista");
             recargar();
@@ -891,7 +895,7 @@ export default function PanelInspeccion({
           elementoTocado={elementoTocado}
           alCambiarTripode={cambiarTripode}
           aislado={aislado}
-          unidadesConstructivas={unidades}
+          nombresTorres={unidades?.torres ?? null}
           continuar={continuar}
           alGuardarYOtro={async (_p, sigue) => {
             // The tripod goes away with the touch; the click stays on for the next point.
@@ -997,7 +1001,7 @@ export default function PanelInspeccion({
           )}
           {estado?.puedeEditar && planos && pendientes.length > 0 && (
             <Notice kind="warning" style={{ marginTop: 6 }}>
-              Configuración pendiente: {pendientes.length === 1 ? "el piso" : `${pendientes.length} pisos`} {pendientes.slice(0, 4).map((p) => nombreDePiso(p.torre, p.piso, unidades)).join(", ")}
+              Configuración pendiente: {pendientes.length === 1 ? "el piso" : `${pendientes.length} pisos`} {pendientes.slice(0, 4).map((p) => nombreDePiso(p.torre, p.piso, unidades?.torres)).join(", ")}
               {pendientes.length > 4 ? "…" : ""} {pendientes.length === 1 ? "tiene" : "tienen"} puntos pero no un plano calibrado.{" "}
               <button
                 style={{ ...boton, marginLeft: 4 }}
@@ -1059,7 +1063,7 @@ export default function PanelInspeccion({
                   <span aria-hidden="true" style={{ fontSize: 13 }}>{g.unidad ? ICONO_UNIDAD[g.unidad.tipo] : g.sinUnidad ? "❔" : "🏢"}</span>
                   <b style={{ fontSize: 13, letterSpacing: 0.3, textTransform: "uppercase", color: g.sinUnidad ? "#6d4c00" : "#1d2b36", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titulo}</b>
                   {g.unidad && <span style={{ fontSize: 10.5, padding: "0 6px", borderRadius: 9, background: "#e8f1f8", color: "#0c447c", border: "1px solid #b9d4ea", whiteSpace: "nowrap" }}>{NOMBRE_TIPO_UNIDAD[g.unidad.tipo]}</span>}
-                  {(g.unidad || g.sinUnidad) && <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap" }} title="Código de torre de los pisos">{g.torres.join(", ")}</span>}
+                  {(g.unidad || g.sinUnidad) && <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap" }} title={g.torres.map((t) => nombreTorre(t, unidades?.torres)).join(", ")}>{g.torres.length} torre{g.torres.length === 1 ? "" : "s"}</span>}
                   <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                     {delGrupo.length} piso{delGrupo.length === 1 ? "" : "s"} · {nPuntos ? `${nPuntos} punto${nPuntos === 1 ? "" : "s"} · ${nFotos} foto${nFotos === 1 ? "" : "s"}` : "sin puntos"}
                   </span>
@@ -1071,7 +1075,7 @@ export default function PanelInspeccion({
                       setPestanaConfig("planos");
                       setModo("config");
                     }}
-                    title="Asignar a estos códigos su unidad constructiva en ⚙ › Planos de los pisos"
+                    title="Asignar a estas torres su unidad constructiva en ⚙ › Planos de los pisos"
                   >
                     Asignar unidad…
                   </button>
@@ -1081,10 +1085,19 @@ export default function PanelInspeccion({
             const abierto = abiertos.has(k) || k === pisoElegido;
             const lista = nivel.puntos;
             const fotos = lista.reduce((n, p) => n + (p.capturas || 0), 0);
-            const otroCodigo = g.sinUnidad && g.torres.length > 1 && (j === 0 || delGrupo[j - 1][1].torre !== nivel.torre);
+            // Unit › tower › floor: each tower of the group opens with its name.
+            const otraTorre = (g.unidad !== null || g.sinUnidad) && (j === 0 || delGrupo[j - 1][1].torre !== nivel.torre);
+            const nombreT = nombreTorre(nivel.torre, unidades?.torres);
             return (
             <div key={k}>
-              {otroCodigo && <div style={{ margin: "6px 0 0 18px", fontSize: 11, fontWeight: 700, color: "var(--tc-gray-500)" }}>{nivel.torre}</div>}
+              {otraTorre && (
+                <div style={{ display: "flex", alignItems: "center", gap: 5, margin: "7px 0 0 18px", fontSize: 12, fontWeight: 700, color: "#3b4b57" }}>
+                  <span aria-hidden="true">🏢</span>
+                  {nombreT}
+                  {nombreT !== nivel.torre && <span style={{ fontWeight: 400, fontSize: 11, color: "var(--tc-gray-500)" }} title="Código de torre de los pisos">{nivel.torre}</span>}
+                </div>
+              )}
+              <div style={g.unidad !== null || g.sinUnidad ? { marginLeft: 18 } : undefined}>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, padding: "5px 6px", background: abierto ? "#eef4f8" : "#fff", border: "1px solid var(--tc-gray-300)", borderRadius: 4 }}>
                 <button
                   onClick={() => alternarNivel(k)}
@@ -1161,6 +1174,7 @@ export default function PanelInspeccion({
                 </button>
                 </div>
               ))}
+              </div>
             </div>
             );
           })}

@@ -6,7 +6,7 @@ import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, CARPETA_PLANOS, nombreArchivo, nombreArchivoPlano, rutaCarpetas, siguienteNumero } from "./codigos";
 import { planRenombrarPiso, type ReferenciaPiso, validarReferencia } from "./pisos";
-import { ordenarUnidades, type UnidadConstructiva, validarUnidad } from "./unidades";
+import { ordenarUnidades, type TorreObra, type UnidadConstructiva, unidadDeTorre, validarTorre, validarUnidad } from "./unidades";
 import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
@@ -1144,37 +1144,50 @@ async function referenciasSiHay(ctx: Ctx): Promise<ReferenciaPiso[]> {
 export type ReferenciaPisoVista = Omit<ReferenciaPiso, "projectId">;
 const vistaReferencia = ({ projectId: _p, ...resto }: ReferenciaPiso): ReferenciaPisoVista => resto;
 
-// ---------------------------------------------------------------- constructive units (bloque 11)
+// ---------------------------------------------------------------- constructive units and towers (bloque 12)
 
 /** A constructive unit as the browser sees it. */
 export type UnidadVista = Omit<UnidadConstructiva, "projectId">;
+/** A tower code's name and unit as the browser sees it. */
+export type TorreVista = Omit<TorreObra, "projectId">;
+/** The units in force (list order) and the towers in force (code order). */
+export interface UnidadesYTorres {
+  unidades: UnidadVista[];
+  torres: TorreVista[];
+}
 const vistaUnidad = ({ projectId: _p, ...resto }: UnidadConstructiva): UnidadVista => resto;
+const vistaTorre = ({ projectId: _p, ...resto }: TorreObra): TorreVista => resto;
 
-/** The constructive units in force, in list order (any member). */
-export async function unidadesDelProyecto(ctx: Ctx): Promise<UnidadVista[]> {
-  return ordenarUnidades(await ctx.store.listarUnidades(ctx.projectId)).map(vistaUnidad);
+/** The constructive units and towers in force (any member). */
+export async function unidadesDelProyecto(ctx: Ctx): Promise<UnidadesYTorres> {
+  const [unidades, torres] = await Promise.all([ctx.store.listarUnidades(ctx.projectId), ctx.store.listarTorres(ctx.projectId)]);
+  return {
+    unidades: ordenarUnidades(unidades).map(vistaUnidad),
+    torres: [...torres].sort((a, b) => a.torre.localeCompare(b.torre, "es", { numeric: true })).map(vistaTorre),
+  };
 }
 
+const versionDe = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
+
 /**
- * { torre, tipo, nombre, orden, version }: the unit of a tower code (editors). `version` is the unit in
- * force's (0 when the code has none): changing one a person did not see is refused; the previous one
- * stays inactive with its reason (nothing is deleted).
+ * { clave, tipo, nombre, orden, version }: creates a unit (no `clave`, version 0) or changes one (editors).
+ * `version` is the unit in force's: changing one a person did not see, or one already removed, is
+ * refused; the previous one stays inactive with its reason (nothing is deleted).
  */
 export async function guardarUnidad(ctx: Ctx, body: unknown): Promise<UnidadVista> {
   await exigirEditor(ctx);
   const o = (body ?? {}) as Record<string, unknown>;
-  if (typeof o.torre !== "string" || !CODIGO_LUGAR.test(o.torre)) throw new ServiceError("Código de torre no válido.", 400);
-  const torre = o.torre;
+  const clave = typeof o.clave === "string" && o.clave ? o.clave : null;
   const vigentes = await ctx.store.listarUnidades(ctx.projectId);
-  const d = validarUnidad(o, torre, vigentes);
+  const d = validarUnidad(o, clave, vigentes);
   if (typeof d === "string") throw new ServiceError(d, 400);
-  const version = typeof o.version === "number" && Number.isInteger(o.version) && o.version >= 0 ? o.version : 0;
-  const actual = vigentes.find((u) => u.torre === torre) ?? null;
-  if ((actual?.version ?? 0) !== version) throw new ConflictoVersion();
+  const actual = clave ? vigentes.find((u) => u.clave === clave) : null;
+  if (clave && !actual) throw new ConflictoVersion();
+  if ((actual?.version ?? 0) !== versionDe(o.version)) throw new ConflictoVersion();
   const quien = ctx.caller.name || ctx.caller.id;
   const t = ahoraDe(ctx).toISOString();
-  // The version keeps counting from the replaced unit's, so a screen that saw the old one is refused.
-  const nueva: UnidadConstructiva = { id: randomUUID(), projectId: ctx.projectId, torre, ...d, activo: true, motivo: "", version: (actual?.version ?? 0) + 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
+  // The version keeps counting from the replaced row's, so a screen that saw the old one is refused.
+  const nueva: UnidadConstructiva = { id: randomUUID(), projectId: ctx.projectId, clave: actual?.clave ?? randomUUID(), ...d, activo: true, motivo: "", version: (actual?.version ?? 0) + 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
   try {
     return vistaUnidad(await ctx.store.guardarUnidad(nueva, actual ? { id: actual.id, version: actual.version } : null, `Cambiada por: ${d.nombre}`));
   } catch (e) {
@@ -1183,15 +1196,38 @@ export async function guardarUnidad(ctx: Ctx, body: unknown): Promise<UnidadVist
   }
 }
 
-/** { torre, version, motivo }: the code goes back to «sin unidad» (editors); the unit stays inactive with the reason. */
-export async function quitarUnidad(ctx: Ctx, body: unknown): Promise<{ torre: string }> {
+/** { clave, version, motivo }: the unit stops being in force (editors); its towers are then without a unit. Nothing is deleted. */
+export async function quitarUnidad(ctx: Ctx, body: unknown): Promise<{ clave: string }> {
   await exigirEditor(ctx);
   const o = (body ?? {}) as Record<string, unknown>;
-  const actual = (await ctx.store.listarUnidades(ctx.projectId)).find((u) => u.torre === o.torre);
+  const actual = (await ctx.store.listarUnidades(ctx.projectId)).find((u) => u.clave === o.clave);
   if (!actual || actual.version !== o.version) throw new ConflictoVersion();
   const motivo = typeof o.motivo === "string" && o.motivo.trim() ? o.motivo.trim().slice(0, 300) : "Quitada";
   await ctx.store.quitarUnidad(ctx.projectId, actual.id, actual.version, motivo, ctx.caller.name || ctx.caller.id);
-  return { torre: actual.torre };
+  return { clave: actual.clave };
+}
+
+/**
+ * { torre, nombre, unidad, version }: a tower code's name and the unit it belongs to (`unidad`: a unit's
+ * `clave`, or null for none; editors). `version` is the tower in force's (0 when the code has none).
+ */
+export async function guardarTorre(ctx: Ctx, body: unknown): Promise<TorreVista> {
+  await exigirEditor(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (typeof o.torre !== "string" || !CODIGO_LUGAR.test(o.torre)) throw new ServiceError("Código de torre no válido.", 400);
+  const torre = o.torre;
+  const [unidades, torres] = await Promise.all([ctx.store.listarUnidades(ctx.projectId), ctx.store.listarTorres(ctx.projectId)]);
+  const d = validarTorre(o, torre, unidades, torres);
+  if (typeof d === "string") throw new ServiceError(d, 400);
+  const actual = torres.find((x) => x.torre === torre) ?? null;
+  if ((actual?.version ?? 0) !== versionDe(o.version)) throw new ConflictoVersion();
+  const quien = ctx.caller.name || ctx.caller.id;
+  const t = ahoraDe(ctx).toISOString();
+  const nueva: TorreObra = { id: randomUUID(), projectId: ctx.projectId, torre, ...d, activo: true, motivo: "", version: (actual?.version ?? 0) + 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
+  const unidad = unidades.find((u) => u.clave === d.unidad);
+  const antes = actual ? unidades.find((u) => u.clave === unidadDeTorre(actual, unidades)) : undefined;
+  const motivo = `Cambiada por: ${d.nombre}${unidad ? ` en ${unidad.nombre}` : " sin unidad"}${antes ? ` (antes en ${antes.nombre})` : ""}`;
+  return vistaTorre(await ctx.store.guardarTorre(nueva, actual ? { id: actual.id, version: actual.version } : null, motivo));
 }
 
 /** The reference element in force of every floor (any member). */

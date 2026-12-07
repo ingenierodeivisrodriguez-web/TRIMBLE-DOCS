@@ -18,7 +18,8 @@ import type { PlanoVista, PuntoVista } from "../../lib/inspeccion-360/types";
 import { baseInput, linkButton, message, Notice } from "../presupuesto/ui";
 import PlanoPiso from "./PlanoPiso";
 import UnidadesConstructivas from "./UnidadesConstructivas";
-import type { UnidadVista } from "../../lib/inspeccion-360/service";
+import type { UnidadesYTorres } from "../../lib/inspeccion-360/service";
+import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreTorre } from "../../lib/inspeccion-360/unidades";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "3px 8px" };
 const CODIGO = /^[A-Z0-9]{2,6}$/;
@@ -76,8 +77,8 @@ export default function PlanosPisos({
   // Copying to Trimble the plans saved before the copy existed (fase 3a): progress and the result per floor.
   const [copiando, setCopiando] = useState<{ hechos: number; total: number } | null>(null);
   const [copias, setCopias] = useState<{ id: string; lugar: string; ok: boolean; texto: string }[] | null>(null);
-  // The constructive units (bloque 11; null while it is not run, with the reason).
-  const [unidades, setUnidades] = useState<UnidadVista[] | null>([]);
+  // The constructive units and the towers (bloque 12; null while it is not run, with the reason).
+  const [unidades, setUnidades] = useState<UnidadesYTorres | null>({ unidades: [], torres: [] });
   const [errorUnidades, setErrorUnidades] = useState("");
   const leerUnidades = useCallback(
     () =>
@@ -281,14 +282,19 @@ export default function PlanosPisos({
         </div>
       )}
       {planos !== null && pisos.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay pisos: agregue el primero abajo.</p>}
-      {planos !== null && <UnidadesConstructivas api={api} torres={torres} unidades={unidades} error={errorUnidades} puedeEditar={puedeEditar} alCambiar={leerUnidades} />}
-      {torres.map((t) => (
-        <div key={t} style={{ marginBottom: 8 }}>
+      {planos !== null && <UnidadesConstructivas api={api} torres={torres} datos={unidades} error={errorUnidades} puedeEditar={puedeEditar} alCambiar={leerUnidades} />}
+      {gruposDeUnidad(torres, unidades?.unidades ?? null, unidades?.torres ?? null).map((g) => (
+        <div key={g.clave}>
+          {(g.unidad || g.sinUnidad) && (
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.3, textTransform: "uppercase", color: g.sinUnidad ? "#6d4c00" : "#1d2b36", margin: "10px 0 2px" }}>
+              {g.unidad ? g.unidad.nombre : "Sin unidad"}
+              {g.unidad && <span style={{ fontWeight: 400, letterSpacing: 0, textTransform: "none", color: "var(--tc-gray-500)" }}> · {NOMBRE_TIPO_UNIDAD[g.unidad.tipo]}</span>}
+            </div>
+          )}
+          {g.torres.map((t) => (
+        <div key={t} style={{ marginBottom: 8, marginLeft: g.unidad || g.sinUnidad ? 10 : 0 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-500)", margin: "4px 0" }}>
-            {(() => {
-              const u = unidades?.find((x) => x.torre === t);
-              return u ? `${u.nombre} (${t})` : `Torre ${t} · sin unidad`;
-            })()}
+            {nombreTorre(t, unidades?.torres) === t ? t : `${nombreTorre(t, unidades?.torres)} (${t})`}
           </div>
           {pisos
             .filter((p) => p.torre === t)
@@ -434,6 +440,8 @@ export default function PlanosPisos({
                 </div>
               );
             })}
+        </div>
+          ))}
         </div>
       ))}
       {puedeEditar && (

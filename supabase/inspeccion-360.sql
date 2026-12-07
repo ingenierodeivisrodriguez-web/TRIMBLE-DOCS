@@ -664,3 +664,60 @@ grant select, insert, update on public.i360_unidades to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (11, 'Unidades constructivas: tipo y nombre de cada código de torre (agrupar los pisos)')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 12 · Unidades constructivas por encima de las torres (07-12-2026)
+-- Corrige el bloque 11. La unidad constructiva es una fase, etapa, tramo o sector del proyecto y está por
+-- encima de la torre: proyecto › unidad constructiva › torre › piso › punto. Una unidad agrupa una o
+-- varias torres; cada torre pertenece a una sola unidad (o a ninguna).
+--   i360_unidades_obra: cada unidad (tipo, nombre, orden); «clave» la identifica en todas sus versiones.
+--   i360_torres: cada código de torre de los pisos (TR1, TR4…) con su nombre («Torre 4») y la clave de
+--   su unidad (vacía: sin unidad).
+-- La tabla i360_unidades del bloque 11 queda sin uso (no se borra). Nada se borra: al cambiar una unidad
+-- o una torre, la fila anterior queda inactiva con su motivo. Se puede ejecutar varias veces.
+-- =====================================================================================================
+create table if not exists public.i360_unidades_obra (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  clave              uuid          not null,
+  tipo               text          not null check (tipo in ('fase', 'etapa', 'tramo', 'sector', 'otro')),
+  nombre             text          not null check (char_length(nombre) between 1 and 40),
+  orden              integer       not null default 0 check (orden between 0 and 999),
+  activo             boolean       not null default true,
+  motivo             text          not null default '' check (char_length(motivo) <= 300),
+  version            integer       not null default 1,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  actualizado        timestamptz   not null default now(),
+  actualizado_por    text
+);
+create unique index if not exists i360_unidades_obra_activa on public.i360_unidades_obra (project_id, clave) where activo;
+create unique index if not exists i360_unidades_obra_nombre on public.i360_unidades_obra (project_id, lower(nombre)) where activo;
+
+create table if not exists public.i360_torres (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  torre              text          not null check (torre ~ '^[A-Z0-9]{2,6}$'),
+  nombre             text          not null check (char_length(nombre) between 1 and 40),
+  unidad             uuid,
+  activo             boolean       not null default true,
+  motivo             text          not null default '' check (char_length(motivo) <= 300),
+  version            integer       not null default 1,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  actualizado        timestamptz   not null default now(),
+  actualizado_por    text
+);
+create unique index if not exists i360_torres_activa on public.i360_torres (project_id, torre) where activo;
+
+alter table public.i360_unidades_obra enable row level security;
+alter table public.i360_torres enable row level security;
+revoke all on public.i360_unidades_obra from anon, authenticated;
+revoke all on public.i360_torres from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_unidades_obra to service_role;
+grant select, insert, update on public.i360_torres to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (12, 'Unidades constructivas (fase, etapa, tramo, sector) por encima de las torres, y el nombre de cada torre')
+on conflict (bloque) do nothing;

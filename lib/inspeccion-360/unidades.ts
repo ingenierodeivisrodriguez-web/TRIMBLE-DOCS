@@ -1,25 +1,20 @@
-// Constructive units of a project (owner's OK of 04-12-2026, fase 2): each tower code of the floors
-// (TR1, TR4…) belongs to a unit with a type and a name ("Torre 1", "Tramo 1"), and the floors are grouped
-// by them. Nothing is deleted: a changed unit leaves the previous one inactive with its reason. Pure
-// rules with tests.
+// Constructive units of a project (owner's correction of 07-12-2026, bloque 12; it replaces bloque 11's
+// "one unit per tower code"): a unit is a phase, stage, stretch or sector of the project and sits above the
+// towers — project › unit › tower › floor › point. A unit groups one or more towers; each tower code of the
+// floors (TR1, TR4…) has a name ("Torre 4") and belongs to one unit or none. Nothing is deleted: a changed
+// unit or tower leaves the previous row inactive with its reason. Pure rules with tests.
 
-export const TIPOS_UNIDAD = ["torre", "tramo", "bloque", "sotano", "otro"] as const;
+export const TIPOS_UNIDAD = ["fase", "etapa", "tramo", "sector", "otro"] as const;
 export type TipoUnidad = (typeof TIPOS_UNIDAD)[number];
-export const NOMBRE_TIPO_UNIDAD: Record<TipoUnidad, string> = { torre: "Torre", tramo: "Tramo", bloque: "Bloque", sotano: "Sótano", otro: "Otro" };
+export const NOMBRE_TIPO_UNIDAD: Record<TipoUnidad, string> = { fase: "Fase", etapa: "Etapa", tramo: "Tramo", sector: "Sector", otro: "Otro" };
 
 export const MAX_NOMBRE_UNIDAD = 40;
 export const MAX_ORDEN_UNIDAD = 999;
+export const MAX_NOMBRE_TORRE = 40;
 
-export interface UnidadConstructiva {
-  id: string;
-  projectId: string;
-  /** The tower code of the floors (as in the points' codes). */
-  torre: string;
-  tipo: TipoUnidad;
-  nombre: string;
-  /** Where it goes in the lists (smaller first; then by name). */
-  orden: number;
-  /** False once replaced or removed (nothing is deleted). */
+/** Who and when, and whether the row is still the one in force (nothing is deleted). */
+interface Historia {
+  /** False once replaced or removed. */
   activo: boolean;
   motivo: string;
   version: number;
@@ -29,71 +24,147 @@ export interface UnidadConstructiva {
   actualizadoPor: string | null;
 }
 
-/** What a person fills in for a code. */
+export interface UnidadConstructiva extends Historia {
+  /** This row (one per version). */
+  id: string;
+  projectId: string;
+  /** The unit across its versions: the towers point to it. */
+  clave: string;
+  tipo: TipoUnidad;
+  nombre: string;
+  /** Where it goes in the lists (smaller first; then by name). */
+  orden: number;
+}
+
+/** What a person fills in for a unit. */
 export interface DatosUnidad {
   tipo: TipoUnidad;
   nombre: string;
   orden: number;
 }
 
-/** The unit offered for a code without one: a tower named by the code's number (TR1 → Torre 1; TR → Torre TR). */
-export function sugerenciaUnidad(torre: string): DatosUnidad {
-  const n = /(\d+)$/.exec(torre);
-  return { tipo: "torre", nombre: n ? `Torre ${Number(n[1])}` : `Torre ${torre}`, orden: n ? Math.min(Number(n[1]), MAX_ORDEN_UNIDAD) : 0 };
+/** A tower code of the floors with its name and its unit. */
+export interface TorreObra extends Historia {
+  id: string;
+  projectId: string;
+  /** The tower code of the floors (as in the points' codes). */
+  torre: string;
+  nombre: string;
+  /** The `clave` of its unit; null: without a unit. */
+  unidad: string | null;
+}
+
+/** What a person fills in for a tower. */
+export interface DatosTorre {
+  nombre: string;
+  unidad: string | null;
 }
 
 /** A name to compare: no case, accents or extra spaces. */
-const clave = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+const comparable = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+const limpio = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+
+/** The unit offered in «Nueva unidad»: the next free «Etapa N», after the last one in order. */
+export function sugerenciaUnidad(unidades: readonly Pick<UnidadConstructiva, "nombre" | "orden">[]): DatosUnidad {
+  let n = 1;
+  while (unidades.some((u) => comparable(u.nombre) === comparable(`Etapa ${n}`))) n++;
+  return { tipo: "etapa", nombre: `Etapa ${n}`, orden: Math.min(MAX_ORDEN_UNIDAD, unidades.reduce((m, u) => Math.max(m, u.orden), 0) + 1) };
+}
+
+/** The name offered for a tower code without one: its number (TR1 → Torre 1; TR → Torre TR). */
+export function sugerenciaTorre(torre: string): string {
+  const n = /(\d+)$/.exec(torre);
+  return n ? `Torre ${Number(n[1])}` : `Torre ${torre}`;
+}
 
 /**
- * A code's unit as typed, checked; an error text for the person. The name may not repeat another code's
- * unit in the project (`otras`: the units in force).
+ * A unit as typed, checked; an error text for the person. `clave`: the unit being changed (null: a new
+ * one). The name may not repeat another unit in force (`otras`).
  */
-export function validarUnidad(o: unknown, torre: string, otras: readonly Pick<UnidadConstructiva, "torre" | "nombre">[]): DatosUnidad | string {
+export function validarUnidad(o: unknown, clave: string | null, otras: readonly Pick<UnidadConstructiva, "clave" | "nombre">[]): DatosUnidad | string {
   const d = (o ?? {}) as Record<string, unknown>;
   if (typeof d.tipo !== "string" || !(TIPOS_UNIDAD as readonly string[]).includes(d.tipo)) return "Tipo de unidad no válido.";
-  const nombre = typeof d.nombre === "string" ? d.nombre.replace(/\s+/g, " ").trim() : "";
+  const nombre = limpio(d.nombre);
   if (!nombre || nombre.length > MAX_NOMBRE_UNIDAD) return `Escriba el nombre de la unidad (hasta ${MAX_NOMBRE_UNIDAD} letras).`;
   const orden = d.orden === undefined || d.orden === null || d.orden === "" ? 0 : Number(d.orden);
   if (!Number.isInteger(orden) || orden < 0 || orden > MAX_ORDEN_UNIDAD) return `Orden: un número entero de 0 a ${MAX_ORDEN_UNIDAD}.`;
-  const igual = otras.find((u) => u.torre !== torre && clave(u.nombre) === clave(nombre));
-  if (igual) return `Ya hay una unidad llamada «${igual.nombre}» (código ${igual.torre}): use otro nombre.`;
+  const igual = otras.find((u) => u.clave !== clave && comparable(u.nombre) === comparable(nombre));
+  if (igual) return `Ya hay una unidad llamada «${igual.nombre}»: use otro nombre.`;
   return { tipo: d.tipo as TipoUnidad, nombre, orden };
 }
 
-/** Units in list order: by `orden`, then name, then code. */
-export function ordenarUnidades<T extends Pick<UnidadConstructiva, "orden" | "nombre" | "torre">>(l: readonly T[]): T[] {
-  return [...l].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es", { numeric: true }) || a.torre.localeCompare(b.torre, "es", { numeric: true }));
+/** A tower's unit if that unit is still in force; else null (it was removed: the tower is without a unit). */
+export function unidadDeTorre(t: Pick<TorreObra, "unidad"> | undefined | null, unidades: readonly Pick<UnidadConstructiva, "clave">[]): string | null {
+  return t?.unidad && unidades.some((u) => u.clave === t.unidad) ? t.unidad : null;
 }
 
-// ---------------------------------------------------------------- the panel's list by unit (fase 3)
+/**
+ * A tower code's name and unit as typed, checked; an error text for the person. The unit must be one in
+ * force (or none); the name may not repeat another tower of the same unit.
+ */
+export function validarTorre(
+  o: unknown,
+  torre: string,
+  unidades: readonly Pick<UnidadConstructiva, "clave" | "nombre">[],
+  torres: readonly Pick<TorreObra, "torre" | "nombre" | "unidad">[],
+): DatosTorre | string {
+  const d = (o ?? {}) as Record<string, unknown>;
+  const nombre = limpio(d.nombre);
+  if (!nombre || nombre.length > MAX_NOMBRE_TORRE) return `Escriba el nombre de la torre (hasta ${MAX_NOMBRE_TORRE} letras).`;
+  const unidad = d.unidad === undefined || d.unidad === null || d.unidad === "" ? null : d.unidad;
+  if (unidad !== null && (typeof unidad !== "string" || !unidades.some((u) => u.clave === unidad))) return "Esa unidad constructiva ya no existe: vuelva a abrir la lista y escoja otra.";
+  const igual = torres.find((t) => t.torre !== torre && unidadDeTorre(t, unidades) === unidad && comparable(t.nombre) === comparable(nombre));
+  if (igual) {
+    const u = unidades.find((x) => x.clave === unidad);
+    return `Ya hay una torre llamada «${igual.nombre}» (código ${igual.torre}) ${u ? `en «${u.nombre}»` : "sin unidad"}: use otro nombre.`;
+  }
+  return { nombre, unidad: unidad as string | null };
+}
 
-/** A group of the panel's floor list: one unit (its code), every code without a unit, or one code while there are no units (bloque 11 not run). */
+/** Units in list order: by `orden`, then name. */
+export function ordenarUnidades<T extends Pick<UnidadConstructiva, "orden" | "nombre" | "clave">>(l: readonly T[]): T[] {
+  return [...l].sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es", { numeric: true }) || a.clave.localeCompare(b.clave));
+}
+
+// ---------------------------------------------------------------- the lists by unit › tower › floor
+
+/** A group of a floor list: one unit with its towers, every tower without a unit, or one tower while units cannot be read (bloque 12 not run). */
 export interface GrupoUnidad {
   clave: string;
-  unidad: Pick<UnidadConstructiva, "torre" | "tipo" | "nombre" | "orden"> | null;
-  /** The tower codes whose floors go in it. */
+  unidad: Pick<UnidadConstructiva, "clave" | "tipo" | "nombre" | "orden"> | null;
+  /** The tower codes whose floors go in it, in code order. */
   torres: string[];
-  /** True for the group of the codes without a unit. */
+  /** True for the group of the towers without a unit. */
   sinUnidad: boolean;
 }
 
 const porCodigo = (a: string, b: string) => a.localeCompare(b, "es", { numeric: true });
 
 /**
- * The groups of the floors' tower codes: the units in list order, then «Sin unidad» with the codes that
- * have none. `unidades` null (they could not be read): one group per code, as before the units.
+ * The groups of the floors' tower codes: the units in list order (only those with floors), then «Sin
+ * unidad» with the towers that have none. `unidades` null (they could not be read): one group per tower.
  */
-export function gruposDeUnidad(torres: readonly string[], unidades: readonly Pick<UnidadConstructiva, "torre" | "tipo" | "nombre" | "orden">[] | null): GrupoUnidad[] {
+export function gruposDeUnidad(
+  torres: readonly string[],
+  unidades: readonly Pick<UnidadConstructiva, "clave" | "tipo" | "nombre" | "orden">[] | null,
+  torresObra: readonly Pick<TorreObra, "torre" | "unidad">[] | null,
+): GrupoUnidad[] {
   const codigos = [...new Set(torres)].sort(porCodigo);
   if (!unidades) return codigos.map((t) => ({ clave: `t:${t}`, unidad: null, torres: [t], sinUnidad: false }));
-  const con = ordenarUnidades(unidades.filter((u) => codigos.includes(u.torre)));
-  const sin = codigos.filter((t) => !con.some((u) => u.torre === t));
-  return [...con.map((u) => ({ clave: `u:${u.torre}`, unidad: u, torres: [u.torre], sinUnidad: false })), ...(sin.length ? [{ clave: "sin", unidad: null, torres: sin, sinUnidad: true }] : [])];
+  const deCodigo = (t: string) => unidadDeTorre(torresObra?.find((x) => x.torre === t), unidades);
+  const con = ordenarUnidades(unidades)
+    .map((u) => ({ clave: `u:${u.clave}`, unidad: u, torres: codigos.filter((t) => deCodigo(t) === u.clave), sinUnidad: false }))
+    .filter((g) => g.torres.length > 0);
+  const sin = codigos.filter((t) => deCodigo(t) === null);
+  return [...con, ...(sin.length ? [{ clave: "sin", unidad: null, torres: sin, sinUnidad: true }] : [])];
 }
 
-/** A floor named by its unit when it has one ("Torre 1 · S00"), else by its code ("TR · P01"). */
-export function nombreDePiso(torre: string, piso: string, unidades: readonly Pick<UnidadConstructiva, "torre" | "nombre">[] | null): string {
-  const u = unidades?.find((x) => x.torre === torre);
-  return `${u ? u.nombre : torre} · ${piso}`;
+/** A tower by its name when it has one ("Torre 4"), else by its code ("TR4"). */
+export function nombreTorre(torre: string, torresObra: readonly Pick<TorreObra, "torre" | "nombre">[] | null | undefined): string {
+  return torresObra?.find((x) => x.torre === torre)?.nombre || torre;
+}
+
+/** A floor named by its tower ("Torre 4 · P03", or "TR4 · P03" while the tower has no name). */
+export function nombreDePiso(torre: string, piso: string, torresObra: readonly Pick<TorreObra, "torre" | "nombre">[] | null | undefined): string {
+  return `${nombreTorre(torre, torresObra)} · ${piso}`;
 }
