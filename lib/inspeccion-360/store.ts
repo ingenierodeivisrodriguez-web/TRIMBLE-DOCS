@@ -135,7 +135,7 @@ export interface I360Store {
   listarTorres(projectId: string): Promise<TorreObra[]>;
   /** Saves a tower code's new name and unit; `anterior` (the one in force, if any) becomes inactive with `motivo` only if it still has its version (else ConflictoVersion). */
   guardarTorre(t: TorreObra, anterior: { id: string; version: number } | null, motivo: string): Promise<TorreObra>;
-  /** The tower in force stops being so, with the reason (its code goes back to no name, sigla or unit). Only if it still has `version`. */
+  /** The tower in force stops being so, with the reason (its code goes back to no name or unit). Only if it still has `version`. */
   quitarTorre(projectId: string, id: string, version: number, motivo: string, quien: string): Promise<TorreObra>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
@@ -259,11 +259,11 @@ const deUnidad = (f: Fila): UnidadConstructiva => ({
   creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
 });
 const CAMPOS_TORRE: Record<keyof TorreObra, string> = {
-  id: "id", projectId: "project_id", torre: "torre", nombre: "nombre", sigla: "sigla", unidad: "unidad", activo: "activo", motivo: "motivo",
+  id: "id", projectId: "project_id", torre: "torre", nombre: "nombre", unidad: "unidad", activo: "activo", motivo: "motivo",
   version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
 };
 const deTorre = (f: Fila): TorreObra => ({
-  id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), nombre: txt(f.nombre), sigla: txt(f.sigla), unidad: nul(f.unidad),
+  id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), nombre: txt(f.nombre), unidad: nul(f.unidad),
   activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
   creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
 });
@@ -1029,9 +1029,12 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       return torres.filter((x) => x.projectId === projectId && x.activo).map(copia);
     },
     async guardarTorre(t, anterior, motivo) {
-      const enUso = torres.find((x) => x.projectId === t.projectId && x.torre === t.torre && x.activo);
-      if ((enUso?.id ?? null) !== (anterior?.id ?? null) || (enUso && enUso.version !== anterior?.version)) throw new ConflictoVersion();
-      if (enUso) Object.assign(enUso, { activo: false, motivo: motivo.slice(0, 300), version: enUso.version + 1, actualizado: ahora(), actualizadoPor: t.creadoPor });
+      // `anterior` may be under another code: the tower's code was changed (the row moves to the new code).
+      const previa = anterior ? torres.find((x) => x.projectId === t.projectId && x.id === anterior.id && x.activo) : undefined;
+      if (anterior && (!previa || previa.version !== anterior.version)) throw new ConflictoVersion();
+      const enUso = torres.find((x) => x.projectId === t.projectId && x.torre === t.torre && x.activo && x !== previa);
+      if (enUso) throw previa ? new Repetido(t.torre) : new ConflictoVersion();
+      if (previa) Object.assign(previa, { activo: false, motivo: motivo.slice(0, 300), version: previa.version + 1, actualizado: ahora(), actualizadoPor: t.creadoPor });
       torres.push(copia(t));
       return copia(t);
     },

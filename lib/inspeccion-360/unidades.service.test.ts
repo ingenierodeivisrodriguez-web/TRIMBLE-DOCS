@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import { type Ctx, guardarTorre, guardarUnidad, quitarTorre, quitarUnidad, unidadesDelProyecto } from "./service";
 import { memoryStore } from "./store";
+import type { PlanoPiso, Punto } from "./types";
 
 const P = "BUJGfcZ3AEI";
 const ADMIN: Caller = { id: "admin1", name: "Ana Admin", isAdmin: true };
@@ -86,21 +87,47 @@ describe("unidades constructivas: servicio", () => {
     await guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 1", version: 0 });
   });
 
-  it("unidades y torres guardan su sigla escrita a mano; la de la unidad no se repite", async () => {
+  it("la unidad guarda su sigla escrita a mano y no se repite", async () => {
     const { ctx } = preparar();
     const e1 = await guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 1", sigla: " et1 ", orden: 1, version: 0 });
     assert.equal(e1.sigla, "ET1");
     await assert.rejects(guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 2", sigla: "ET1", version: 0 }), /La sigla «ET1» ya es de «Etapa 1»/);
-    const t = await guardarTorre(ctx(ADMIN), { torre: "TR2", nombre: "Torre 3", sigla: "t3", unidad: e1.clave, version: 0 });
-    assert.deepEqual([t.torre, t.nombre, t.sigla], ["TR2", "Torre 3", "T3"]);
-    const l = await unidadesDelProyecto(ctx(MARTA));
-    assert.equal(l.unidades[0].sigla, "ET1");
-    assert.equal(l.torres[0].sigla, "T3");
+    assert.equal((await unidadesDelProyecto(ctx(MARTA))).unidades[0].sigla, "ET1");
+  });
+
+  it("cambiar el código de una torre: sus puntos, planos y nombre pasan al código nuevo", async () => {
+    const { store, ctx } = preparar();
+    const punto = (id: string, codigo: string, torre: string, piso: string) => store.crearPunto({ id, projectId: P, codigo, torre, piso, estado: "activo", version: 1 } as Punto);
+    await punto("11111111-1111-4111-8111-111111111111", "LAB-TR2-P1-APTO01-C01", "TR2", "P1");
+    await punto("22222222-2222-4222-8222-222222222222", "LAB-TR2-S1-PAS-C01", "TR2", "S1");
+    await punto("33333333-3333-4333-8333-333333333333", "LAB-TR4-P1-APTO01-C01", "TR4", "P1");
+    await store.crearPlano({ id: "44444444-4444-4444-8444-444444444444", projectId: P, torre: "TR2", piso: "P1", origen: "archivo", nombreOriginal: "p.png", ruta: "r", ancho: 10, alto: 10, tamano: 1, calibracion: null, activo: true, motivo: "", version: 1, creado: "", creadoPor: "x", creadoPorNombre: "", actualizado: "", actualizadoPor: null } as PlanoPiso, "");
+    const e1 = await guardarUnidad(ctx(ADMIN), { tipo: "etapa", nombre: "Etapa 1", version: 0 });
+    const t = await guardarTorre(ctx(ADMIN), { torre: "TR2", nombre: "Torre 2", unidad: e1.clave, version: 0 });
+    await assert.rejects(guardarTorre(ctx(MARTA), { torre: "TR2", nuevaTorre: "TR3", nombre: "Torre 3", unidad: e1.clave, version: t.version }), /Solo los administradores/);
+    await assert.rejects(guardarTorre(ctx(ADMIN), { torre: "TR2", nuevaTorre: "TR4", nombre: "Torre 3", unidad: e1.clave, version: t.version }), /La torre TR4 ya existe/);
+    const r = await guardarTorre(ctx(ADMIN), { torre: "TR2", nuevaTorre: "tr3", nombre: "Torre 3", unidad: e1.clave, version: t.version });
+    assert.deepEqual([r.torre, r.nombre, r.unidad, r.version, r.puntos, r.planos], ["TR3", "Torre 3", e1.clave, 2, 2, 1]);
+    const p = await store.obtenerPunto(P, "22222222-2222-4222-8222-222222222222");
+    assert.deepEqual([p?.codigo, p?.torre, p?.piso], ["LAB-TR3-S1-PAS-C01", "TR3", "S1"]);
+    assert.equal((await store.planoActivo(P, "TR3", "P1"))?.id, "44444444-4444-4444-8444-444444444444");
+    assert.equal(await store.planoActivo(P, "TR2", "P1"), null);
+    assert.deepEqual((await unidadesDelProyecto(ctx(ADMIN))).torres.map((x) => x.torre), ["TR3"]);
+    // The old code is refused afterwards: the screen must read the list again.
+    await assert.rejects(guardarTorre(ctx(ADMIN), { torre: "TR2", nombre: "Torre 2", unidad: null, version: t.version }), esConflicto);
+  });
+
+  it("una torre sin pisos ni nombre guardado también cambia de código", async () => {
+    const { store, ctx } = preparar();
+    const r = await guardarTorre(ctx(ADMIN), { torre: "TR5", nuevaTorre: "TR6", nombre: "Torre 6", unidad: null, version: 0 });
+    assert.deepEqual([r.torre, r.puntos, r.planos], ["TR6", 0, 0]);
+    assert.deepEqual((await store.listarTorres(P)).map((x) => x.torre), ["TR6"]);
+    await assert.rejects(guardarTorre(ctx(ADMIN), { torre: "TR6", nuevaTorre: "T", nombre: "Torre 6", unidad: null, version: r.version }), /La torre lleva de 2 a 6/);
   });
 
   it("una torre nueva sin pisos todavía se agrega, y si fue por error se quita (queda inactiva)", async () => {
     const { store, ctx } = preparar();
-    const t = await guardarTorre(ctx(ADMIN), { torre: "TR5", nombre: "Torre 5", sigla: "T5", unidad: null, version: 0 });
+    const t = await guardarTorre(ctx(ADMIN), { torre: "TR5", nombre: "Torre 5", unidad: null, version: 0 });
     await assert.rejects(quitarTorre(ctx(MARTA), { torre: "TR5", version: t.version }), /Solo los administradores/);
     await assert.rejects(quitarTorre(ctx(ADMIN), { torre: "TR5", version: 9 }), esConflicto);
     assert.deepEqual(await quitarTorre(ctx(ADMIN), { torre: "TR5", version: t.version, motivo: "Agregada por error" }), { torre: "TR5" });

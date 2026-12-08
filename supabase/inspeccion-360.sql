@@ -725,8 +725,10 @@ on conflict (bloque) do nothing;
 -- =====================================================================================================
 -- Bloque 13 · Siglas de las unidades constructivas y de las torres (07-12-2026)
 -- Cada unidad (ET1) y cada torre (T3) puede llevar una sigla escrita a mano: mayúsculas, números o
--- guiones, hasta 10. La sigla de la torre va aparte de su código (TR2), que es el que va en el código
--- de los puntos y nunca cambia. Dos unidades vigentes no comparten sigla. Se puede ejecutar varias veces.
+-- guiones, hasta 10. Dos unidades vigentes no comparten sigla. Se puede ejecutar varias veces.
+-- Cambio del 07-12-2026 (decisión del dueño): la sigla de la torre es su código (TR2), que ahora se puede
+-- editar (sus puntos, planos y pisos pasan al código nuevo). La columna sigla de i360_torres ya no se usa;
+-- se deja como está (no se borra nada).
 -- =====================================================================================================
 alter table public.i360_unidades_obra add column if not exists sigla text not null default '' check (sigla ~ '^[A-Z0-9-]{0,10}$');
 alter table public.i360_torres add column if not exists sigla text not null default '' check (sigla ~ '^[A-Z0-9-]{0,10}$');

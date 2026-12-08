@@ -2,7 +2,7 @@ import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
-import type { AccionDeLista, AccionVista, ReferenciaPisoVista, TorreVista, UnidadesYTorres, UnidadVista } from "./service";
+import type { AccionDeLista, AccionVista, ReferenciaPisoVista, TorreGuardada, UnidadesYTorres, UnidadVista } from "./service";
 import type { DatosTorre, DatosUnidad } from "./unidades";
 import type { Caja } from "./elementos";
 import type { FotoAMover, FotoMovida } from "./reorganizar";
@@ -80,9 +80,9 @@ export interface I360Api {
   guardarUnidad(clave: string | null, datos: DatosUnidad, version: number): Promise<UnidadVista>;
   /** The unit stops being in force; its towers are left without a unit (editors). */
   quitarUnidad(clave: string, version: number, motivo: string): Promise<{ clave: string }>;
-  /** A tower code's name and unit (editors); `version`: the tower in force's, 0 without one. */
-  guardarTorre(torre: string, datos: DatosTorre, version: number): Promise<TorreVista>;
-  /** The tower code goes back to no name, sigla or unit (editors; a tower added by mistake). */
+  /** A tower code's name and unit (editors); `version`: the tower in force's, 0 without one. With `nuevaTorre` its code changes too (its points, plans and floors move to it). */
+  guardarTorre(torre: string, datos: DatosTorre & { nuevaTorre?: string }, version: number): Promise<TorreGuardada>;
+  /** The tower code goes back to no name or unit (editors; a tower added by mistake). */
   quitarTorre(torre: string, version: number, motivo: string): Promise<{ torre: string }>;
   /** Saves the element(s) of the 3D model that say where a floor is (editors); `version` of the one in force, 0 without one. */
   asociarPiso(datos: { torre: string; piso: string; refs: RefElemento[]; nombre: string; caja: Caja; version: number }): Promise<ReferenciaPisoVista>;
@@ -193,7 +193,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     unidades: () => request<UnidadesYTorres>("/unidades"),
     guardarUnidad: (clave, datos, version) => request<UnidadVista>("/unidades", json({ clave, ...datos, version })),
     quitarUnidad: (clave, version, motivo) => request<{ clave: string }>("/unidades/quitar", json({ clave, version, motivo })),
-    guardarTorre: (torre, datos, version) => request<TorreVista>("/unidades/torre", json({ torre, ...datos, version })),
+    guardarTorre: (torre, datos, version) => request<TorreGuardada>("/unidades/torre", json({ torre, ...datos, version })),
     quitarTorre: (torre, version, motivo) => request<{ torre: string }>("/unidades/torre/quitar", json({ torre, version, motivo })),
     asociarPiso: (datos) => request<ReferenciaPisoVista>("/pisos", json(datos)),
     fotosAntiguas: () => request<FotoAMover[]>("/fotos/antiguas"),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import { enFranja, franjaDelPiso } from "./mapa";
-import { cajaConjunta, compararPisos, franjaDeReferencia, modelosDelPiso, ordenNivel, planRenombrarPiso, validarReferencia } from "./pisos";
+import { cajaConjunta, compararPisos, franjaDeReferencia, modelosDelPiso, ordenNivel, planRenombrarPiso, planRenombrarTorre, validarReferencia } from "./pisos";
 import { asociarPiso, type Ctx, quitarPiso, referenciasDePisos, renombrarPiso } from "./service";
 import type { PuntoVista } from "./types";
 import { ConflictoVersion, memoryStore } from "./store";
@@ -43,6 +43,24 @@ describe("cambiar el nombre de un piso", () => {
     assert.ok("error" in r && /LAB-TR1-P1-APTO03-C01/.test(r.error));
     assert.ok("error" in planRenombrarPiso(puntos, { torre: "TR", piso: "P1" }, { torre: "T", piso: "P1" }));
     assert.ok("error" in planRenombrarPiso(puntos, { torre: "TR", piso: "P1" }, { torre: "TR", piso: "P1" }));
+  });
+
+  it("cambiar el código de una torre cambia los puntos de todos sus pisos y conserva el piso", () => {
+    const todos = [...puntos, { id: "d", version: 4, codigo: "LAB-TR-S1-PAS-C01", torre: "TR", piso: "S1" }];
+    const r = planRenombrarTorre(todos, "TR", " tr 3");
+    assert.ok(!("error" in r));
+    assert.equal(r.torre, "TR3");
+    assert.deepEqual(r.cambios.map((c) => [c.id, c.version, c.codigo, c.piso]), [
+      ["a", 1, "LAB-TR3-P1-APTO03-C01", "P1"],
+      ["b", 2, "LAB-TR3-P1-APTO03-C02", "P1"],
+      ["d", 4, "LAB-TR3-S1-PAS-C01", "S1"],
+    ]);
+  });
+
+  it("no cambia el código de la torre a uno que ya usa otra torre, ni a uno no válido", () => {
+    assert.match((planRenombrarTorre(puntos, "TR", "TR1") as { error: string }).error, /La torre TR1 ya existe/);
+    assert.match((planRenombrarTorre(puntos, "TR", "T") as { error: string }).error, /La torre lleva de 2 a 6/);
+    assert.match((planRenombrarTorre(puntos, "TR", "tr") as { error: string }).error, /ya tiene ese código/);
   });
 });
 

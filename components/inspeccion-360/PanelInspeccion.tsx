@@ -28,7 +28,7 @@ import ConfigInspeccion, { type PestanaConfig } from "./ConfigInspeccion";
 import ListaAcciones, { hoyBogota } from "./ListaAcciones";
 import { type FiltroAcciones, resumenAcciones } from "../../lib/inspeccion-360/acciones";
 import { franjaDelPiso, limitesDe, pisosDelProyecto, pisosPendientes, puntosDelPiso } from "../../lib/inspeccion-360/mapa";
-import { etiquetaUnidad, gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, nombreTorre, siglaTorre, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
+import { etiquetaUnidad, gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreDePiso, nombreTorre, type TipoUnidad } from "../../lib/inspeccion-360/unidades";
 import type { UnidadesYTorres } from "../../lib/inspeccion-360/service";
 import type { PlanoVista } from "../../lib/inspeccion-360/types";
 import { codigoCorto, SeleccionEnPuntos, VERDE } from "./ElementosPunto";
@@ -1095,8 +1095,7 @@ export default function PanelInspeccion({
                 <div style={{ display: "flex", alignItems: "center", gap: 5, margin: "7px 0 0 18px", fontSize: 12, fontWeight: 700, color: "#3b4b57" }}>
                   <span aria-hidden="true">🏢</span>
                   {nombreT}
-                  {siglaTorre(nivel.torre, unidades?.torres) && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 4, background: "#eef0f2", color: "#33424d", border: "1px solid #cfd6dc", whiteSpace: "nowrap", letterSpacing: 0.3 }} title="Sigla de la torre">{siglaTorre(nivel.torre, unidades?.torres)}</span>}
-                  {nombreT !== nivel.torre && <span style={{ fontWeight: 400, fontSize: 11, color: "var(--tc-gray-500)" }} title="Código de torre de los pisos">{nivel.torre}</span>}
+                  {nombreT !== nivel.torre && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 4, background: "#eef0f2", color: "#33424d", border: "1px solid #cfd6dc", whiteSpace: "nowrap", letterSpacing: 0.3 }} title="Código (sigla) de la torre">{nivel.torre}</span>}
                 </div>
               )}
               <div style={g.unidad !== null || g.sinUnidad ? { marginLeft: 18 } : undefined}>

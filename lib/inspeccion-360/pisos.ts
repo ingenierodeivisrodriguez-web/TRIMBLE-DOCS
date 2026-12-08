@@ -62,6 +62,33 @@ export function planRenombrarPiso(puntos: readonly PuntoCodigo[], origen: { torr
   return { cambios, torre, piso };
 }
 
+/** What changing a tower's code does to each of its points (or why it cannot be done). */
+export type PlanRenombrarTorre = { cambios: { id: string; version: number; codigo: string; anterior: string; piso: string }[]; torre: string } | { error: string };
+
+/**
+ * Changing tower code `torre` to `nueva` (owner's request of 07-12-2026: the tower's code is its only sigla,
+ * and it can be edited): every point of that tower, on any floor (inactive ones too: codes are never reused),
+ * gets the new tower in its code and keeps its floor. Not done when another tower already uses that code.
+ */
+export function planRenombrarTorre(puntos: readonly PuntoCodigo[], torre: string, nueva: string): PlanRenombrarTorre {
+  const t = normalizarSegmento(nueva);
+  const e = errorSegmento("torre", t);
+  if (e) return { error: e };
+  if (t === torre) return { error: "La torre ya tiene ese código." };
+  if (puntos.some((p) => p.torre === t)) return { error: `La torre ${t} ya existe: escoja otro código.` };
+  const usados = new Set(puntos.filter((p) => p.torre !== torre).map((p) => p.codigo));
+  const cambios: { id: string; version: number; codigo: string; anterior: string; piso: string }[] = [];
+  for (const p of puntos.filter((x) => x.torre === torre)) {
+    const partes = leerCodigo(p.codigo);
+    if (!partes) return { error: `El código ${p.codigo} no se puede leer.` };
+    const codigo = armarCodigo({ ...partes, torre: t });
+    if (usados.has(codigo)) return { error: `Ya existe ${codigo}: cambie primero ese punto o elija otro código.` };
+    usados.add(codigo);
+    cambios.push({ id: p.id, version: p.version, codigo, anterior: p.codigo, piso: p.piso });
+  }
+  return { cambios, torre: t };
+}
+
 // ---------------------------------------------------------------- a floor's reference element (bloque 10)
 
 /**

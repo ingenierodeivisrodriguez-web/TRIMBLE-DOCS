@@ -19,7 +19,7 @@ import { baseInput, linkButton, message, Notice } from "../presupuesto/ui";
 import PlanoPiso from "./PlanoPiso";
 import UnidadesConstructivas from "./UnidadesConstructivas";
 import type { UnidadesYTorres } from "../../lib/inspeccion-360/service";
-import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreTorre, siglaTorre } from "../../lib/inspeccion-360/unidades";
+import { gruposDeUnidad, NOMBRE_TIPO_UNIDAD, nombreTorre } from "../../lib/inspeccion-360/unidades";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "3px 8px" };
 const CODIGO = /^[A-Z0-9]{2,6}$/;
@@ -282,7 +282,24 @@ export default function PlanosPisos({
         </div>
       )}
       {planos !== null && pisos.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Todavía no hay pisos: agregue el primero abajo.</p>}
-      {planos !== null && <UnidadesConstructivas api={api} torres={torres} datos={unidades} error={errorUnidades} puedeEditar={puedeEditar} alCambiar={leerUnidades} />}
+      {planos !== null && (
+        <UnidadesConstructivas
+          api={api}
+          torres={torres}
+          datos={unidades}
+          error={errorUnidades}
+          puedeEditar={puedeEditar}
+          alCambiar={leerUnidades}
+          alRenombrarTorre={async (de, a, r) => {
+            // The floors added here without points or plan move with the tower too.
+            setAgregados((l) => l.map((x) => (x.torre === de ? { ...x, torre: a } : x)));
+            setAviso(`La torre ${de} ahora es ${a}${r.puntos ? ` (${r.puntos} punto${r.puntos === 1 ? "" : "s"} con código nuevo)` : ""}.`);
+            await cargar();
+            alCambiar?.();
+            alCambiarPisos?.();
+          }}
+        />
+      )}
       {gruposDeUnidad(torres, unidades?.unidades ?? null, unidades?.torres ?? null).map((g) => (
         <div key={g.clave}>
           {(g.unidad || g.sinUnidad) && (
@@ -295,7 +312,7 @@ export default function PlanosPisos({
           {g.torres.map((t) => (
         <div key={t} style={{ marginBottom: 8, marginLeft: g.unidad || g.sinUnidad ? 10 : 0 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "var(--tc-gray-500)", margin: "4px 0" }}>
-            {nombreTorre(t, unidades?.torres) === t ? t : `${nombreTorre(t, unidades?.torres)}${siglaTorre(t, unidades?.torres) ? ` · ${siglaTorre(t, unidades?.torres)}` : ""} (${t})`}
+            {nombreTorre(t, unidades?.torres) === t ? t : `${nombreTorre(t, unidades?.torres)} (${t})`}
           </div>
           {pisos
             .filter((p) => p.torre === t)

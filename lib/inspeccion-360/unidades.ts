@@ -2,9 +2,10 @@
 // "one unit per tower code"): a unit is a phase, stage, stretch or sector of the project and sits above the
 // towers — project › unit › tower › floor › point. A unit groups one or more towers; each tower code of the
 // floors (TR1, TR4…) has a name ("Torre 4") and belongs to one unit or none. Nothing is deleted: a changed
-// unit or tower leaves the previous row inactive with its reason. Units and towers also carry a sigla typed
-// by hand (ET1, T3; bloque 13, 07-12-2026), shown in the lists; a tower's sigla is apart from its code (TR2),
-// which goes in the points' codes and never changes. Pure rules with tests.
+// unit or tower leaves the previous row inactive with its reason. Units also carry a sigla typed by hand
+// (ET1; bloque 13, 07-12-2026). A tower's sigla is its code (TR2, the one in the points' codes): it can be
+// changed, and then its points, plans and floors move to the new code (owner's decision of 07-12-2026; the
+// tower sigla column of bloque 13 is no longer used). Pure rules with tests.
 
 export const TIPOS_UNIDAD = ["fase", "etapa", "tramo", "sector", "otro"] as const;
 export type TipoUnidad = (typeof TIPOS_UNIDAD)[number];
@@ -58,8 +59,6 @@ export interface TorreObra extends Historia {
   /** The tower code of the floors (as in the points' codes). */
   torre: string;
   nombre: string;
-  /** Typed by hand (T3), apart from the code; empty: none. */
-  sigla: string;
   /** The `clave` of its unit; null: without a unit. */
   unidad: string | null;
 }
@@ -67,7 +66,6 @@ export interface TorreObra extends Historia {
 /** What a person fills in for a tower. */
 export interface DatosTorre {
   nombre: string;
-  sigla: string;
   unidad: string | null;
 }
 
@@ -82,12 +80,6 @@ export function sugerenciaUnidad(unidades: readonly Pick<UnidadConstructiva, "no
   let n = 1;
   while (unidades.some((u) => comparable(u.nombre) === comparable(`Etapa ${n}`) || u.sigla === `ET${n}`)) n++;
   return { tipo: "etapa", nombre: `Etapa ${n}`, sigla: `ET${n}`, orden: Math.min(MAX_ORDEN_UNIDAD, unidades.reduce((m, u) => Math.max(m, u.orden), 0) + 1) };
-}
-
-/** The sigla offered for a tower code: T and its number (TR4 → T4; TR → none). */
-export function sugerenciaSiglaTorre(torre: string): string {
-  const n = /(\d+)$/.exec(torre);
-  return n ? `T${Number(n[1])}` : "";
 }
 
 /** The name offered for a tower code without one: its number (TR1 → Torre 1; TR → Torre TR). */
@@ -129,13 +121,11 @@ export function validarTorre(
   o: unknown,
   torre: string,
   unidades: readonly Pick<UnidadConstructiva, "clave" | "nombre">[],
-  torres: readonly Pick<TorreObra, "torre" | "nombre" | "sigla" | "unidad">[],
+  torres: readonly Pick<TorreObra, "torre" | "nombre" | "unidad">[],
 ): DatosTorre | string {
   const d = (o ?? {}) as Record<string, unknown>;
   const nombre = limpio(d.nombre);
   if (!nombre || nombre.length > MAX_NOMBRE_TORRE) return `Escriba el nombre de la torre (hasta ${MAX_NOMBRE_TORRE} letras).`;
-  const sigla = normalizarSigla(d.sigla);
-  if (!SIGLA.test(sigla)) return ERROR_SIGLA.replace("ET1", "T1");
   const unidad = d.unidad === undefined || d.unidad === null || d.unidad === "" ? null : d.unidad;
   if (unidad !== null && (typeof unidad !== "string" || !unidades.some((u) => u.clave === unidad))) return "Esa unidad constructiva ya no existe: vuelva a abrir la lista y escoja otra.";
   const deLaUnidad = torres.filter((t) => t.torre !== torre && unidadDeTorre(t, unidades) === unidad);
@@ -145,9 +135,7 @@ export function validarTorre(
   };
   const igual = deLaUnidad.find((t) => comparable(t.nombre) === comparable(nombre));
   if (igual) return `Ya hay una torre llamada «${igual.nombre}» (código ${igual.torre}) ${donde()}: use otro nombre.`;
-  const misma = sigla ? deLaUnidad.find((t) => t.sigla === sigla) : undefined;
-  if (misma) return `La sigla «${sigla}» ya es de «${misma.nombre}» (código ${misma.torre}) ${donde()}: use otra.`;
-  return { nombre, sigla, unidad: unidad as string | null };
+  return { nombre, unidad: unidad as string | null };
 }
 
 /** Units in list order: by `orden`, then name. */
@@ -191,11 +179,6 @@ export function gruposDeUnidad(
 /** A unit for a list or a dropdown: "Etapa 1 (ET1)", or just its name without a sigla. */
 export function etiquetaUnidad(u: Pick<UnidadConstructiva, "nombre" | "sigla">): string {
   return u.sigla ? `${u.nombre} (${u.sigla})` : u.nombre;
-}
-
-/** A tower code's sigla, if it has one (for the lists). */
-export function siglaTorre(torre: string, torresObra: readonly Pick<TorreObra, "torre" | "sigla">[] | null | undefined): string {
-  return torresObra?.find((x) => x.torre === torre)?.sigla ?? "";
 }
 
 /** A tower by its name when it has one ("Torre 4"), else by its code ("TR4"). */

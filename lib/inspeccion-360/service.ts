@@ -5,7 +5,7 @@ import { Caller, ServiceError } from "../propiedades/service";
 import { StoreError } from "../propiedades/store";
 import { TrimbleApiError } from "../trimbleApi";
 import { armarCodigo, CARPETA_PLANOS, nombreArchivo, nombreArchivoPlano, rutaCarpetas, siguienteNumero } from "./codigos";
-import { planRenombrarPiso, type ReferenciaPiso, validarReferencia } from "./pisos";
+import { planRenombrarPiso, planRenombrarTorre, type ReferenciaPiso, validarReferencia } from "./pisos";
 import { ordenarUnidades, type TorreObra, type UnidadConstructiva, unidadDeTorre, validarTorre, validarUnidad } from "./unidades";
 import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
@@ -1150,6 +1150,8 @@ const vistaReferencia = ({ projectId: _p, ...resto }: ReferenciaPiso): Referenci
 export type UnidadVista = Omit<UnidadConstructiva, "projectId">;
 /** A tower code's name and unit as the browser sees it. */
 export type TorreVista = Omit<TorreObra, "projectId">;
+/** A saved tower, and what moved when its code was changed (0 and 0 when it was not). */
+export type TorreGuardada = TorreVista & { puntos: number; planos: number };
 /** The units in force (list order) and the towers in force (code order). */
 export interface UnidadesYTorres {
   unidades: UnidadVista[];
@@ -1208,10 +1210,12 @@ export async function quitarUnidad(ctx: Ctx, body: unknown): Promise<{ clave: st
 }
 
 /**
- * { torre, nombre, unidad, version }: a tower code's name and the unit it belongs to (`unidad`: a unit's
- * `clave`, or null for none; editors). `version` is the tower in force's (0 when the code has none).
+ * { torre, nuevaTorre?, nombre, unidad, version }: a tower code's name and the unit it belongs to (`unidad`:
+ * a unit's `clave`, or null for none; editors). `version` is the tower in force's (0 when the code has none).
+ * With `nuevaTorre` the tower's code changes too: its points (on every floor; the old code stays in their
+ * history), plans and floor references move to the new code. A code another tower already uses is refused.
  */
-export async function guardarTorre(ctx: Ctx, body: unknown): Promise<TorreVista> {
+export async function guardarTorre(ctx: Ctx, body: unknown): Promise<TorreGuardada> {
   await exigirEditor(ctx);
   const o = (body ?? {}) as Record<string, unknown>;
   if (typeof o.torre !== "string" || !CODIGO_LUGAR.test(o.torre)) throw new ServiceError("Código de torre no válido.", 400);
@@ -1222,15 +1226,41 @@ export async function guardarTorre(ctx: Ctx, body: unknown): Promise<TorreVista>
   const actual = torres.find((x) => x.torre === torre) ?? null;
   if ((actual?.version ?? 0) !== versionDe(o.version)) throw new ConflictoVersion();
   const quien = ctx.caller.name || ctx.caller.id;
+  const pedido = typeof o.nuevaTorre === "string" && o.nuevaTorre.trim() ? o.nuevaTorre : torre;
+  const movido = pedido === torre ? { torre, puntos: 0, planos: 0 } : await moverTorre(ctx, torre, pedido, torres, quien);
   const t = ahoraDe(ctx).toISOString();
-  const nueva: TorreObra = { id: randomUUID(), projectId: ctx.projectId, torre, ...d, activo: true, motivo: "", version: (actual?.version ?? 0) + 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
+  const nueva: TorreObra = { id: randomUUID(), projectId: ctx.projectId, torre: movido.torre, ...d, activo: true, motivo: "", version: (actual?.version ?? 0) + 1, creado: t, creadoPor: quien, actualizado: t, actualizadoPor: null };
   const unidad = unidades.find((u) => u.clave === d.unidad);
   const antes = actual ? unidades.find((u) => u.clave === unidadDeTorre(actual, unidades)) : undefined;
-  const motivo = `Cambiada por: ${d.nombre}${unidad ? ` en ${unidad.nombre}` : " sin unidad"}${antes ? ` (antes en ${antes.nombre})` : ""}`;
-  return vistaTorre(await ctx.store.guardarTorre(nueva, actual ? { id: actual.id, version: actual.version } : null, motivo));
+  const codigo = movido.torre === torre ? "" : `Código cambiado de ${torre} a ${movido.torre}. `;
+  const motivo = `${codigo}Cambiada por: ${d.nombre}${unidad ? ` en ${unidad.nombre}` : " sin unidad"}${antes ? ` (antes en ${antes.nombre})` : ""}`;
+  try {
+    const guardada = await ctx.store.guardarTorre(nueva, actual ? { id: actual.id, version: actual.version } : null, motivo);
+    return { ...vistaTorre(guardada), puntos: movido.puntos, planos: movido.planos };
+  } catch (e) {
+    if (e instanceof Repetido) throw new ServiceError(`La torre ${movido.torre} ya existe: escoja otro código.`, 409, "torre-repetida");
+    throw e;
+  }
 }
 
-/** { torre, version, motivo }: the tower code goes back to no name, sigla or unit (editors; a tower added by mistake). Nothing is deleted. */
+/**
+ * Moves everything of tower code `de` to code `pedido`: its plans, floor references and points (each point
+ * keeps its old code in its history). Refused before anything moves when another tower uses that code.
+ */
+async function moverTorre(ctx: Ctx, de: string, pedido: string, torres: readonly TorreObra[], quien: string): Promise<{ torre: string; puntos: number; planos: number }> {
+  const [puntos, planos, refs] = await Promise.all([ctx.store.listarPuntos(ctx.projectId), ctx.store.listarPlanos(ctx.projectId), referenciasSiHay(ctx)]);
+  const plan = planRenombrarTorre(puntos, de, pedido);
+  if ("error" in plan) throw new ServiceError(plan.error, 409, "torre-no-valida");
+  const a = plan.torre;
+  if (torres.some((x) => x.torre === a) || planos.some((p) => p.torre === a) || refs.some((r) => r.torre === a)) throw new ServiceError(`La torre ${a} ya existe: escoja otro código.`, 409, "torre-repetida");
+  const suyos = planos.filter((p) => p.torre === de);
+  for (const p of suyos) await ctx.store.moverPlano(ctx.projectId, p.id, p.version, a, p.piso, quien);
+  for (const r of refs.filter((x) => x.torre === de)) await ctx.store.cambiarReferenciaPiso(ctx.projectId, r.id, r.version, { torre: a, piso: r.piso }, quien);
+  for (const c of plan.cambios) await ctx.store.renombrarPunto(ctx.projectId, c.id, c.version, { codigo: c.codigo, torre: a, piso: c.piso }, quien);
+  return { torre: a, puntos: plan.cambios.length, planos: suyos.length };
+}
+
+/** { torre, version, motivo }: the tower code goes back to no name or unit (editors; a tower added by mistake). Nothing is deleted. */
 export async function quitarTorre(ctx: Ctx, body: unknown): Promise<{ torre: string }> {
   await exigirEditor(ctx);
   const o = (body ?? {}) as Record<string, unknown>;

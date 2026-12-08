@@ -5999,18 +5999,25 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    **Unidades constructivas** tiene dos partes:
    - **Unidades**: columnas con título **Tipo | Nombre | Sigla | Orden**: el tipo (Fase, Etapa, Tramo,
      Sector u Otro), el nombre, la **sigla** escrita a mano (ET1; bloque 13, 07-12-2026: mayúsculas,
-     números o guiones, hasta 10, `normalizarSigla`) y el orden en las listas; debajo, «🏢 N torres:
-     Torre 3 · T3 (TR2)». **+ Nueva unidad** propone la siguiente «Etapa N» libre con sigla ETN
+     números o guiones, hasta 10, `normalizarSigla`; la casilla vacía no muestra ningún ejemplo en gris)
+     y el orden en las listas; debajo, «🏢 N torres: Torre 3 (TR3)». **+ Nueva unidad** propone la siguiente «Etapa N» libre con sigla ETN
      (`sugerenciaUnidad`) y se crea con **Crear unidad**. Ni el nombre ni la sigla pueden repetir los de
      otra unidad (sin importar mayúsculas ni tildes, `validarUnidad`). **×** la quita, con confirmación:
      sus torres quedan sin unidad.
-   - **Torres**: columnas **Código | Nombre | Sigla | Unidad**. El código (TR2) es el de los códigos de
-     los puntos y no cambia; el nombre (propuesto con el número del código, TR4 → «Torre 4»,
-     `sugerenciaTorre`) y la **sigla** de la torre (T3, aparte del código; propuesta T4,
-     `sugerenciaSiglaTorre`) se escriben a mano, y la lista escoge la **unidad** («Sin unidad» o una de
-     las unidades, con su sigla). Ni el nombre ni la sigla pueden repetir los de otra torre de la misma
-     unidad (`validarTorre`). **+ Nueva torre** agrega una torre que todavía no tiene pisos (código,
-     nombre, sigla y unidad; el nombre y la sigla siguen al código mientras no se escriban a mano); sale
+   - **Torres**: columnas **Código | Nombre | Unidad**. El **código es la sigla de la torre** (TR2, el
+     de los códigos de los puntos) y se puede **editar** (07-12-2026, decisión del dueño: código y sigla
+     eran el mismo dato; la sigla aparte del bloque 13 se quitó y su columna de `i360_torres` queda sin
+     uso). Si se cambia el código de una torre con pisos, pide confirmación («¿Cambiar el código TR2 por
+     TR3?…»): los puntos de esa torre, en todos sus pisos, cambian de código (el anterior queda en el
+     historial de cada punto), y sus planos, elementos de referencia y pisos agregados pasan al código
+     nuevo; la fila de la torre (nombre y unidad) también (`planRenombrarTorre` en `pisos.ts`,
+     `guardarTorre` con `nuevaTorre`). Un código que ya usa otra torre se rechaza («La torre TR4 ya
+     existe: escoja otro código.») antes de mover nada; al terminar sale «La torre TR2 ahora es TR3 (N
+     puntos con código nuevo)». El nombre (propuesto con el número del código, TR4 → «Torre 4»,
+     `sugerenciaTorre`) se escribe a mano y la lista escoge la **unidad** («Sin unidad» o una de las
+     unidades, con su sigla). El nombre no puede repetir el de otra torre de la misma unidad
+     (`validarTorre`). **+ Nueva torre** agrega una torre que todavía no tiene pisos (código, nombre y
+     unidad; el nombre sigue al código mientras no se escriba a mano); sale
      con la nota «Sin pisos todavía» y su **×** la quita si fue un error (`POST
      /api/inspeccion-360/unidades/torre/quitar`, queda inactiva). En «+ Agregar piso», el cuadro de la
      torre ofrece la lista de torres conocidas. Guardar una fila no borra lo que se cambió en las otras.
@@ -6020,20 +6027,21 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    `i360_unidades_obra` y `i360_torres` (`GET/POST /api/inspeccion-360/unidades`,
    `POST /api/inspeccion-360/unidades/quitar`, `POST /api/inspeccion-360/unidades/torre`; reglas en
    `lib/inspeccion-360/unidades.ts`). La lista de planos de esa misma pestaña va igual: unidad › torre ›
-   pisos, y al final «Sin unidad». Al editar el código de torre de un piso, el nombre y la unidad se
-   quedan con el código anterior: asígnelos al código nuevo.
+   pisos, y al final «Sin unidad». Para pasar toda una torre a otro código, cámbielo en la fila de la
+   torre; al editar el código de torre de un solo piso, el nombre y la unidad se quedan con el código
+   anterior: asígnelos al código nuevo.
    **Lista del panel Unidad › Torre › Piso**: en el panel del visor 3D los pisos se agrupan por unidad
    constructiva, en el orden configurado. Cada grupo tiene encabezado con ▸/▾ para plegarlo, ícono y
    nombre de la unidad, su tipo, «N torres» (al pasar el ratón, sus nombres) y el resumen «N pisos ·
    N puntos · N fotos»; dentro, cada torre abre con «🏢 Torre 1 TR1» y sus pisos van debajo, con
-   sangría. Las siglas salen como chips junto al nombre de la unidad y de la torre (`etiquetaUnidad`,
-   `siglaTorre`), y el filtro muestra «Etapa 1 (ET1)». Las torres sin unidad van al final en «Sin unidad» (para los editores, **Asignar
+   sangría. La sigla de la unidad sale como chip junto a su nombre, y el código de la torre junto al
+   nombre de la torre (`etiquetaUnidad`); el filtro muestra «Etapa 1 (ET1)». Las torres sin unidad van al final en «Sin unidad» (para los editores, **Asignar
    unidad…**, que abre ⚙ › «Planos de los pisos»). Con más de un grupo aparece el filtro **Todas las
    unidades**. El grupo del piso elegido no se pliega. Los avisos y «+ Nuevo punto» nombran el piso por
    su torre («Torre 4 · PISO2», o «TR4 · PISO2» si la torre no tiene nombre; `gruposDeUnidad`,
    `nombreTorre` y `nombreDePiso`). Al cerrar ⚙ la lista vuelve a leer las unidades. Si el bloque 12
    no se ha corrido, la lista se agrupa por código de torre y la sección pide ejecutarlo; sin el bloque 13,
-   guardar una unidad o una torre pide ejecutar otra vez el SQL.
+   guardar una unidad pide ejecutar otra vez el SQL.
    **Trípode provisional** (04-12-2026, fase 1 del plan del dueño): en «+ Nuevo punto», al hacer clic en la
    losa el visor 3D dibuja el trípode en azul Trimble (#0063A3): la varilla desde la losa hasta el lente
    (1,50 m), tres patas cortas y la etiqueta «Trípode (1.50 m)», con las marcas del visor
