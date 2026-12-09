@@ -318,6 +318,8 @@ export interface ResultadoIA extends RefElemento {
   nota: string;
   /** Against the previous photo (Fase C; absent without comparison, null when not asked). */
   cambio?: import("./estados").Cambio | null;
+  /** The % executed saved with the decision (bloque 14; absent before it is run). */
+  porcentajeFinal?: number | null;
 }
 
 export interface AnalisisVista extends Omit<Analisis, "respuesta"> {
@@ -338,12 +340,27 @@ export interface NuevoAnalisis {
 export interface DecisionResultado {
   resultadoId: string;
   estado: import("./estados").Estado;
+  /** % executed (only En ejecución takes a typed one; No iniciado / Ejecutado keep 0 / 100). */
+  porcentaje?: number | null;
   nota?: string;
+}
+
+/** A state and % changed by hand from the element's history (fase 2 of the %, 09-12-2026). */
+export interface CambioEstado extends RefElemento {
+  puntoId: string;
+  estado: import("./estados").Estado;
+  porcentaje: number | null;
+  /** Why (required: the change stays in the history). */
+  nota: string;
+  /** When the state the person saw was validated (null: it had none); if it changed meanwhile, nothing is saved. */
+  vistoEn: string | null;
 }
 
 /** The state a person validated last for an element. */
 export interface EstadoVigente extends RefElemento {
   estado: import("./estados").Estado;
+  /** % executed (bloque 14): saved with the state; absent or null in rows saved before (see porcentajeDe). */
+  porcentaje?: number | null;
   fuente: "ia_aceptada" | "ia_corregida" | "manual";
   puntoId: string | null;
   capturaId: string | null;

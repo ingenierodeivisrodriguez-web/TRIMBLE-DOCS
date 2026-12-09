@@ -103,6 +103,7 @@ export default function ElementosPunto({
   colorPunto,
   alCambiarElementos,
   versionEstados = 0,
+  alCambiarEstados,
   activo = null,
   colorActivo,
   alElegir,
@@ -130,6 +131,8 @@ export default function ElementosPunto({
   alCambiarElementos: (puntoId: string, elementos: ElementoPunto[]) => void;
   /** Changes when validated states change: they are read again. */
   versionEstados?: number;
+  /** A state and % were changed by hand from an element's history (the model's colours follow). */
+  alCambiarEstados?: () => void;
   /** The element highlighted in the model and the photo (modelId|guid), and its colour. */
   activo?: string | null;
   colorActivo?: string;
@@ -148,6 +151,8 @@ export default function ElementosPunto({
   const [verLista, setVerLista] = useState(Boolean(listaAbierta));
   // The element whose history (AI by date, validations) is open in the list.
   const [historialDe, setHistorialDe] = useState<string | null>(null);
+  // The history was opened from the state chip: its form to change the state and % opens too.
+  const [editarAlAbrir, setEditarAlAbrir] = useState(false);
   const [version, setVersion] = useState(0);
   const listaRef = useRef<HTMLDivElement>(null);
   const ojo: Vec3 = [punto.x, punto.y, punto.z];
@@ -160,6 +165,7 @@ export default function ElementosPunto({
 
   // The validated state of each element (none until block 4 of the SQL is run: then no chips).
   const [estados, setEstados] = useState<Map<string, EstadoVigente>>(new Map());
+  const [leidos, setLeidos] = useState(0);
   useEffect(() => {
     let vivo = true;
     api.estados().then(
@@ -169,7 +175,7 @@ export default function ElementosPunto({
     return () => {
       vivo = false;
     };
-  }, [api, versionEstados]);
+  }, [api, versionEstados, leidos]);
 
   useEffect(() => {
     let vivo = true;
@@ -461,7 +467,18 @@ export default function ElementosPunto({
                       {e.distanciaM !== null ? ` · a ${e.distanciaM.toLocaleString("es-CO", { maximumFractionDigits: 1 })} m del trípode` : ""}
                     </span>
                   </button>
-                  {estados.get(claveRef(e)) && <ChipEstado estado={estados.get(claveRef(e))!.estado} pequeno />}
+                  {estados.get(claveRef(e)) && (
+                    <button
+                      onClick={() => {
+                        setEditarAlAbrir(puedeEditar);
+                        setHistorialDe(e.id);
+                      }}
+                      title={puedeEditar ? "Cambiar el estado y el % ejecutado (queda en el historial)" : "Ver el historial de este elemento"}
+                      style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", lineHeight: 1 }}
+                    >
+                      <ChipEstado estado={estados.get(claveRef(e))!.estado} porcentaje={estados.get(claveRef(e))!.porcentaje} pequeno />
+                    </button>
+                  )}
                   <span
                     title={e.fuente === "auto" ? "Asociado automáticamente" : `Agregado a mano por ${e.creadoPorNombre || e.creadoPor}`}
                     style={{ fontSize: 10, padding: "0 4px", borderRadius: 3, background: e.fuente === "auto" ? "#e8f5e9" : "#e3f2fd", color: e.fuente === "auto" ? VERDE : "#1565C0" }}
@@ -469,8 +486,11 @@ export default function ElementosPunto({
                     {e.fuente === "auto" ? "auto" : "manual"}
                   </span>
                   <button
-                    onClick={() => setHistorialDe((h) => (h === e.id ? null : e.id))}
-                    title="Historial: lo que vio la IA en cada fecha y lo que se validó"
+                    onClick={() => {
+                      setEditarAlAbrir(false);
+                      setHistorialDe((h) => (h === e.id ? null : e.id));
+                    }}
+                    title={puedeEditar ? "Historial: lo que vio la IA en cada fecha y lo que se validó; allí se cambia el estado y el %" : "Historial: lo que vio la IA en cada fecha y lo que se validó"}
                     aria-pressed={historialDe === e.id}
                     style={{ border: "none", background: historialDe === e.id ? "#f3e5f5" : "transparent", cursor: "pointer", padding: "0 3px", fontSize: 12, borderRadius: 3 }}
                   >
@@ -482,7 +502,20 @@ export default function ElementosPunto({
                     </button>
                   )}
                 </div>
-                {historialDe === e.id && <HistorialElemento api={api} elemento={e} />}
+                {historialDe === e.id && (
+                  <HistorialElemento
+                    key={`${e.id}-${editarAlAbrir}`}
+                    api={api}
+                    elemento={e}
+                    editarAlAbrir={editarAlAbrir}
+                    puntoId={punto.id}
+                    puedeEditar={puedeEditar}
+                    alCambiar={() => {
+                      setLeidos((n) => n + 1);
+                      alCambiarEstados?.();
+                    }}
+                  />
+                )}
                 </div>
               ))}
             </div>

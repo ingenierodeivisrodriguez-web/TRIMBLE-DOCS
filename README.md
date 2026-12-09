@@ -5990,8 +5990,24 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    ejecutados, «Analizar con IA» queda apagado. El servidor aplica la misma regla (`paraAnalizar` en
    `lib/inspeccion-360/estados.ts`; el pedido lleva `incluirEjecutados` cuando se marca la casilla). El
    porcentaje de cada tarjeta dice ahora **«Seguridad de la IA: 90 %»**: es qué tan segura está la IA de
-   lo que vio, **no** el porcentaje ejecutado (el % de ejecución editable es la fase 2 propuesta, con SQL,
-   pendiente del OK del dueño).
+   lo que vio, **no** el porcentaje ejecutado.
+   **% ejecutado editable** (fase 2, 09-12-2026, bloque 14 del SQL): cada estado validado guarda su % —
+   **No iniciado = 0 %**, **Ejecutado visualmente = 100 %**, **En ejecución = 1 a 99 %** escrito por la
+   persona (vacío = no se midió); los demás estados no llevan %. En cada tarjeta de la IA, junto a
+   «Aceptar» y «Corregir a…», la casilla **% ejecutado** arranca con el % de la propuesta (0 / 100, o el %
+   que ya tenía el elemento si sigue en ejecución) y se puede cambiar antes de aceptar: el % manda el
+   estado (0 → No iniciado, 100 → Ejecutado, entre 1 y 99 → En ejecución); si cambia el estado, el botón
+   dice **Guardar** y muestra el chip que queda («→ En ejecución · 90 %»), y la tarjeta decidida dice
+   «Corregido a: En ejecución · 90 %». En la lista de elementos el chip dice el % («En ejecución ·
+   40 %»); **un clic en el chip** (o en 🕘) abre el historial con **✎ Cambiar estado y %**: estado, %,
+   **nota obligatoria**, «Ahora: … → queda: …». El cambio queda en el historial como **✎ a mano** (fuente
+   `manual`, quién, cuándo, nota) y **nunca pisa en silencio**: si otra persona cambió el estado mientras
+   tanto, no se guarda y se dice cuál es ahora. Un elemento puesto a mano en 100 % cuenta como ejecutado
+   y la IA lo deja fuera la próxima vez. El seguimiento y el valor ganado usan el % escrito para «En
+   ejecución» (sin % escrito, el peso elegido arriba). Ruta `POST /api/inspeccion-360/estados`
+   (`cambiarEstado` en `service.ts`); reglas en `lib/inspeccion-360/estados.ts` (`porcentajeParaGuardar`,
+   `estadoDePorcentaje`, `porcentajeDe`). Sin el bloque 14 los estados se siguen guardando, pero el % escrito
+   no (la pantalla lo avisa) y el cambio a mano pide ejecutar `supabase/inspeccion-360.sql`.
    **Elemento resaltado entre la foto, las listas y el modelo 3D** (selección bidireccional,
    fase 1 aprobada el 07-12-2026): al tocar un elemento en **Ver lista**, su **número en la foto
    360** o su **tarjeta de la IA**, ese elemento queda resaltado a la vez en todas partes: el
@@ -6287,8 +6303,9 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
     última foto de cada punto. Clic en una tarjeta muestra sus elementos: partida, fechas
     planeadas, estado vigente a la fecha de la foto (de esa foto, de una anterior o validado a
     mano), % planeado y ejecutado, PV y EV. El % de un elemento sale del estado que validó una
-    persona: Ejecutado visualmente = 100 %, En ejecución = 25, 50 (por defecto) o 75 % según
-    se elija arriba (se recuerda en ese navegador), No iniciado = 0 %; Pendiente por revisión,
+    persona: Ejecutado visualmente = 100 %, En ejecución = el % escrito al validar (bloque 14) o, si
+    no se escribió, 25, 50 (por defecto) o 75 % según se elija arriba (se recuerda en ese navegador),
+    No iniciado = 0 %; Pendiente por revisión,
     Posible NC, No verificable o sin estado no se miden (cuentan 0 en el valor ganado). Solo
     lee: no escribe en el Presupuesto.
     **Fase 2** (01-12-2026): **⬇ Excel** descarga las fotos que se ven (con los filtros) en la

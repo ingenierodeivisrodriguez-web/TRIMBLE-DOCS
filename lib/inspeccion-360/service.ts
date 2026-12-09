@@ -11,7 +11,7 @@ import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
 import { claveRef, nombreClase } from "./elementos";
-import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, paraAnalizar, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
+import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, NOMBRE_ESTADO, paraAnalizar, porcentajeDe, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import { leerCalibracion } from "./plano";
@@ -42,7 +42,7 @@ import {
   PuntoVista,
   SubidaResponse,
 } from "./types";
-import { validarAlineacion, validarBusquedaElementos, validarCambiosElementos, validarDecisiones, validarNuevoAnalisis, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
+import { validarAlineacion, validarBusquedaElementos, validarCambioEstado, validarCambiosElementos, validarDecisiones, validarNuevoAnalisis, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
 
 /**
  * Rules of Inspección 360° (first stage, owner's decisions of 26-11-2026):
@@ -744,15 +744,36 @@ export async function vistaAnalisis(ctx: Ctx, analisisId: string, n: number, cua
   return bytes;
 }
 
-/** A person accepts or corrects the AI's proposals (editors). Already decided ones are skipped. */
-export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ validados: number; omitidos: number }> {
+/** A person accepts or corrects the AI's proposals (editors), with the % executed. Already decided ones are skipped. */
+export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean }> {
   await exigirEditor(ctx);
   const decisiones = validarDecisiones(body);
   return ctx.store.validarResultados(
     ctx.projectId,
-    decisiones.map((d) => ({ id: d.resultadoId, estado: d.estado, nota: d.nota ?? "" })),
+    decisiones.map((d) => ({ id: d.resultadoId, estado: d.estado, porcentaje: d.porcentaje ?? null, nota: d.nota ?? "" })),
     { id: ctx.caller.id, nombre: ctx.caller.name },
   );
+}
+
+/**
+ * A state and % changed by hand from the element's history (editors; fase 2 of the %, 09-12-2026).
+ * The element must be one of the point's; if its state changed since the person saw it, nothing is
+ * saved (owner's rule 2: never overwrite silently) and the answer says what it is now.
+ */
+export async function cambiarEstado(ctx: Ctx, body: unknown): Promise<EstadoVigente> {
+  await exigirEditor(ctx);
+  const c = validarCambioEstado(body);
+  const punto = await ctx.store.obtenerPunto(ctx.projectId, c.puntoId);
+  if (!punto) throw new ServiceError("Ese punto no existe en este proyecto.", 404, "no-existe");
+  const { activos } = await ctx.store.elementosDePunto(ctx.projectId, punto.id);
+  if (!activos.some((e) => claveRef(e) === claveRef(c))) throw new ServiceError("Ese elemento no está asociado a este punto.", 409, "sin-elementos");
+  const [actual] = await ctx.store.historialEstados(ctx.projectId, c);
+  if ((actual?.validadoEn ?? null) !== c.vistoEn) {
+    const ahora = actual ? `«${NOMBRE_ESTADO[actual.estado]}${porcentajeDe(actual) !== null ? ` · ${porcentajeDe(actual)} %` : ""}» (por ${actual.validadoPorNombre} el ${fmtFechaHora(actual.validadoEn)})` : "sin estado";
+    throw new ServiceError(`El estado de este elemento cambió mientras usted lo editaba: ahora es ${ahora}. Revíselo y vuelva a guardar.`, 409, "version-conflict");
+  }
+  if (actual && actual.estado === c.estado && porcentajeDe(actual) === c.porcentaje) throw new ServiceError("No cambió nada: el elemento ya tiene ese estado y ese %.", 409, "sin-cambios");
+  return ctx.store.registrarEstado(ctx.projectId, { modelId: c.modelId, guid: c.guid, estado: c.estado, porcentaje: c.porcentaje, puntoId: punto.id, nota: c.nota }, { id: ctx.caller.id, nombre: ctx.caller.name });
 }
 
 /** The last validated state of every element of the project. */

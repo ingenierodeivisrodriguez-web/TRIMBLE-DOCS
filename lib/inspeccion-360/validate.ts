@@ -2,8 +2,8 @@
 import { ServiceError } from "../propiedades/service";
 import { errorSegmento, normalizarSegmento } from "./codigos";
 import { normalizarGiro } from "./comparar";
-import { esEstado } from "./estados";
-import { CambiosElementos, CambiosPunto, DecisionResultado, ElementoNuevo, MAX_BYTES_FOTO, MAX_ELEMENTOS_ANALISIS, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, MAX_MINIATURA, MAX_VISTA_IA, NuevaSubida, NuevoAnalisis, NuevoPunto, RefElemento, Vec3 } from "./types";
+import { esEstado, porcentajeParaGuardar } from "./estados";
+import { CambioEstado, CambiosElementos, CambiosPunto, DecisionResultado, ElementoNuevo, MAX_BYTES_FOTO, MAX_ELEMENTOS_ANALISIS, MAX_ELEMENTOS_BUSQUEDA, MAX_ELEMENTOS_CAMBIO, MAX_MINIATURA, MAX_VISTA_IA, NuevaSubida, NuevoAnalisis, NuevoPunto, RefElemento, Vec3 } from "./types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID_TRIMBLE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -241,8 +241,29 @@ export function validarDecisiones(body: unknown): DecisionResultado[] {
   const l = lista(objeto(body).decisiones, "Decisiones", 500).map((v) => {
     const o = objeto(v);
     if (!esEstado(o.estado)) throw malo("Estado no válido.");
-    return { resultadoId: validarId(String(o.resultadoId ?? "")), estado: o.estado, nota: texto(o.nota, "Nota", 1000) };
+    return { resultadoId: validarId(String(o.resultadoId ?? "")), estado: o.estado, porcentaje: porcentajeDe(o.estado, o.porcentaje), nota: texto(o.nota, "Nota", 1000) };
   });
   if (!l.length) throw malo("No hay decisiones para guardar.");
   return l;
+}
+
+/** The % sent with a state, checked against it (No iniciado 0, Ejecutado 100, En ejecución 1–99 or empty). */
+function porcentajeDe(estado: Parameters<typeof porcentajeParaGuardar>[0], v: unknown): number | null {
+  if (v !== undefined && v !== null && typeof v !== "number") throw malo("El % ejecutado debe ser un número entero de 0 a 100.");
+  try {
+    return porcentajeParaGuardar(estado, v as number | null | undefined);
+  } catch (err) {
+    throw malo(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** A state and % changed by hand (the note is required: it stays in the element's history). */
+export function validarCambioEstado(body: unknown): CambioEstado {
+  const o = objeto(body);
+  const ref = refElemento(o);
+  if (!esEstado(o.estado)) throw malo("Estado no válido.");
+  const nota = texto(o.nota, "Nota", 1000).trim();
+  if (nota.length < 3) throw malo("Escriba una nota que explique el cambio (queda en el historial del elemento).");
+  if (o.vistoEn !== null && (typeof o.vistoEn !== "string" || Number.isNaN(Date.parse(o.vistoEn)))) throw malo("Falta el estado que tenía el elemento.");
+  return { ...ref, puntoId: validarId(String(o.puntoId ?? "")), estado: o.estado, porcentaje: porcentajeDe(o.estado, o.porcentaje), nota, vistoEn: o.vistoEn as string | null };
 }

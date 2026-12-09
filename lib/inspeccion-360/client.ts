@@ -7,7 +7,7 @@ import type { DatosTorre, DatosUnidad } from "./unidades";
 import type { Caja } from "./elementos";
 import type { FotoAMover, FotoMovida } from "./reorganizar";
 import { expiresSoon } from "../propiedades/token";
-import type { AnalisisVista, AsociacionResponse, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista, CopiaPlanoCde } from "./types";
+import type { AnalisisVista, AsociacionResponse, CambioEstado, CambiosElementos, DecisionResultado, EstadoIAResponse, EstadoVigente, HistorialElemento, NuevoAnalisis, CambiosPunto, CapturaVista, ConfigI360, ElementoDePunto, ElementosPuntoResponse, ElementoUbicado, EstadoResponse, MiembroProyecto, NuevaSubida, NuevoPunto, Punto, PuntoVista, RefElemento, SubidaResponse, NuevoPlano, PlanoVista, CopiaPlanoCde } from "./types";
 
 export type Progreso = (cargados: number, total: number | null) => void;
 
@@ -48,7 +48,9 @@ export interface I360Api {
   /** What the AI saw of an element at each date, and its validated states. */
   historial(ref: RefElemento): Promise<HistorialElemento>;
   /** Accepts or corrects the AI's proposals. */
-  validar(decisiones: DecisionResultado[]): Promise<{ validados: number; omitidos: number }>;
+  validar(decisiones: DecisionResultado[]): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean }>;
+  /** A state and % changed by hand from the element's history (bloque 14). */
+  cambiarEstado(cambio: CambioEstado): Promise<EstadoVigente>;
   /** The last validated state of every element of the project. */
   estados(): Promise<EstadoVigente[]>;
   /** The cuadro de seguimiento de obra (with `capturaId`: that photo's elements too). */
@@ -176,7 +178,8 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
       const res = await conToken(`/api/inspeccion-360/analisis/${encodeURIComponent(analisisId)}/vistas/${n}?projectId=${encodeURIComponent(projectId)}${cual === "anterior" ? "&cual=anterior" : ""}`);
       return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
     },
-    validar: (decisiones) => request<{ validados: number; omitidos: number }>("/resultados", json({ decisiones })),
+    validar: (decisiones) => request<{ validados: number; omitidos: number; sinPorcentaje?: boolean }>("/resultados", json({ decisiones })),
+    cambiarEstado: (cambio) => request<EstadoVigente>("/estados", json(cambio)),
     estados: () => request<EstadoVigente[]>("/estados"),
     planos: () => request<PlanoVista[]>("/planos"),
     accionesProyecto: () => request<AccionDeLista[]>("/acciones"),

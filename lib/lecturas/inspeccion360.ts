@@ -23,10 +23,13 @@ export function supabaseInspeccion360(): LecturaInspeccion360 | null {
   // Only ever GET.
   return {
     async validaciones(projectId) {
-      const rows = await db.all<{ model_id: string; ifc_guid: string; estado: string; captura_id: string | null; validado_en: string }>(
-        `/i360_estados?project_id=${eq(projectId)}&select=model_id,ifc_guid,estado,captura_id,validado_en&order=validado_en,id`,
+      // Every column: works before and after bloque 14 (the % typed for En ejecución).
+      const rows = await db.all<{ model_id: string; ifc_guid: string; estado: string; captura_id: string | null; validado_en: string; porcentaje?: number | null }>(
+        `/i360_estados?project_id=${eq(projectId)}&select=*&order=validado_en,id`,
       );
-      return rows.filter((r) => esEstado(r.estado)).map((r) => ({ modelId: r.model_id, guid: r.ifc_guid, estado: r.estado as ValidacionFoto["estado"], capturaId: r.captura_id, validadoEn: r.validado_en }));
+      return rows
+        .filter((r) => esEstado(r.estado))
+        .map((r) => ({ modelId: r.model_id, guid: r.ifc_guid, estado: r.estado as ValidacionFoto["estado"], porcentaje: typeof r.porcentaje === "number" ? r.porcentaje : null, capturaId: r.captura_id, validadoEn: r.validado_en }));
     },
     async fotosListas(projectId) {
       const rows = await db.all<{ id: string; tomada_en: string }>(`/i360_capturas?project_id=${eq(projectId)}&estado=eq.lista&select=id,tomada_en&order=id`);

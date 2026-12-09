@@ -737,3 +737,89 @@ create unique index if not exists i360_unidades_obra_sigla on public.i360_unidad
 insert into public.i360_migraciones (bloque, descripcion)
 values (13, 'Siglas de las unidades constructivas y de las torres')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 14 · % de ejecución de cada elemento (09-12-2026, fase 2 pedida por el dueño)
+-- Cada estado validado guarda también el % ejecutado: No iniciado = 0 %, Ejecutado visualmente = 100 %,
+-- En ejecución = de 1 a 99 % (lo escribe la persona; vacío = sin medir). Los demás estados no llevan %.
+-- La persona lo pone al aceptar o corregir la propuesta de la IA, o lo cambia a mano desde el historial
+-- del elemento (fuente 'manual', con nota). Las filas anteriores quedan sin % (se leen 0 / 100 / sin
+-- medir según su estado). Se puede ejecutar varias veces. Nada se borra.
+-- =====================================================================================================
+alter table public.i360_estados add column if not exists porcentaje smallint;
+alter table public.i360_resultados_ia add column if not exists porcentaje_final smallint;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'i360_estados_porcentaje' and conrelid = 'public.i360_estados'::regclass) then
+    alter table public.i360_estados add constraint i360_estados_porcentaje check (
+      porcentaje is null
+      or (estado = 'no_iniciado' and porcentaje = 0)
+      or (estado = 'en_ejecucion' and porcentaje between 1 and 99)
+      or (estado = 'ejecutado_visualmente' and porcentaje = 100));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'i360_resultados_porcentaje' and conrelid = 'public.i360_resultados_ia'::regclass) then
+    alter table public.i360_resultados_ia add constraint i360_resultados_porcentaje check (porcentaje_final is null or porcentaje_final between 0 and 100);
+  end if;
+end;
+$$;
+
+-- The view lists every column of i360_estados: made again so it also has the new one.
+create or replace view public.i360_estados_vigentes with (security_invoker = true) as
+  select distinct on (project_id, model_id, ifc_guid) *
+    from public.i360_estados
+   order by project_id, model_id, ifc_guid, validado_en desc, id desc;
+grant select on public.i360_estados_vigentes to service_role;
+
+-- Same as in bloque 4, now with the % of each decision (p_decisiones: [{id, estado, porcentaje, nota}]).
+-- No iniciado and Ejecutado visualmente always keep 0 and 100. It answers "porcentaje": true so the server
+-- knows this version is the one in force.
+create or replace function public.i360_validar_resultados(p_project_id text, p_decisiones jsonb, p_quien text, p_quien_nombre text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d jsonb;
+  r public.i360_resultados_ia%rowtype;
+  v_validados integer := 0;
+  v_omitidos integer := 0;
+  v_decision text;
+  v_estado text;
+  v_pct smallint;
+begin
+  for d in select * from jsonb_array_elements(coalesce(p_decisiones, '[]'::jsonb)) loop
+    select * into r from public.i360_resultados_ia
+     where project_id = p_project_id and id = (d ->> 'id')::uuid
+     for update;
+    if not found or r.decision is not null then
+      v_omitidos := v_omitidos + 1;
+      continue;
+    end if;
+    v_estado := d ->> 'estado';
+    v_pct := case v_estado
+               when 'no_iniciado' then 0
+               when 'ejecutado_visualmente' then 100
+               when 'en_ejecucion' then nullif(d ->> 'porcentaje', '')::smallint
+               else null
+             end;
+    v_decision := case when v_estado = r.estado_propuesto then 'aceptado' else 'corregido' end;
+    update public.i360_resultados_ia
+       set decision = v_decision, estado_final = v_estado, porcentaje_final = v_pct, decidido_por = p_quien,
+           decidido_por_nombre = coalesce(p_quien_nombre, ''), decidido_en = now(), nota = left(coalesce(d ->> 'nota', ''), 1000)
+     where id = r.id;
+    insert into public.i360_estados (id, project_id, model_id, ifc_guid, estado, porcentaje, punto_id, captura_id, resultado_id, fuente, nota, validado_por, validado_por_nombre)
+    values (gen_random_uuid(), p_project_id, r.model_id, r.ifc_guid, v_estado, v_pct, r.punto_id, r.captura_id, r.id,
+            case when v_decision = 'aceptado' then 'ia_aceptada' else 'ia_corregida' end, left(coalesce(d ->> 'nota', ''), 1000), p_quien, coalesce(p_quien_nombre, ''));
+    v_validados := v_validados + 1;
+  end loop;
+  return jsonb_build_object('validados', v_validados, 'omitidos', v_omitidos, 'porcentaje', true);
+end;
+$$;
+
+revoke all on function public.i360_validar_resultados(text, jsonb, text, text) from public, anon, authenticated;
+grant execute on function public.i360_validar_resultados(text, jsonb, text, text) to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (14, '% de ejecución de cada elemento en los estados validados y en las decisiones sobre la IA')
+on conflict (bloque) do nothing;

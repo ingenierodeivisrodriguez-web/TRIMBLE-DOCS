@@ -1574,6 +1574,7 @@ export default function FichaPunto({
             coloresActivos={Boolean(coloresActivos)}
             colorPunto={colorPunto}
             versionEstados={versionEstados ?? 0}
+            alCambiarEstados={() => alCambiarEstados?.()}
             activo={activo}
             colorActivo={colorActivo}
             alElegir={(e) => elegirElemento(claveRef(e))}
@@ -1603,6 +1604,7 @@ export default function FichaPunto({
             alElegirElemento={(clave) => elegirElemento(clave)}
             alCambiarPendientes={setPendientesIA}
             elementos={elementosPunto.map((e, i) => ({ clave: claveRef(e), numero: i + 1, nombre: e.nombre || nombreClase(e.clase) }))}
+            versionEstados={versionEstados ?? 0}
           />
         )}
         {viewer && lector && !(vista && !pareja && !calib) && (

@@ -85,7 +85,14 @@ export interface I360Store {
   /** Pesos spent on AI analyses since `desde` (ISO). */
   gastoIA(projectId: string, desde: string): Promise<number>;
   /** Decides results (each one once) and adds the validated states; the decided ones are skipped. */
-  validarResultados(projectId: string, decisiones: { id: string; estado: Estado; nota: string }[], quien: { id: string; nombre: string }): Promise<{ validados: number; omitidos: number }>;
+  /** `sinPorcentaje`: the SQL function in force is older than bloque 14 and dropped a typed %. */
+  validarResultados(
+    projectId: string,
+    decisiones: { id: string; estado: Estado; porcentaje: number | null; nota: string }[],
+    quien: { id: string; nombre: string },
+  ): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean }>;
+  /** A state and % set by hand (fuente "manual"); it goes to the element's history (bloque 14). */
+  registrarEstado(projectId: string, e: RefElemento & { estado: Estado; porcentaje: number | null; puntoId: string; nota: string }, quien: { id: string; nombre: string }): Promise<EstadoVigente>;
   /** The last validated state of every element of the project. */
   estadosVigentes(projectId: string): Promise<EstadoVigente[]>;
   /** Every AI result of an element (any photo). */
@@ -280,7 +287,7 @@ const CAMPOS_RESULTADO: Record<keyof ResultadoIA, string> = {
   numero: "numero", clase: "clase", nombre: "nombre", estadoIa: "estado_ia", estadoPropuesto: "estado_propuesto", regla: "regla", motivo: "motivo",
   confianza: "confianza", visibilidad: "visibilidad", fraccionVisible: "fraccion_visible", vista: "vista", evidencia: "evidencia", defecto: "defecto",
   decision: "decision", estadoFinal: "estado_final", decididoPor: "decidido_por", decididoPorNombre: "decidido_por_nombre", decididoEn: "decidido_en", nota: "nota",
-  cambio: "cambio",
+  cambio: "cambio", porcentajeFinal: "porcentaje_final",
 };
 const deAnalisis = (f: Fila): Analisis => ({
   id: txt(f.id), projectId: txt(f.project_id), puntoId: txt(f.punto_id), capturaId: txt(f.captura_id), modelo: txt(f.modelo),
@@ -297,10 +304,10 @@ const deResultado = (f: Fila): ResultadoIA => ({
   confianza: numNul(f.confianza), visibilidad: txt(f.visibilidad), fraccionVisible: numNul(f.fraccion_visible), vista: numNul(f.vista),
   evidencia: txt(f.evidencia), defecto: txt(f.defecto), decision: f.decision === "aceptado" || f.decision === "corregido" ? f.decision : null,
   estadoFinal: (nul(f.estado_final) as Estado | null) ?? null, decididoPor: nul(f.decidido_por), decididoPorNombre: txt(f.decidido_por_nombre),
-  decididoEn: nul(f.decidido_en), nota: txt(f.nota), cambio: esCambio(f.cambio) ? f.cambio : null,
+  decididoEn: nul(f.decidido_en), nota: txt(f.nota), cambio: esCambio(f.cambio) ? f.cambio : null, porcentajeFinal: numNul(f.porcentaje_final),
 });
 const deVigente = (f: Fila): EstadoVigente => ({
-  modelId: txt(f.model_id), guid: txt(f.ifc_guid), estado: txt(f.estado) as Estado,
+  modelId: txt(f.model_id), guid: txt(f.ifc_guid), estado: txt(f.estado) as Estado, porcentaje: numNul(f.porcentaje),
   fuente: f.fuente === "ia_aceptada" || f.fuente === "ia_corregida" ? f.fuente : "manual", puntoId: nul(f.punto_id), capturaId: nul(f.captura_id),
   validadoEn: txt(f.validado_en), validadoPorNombre: txt(f.validado_por_nombre),
 });
@@ -524,14 +531,28 @@ function supabaseStore(): I360Store | null {
       return filas.reduce((s, f) => s + (Number(f.costo_cop) || 0), 0);
     },
     async validarResultados(projectId, decisiones, quien) {
-      const r = await json<{ validados?: number; omitidos?: number }>(`/rpc/i360_validar_resultados`, {
+      const r = await json<{ validados?: number; omitidos?: number; porcentaje?: boolean }>(`/rpc/i360_validar_resultados`, {
         method: "POST",
         body: JSON.stringify({ p_project_id: projectId, p_decisiones: decisiones, p_quien: quien.id, p_quien_nombre: quien.nombre }),
       });
-      return { validados: Number(r?.validados) || 0, omitidos: Number(r?.omitidos) || 0 };
+      // The function of bloque 14 answers "porcentaje": an older one saves the states but not a typed %.
+      const sinPorcentaje = r?.porcentaje !== true && decisiones.some((d) => d.estado === "en_ejecucion" && d.porcentaje !== null);
+      return { validados: Number(r?.validados) || 0, omitidos: Number(r?.omitidos) || 0, ...(sinPorcentaje ? { sinPorcentaje } : {}) };
+    },
+    async registrarEstado(projectId, e, quien) {
+      const [fila] = await json<Fila[]>(`/i360_estados`, {
+        method: "POST",
+        headers: ret,
+        body: JSON.stringify({
+          id: randomUUID(), project_id: projectId, model_id: e.modelId, ifc_guid: e.guid, estado: e.estado, porcentaje: e.porcentaje,
+          punto_id: e.puntoId, captura_id: null, resultado_id: null, fuente: "manual", nota: e.nota, validado_por: quien.id, validado_por_nombre: quien.nombre,
+        }),
+      });
+      return deVigente(fila);
     },
     async estadosVigentes(projectId) {
-      return (await all<Fila>(`/i360_estados_vigentes?project_id=${eq(projectId)}&select=model_id,ifc_guid,estado,fuente,punto_id,captura_id,validado_en,validado_por_nombre`)).map(deVigente);
+      // Every column: works before and after bloque 14 (the %).
+      return (await all<Fila>(`/i360_estados_vigentes?project_id=${eq(projectId)}&select=*`)).map(deVigente);
     },
     async resultadosDeElemento(projectId, r) {
       return (await all<Fila>(`/i360_resultados_ia?project_id=${eq(projectId)}&model_id=${eq(r.modelId)}&ifc_guid=${eq(r.guid)}&select=*`)).map(deResultado);
@@ -909,11 +930,18 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
           continue;
         }
         const t = ahora();
-        Object.assign(r, { decision: d.estado === r.estadoPropuesto ? "aceptado" : "corregido", estadoFinal: d.estado, decididoPor: quien.id, decididoPorNombre: quien.nombre, decididoEn: t, nota: d.nota });
-        estadosGuardados.push({ projectId, modelId: r.modelId, guid: r.guid, estado: d.estado, fuente: r.decision === "aceptado" ? "ia_aceptada" : "ia_corregida", puntoId: r.puntoId, capturaId: r.capturaId, validadoEn: t, validadoPorNombre: quien.nombre, nota: d.nota, resultadoId: r.id });
+        // As the SQL function: No iniciado / Ejecutado keep 0 / 100, only En ejecución takes the typed %.
+        const porcentaje = d.estado === "en_ejecucion" ? d.porcentaje : d.estado === "no_iniciado" ? 0 : d.estado === "ejecutado_visualmente" ? 100 : null;
+        Object.assign(r, { decision: d.estado === r.estadoPropuesto ? "aceptado" : "corregido", estadoFinal: d.estado, porcentajeFinal: porcentaje, decididoPor: quien.id, decididoPorNombre: quien.nombre, decididoEn: t, nota: d.nota });
+        estadosGuardados.push({ projectId, modelId: r.modelId, guid: r.guid, estado: d.estado, porcentaje, fuente: r.decision === "aceptado" ? "ia_aceptada" : "ia_corregida", puntoId: r.puntoId, capturaId: r.capturaId, validadoEn: t, validadoPorNombre: quien.nombre, nota: d.nota, resultadoId: r.id });
         validados++;
       }
       return { validados, omitidos };
+    },
+    async registrarEstado(projectId, e, quien) {
+      const guardado = { projectId, modelId: e.modelId, guid: e.guid, estado: e.estado, porcentaje: e.porcentaje, fuente: "manual" as const, puntoId: e.puntoId, capturaId: null, validadoEn: ahora(), validadoPorNombre: quien.nombre, nota: e.nota, resultadoId: null };
+      estadosGuardados.push(guardado);
+      return (({ projectId: _p, nota: _n, resultadoId: _r, ...resto }) => resto)(copia(guardado));
     },
     async estadosVigentes(projectId) {
       const vigentes = new Map<string, EstadoVigente>();

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import type { ClienteVision, ConfigIA, PeticionVision, RespuestaVision } from "./ia";
-import { analisisDeCaptura, analizarCaptura, asociarElementos, crearPunto, type Ctx, editarPunto, estadoIA, estadosVigentes, guardarConfig, historialElemento, validarResultados, vistaAnalisis } from "./service";
+import { analisisDeCaptura, analizarCaptura, asociarElementos, cambiarEstado, crearPunto, type Ctx, editarPunto, estadoIA, estadosVigentes, guardarConfig, historialElemento, validarResultados, vistaAnalisis } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 import type { Captura } from "./types";
 
@@ -170,6 +170,64 @@ describe("análisis con IA de una foto 360", () => {
     const sinRumbo = await editarPunto(e.ctx(ADMIN), e.punto.id, { version: e.punto.version, rumboGrados: null });
     assert.equal(sinRumbo.rumboGrados, null);
     await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido), /Calibre el rumbo/);
+  });
+});
+
+describe("% de ejecución de cada elemento (fase 2)", () => {
+  it("al aceptar o corregir se guarda el %: en ejecución el escrito, no iniciado 0 y ejecutado 100", async () => {
+    const e = await entorno();
+    const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    const [muro, puerta] = a.resultados;
+    // The AI said "ejecutado" for the door; the person types 90 % → En ejecución (a correction).
+    const r = await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion", porcentaje: 40 }, { resultadoId: puerta.id, estado: "en_ejecucion", porcentaje: 90 }] });
+    assert.deepEqual(r, { validados: 2, omitidos: 0 });
+    const vigentes = new Map((await estadosVigentes(e.ctx(MARTA))).map((v) => [v.guid, v]));
+    assert.deepEqual([vigentes.get(MURO)?.estado, vigentes.get(MURO)?.porcentaje, vigentes.get(MURO)?.fuente], ["en_ejecucion", 40, "ia_aceptada"]);
+    assert.deepEqual([vigentes.get(PUERTA)?.estado, vigentes.get(PUERTA)?.porcentaje, vigentes.get(PUERTA)?.fuente], ["en_ejecucion", 90, "ia_corregida"]);
+    const despues = (await analisisDeCaptura(e.ctx(MARTA), e.captura.id))[0].resultados;
+    assert.deepEqual(despues.slice(0, 2).map((x) => x.porcentajeFinal), [40, 90]);
+  });
+
+  it("un % que no cuadra con el estado se rechaza", async () => {
+    const e = await entorno();
+    const [muro] = (await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido)).resultados;
+    await assert.rejects(validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "ejecutado_visualmente", porcentaje: 90 }] }), /siempre 100 %/);
+    await assert.rejects(validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion", porcentaje: 100 }] }), /de 1 a 99 %/);
+    await assert.rejects(validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion", porcentaje: "40" }] }), /número entero/);
+    // En ejecución without a % is allowed (not measured).
+    assert.deepEqual(await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }] }), { validados: 1, omitidos: 0 });
+    assert.equal((await estadosVigentes(e.ctx(MARTA)))[0].porcentaje, null);
+  });
+
+  it("el estado y el % se cambian a mano con nota; queda en el historial y no pisa un cambio de otra persona", async () => {
+    const e = await entorno();
+    const [muro] = (await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido)).resultados;
+    await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "ejecutado_visualmente" }] });
+    const visto = (await estadosVigentes(e.ctx(LUIS))).find((v) => v.guid === MURO)!;
+    const cambio = { modelId: M, guid: MURO, puntoId: e.punto.id, estado: "en_ejecucion", porcentaje: 85, nota: "Falta el pañete de la cara norte", vistoEn: visto.validadoEn };
+
+    await assert.rejects(cambiarEstado(e.ctx(MARTA), cambio), /administradores del proyecto y los editores/);
+    await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, nota: "" }), /Escriba una nota/);
+    await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, porcentaje: 0 }), /de 1 a 99 %/);
+    await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, guid: "3Zz9Yy8Xx7Ww6Vv5Uu4Tt3" }), /no está asociado a este punto/);
+    await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, vistoEn: null }), /cambió mientras usted lo editaba: ahora es «Ejecutado visualmente · 100 %»/);
+
+    const nuevo = await cambiarEstado(e.ctx(LUIS), cambio);
+    assert.deepEqual([nuevo.estado, nuevo.porcentaje, nuevo.fuente], ["en_ejecucion", 85, "manual"]);
+    // Someone else saw the old state: nothing is overwritten.
+    await assert.rejects(cambiarEstado(e.ctx(ADMIN), { ...cambio, porcentaje: 60 }), /ahora es «En ejecución · 85 %» \(por Luis Inspector/);
+    await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, vistoEn: nuevo.validadoEn }), /No cambió nada/);
+
+    const h = await historialElemento(e.ctx(MARTA), { modelId: M, guid: MURO });
+    assert.deepEqual(h.estados.map((x) => [x.estado, x.porcentaje, x.fuente, x.nota]), [
+      ["en_ejecucion", 85, "manual", "Falta el pañete de la cara norte"],
+      ["ejecutado_visualmente", 100, "ia_corregida", ""],
+    ]);
+    // A manual 100 % counts as executed: the AI leaves it out next time.
+    const ultimo = (await estadosVigentes(e.ctx(LUIS))).find((v) => v.guid === MURO)!;
+    await cambiarEstado(e.ctx(LUIS), { ...cambio, estado: "ejecutado_visualmente", porcentaje: 100, nota: "Terminado", vistoEn: ultimo.validadoEn });
+    const otro = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    assert.deepEqual(otro.resultados.map((r) => r.numero), [2, 3]);
   });
 });
 

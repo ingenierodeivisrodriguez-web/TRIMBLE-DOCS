@@ -288,3 +288,49 @@ export function paraAnalizar<T>(
   for (const e of elementos) (!incluirEjecutados && yaEjecutado(vigentes.get(clave(e))) ? ejecutados : enviar).push(e);
   return { enviar, ejecutados };
 }
+
+// ---------------------------------------------------------------- % de ejecución (fase 2, 09-12-2026)
+// Only the three progress states carry a %: No iniciado = 0, Ejecutado visualmente = 100, En ejecución =
+// 1 to 99 typed by the person (empty = not measured). The other states carry none. A % typed on screen
+// picks the state: 0 → No iniciado, 100 → Ejecutado visualmente, anything between → En ejecución.
+
+/** The % a state always has (0 or 100), or null when it has no fixed one. */
+export function porcentajeFijo(estado: Estado): number | null {
+  return estado === "no_iniciado" ? 0 : estado === "ejecutado_visualmente" ? 100 : null;
+}
+
+/** Whether the state carries a % at all. */
+export const llevaPorcentaje = (estado: Estado) => estado === "no_iniciado" || estado === "en_ejecucion" || estado === "ejecutado_visualmente";
+
+/** The state a typed % means. */
+export function estadoDePorcentaje(p: number): Estado {
+  return p <= 0 ? "no_iniciado" : p >= 100 ? "ejecutado_visualmente" : "en_ejecucion";
+}
+
+/** Reads a % typed on screen: an integer from 0 to 100, null when empty; undefined when it is not valid. */
+export function leerPorcentaje(texto: string): number | null | undefined {
+  const t = texto.trim().replace(/\s*%$/, "");
+  if (!t) return null;
+  if (!/^\d{1,3}$/.test(t)) return undefined;
+  const n = Number(t);
+  return n <= 100 ? n : undefined;
+}
+
+/**
+ * The % saved with a state: fixed for No iniciado / Ejecutado visualmente, 1–99 or null for En
+ * ejecución, null for the rest. Throws (Spanish message) when the % does not fit the state.
+ */
+export function porcentajeParaGuardar(estado: Estado, p: number | null | undefined): number | null {
+  const fijo = porcentajeFijo(estado);
+  if (p === null || p === undefined) return fijo;
+  if (!Number.isInteger(p) || p < 0 || p > 100) throw new Error("El % ejecutado debe ser un número entero de 0 a 100.");
+  if (fijo !== null && p !== fijo) throw new Error(`«${NOMBRE_ESTADO[estado]}» es siempre ${fijo} %.`);
+  if (estado === "en_ejecucion" && (p < 1 || p > 99)) throw new Error("«En ejecución» va de 1 a 99 % (0 % es No iniciado y 100 % es Ejecutado visualmente).");
+  if (!llevaPorcentaje(estado)) throw new Error(`«${NOMBRE_ESTADO[estado]}» no lleva % ejecutado.`);
+  return p;
+}
+
+/** The % of a validated state: the one saved, or the fixed one of its state (rows saved before bloque 14). */
+export function porcentajeDe(v: { estado: Estado; porcentaje?: number | null }): number | null {
+  return v.porcentaje ?? porcentajeFijo(v.estado);
+}

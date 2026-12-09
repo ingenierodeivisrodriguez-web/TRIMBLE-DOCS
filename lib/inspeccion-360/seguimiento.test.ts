@@ -69,6 +69,13 @@ describe("reglas del semáforo y de los estados", () => {
     );
   });
 
+  it("en ejecución con % escrito vale ese %; sin % vale el peso elegido (bloque 14)", () => {
+    assert.equal(pctDeEstado("en_ejecucion", 50, 80), 80);
+    assert.equal(pctDeEstado("en_ejecucion", 25, null), 25);
+    assert.equal(pctDeEstado("ejecutado_visualmente", 50, null), 100);
+    assert.equal(pctDeEstado("no_iniciado", 50, 0), 0);
+  });
+
   it("pendiente por iniciar, atrasado, al día, adelantado, terminado y sin medir", () => {
     assert.deepEqual(
       [semaforoDe(0, 0), semaforoDe(60, 50), semaforoDe(60, 60.3), semaforoDe(0, 25), semaforoDe(40, 100), semaforoDe(40, null)],

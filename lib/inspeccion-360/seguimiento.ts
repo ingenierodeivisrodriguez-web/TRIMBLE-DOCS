@@ -9,7 +9,8 @@
 // - Planned value at a date: that cost × the share the baseline planned to have done by then.
 // - Its % built at a photo: the last state validated from a photo taken up to that one (this photo
 //   or an earlier one, of any point), or by hand up to that date. Ejecutado visualmente = 100 %,
-//   en ejecución = the weight chosen on screen (50 % by default), no iniciado = 0 %. Pendiente por
+//   en ejecución = the % the person typed (bloque 14, 09-12-2026) or, without one, the weight chosen
+//   on screen (50 % by default), no iniciado = 0 %. Pendiente por
 //   revisión, posible no conformidad, no verificable or no state at all: not measured (counted as 0
 //   in the earned value, and shown apart).
 
@@ -76,10 +77,10 @@ export interface ElementoPartida {
   memoria: Memoria | null;
 }
 
-/** % built that a state means; null: the state does not say (not measured). */
-export function pctDeEstado(estado: Estado | null | undefined, pesoEnEjecucion: number): number | null {
+/** % built that a state means (En ejecución: the % typed, else the weight); null: the state does not say (not measured). */
+export function pctDeEstado(estado: Estado | null | undefined, pesoEnEjecucion: number, porcentaje?: number | null): number | null {
   if (estado === "ejecutado_visualmente") return 100;
-  if (estado === "en_ejecucion") return pesoEnEjecucion;
+  if (estado === "en_ejecucion") return porcentaje ?? pesoEnEjecucion;
   if (estado === "no_iniciado") return 0;
   return null;
 }
@@ -226,7 +227,7 @@ export class Seguimiento {
   }
 
   /** The state in force for an element at a photo (see the header). */
-  estadoEn(ref: { modelId: string; guid: string }, captura: Captura): { estado: Estado; fuente: FuenteEstado; validadoEn: string } | null {
+  estadoEn(ref: { modelId: string; guid: string }, captura: Captura): { estado: Estado; porcentaje: number | null; fuente: FuenteEstado; validadoEn: string } | null {
     const hasta = Date.parse(captura.tomadaEn);
     // A state validated by hand counts from the end of its day: compare with the photo's day.
     const finDelDia = Date.parse(`${diaDe(captura.tomadaEn)}T23:59:59.999-05:00`);
@@ -240,7 +241,7 @@ export class Seguimiento {
     }
     if (!mejor) return null;
     const fuente: FuenteEstado = !mejor.e.capturaId ? "manual" : mejor.e.capturaId === captura.id ? "esta_foto" : "anterior";
-    return { estado: mejor.e.estado, fuente, validadoEn: mejor.e.validadoEn };
+    return { estado: mejor.e.estado, porcentaje: mejor.e.porcentaje ?? null, fuente, validadoEn: mejor.e.validadoEn };
   }
 
   /** Every element of the photo's point, measured at the photo's date. */
@@ -253,7 +254,7 @@ export class Seguimiento {
       const pv = aps.reduce((s, a) => s + a.costo * fraccionPlaneada(a, h), 0);
       const pctPlaneado = costo > EPS ? r2((pv / costo) * 100) : 0;
       const est = this.estadoEn(e, captura);
-      const pctReal = pctDeEstado(est?.estado, this.d.pesoEnEjecucion);
+      const pctReal = pctDeEstado(est?.estado, this.d.pesoEnEjecucion, est?.porcentaje);
       const ev = costo * ((pctReal ?? 0) / 100);
       return {
         modelId: e.modelId,
@@ -435,6 +436,8 @@ export interface ValidacionFoto {
   modelId: string;
   guid: string;
   estado: Estado;
+  /** The % typed for En ejecución (bloque 14); absent or null: the weight chosen. */
+  porcentaje?: number | null;
   capturaId: string | null;
   validadoEn: string;
 }
@@ -487,7 +490,10 @@ export function avanceDeFotos(
   for (const v of validaciones) porGuid.set(v.guid, [...(porGuid.get(v.guid) ?? []), v]);
   const pctDe = new Map<string, number | null>();
   const pctElemento = (guid: string) => {
-    if (!pctDe.has(guid)) pctDe.set(guid, pctDeEstado(estadoAlDia(porGuid.get(guid) ?? [], fechaCaptura, dia)?.estado, pesoEnEjecucion));
+    if (!pctDe.has(guid)) {
+      const v = estadoAlDia(porGuid.get(guid) ?? [], fechaCaptura, dia);
+      pctDe.set(guid, pctDeEstado(v?.estado, pesoEnEjecucion, v?.porcentaje));
+    }
     return pctDe.get(guid)!;
   };
   const out: AvanceTareaFotos[] = [];

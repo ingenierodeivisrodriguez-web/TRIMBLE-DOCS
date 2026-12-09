@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, type Estado, ESTADOS, leerRespuesta, listaParaIA, NOMBRE_ESTADO, paraAnalizar, proponer, type RespuestaElemento, resumenCambios, verificablePorFoto, yaEjecutado } from "./estados";
+import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, type Estado, ESTADOS, estadoDePorcentaje, leerPorcentaje, listaParaIA, leerRespuesta, llevaPorcentaje, NOMBRE_ESTADO, paraAnalizar, porcentajeDe, porcentajeFijo, porcentajeParaGuardar, proponer, type RespuestaElemento, resumenCambios, verificablePorFoto, yaEjecutado } from "./estados";
 
 const r = (cambios: Partial<RespuestaElemento> = {}): RespuestaElemento => ({
   marca: 1,
@@ -173,5 +173,55 @@ describe("los elementos ya ejecutados no se vuelven a mandar a la IA", () => {
 
   it("sin estados validados manda todos", () => {
     assert.equal(paraAnalizar(elementos, (e) => e.clave, new Map()).enviar.length, 4);
+  });
+});
+
+describe("% de ejecución de cada elemento", () => {
+  it("No iniciado es 0 %, Ejecutado visualmente 100 %, En ejecución lo escribe la persona y los demás no llevan %", () => {
+    assert.equal(porcentajeFijo("no_iniciado"), 0);
+    assert.equal(porcentajeFijo("ejecutado_visualmente"), 100);
+    assert.equal(porcentajeFijo("en_ejecucion"), null);
+    assert.deepEqual(ESTADOS.filter(llevaPorcentaje), ["no_iniciado", "en_ejecucion", "ejecutado_visualmente"]);
+  });
+
+  it("el % escrito elige el estado: 0 no iniciado, 100 ejecutado, lo de en medio en ejecución", () => {
+    assert.equal(estadoDePorcentaje(0), "no_iniciado");
+    assert.equal(estadoDePorcentaje(1), "en_ejecucion");
+    assert.equal(estadoDePorcentaje(90), "en_ejecucion");
+    assert.equal(estadoDePorcentaje(100), "ejecutado_visualmente");
+  });
+
+  it("lee lo que se escribe en la casilla: entero de 0 a 100, vacío = sin medir", () => {
+    assert.equal(leerPorcentaje(""), null);
+    assert.equal(leerPorcentaje("  "), null);
+    assert.equal(leerPorcentaje("40"), 40);
+    assert.equal(leerPorcentaje("90 %"), 90);
+    assert.equal(leerPorcentaje("100"), 100);
+    assert.equal(leerPorcentaje("101"), undefined);
+    assert.equal(leerPorcentaje("4,5"), undefined);
+    assert.equal(leerPorcentaje("-3"), undefined);
+    assert.equal(leerPorcentaje("abc"), undefined);
+  });
+
+  it("lo que se guarda con cada estado, y lo que no cuadra se rechaza con un mensaje claro", () => {
+    assert.equal(porcentajeParaGuardar("no_iniciado", null), 0);
+    assert.equal(porcentajeParaGuardar("ejecutado_visualmente", undefined), 100);
+    assert.equal(porcentajeParaGuardar("ejecutado_visualmente", 100), 100);
+    assert.equal(porcentajeParaGuardar("en_ejecucion", null), null);
+    assert.equal(porcentajeParaGuardar("en_ejecucion", 40), 40);
+    assert.equal(porcentajeParaGuardar("posible_nc", null), null);
+    assert.throws(() => porcentajeParaGuardar("ejecutado_visualmente", 90), /siempre 100 %/);
+    assert.throws(() => porcentajeParaGuardar("no_iniciado", 10), /siempre 0 %/);
+    assert.throws(() => porcentajeParaGuardar("en_ejecucion", 100), /de 1 a 99 %/);
+    assert.throws(() => porcentajeParaGuardar("en_ejecucion", 0), /de 1 a 99 %/);
+    assert.throws(() => porcentajeParaGuardar("en_ejecucion", 40.5), /entero de 0 a 100/);
+    assert.throws(() => porcentajeParaGuardar("pendiente_revision", 50), /no lleva % ejecutado/);
+  });
+
+  it("los estados guardados antes del bloque 14 se leen con el % fijo de su estado", () => {
+    assert.equal(porcentajeDe({ estado: "ejecutado_visualmente" }), 100);
+    assert.equal(porcentajeDe({ estado: "en_ejecucion", porcentaje: null }), null);
+    assert.equal(porcentajeDe({ estado: "en_ejecucion", porcentaje: 65 }), 65);
+    assert.equal(porcentajeDe({ estado: "no_verificable" }), null);
   });
 });

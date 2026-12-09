@@ -11,11 +11,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
-import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, NOMBRE_CAMBIO, NOMBRE_ESTADO, paraAnalizar, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
+import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, estadoDePorcentaje, leerPorcentaje, llevaPorcentaje, NOMBRE_CAMBIO, NOMBRE_ESTADO, paraAnalizar, porcentajeFijo, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import { claveRef } from "../../lib/inspeccion-360/elementos";
 import { clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA } from "../../lib/inspeccion-360/resaltado";
-import type { AnalisisVista, CapturaVista, EstadoIAResponse, ResultadoIA } from "../../lib/inspeccion-360/types";
+import type { AnalisisVista, CapturaVista, EstadoIAResponse, EstadoVigente, ResultadoIA } from "../../lib/inspeccion-360/types";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import type { MarcaElemento } from "./Visor360";
@@ -25,12 +25,22 @@ import { centrarFila } from "./centrarFila";
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 const MORADO = "#6A1B9A";
 
-export function ChipEstado({ estado, pequeno }: { estado: Estado; pequeno?: boolean }) {
+/** A state's chip; «En ejecución» also says its % when it has one (bloque 14). */
+export function ChipEstado({ estado, pequeno, porcentaje }: { estado: Estado; pequeno?: boolean; porcentaje?: number | null }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 3, background: COLOR_ESTADO[estado], color: "#fff", fontSize: pequeno ? 10 : 11, fontWeight: 600, padding: pequeno ? "0 4px" : "1px 6px", borderRadius: 3, whiteSpace: "nowrap" }}>
       {NOMBRE_ESTADO[estado]}
+      {estado === "en_ejecucion" && porcentaje !== null && porcentaje !== undefined ? ` · ${porcentaje} %` : ""}
     </span>
   );
+}
+
+/** What a card saves with the % typed: a % picks the state (0 no iniciado, 100 ejecutado, between en ejecución). */
+function decisionConPorcentaje(propuesto: Estado, texto: string): { estado: Estado; porcentaje: number | null } | null {
+  const p = leerPorcentaje(texto);
+  if (p === undefined) return null;
+  if (p === null) return { estado: propuesto, porcentaje: null };
+  return { estado: estadoDePorcentaje(p), porcentaje: p };
 }
 
 export function ChipCambio({ cambio, fecha }: { cambio: Cambio; fecha?: string | null }) {
@@ -86,6 +96,7 @@ export default function AnalisisIA({
   alElegirElemento,
   alCambiarPendientes,
   elementos = [],
+  versionEstados = 0,
 }: {
   api: I360Api;
   captura: CapturaVista;
@@ -113,24 +124,41 @@ export default function AnalisisIA({
   alCambiarPendientes?: (claves: string[]) => void;
   /** The point's elements with their numbers (to say which ones are already executed before analyzing). */
   elementos?: { clave: string; numero: number; nombre: string }[];
+  /** Changes when validated states change elsewhere (a change by hand): they are read again. */
+  versionEstados?: number;
 }) {
   const [ia, setIa] = useState<EstadoIAResponse | null>(null);
   const [lista, setLista] = useState<AnalisisVista[] | null>(null);
   const [elegido, setElegido] = useState(0);
   const [trabajando, setTrabajando] = useState("");
   const [error, setError] = useState("");
-  const [corrigiendo, setCorrigiendo] = useState<{ id: string; estado: Estado; nota: string } | null>(null);
+  const [corrigiendo, setCorrigiendo] = useState<{ id: string; estado: Estado; nota: string; pct: string } | null>(null);
+  // The % typed on each pending card (by result id); untouched cards use the one their proposal means.
+  const [pcts, setPcts] = useState<Record<string, string>>({});
   const [confirmarTodas, setConfirmarTodas] = useState(false);
   const [vistaGrande, setVistaGrande] = useState<{ titulo: string; antes: string | null; despues: string } | null>(null);
   const [comparar, setComparar] = useState(true);
   // The validated state of each element (modelId|guid): the executed ones are left out of the analysis.
-  const [vigentes, setVigentes] = useState<Map<string, Estado>>(() => new Map());
+  const [vigentesTodo, setVigentesTodo] = useState<Map<string, EstadoVigente>>(() => new Map());
+  const vigentes = new Map([...vigentesTodo].map(([k, v]) => [k, v.estado]));
   const [revisarEjecutados, setRevisarEjecutados] = useState(false);
   const leerVigentes = () =>
     api.estados().then(
-      (l) => setVigentes(new Map(l.map((v) => [claveRef(v), v.estado]))),
+      (l) => setVigentesTodo(new Map(l.map((v) => [claveRef(v), v]))),
       () => {},
     );
+  useEffect(() => {
+    if (versionEstados) leerVigentes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versionEstados]);
+  /** The % a pending card starts with: 0 / 100 for those states, the % in force for En ejecución, else empty. */
+  const pctInicial = (r: ResultadoIA) => {
+    const fijo = porcentajeFijo(r.estadoPropuesto);
+    if (fijo !== null) return String(fijo);
+    const v = vigentesTodo.get(claveRef(r));
+    return r.estadoPropuesto === "en_ejecucion" && v?.estado === "en_ejecucion" && typeof v.porcentaje === "number" ? String(v.porcentaje) : "";
+  };
+  const pctDe = (r: ResultadoIA) => pcts[r.id] ?? pctInicial(r);
   // Views made in this session, by analysis (no need to download them back).
   const vistasHechas = useRef(new Map<string, { actual: string[]; anterior: string[] }>());
   const esperandoMarcas = useRef(false);
@@ -214,12 +242,13 @@ export default function AnalisisIA({
     }
   }
 
-  async function decidir(decisiones: { resultadoId: string; estado: Estado; nota?: string }[]) {
+  async function decidir(decisiones: { resultadoId: string; estado: Estado; porcentaje?: number | null; nota?: string }[]) {
     setError("");
     setTrabajando("Guardando…");
     try {
       const r = await api.validar(decisiones);
       if (r.omitidos) setError(`${r.omitidos} ${r.omitidos === 1 ? "propuesta ya la había decidido" : "propuestas ya las había decidido"} otra persona: se recargó la lista.`);
+      else if (r.sinPorcentaje) setError("Se guardaron los estados, pero no el % escrito: falta correr el bloque 14 de supabase/inspeccion-360.sql en Supabase.");
       setCorrigiendo(null);
       setConfirmarTodas(false);
       const l = await api.analisis(captura.id);
@@ -354,7 +383,16 @@ export default function AnalisisIA({
                   {confirmarTodas ? (
                     <span style={{ fontSize: 12 }}>
                       ¿Aceptar las {pendientes.length} propuestas tal como están?{" "}
-                      <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={() => decidir(pendientes.map((r) => ({ resultadoId: r.id, estado: r.estadoPropuesto })))} disabled={Boolean(trabajando)}>
+                      <button
+                        style={{ ...boton, borderColor: C.accept, color: C.accept }}
+                        onClick={() => {
+                          const decisiones = pendientes.map((r) => ({ r, d: decisionConPorcentaje(r.estadoPropuesto, pctDe(r)) }));
+                          const mala = decisiones.find((x) => !x.d);
+                          if (mala) return setError(`El % de «${mala.r.numero}. ${mala.r.nombre || mala.r.clase}» no es válido: escriba un número entero de 0 a 100.`);
+                          decidir(decisiones.map(({ r, d }) => ({ resultadoId: r.id, estado: d!.estado, porcentaje: d!.porcentaje })));
+                        }}
+                        disabled={Boolean(trabajando)}
+                      >
                         Sí, aceptar
                       </button>{" "}
                       <button style={boton} onClick={() => setConfirmarTodas(false)}>
@@ -377,10 +415,23 @@ export default function AnalisisIA({
                     puedeEditar={puedeEditar}
                     ocupado={Boolean(trabajando)}
                     corrigiendo={corrigiendo?.id === r.id ? corrigiendo : null}
-                    alAceptar={() => decidir([{ resultadoId: r.id, estado: r.estadoPropuesto }])}
-                    alCorregir={(estado) => setCorrigiendo({ id: r.id, estado, nota: "" })}
+                    pct={pctDe(r)}
+                    alPct={(t) => setPcts((p) => ({ ...p, [r.id]: t }))}
+                    alAceptar={() => {
+                      const d = decisionConPorcentaje(r.estadoPropuesto, pctDe(r));
+                      if (!d) return setError("El % ejecutado debe ser un número entero de 0 a 100.");
+                      decidir([{ resultadoId: r.id, estado: d.estado, porcentaje: d.porcentaje }]);
+                    }}
+                    alCorregir={(estado) => setCorrigiendo({ id: r.id, estado, nota: "", pct: porcentajeFijo(estado)?.toString() ?? "" })}
                     alNota={(nota) => setCorrigiendo((c) => (c ? { ...c, nota } : c))}
-                    alGuardar={() => corrigiendo && decidir([{ resultadoId: r.id, estado: corrigiendo.estado, nota: corrigiendo.nota }])}
+                    alPctCorregido={(pct) => setCorrigiendo((c) => (c ? { ...c, pct } : c))}
+                    alGuardar={() => {
+                      if (!corrigiendo) return;
+                      const p = corrigiendo.estado === "en_ejecucion" ? leerPorcentaje(corrigiendo.pct) : porcentajeFijo(corrigiendo.estado);
+                      if (p === undefined || (corrigiendo.estado === "en_ejecucion" && (p === 0 || p === 100)))
+                        return setError("«En ejecución» va de 1 a 99 % (o déjelo vacío si no lo midió).");
+                      decidir([{ resultadoId: r.id, estado: corrigiendo.estado, porcentaje: p, nota: corrigiendo.nota }]);
+                    }}
                     alCancelar={() => setCorrigiendo(null)}
                     alVerVista={r.vista ? () => verVista(actual, r.vista!) : undefined}
                     conAntes={Boolean(r.vista && (actual.vistasAnteriores ?? 0) >= r.vista)}
@@ -406,9 +457,12 @@ function Fila({
   puedeEditar,
   ocupado,
   corrigiendo,
+  pct,
+  alPct,
   alAceptar,
   alCorregir,
   alNota,
+  alPctCorregido,
   alGuardar,
   alCancelar,
   alVerVista,
@@ -421,10 +475,14 @@ function Fila({
   color?: string;
   puedeEditar: boolean;
   ocupado: boolean;
-  corrigiendo: { estado: Estado; nota: string } | null;
+  corrigiendo: { estado: Estado; nota: string; pct: string } | null;
+  /** The % typed on the card (fase 2): a % picks the state. */
+  pct: string;
+  alPct: (texto: string) => void;
   alAceptar: () => void;
   alCorregir: (e: Estado) => void;
   alNota: (nota: string) => void;
+  alPctCorregido: (texto: string) => void;
   alGuardar: () => void;
   alCancelar: () => void;
   alVerVista?: () => void;
@@ -435,6 +493,21 @@ function Fila({
   alElegir?: () => void;
 }) {
   const colorActivo = r.decision ? COLOR_ELEGIDO : COLOR_PROPUESTA_IA;
+  const conPct = decisionConPorcentaje(r.estadoPropuesto, pct);
+  const cambiaEstado = conPct !== null && conPct.estado !== r.estadoPropuesto;
+  const cajaPct = (valor: string, cambiar: (t: string) => void, titulo: string) => (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 11.5 }} title={titulo}>
+      % ejecutado
+      <input
+        value={valor}
+        onChange={(e) => cambiar(e.target.value)}
+        inputMode="numeric"
+        placeholder="—"
+        aria-label="% ejecutado"
+        style={{ width: 42, fontSize: 11.5, padding: "1px 4px", textAlign: "right", borderColor: leerPorcentaje(valor) === undefined ? "#b3261e" : undefined }}
+      />
+    </label>
+  );
   const numero = (
     <span style={{ minWidth: 20, height: 18, borderRadius: 9, background: color ?? "#eee", border: "1px solid #111", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{r.numero}</span>
   );
@@ -479,7 +552,7 @@ function Fila({
       {r.decision ? (
         <div style={{ fontSize: 11.5, marginTop: 4, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <span>{r.decision === "aceptado" ? "✔ Aceptado:" : "✎ Corregido a:"}</span>
-          <ChipEstado estado={r.estadoFinal!} pequeno />
+          <ChipEstado estado={r.estadoFinal!} pequeno porcentaje={r.porcentajeFinal} />
           <span style={{ color: "var(--tc-gray-500)" }}>
             por {r.decididoPorNombre || r.decididoPor} el {fmtFechaHora(r.decididoEn!)}
           </span>
@@ -490,6 +563,7 @@ function Fila({
           <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ fontSize: 11.5 }}>Corregir a</span>
             <ChipEstado estado={corrigiendo.estado} pequeno />
+            {corrigiendo.estado === "en_ejecucion" && cajaPct(corrigiendo.pct, alPctCorregido, "De 1 a 99 %; vacío si no lo midió")}
             <input value={corrigiendo.nota} onChange={(e) => alNota(e.target.value)} placeholder="Nota (opcional)" maxLength={1000} style={{ flex: "1 1 120px", fontSize: 11.5, padding: "2px 4px" }} />
             <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={alGuardar} disabled={ocupado}>
               Guardar
@@ -500,8 +574,13 @@ function Fila({
           </div>
         ) : (
           <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
-            <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={alAceptar} disabled={ocupado}>
-              Aceptar
+            <button
+              style={{ ...boton, borderColor: C.accept, color: C.accept }}
+              onClick={alAceptar}
+              disabled={ocupado || conPct === null}
+              title={cambiaEstado && conPct ? `El % escrito lo deja en «${NOMBRE_ESTADO[conPct.estado]}»` : "Aceptar la propuesta de la IA con este %"}
+            >
+              {cambiaEstado ? "Guardar" : "Aceptar"}
             </button>
             <select value="" onChange={(e) => e.target.value && alCorregir(e.target.value as Estado)} disabled={ocupado} style={{ fontSize: 11.5 }} aria-label="Corregir el estado">
               <option value="">Corregir a…</option>
@@ -511,6 +590,12 @@ function Fila({
                 </option>
               ))}
             </select>
+            {(llevaPorcentaje(r.estadoPropuesto) || pct.trim() !== "") && cajaPct(pct, alPct, "0 % = No iniciado · 1 a 99 % = En ejecución · 100 % = Ejecutado visualmente")}
+            {cambiaEstado && conPct && (
+              <span style={{ fontSize: 11 }}>
+                → <ChipEstado estado={conPct.estado} pequeno porcentaje={conPct.porcentaje} />
+              </span>
+            )}
           </div>
         )
       ) : (
