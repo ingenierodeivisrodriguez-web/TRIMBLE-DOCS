@@ -6,10 +6,12 @@
 // corrects each proposal: the AI never validates anything by itself (owner's rule 6). Fase C:
 // with the point's previous photo, the views of both dates go together and the AI also says
 // whether each element moved forward, stayed or went back; before/after views side by side.
+// 09-12-2026 (owner): elements already validated as «Ejecutado visualmente» are not sent again (not
+// drawn on the views, not asked, not charged) unless the person ticks «Revisar también los ya ejecutados».
 
 import { useEffect, useRef, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
-import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, NOMBRE_CAMBIO, NOMBRE_ESTADO, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
+import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, NOMBRE_CAMBIO, NOMBRE_ESTADO, paraAnalizar, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import { claveRef } from "../../lib/inspeccion-360/elementos";
 import { clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA } from "../../lib/inspeccion-360/resaltado";
@@ -83,6 +85,7 @@ export default function AnalisisIA({
   activo = null,
   alElegirElemento,
   alCambiarPendientes,
+  elementos = [],
 }: {
   api: I360Api;
   captura: CapturaVista;
@@ -108,6 +111,8 @@ export default function AnalisisIA({
   alElegirElemento?: (clave: string) => void;
   /** The elements whose proposal in the analysis shown waits for a person (they are highlighted in violet). */
   alCambiarPendientes?: (claves: string[]) => void;
+  /** The point's elements with their numbers (to say which ones are already executed before analyzing). */
+  elementos?: { clave: string; numero: number; nombre: string }[];
 }) {
   const [ia, setIa] = useState<EstadoIAResponse | null>(null);
   const [lista, setLista] = useState<AnalisisVista[] | null>(null);
@@ -118,6 +123,14 @@ export default function AnalisisIA({
   const [confirmarTodas, setConfirmarTodas] = useState(false);
   const [vistaGrande, setVistaGrande] = useState<{ titulo: string; antes: string | null; despues: string } | null>(null);
   const [comparar, setComparar] = useState(true);
+  // The validated state of each element (modelId|guid): the executed ones are left out of the analysis.
+  const [vigentes, setVigentes] = useState<Map<string, Estado>>(() => new Map());
+  const [revisarEjecutados, setRevisarEjecutados] = useState(false);
+  const leerVigentes = () =>
+    api.estados().then(
+      (l) => setVigentes(new Map(l.map((v) => [claveRef(v), v.estado]))),
+      () => {},
+    );
   // Views made in this session, by analysis (no need to download them back).
   const vistasHechas = useRef(new Map<string, { actual: string[]; anterior: string[] }>());
   const esperandoMarcas = useRef(false);
@@ -137,6 +150,7 @@ export default function AnalisisIA({
     setLista(null);
     setError("");
     cargar();
+    leerVigentes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, captura.id]);
 
@@ -161,22 +175,28 @@ export default function AnalisisIA({
       setTrabajando("");
       return setError("Ningún elemento del punto está en los modelos cargados: cargue el modelo para analizar.");
     }
+    const { enviar } = paraAnalizar(marcas, (m) => m.clave, vigentes, revisarEjecutados);
+    if (!enviar.length) {
+      setTrabajando("");
+      return setError("Todos los elementos del punto ya están validados como «Ejecutado visualmente»: marque «Revisar también los ya ejecutados» si quiere que la IA los mire otra vez.");
+    }
     try {
-      const vistas = await hacerVistas(foto, giro, marcas, setTrabajando);
+      const vistas = await hacerVistas(foto, giro, enviar, setTrabajando);
       // Fase C: the same views of the previous photo, with the same numbers (smaller: they are only to compare).
       let vistasAntes: { url: string }[] = [];
       if (comparar && anterior) {
         setTrabajando(`Descargando la foto anterior (${fmtFecha(anterior.tomadaEn)})…`);
         const fotoAntes = await anterior.foto();
-        vistasAntes = await hacerVistas(fotoAntes, anterior.giro, marcas, (t) => setTrabajando(`Foto anterior: ${t}`), 512);
+        vistasAntes = await hacerVistas(fotoAntes, anterior.giro, enviar, (t) => setTrabajando(`Foto anterior: ${t}`), 512);
       }
       setTrabajando(`La IA está mirando las ${vistasAntes.length ? "16 vistas (8 de cada fecha)" : "8 vistas"} (puede tardar hasta un minuto)…`);
-      const elementos = marcas.map((m) => {
+      const pedidos = enviar.map((m) => {
         const [modelId, guid] = m.clave.split("|");
         return { modelId, guid, numero: m.numero };
       });
       const a = await api.analizar(captura.id, {
-        elementos,
+        elementos: pedidos,
+        ...(revisarEjecutados ? { incluirEjecutados: true } : {}),
         vistas: vistas.map((v) => v.url),
         ...(vistasAntes.length && anterior ? { anterior: { capturaId: anterior.capturaId, vistas: vistasAntes.map((v) => v.url) } } : {}),
       });
@@ -204,6 +224,7 @@ export default function AnalisisIA({
       setConfirmarTodas(false);
       const l = await api.analisis(captura.id);
       setLista(l);
+      leerVigentes();
       alValidar();
     } catch (err) {
       setError(message(err));
@@ -241,16 +262,20 @@ export default function AnalisisIA({
   useEffect(() => {
     if (activo) centrarFila(tarjetasRef.current, activo);
   }, [activo, actual]);
-  const sePuede = puedeEditar && rumboCalibrado && hayElementos && ia?.habilitada && ia.nivel !== "agotado";
+  const { ejecutados } = paraAnalizar(elementos, (e) => e.clave, vigentes);
+  const todosEjecutados = elementos.length > 0 && ejecutados.length === elementos.length && !revisarEjecutados;
+  const sePuede = puedeEditar && rumboCalibrado && hayElementos && !todosEjecutados && ia?.habilitada && ia.nivel !== "agotado";
   const motivoNo = !puedeEditar
     ? ""
     : !rumboCalibrado
       ? "Calibre el rumbo del punto para poder analizar."
       : !hayElementos
         ? "El punto no tiene elementos del modelo asociados."
-        : ia && (ia.nivel === "deshabilitada" || ia.nivel === "agotado")
-          ? ia.mensaje
-          : "";
+        : todosEjecutados
+          ? "Todos los elementos del punto ya están ejecutados: no hay nada nuevo que analizar."
+          : ia && (ia.nivel === "deshabilitada" || ia.nivel === "agotado")
+            ? ia.mensaje
+            : "";
 
   return (
     <div style={{ marginTop: 8, padding: 8, border: "1px solid #e1bee7", borderRadius: 6, background: "#fcf7fd" }}>
@@ -269,6 +294,20 @@ export default function AnalisisIA({
         </p>
       )}
       {motivoNo && puedeEditar && ia?.habilitada && <p style={{ fontSize: 11.5, margin: "3px 0 0", color: "#8a6d00" }}>{motivoNo}</p>}
+      {puedeEditar && ejecutados.length > 0 && (
+        <div style={{ fontSize: 11.5, marginTop: 4, padding: "4px 6px", background: "#f1f8e9", border: "1px solid #c5e1a5", borderRadius: 4 }}>
+          <div>
+            ✔ <b>{ejecutados.length}</b>{" "}
+            {ejecutados.length === 1 ? "elemento ya ejecutado (validado antes)" : "elementos ya ejecutados (validados antes)"}
+            {revisarEjecutados ? (ejecutados.length === 1 ? ": se vuelve a analizar" : ": se vuelven a analizar") : ejecutados.length === 1 ? ": no se analiza" : ": no se analizan"}
+            <span style={{ color: "var(--tc-gray-600)" }}> · {ejecutados.map((e) => `${e.numero}. ${e.nombre}`).join(" · ")}</span>
+          </div>
+          <label style={{ display: "flex", gap: 5, alignItems: "center", marginTop: 3 }} title="La IA mira otra vez los elementos ya ejecutados, por ejemplo para ver daños o retrocesos (cuesta un poco más)">
+            <input type="checkbox" checked={revisarEjecutados} onChange={(e) => setRevisarEjecutados(e.target.checked)} />
+            Revisar también los ya ejecutados (daños o retrocesos)
+          </label>
+        </div>
+      )}
       {puedeEditar && anterior && (
         <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 11.5, marginTop: 4 }} title="La IA recibe también las 8 vistas de la foto anterior y dice si cada elemento avanzó, siguió igual o retrocedió (cuesta un poco más)">
           <input type="checkbox" checked={comparar} onChange={(e) => setComparar(e.target.checked)} />
@@ -420,7 +459,11 @@ function Fila({
         )}
         {r.cambio && <ChipCambio cambio={r.cambio} fecha={fechaAntes} />}
         <ChipEstado estado={r.estadoPropuesto} />
-        {r.confianza !== null && <span style={{ fontSize: 11, color: "var(--tc-gray-500)" }} title="Seguridad de la IA">{Math.round(r.confianza * 100)} %</span>}
+        {r.confianza !== null && (
+          <span style={{ fontSize: 11, color: "var(--tc-gray-500)", whiteSpace: "nowrap" }} title="Qué tan segura está la IA de lo que vio. No es el porcentaje ejecutado del elemento.">
+            Seguridad de la IA: {Math.round(r.confianza * 100)} %
+          </span>
+        )}
       </div>
       {r.motivo && <div style={{ fontSize: 11.5, color: "#8a6d00", marginTop: 2 }}>{r.motivo}</div>}
       {r.evidencia && (

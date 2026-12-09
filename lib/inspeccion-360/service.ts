@@ -11,7 +11,7 @@ import { enBogota, fmtFecha, fmtFechaHora } from "./fechas";
 import { leerCabeceraJpeg } from "./jpeg";
 import { aCop, costoUsd, fmtCop, inicioDeMes } from "../presupuesto/ia/cupo";
 import { claveRef, nombreClase } from "./elementos";
-import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
+import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, leerRespuesta, listaParaIA, paraAnalizar, proponer, type RespuestaElemento, SISTEMA, SISTEMA_COMPARAR, VERSION_INSTRUCCIONES, VERSION_INSTRUCCIONES_COMPARAR, verificablePorFoto } from "./estados";
 import type { ClienteVision, ConfigIA, RespuestaVision } from "./ia";
 import { ConflictoVersion, I360Store, PuntoInactivo, Repetido } from "./store";
 import { leerCalibracion } from "./plano";
@@ -588,8 +588,13 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
   const pedido = validarNuevoAnalisis(body);
   const { activos } = await ctx.store.elementosDePunto(ctx.projectId, punto.id);
   const delPunto = new Map(activos.map((e) => [claveRef(e), e]));
-  const elementos = pedido.elementos.filter((e) => delPunto.has(claveRef(e))).map((e) => ({ numero: e.numero, el: delPunto.get(claveRef(e))! }));
-  if (!elementos.length) throw new ServiceError("Ninguno de esos elementos está asociado a este punto.", 409, "sin-elementos");
+  const delPedido = pedido.elementos.filter((e) => delPunto.has(claveRef(e))).map((e) => ({ numero: e.numero, el: delPunto.get(claveRef(e))! }));
+  if (!delPedido.length) throw new ServiceError("Ninguno de esos elementos está asociado a este punto.", 409, "sin-elementos");
+  // 09-12-2026 (owner): elements already validated as executed are not analyzed again unless the person asks.
+  const validados = new Map((await ctx.store.estadosVigentes(ctx.projectId)).map((v) => [claveRef(v), v.estado]));
+  const elementos = paraAnalizar(delPedido, (x) => claveRef(x.el), validados, pedido.incluirEjecutados).enviar;
+  if (!elementos.length)
+    throw new ServiceError("Todos esos elementos ya están validados como «Ejecutado visualmente»: marque «Revisar también los ya ejecutados» si quiere que la IA los mire otra vez.", 409, "todos-ejecutados");
   const vistas = pedido.vistas.map(bytesDeVista);
   // Fase C: the point's previous photo, with its views made with the same numbers.
   let anterior: Captura | null = null;
@@ -609,7 +614,6 @@ export async function analizarCaptura(ctx: Ctx, capturaId: string, body: unknown
   if (cupo.nivel === "deshabilitada" || cupo.nivel === "agotado") throw new ServiceError(cupo.mensaje, 409, "ia-no-disponible");
   if (!ia?.cliente) throw new ServiceError(config.motivo || "La IA no está disponible.", 503, "ia-no-disponible");
 
-  const validados = new Map((await ctx.store.estadosVigentes(ctx.projectId)).map((v) => [claveRef(v), v.estado]));
   const verificables = elementos.filter((x) => verificablePorFoto(x.el.clase));
   const analisis: Analisis = {
     id: randomUUID(),

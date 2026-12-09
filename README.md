@@ -5981,6 +5981,17 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    **historial** del elemento: en cada fecha, lo que propuso la IA, el cambio frente a la foto
    anterior, lo que se aceptó o corrigió (quién, cuándo, nota), las vistas de antes y después,
    y el estado vigente. Comparar cuesta un poco más (16 vistas en vez de 8).
+   **Lo ya ejecutado no se vuelve a analizar** (09-12-2026, pedido del dueño): los elementos cuyo estado
+   validado (desde cualquier foto o punto) es **Ejecutado visualmente** no se mandan a la IA: no se dibujan
+   en las vistas, no se le preguntan, no salen como tarjeta nueva y no cuestan. Arriba del análisis, un
+   aviso verde dice cuántos y cuáles («✔ 2 elementos ya ejecutados (validados antes): no se analizan ·
+   1. Nevera · 2. 900mm») con la casilla **Revisar también los ya ejecutados (daños o retrocesos)**,
+   apagada por defecto, para que la IA los mire otra vez. Si todos los elementos del punto ya están
+   ejecutados, «Analizar con IA» queda apagado. El servidor aplica la misma regla (`paraAnalizar` en
+   `lib/inspeccion-360/estados.ts`; el pedido lleva `incluirEjecutados` cuando se marca la casilla). El
+   porcentaje de cada tarjeta dice ahora **«Seguridad de la IA: 90 %»**: es qué tan segura está la IA de
+   lo que vio, **no** el porcentaje ejecutado (el % de ejecución editable es la fase 2 propuesta, con SQL,
+   pendiente del OK del dueño).
    **Elemento resaltado entre la foto, las listas y el modelo 3D** (selección bidireccional,
    fase 1 aprobada el 07-12-2026): al tocar un elemento en **Ver lista**, su **número en la foto
    360** o su **tarjeta de la IA**, ese elemento queda resaltado a la vez en todas partes: el

@@ -1602,6 +1602,7 @@ export default function FichaPunto({
             activo={activo}
             alElegirElemento={(clave) => elegirElemento(clave)}
             alCambiarPendientes={setPendientesIA}
+            elementos={elementosPunto.map((e, i) => ({ clave: claveRef(e), numero: i + 1, nombre: e.nombre || nombreClase(e.clase) }))}
           />
         )}
         {viewer && lector && !(vista && !pareja && !calib) && (

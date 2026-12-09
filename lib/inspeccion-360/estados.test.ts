@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, ESTADOS, leerRespuesta, listaParaIA, NOMBRE_ESTADO, proponer, type RespuestaElemento, resumenCambios, verificablePorFoto } from "./estados";
+import { ESQUEMA_COMPARAR, ESQUEMA_RESPUESTA, type Estado, ESTADOS, leerRespuesta, listaParaIA, NOMBRE_ESTADO, paraAnalizar, proponer, type RespuestaElemento, resumenCambios, verificablePorFoto, yaEjecutado } from "./estados";
 
 const r = (cambios: Partial<RespuestaElemento> = {}): RespuestaElemento => ({
   marca: 1,
@@ -136,5 +136,42 @@ describe("comparación con la foto anterior (Fase C)", () => {
   it("resumen del análisis: cuántos avanzaron, siguieron igual, retrocedieron", () => {
     assert.equal(resumenCambios(["avanzo", "avanzo", "igual", "retrocedio", "no_comparable", null]), "2 avanzaron · 1 siguió igual · 1 retrocedió · 1 no se pudo comparar");
     assert.equal(resumenCambios([]), "");
+  });
+});
+
+describe("los elementos ya ejecutados no se vuelven a mandar a la IA", () => {
+  const elementos = [
+    { clave: "m1|muro", numero: 1 },
+    { clave: "m1|puerta", numero: 2 },
+    { clave: "m1|mueble", numero: 3 },
+    { clave: "m1|losa", numero: 4 },
+  ];
+  const vigentes = new Map<string, Estado>([
+    ["m1|muro", "ejecutado_visualmente"],
+    ["m1|puerta", "en_ejecucion"],
+    ["m1|mueble", "ejecutado_visualmente"],
+  ]);
+
+  it("solo «Ejecutado visualmente» cuenta como ya ejecutado", () => {
+    assert.equal(yaEjecutado("ejecutado_visualmente"), true);
+    for (const e of ESTADOS.filter((x) => x !== "ejecutado_visualmente")) assert.equal(yaEjecutado(e), false, e);
+    assert.equal(yaEjecutado(null), false);
+    assert.equal(yaEjecutado(undefined), false);
+  });
+
+  it("deja por fuera los ejecutados y manda los demás (también los que no tienen estado), sin cambiar sus números", () => {
+    const { enviar, ejecutados } = paraAnalizar(elementos, (e) => e.clave, vigentes);
+    assert.deepEqual(enviar.map((e) => e.numero), [2, 4]);
+    assert.deepEqual(ejecutados.map((e) => e.numero), [1, 3]);
+  });
+
+  it("con «Revisar también los ya ejecutados» manda todos", () => {
+    const { enviar, ejecutados } = paraAnalizar(elementos, (e) => e.clave, vigentes, true);
+    assert.equal(enviar.length, 4);
+    assert.equal(ejecutados.length, 0);
+  });
+
+  it("sin estados validados manda todos", () => {
+    assert.equal(paraAnalizar(elementos, (e) => e.clave, new Map()).enviar.length, 4);
   });
 });

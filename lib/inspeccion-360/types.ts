@@ -331,6 +331,8 @@ export interface NuevoAnalisis {
   vistas: string[];
   /** The point's previous photo, with its views made with the same numbers (Fase C). */
   anterior?: { capturaId: string; vistas: string[] };
+  /** Also send the elements already validated as executed (to look for damage or going back); left out otherwise. */
+  incluirEjecutados?: boolean;
 }
 
 export interface DecisionResultado {

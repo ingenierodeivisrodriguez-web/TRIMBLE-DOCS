@@ -266,3 +266,25 @@ export function resumenCambios(cambios: (Cambio | null | undefined)[]): string {
   if (noComparable) partes.push(`${noComparable} no se ${noComparable === 1 ? "pudo" : "pudieron"} comparar`);
   return partes.join(" · ");
 }
+
+// ---------------------------------------------------------------- what goes to the AI (09-12-2026)
+
+/** An element a person already validated as executed: the AI does not look at it again unless asked. */
+export const yaEjecutado = (estado: Estado | null | undefined) => estado === "ejecutado_visualmente";
+
+/**
+ * Splits the point's elements into the ones sent to the AI and the ones left out because their
+ * validated state (from any photo or point) is already «Ejecutado visualmente». With
+ * `incluirEjecutados` (the person wants the AI to look for damage or going back) all are sent.
+ */
+export function paraAnalizar<T>(
+  elementos: readonly T[],
+  clave: (e: T) => string,
+  vigentes: ReadonlyMap<string, Estado>,
+  incluirEjecutados = false,
+): { enviar: T[]; ejecutados: T[] } {
+  const enviar: T[] = [];
+  const ejecutados: T[] = [];
+  for (const e of elementos) (!incluirEjecutados && yaEjecutado(vigentes.get(clave(e))) ? ejecutados : enviar).push(e);
+  return { enviar, ejecutados };
+}

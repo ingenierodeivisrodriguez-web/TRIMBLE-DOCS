@@ -224,14 +224,16 @@ export function validarNuevoAnalisis(body: unknown): NuevoAnalisis {
     return v;
   });
   if (!vistas.length) throw malo("Faltan las vistas de la foto.");
-  if (b.anterior === undefined || b.anterior === null) return { elementos, vistas };
+  if (b.incluirEjecutados !== undefined && typeof b.incluirEjecutados !== "boolean") throw malo("«Revisar también los ya ejecutados» no es válido.");
+  const incluir = b.incluirEjecutados === true ? { incluirEjecutados: true } : {};
+  if (b.anterior === undefined || b.anterior === null) return { elementos, vistas, ...incluir };
   const a = objeto(b.anterior);
   const anteriores = lista(a.vistas, "Vistas de la foto anterior", 8).map((v) => {
     if (typeof v !== "string" || v.length > MAX_VISTA_IA || !VISTA_JPEG.test(v)) throw malo("Una de las vistas de la foto anterior no es una imagen JPEG válida o pesa demasiado.");
     return v;
   });
   if (!anteriores.length) throw malo("Faltan las vistas de la foto anterior.");
-  return { elementos, vistas, anterior: { capturaId: validarId(String(a.capturaId ?? "")), vistas: anteriores } };
+  return { elementos, vistas, anterior: { capturaId: validarId(String(a.capturaId ?? "")), vistas: anteriores }, ...incluir };
 }
 
 /** What a person decided on the AI's proposals. */

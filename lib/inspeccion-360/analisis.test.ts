@@ -91,8 +91,34 @@ describe("análisis con IA de una foto 360", () => {
     await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "ejecutado_visualmente" }] });
     const e2 = { ...e, ia: e.ia };
     e2.ia.cliente.analizar = async () => ({ texto: JSON.stringify({ vistas: [], elementos: [elemento(1, { estado: "no_iniciado", confianza: 0.9 }), elemento(2)] }), modelo: "claude-sonnet-5-5", tokens: [], rechazo: null });
-    const segundo = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    // To look for going back, the person asks to review the executed ones too.
+    const segundo = await analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, incluirEjecutados: true });
     assert.deepEqual([segundo.resultados[0].estadoPropuesto, segundo.resultados[0].regla], ["posible_nc", "R8"]);
+  });
+
+  it("los elementos ya validados como ejecutados no se vuelven a mandar a la IA, salvo que se pida", async () => {
+    const e = await entorno();
+    const primero = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    const puerta = primero.resultados.find((r) => r.numero === 2)!;
+    await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: puerta.id, estado: "ejecutado_visualmente" }] });
+
+    const segundo = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
+    assert.deepEqual(segundo.resultados.map((r) => r.numero), [1, 3]);
+    assert.equal(segundo.elementos, 2);
+    assert.doesNotMatch(e.ia.pedidas[1].texto, /Puerta P2/);
+    assert.match(e.ia.pedidas[1].texto, /1: Muro medianero/);
+
+    const conTodos = await analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, incluirEjecutados: true });
+    assert.deepEqual(conTodos.resultados.map((r) => r.numero), [1, 2, 3]);
+    assert.match(e.ia.pedidas[2].texto, /2: Puerta P2/);
+
+    // All executed: nothing is sent and nothing is charged.
+    const muro = segundo.resultados.find((r) => r.numero === 1)!;
+    await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "ejecutado_visualmente" }] });
+    const soloEjecutados = { ...e.pedido, elementos: e.pedido.elementos.slice(0, 2) };
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, soloEjecutados), /ya están validados como «Ejecutado visualmente»/);
+    assert.equal(e.ia.pedidas.length, 3);
+    await assert.rejects(analizarCaptura(e.ctx(LUIS), e.captura.id, { ...e.pedido, incluirEjecutados: "sí" }), /no es válido/);
   });
 
   it("aceptar o corregir deja el estado validado; una propuesta se decide una sola vez y solo los editores deciden", async () => {
