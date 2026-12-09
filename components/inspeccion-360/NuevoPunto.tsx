@@ -1,17 +1,18 @@
 "use client";
 
 // The form of a new capture point, after the person clicked the floor where the tripod goes (redesign of
-// 04-12-2026): the code being created on top, the floor taken from the isolated level (or chosen from the
-// floors configured in «Planos de los pisos»), the unit with chips of the floor's units, and the setting-out
-// details (height, zone, physical reference) folded away.
+// 04-12-2026): the code being created on top, the floor taken from the isolated level (or chosen from two
+// lists, 08-12-2026: the configured towers grouped by constructive unit, then that tower's floors with their
+// plan; «+ Otra torre…» / «+ Otro piso…» type one not configured yet), the unit with chips of the floor's
+// units, and the setting-out details (height, zone, physical reference) folded away.
 
 import { useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { errorSegmento, normalizarSegmento, siguienteNumero, unidadesDelPiso } from "../../lib/inspeccion-360/codigos";
-import { type DatosMapa, limitesDe, pisosDelProyecto, type PuntoMapa } from "../../lib/inspeccion-360/mapa";
+import { type DatosMapa, etiquetaPiso, limitesDe, pisosDelProyecto, type PuntoMapa } from "../../lib/inspeccion-360/mapa";
 import { alturaValida, codigoCortoNuevo, lenteDelTripode } from "../../lib/inspeccion-360/tripode";
 import { ALTURA_INICIAL_M, type PlanoVista, type PuntoVista, type Vec3 } from "../../lib/inspeccion-360/types";
-import { nombreDePiso } from "../../lib/inspeccion-360/unidades";
+import { etiquetaTorre, etiquetaUnidad, gruposDeUnidad, nombreDePiso, type TorreObra, type UnidadConstructiva } from "../../lib/inspeccion-360/unidades";
 import { baseInput, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 import MapaPiso, { CanalVista } from "./MapaPiso";
 import { usePlanoFondo } from "./planoFondo";
@@ -36,6 +37,8 @@ export interface Continuacion {
 
 /** Trimble blue (Modus), the form's accent. */
 const AZUL = "#0063A3";
+/** The option of the tower and floor lists that types one not configured yet. */
+const OTRO = "__otro__";
 
 export default function NuevoPunto({
   api,
@@ -51,6 +54,8 @@ export default function NuevoPunto({
   alMoverTripode,
   aislado,
   nombresTorres,
+  unidades,
+  otrosPisos,
   continuar,
   alGuardarYOtro,
 }: {
@@ -71,8 +76,12 @@ export default function NuevoPunto({
   alMoverTripode?: () => void;
   /** The floor isolated in the 3D viewer: the new point goes there unless the person changes it. */
   aislado?: { torre: string; piso: string } | null;
-  /** The towers' names (Torre 4), to name the floor; null when they could not be read. */
-  nombresTorres?: readonly { torre: string; nombre: string }[] | null;
+  /** The towers in force (name, unit), to name the floor and list them; null when they could not be read. */
+  nombresTorres?: readonly Pick<TorreObra, "torre" | "nombre" | "unidad">[] | null;
+  /** The constructive units in force, to group the towers' list; null when they could not be read. */
+  unidades?: readonly Pick<UnidadConstructiva, "clave" | "tipo" | "nombre" | "sigla" | "orden">[] | null;
+  /** Floors known by other means (their reference element), so they are in the floors' list too. */
+  otrosPisos?: readonly { torre: string; piso: string }[];
   /** After «Guardar y otro»: the floor, unit, height and zone of the point just saved, kept for this one. */
   continuar?: Continuacion | null;
   /** «Guardar y otro»: saves and gets ready for the next point (what to keep goes along). */
@@ -90,14 +99,21 @@ export default function NuevoPunto({
   const [error, setError] = useState("");
   // With a floor already known (isolated or suggested), the tower and floor fields stay folded behind «Cambiar».
   const [cambiandoNivel, setCambiandoNivel] = useState(!inicial?.torre || !inicial?.piso);
+  // «+ Otra torre…» / «+ Otro piso…» chosen: the code is typed (one not configured yet).
+  const [torreLibre, setTorreLibre] = useState(false);
+  const [pisoLibre, setPisoLibre] = useState(false);
   const [replanteoAbierto, setReplanteoAbierto] = useState(false);
 
   const partes = { torre: normalizarSegmento(torre), piso: normalizarSegmento(piso), unidad: normalizarSegmento(unidad) };
-  // The floors configured with a plan, and every known tower and floor for the suggestions.
-  const pisos = useMemo(() => pisosDelProyecto(puntos, planos ?? []), [puntos, planos]);
+  // The configured floors (points, plans, reference elements) and towers (those and the ones added without floors yet).
+  const pisos = useMemo(() => pisosDelProyecto(puntos, planos ?? [], otrosPisos ?? []), [puntos, planos, otrosPisos]);
   const configurados = pisos.filter((p) => p.plano);
-  const torres = [...new Set(pisos.map((p) => p.torre))];
-  const pisosDeTorre = [...new Set(pisos.filter((p) => !partes.torre || p.torre === partes.torre).map((p) => p.piso))];
+  const codigosTorre = [...new Set([...pisos.map((p) => p.torre), ...(nombresTorres ?? []).map((t) => t.torre)])];
+  const gruposTorre = gruposDeUnidad(codigosTorre, unidades ?? null, nombresTorres ?? null);
+  const pisosDeTorre = pisos.filter((p) => p.torre === partes.torre);
+  // A typed code (or none to choose from) shows the box to type it; otherwise, the list.
+  const escribirTorre = torreLibre || codigosTorre.length === 0 || (partes.torre !== "" && !codigosTorre.includes(partes.torre));
+  const escribirPiso = pisoLibre || (partes.torre !== "" && pisosDeTorre.length === 0) || (partes.piso !== "" && !pisosDeTorre.some((p) => p.piso === partes.piso));
   const elegido = configurados.find((p) => p.torre === partes.torre && p.piso === partes.piso);
   const sinPlano = configurados.length > 0 && partes.torre && partes.piso && !elegido;
   const errores = (["torre", "piso", "unidad"] as const).map((k) => (partes[k] ? errorSegmento(k, partes[k]) : "")).filter(Boolean);
@@ -210,34 +226,126 @@ export default function NuevoPunto({
           </div>
         ) : (
           <div>
-            {configurados.length > 0 && (
-              <div style={{ marginBottom: 6 }}>
-                {etiqueta("Piso con plano configurado")}
-                <select
-                  value={elegido ? `${elegido.torre}|${elegido.piso}` : ""}
-                  onChange={(e) => {
-                    const [t, p] = e.target.value.split("|");
-                    if (!t || !p) return;
-                    setTorre(t);
-                    setPiso(p);
-                  }}
-                  style={{ ...baseInput, width: "100%" }}
-                >
-                  <option value="">— Elegir torre y piso —</option>
-                  {configurados.map((p) => (
-                    <option key={`${p.torre}|${p.piso}`} value={`${p.torre}|${p.piso}`}>
-                      {nombreDePiso(p.torre, p.piso, nombresTorres)} — {p.plano?.calibracion ? "plano calibrado" : "plano sin calibrar"}
-                      {p.puntos ? ` · ${p.puntos} punto${p.puntos === 1 ? "" : "s"}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <datalist id="i360-torres">{torres.map((t) => <option key={t} value={t} />)}</datalist>
-            <datalist id="i360-pisos">{pisosDeTorre.map((p) => <option key={p} value={p} />)}</datalist>
             <div style={{ display: "flex", gap: 6, alignItems: "flex-end" }}>
-              {campo("Torre", torre, setTorre, "TR1", "45%", "i360-torres")}
-              {campo("Piso", piso, setPiso, "P05", "45%", "i360-pisos")}
+              <div style={{ flex: "1 1 45%", minWidth: 0 }}>
+                {etiqueta("Torre")}
+                {escribirTorre ? (
+                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <input
+                      aria-label="Código de la torre"
+                      value={torre}
+                      onChange={(e) => setTorre(normalizarSegmento(e.target.value))}
+                      placeholder="Ej.: TR1"
+                      title="Código de una torre que aún no está configurada (por ejemplo TR1)"
+                      autoFocus={torreLibre}
+                      style={{ ...baseInput, width: "100%" }}
+                    />
+                    {codigosTorre.length > 0 && (
+                      <button
+                        style={{ ...linkButton, fontSize: 11.5, whiteSpace: "nowrap" }}
+                        title="Volver a la lista de torres configuradas"
+                        onClick={() => {
+                          setTorreLibre(false);
+                          setPisoLibre(false);
+                          setTorre("");
+                          setPiso("");
+                        }}
+                      >
+                        Lista
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Torre"
+                    value={partes.torre}
+                    onChange={(e) => {
+                      const t = e.target.value;
+                      setPisoLibre(false);
+                      if (t === OTRO) {
+                        setTorreLibre(true);
+                        setTorre("");
+                        setPiso("");
+                        return;
+                      }
+                      setTorre(t);
+                      // The floor stays only if the chosen tower has it.
+                      if (!pisos.some((p) => p.torre === t && p.piso === partes.piso)) setPiso("");
+                    }}
+                    style={{ ...baseInput, width: "100%" }}
+                  >
+                    <option value="">— Elegir torre —</option>
+                    {gruposTorre.map((g) =>
+                      g.unidad || (g.sinUnidad && gruposTorre.length > 1) ? (
+                        <optgroup key={g.clave} label={g.unidad ? etiquetaUnidad(g.unidad) : "Sin unidad"}>
+                          {g.torres.map((t) => (
+                            <option key={t} value={t}>
+                              {etiquetaTorre(t, nombresTorres)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : (
+                        g.torres.map((t) => (
+                          <option key={t} value={t}>
+                            {etiquetaTorre(t, nombresTorres)}
+                          </option>
+                        ))
+                      ),
+                    )}
+                    <option value={OTRO}>+ Otra torre…</option>
+                  </select>
+                )}
+              </div>
+              <div style={{ flex: "1 1 45%", minWidth: 0 }}>
+                {etiqueta("Piso")}
+                {escribirPiso ? (
+                  <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <input
+                      aria-label="Código del piso"
+                      value={piso}
+                      onChange={(e) => setPiso(normalizarSegmento(e.target.value))}
+                      placeholder="Ej.: P05"
+                      title="Código de un piso que aún no está configurado (por ejemplo P05)"
+                      autoFocus={pisoLibre}
+                      style={{ ...baseInput, width: "100%" }}
+                    />
+                    {pisosDeTorre.length > 0 && (
+                      <button
+                        style={{ ...linkButton, fontSize: 11.5, whiteSpace: "nowrap" }}
+                        title="Volver a la lista de pisos de la torre"
+                        onClick={() => {
+                          setPisoLibre(false);
+                          setPiso("");
+                        }}
+                      >
+                        Lista
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Piso"
+                    value={partes.piso}
+                    disabled={!partes.torre}
+                    title={partes.torre ? undefined : "Elija primero la torre"}
+                    onChange={(e) => {
+                      if (e.target.value === OTRO) {
+                        setPisoLibre(true);
+                        setPiso("");
+                      } else setPiso(e.target.value);
+                    }}
+                    style={{ ...baseInput, width: "100%" }}
+                  >
+                    <option value="">{partes.torre ? "— Elegir piso —" : "— Elija la torre —"}</option>
+                    {pisosDeTorre.map((p) => (
+                      <option key={p.piso} value={p.piso}>
+                        {etiquetaPiso(p)}
+                      </option>
+                    ))}
+                    {partes.torre && <option value={OTRO}>+ Otro piso…</option>}
+                  </select>
+                )}
+              </div>
               {partes.torre && partes.piso && (
                 <button style={{ ...linkButton, fontSize: 11.5, marginBottom: 6 }} onClick={() => setCambiandoNivel(false)}>
                   Listo

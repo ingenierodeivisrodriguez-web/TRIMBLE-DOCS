@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, fondoNoCubre, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, etiquetaPiso, fondoNoCubre, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -152,6 +152,8 @@ describe("planos de los pisos (configuración inicial)", () => {
 
   it("pendientes: pisos con puntos sin plano calibrado", () => {
     const pisos = pisosDelProyecto([pt("P1"), pt("P2"), pt("P4")], [plano("P1", true), plano("P2", false)]);
+    assert.deepEqual(pisos.map(etiquetaPiso), ["P1 — plano calibrado · 1 punto", "P2 — plano sin calibrar · 1 punto", "P4 — sin plano · 1 punto"]);
+    assert.equal(etiquetaPiso({ torre: "TR1", piso: "P7", puntos: 0, plano: null }), "P7 — sin plano");
     assert.deepEqual(pisosPendientes(pisos).map((p) => p.piso), ["P2", "P4"]);
   });
 });

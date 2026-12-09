@@ -186,6 +186,12 @@ export function nombreTorre(torre: string, torresObra: readonly Pick<TorreObra, 
   return torresObra?.find((x) => x.torre === torre)?.nombre || torre;
 }
 
+/** A tower for a list: "Torre 3 (TR3)", or just its code while it has no name. */
+export function etiquetaTorre(torre: string, torresObra: readonly Pick<TorreObra, "torre" | "nombre">[] | null | undefined): string {
+  const n = nombreTorre(torre, torresObra);
+  return n === torre ? torre : `${n} (${torre})`;
+}
+
 /** A floor named by its tower ("Torre 4 · P03", or "TR4 · P03" while the tower has no name). */
 export function nombreDePiso(torre: string, piso: string, torresObra: readonly Pick<TorreObra, "torre" | "nombre">[] | null | undefined): string {
   return `${nombreTorre(torre, torresObra)} · ${piso}`;

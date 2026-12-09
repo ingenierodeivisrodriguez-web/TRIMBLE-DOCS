@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { etiquetaUnidad, gruposDeUnidad, nombreDePiso, nombreTorre, normalizarSigla, ordenarUnidades, sugerenciaTorre, sugerenciaUnidad, unidadDeTorre, validarTorre, validarUnidad } from "./unidades";
+import { etiquetaTorre, etiquetaUnidad, gruposDeUnidad, nombreDePiso, nombreTorre, normalizarSigla, ordenarUnidades, sugerenciaTorre, sugerenciaUnidad, unidadDeTorre, validarTorre, validarUnidad } from "./unidades";
 
 describe("unidades constructivas: reglas", () => {
   it("propone la siguiente etapa libre, después de la última en orden", () => {
@@ -107,5 +107,7 @@ describe("unidades constructivas: la lista Unidad › Torre › Piso", () => {
     assert.equal(nombreDePiso("TR4", "S00", torres), "Torre 4 · S00");
     assert.equal(nombreDePiso("TR", "P01", torres), "TR · P01");
     assert.equal(nombreDePiso("TR1", "P01", null), "TR1 · P01");
+    assert.equal(etiquetaTorre("TR4", torres), "Torre 4 (TR4)");
+    assert.equal(etiquetaTorre("TR9", torres), "TR9");
   });
 });

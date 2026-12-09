@@ -352,6 +352,12 @@ export function pisosDelProyecto(puntos: readonly PuntoVista[], planos: readonly
   return [...m.values()].sort((a, b) => orden(a.torre, b.torre) || compararPisos(a.piso, b.piso));
 }
 
+/** A floor for a list: "P05 — plano calibrado · 2 puntos" (or "sin plano", "plano sin calibrar"). */
+export function etiquetaPiso(p: PisoConPlano): string {
+  const plano = p.plano ? (p.plano.calibracion ? "plano calibrado" : "plano sin calibrar") : "sin plano";
+  return `${p.piso} — ${plano}${p.puntos ? ` · ${p.puntos} punto${p.puntos === 1 ? "" : "s"}` : ""}`;
+}
+
 /** Floors with points whose plan is missing or not calibrated (the configuration still to do). */
 export function pisosPendientes(pisos: readonly PisoConPlano[]): PisoConPlano[] {
   return pisos.filter((p) => p.puntos > 0 && !p.plano?.calibracion);

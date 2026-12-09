@@ -5872,9 +5872,8 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    muros, columnas), que sirve aunque el piso no tenga puntos, o **con dos puntos de captura** de
    la torre. Si un piso con puntos no tiene plano calibrado, el panel
    muestra el aviso **Configuración pendiente** con el botón **Configurar planos**. Al crear un
-   punto nuevo, **Piso con plano configurado** despliega los pisos que ya tienen plano y llena Torre
-   y Piso (los campos también sugieren las torres y pisos conocidos); si se escribe un piso sin plano,
-   avisa que se le puede poner después.
+   punto nuevo, la torre y el piso se **escogen de dos listas** con lo ya configurado (ver «Formulario
+   rediseñado» más abajo); si el piso no tiene plano, avisa que se le puede poner después.
    **Plano de fondo calibrado** (bloque 6 del SQL, 01-12-2026): un editor pulsa **🗺 Plano del
    piso…** debajo del mapa (atajo a la misma pantalla) y pone el plano de esa torre y piso de una de dos formas:
    **📷 Tomar la vista del visor 3D** (decisión del dueño del 02-12-2026: se toma **tal cual** la
@@ -6062,8 +6061,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    **Formulario rediseñado** (04-12-2026, fase 1 del plan del dueño): «Nuevo punto de captura» muestra
    arriba la cápsula azul «Código a crear: LAB-TR4-P01-APT501-C01», que cambia mientras se escribe. El
    nivel sale del piso aislado en el visor (o del punto elegido) en una fila «Nivel: Tramo 1 · P01 (plano
-   calibrado ✓)» con **Cambiar**, que abre la lista de pisos con plano y los campos de torre y piso; sin
-   nivel conocido, esa lista sale abierta. **Unidad *** tiene chips con las unidades que ya tienen
+   calibrado ✓)» con **Cambiar**; sin nivel conocido, la elección sale abierta. **Torre y piso en dos
+   listas** (08-12-2026, pedido del dueño: la lista «Piso con plano configurado» y los cuadros de Torre y
+   Piso repetían el mismo dato): **Torre** despliega las torres configuradas (las de los pisos y las
+   agregadas en ⚙ sin pisos todavía), agrupadas por unidad constructiva («Etapa 1 (ET1)» › «Torre 1
+   (TR1)»; `gruposDeUnidad`, `etiquetaTorre`), y **Piso** despliega solo los pisos de esa torre, por nivel,
+   con su plano y sus puntos («P05 — plano calibrado · 2 puntos»; `etiquetaPiso` en `mapa.ts`; también los
+   pisos que solo tienen elemento de referencia). Al cambiar de torre, el piso se conserva solo si esa
+   torre lo tiene. Para una torre o un piso que aún no están configurados, **+ Otra torre…** / **+ Otro
+   piso…** abren un cuadro para escribir el código (en mayúsculas, «Ej.: TR1» / «Ej.: P05»), con
+   **Lista** para volver; una torre sin pisos todavía pide escribir el piso. **Unidad *** tiene chips con las unidades que ya tienen
    puntos activos en ese piso (`unidadesDelPiso` en `codigos.ts`). Altura, zona y referencia física van
    plegadas en «Detalles de replanteo», con la altura a la vista; se abren solas si la altura no es
    válida. El pie dice qué falta para guardar. Se guardan los mismos datos que antes.
