@@ -10,7 +10,9 @@
 // views the AI will get (both need the point's rumbo); «Analizar con IA» asks the model for the
 // state of each element and a person accepts or corrects it (AnalisisIA). Since 08-12-2026 the sheet is in
 // three tabs (rules in lib/inspeccion-360/ficha.ts): «360° y Mapa», «Elementos (IA)» (the elements and the
-// AI's analysis) and «Acciones» (AccionesPunto); every tab stays mounted, hidden.
+// AI's analysis) and «Acciones» (AccionesPunto); every tab stays mounted, hidden. Since 09-12-2026 the 360°
+// photo (or the comparison) sits under the tabs, seen from all three: the point opens with its newest photo
+// and ‹ › on the photo's sides go to the previous / next date.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
@@ -33,7 +35,7 @@ import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibrac
 import { abrirPantallaFoto, alElegirElementoDesdePantalla, alPedirAccionDesdePantalla, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
 import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
 import AccionesPunto from "./AccionesPunto";
-import { contarAcciones, cuentaAcciones, haySeleccion, type PestanaFicha, PESTANAS_FICHA, pestanaInicial } from "../../lib/inspeccion-360/ficha";
+import { contarAcciones, cuentaAcciones, fotoMasReciente, fotoVecina, haySeleccion, type PestanaFicha, PESTANAS_FICHA, pestanaInicial, posicionFoto } from "../../lib/inspeccion-360/ficha";
 import type { CambiosAccion, NuevaAccion } from "../../lib/inspeccion-360/acciones";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
@@ -528,12 +530,13 @@ export default function FichaPunto({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [punto.id]);
 
-  // Arriving from another point: open the date closest to the photo it came from, looking the same way.
+  // Opening the point: arriving from another point, the date closest to the photo it came from, looking the same
+  // way; otherwise its newest photo (09-12-2026: the photo is always there, under the tabs).
   useEffect(() => {
-    if (!capturas || !entrada || entradaUsada.current) return;
+    if (!capturas || entradaUsada.current) return;
     entradaUsada.current = true;
-    const c = capturaMasCercana(capturas, entrada.fecha);
-    if (c) ver(c, entrada.vista);
+    const c = entrada ? capturaMasCercana(capturas, entrada.fecha) : fotoMasReciente(capturas);
+    if (c) ver(c, entrada?.vista);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [capturas]);
 
@@ -805,13 +808,16 @@ export default function FichaPunto({
     mirarAccion(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vista, comparadas, pinesEnFoto]);
+  // The photo is above the tabs: bring it into view when an action is asked from a long list.
+  const fotoRef = useRef<HTMLDivElement>(null);
+  const verFoto = () => fotoRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   /** The newest photo of the point that opens (not cancelled), or undefined. */
-  const fotoAbrible = capturas?.find((c) => c.foto?.estado === "en_cde" && c.estado !== "subiendo" && c.estado !== "anulada");
+  const fotoAbrible = fotoMasReciente(capturas ?? []) ?? undefined;
   /** «Ver en la foto» / «Abrir» of an action: to the photo (the action's date when none is open), turned to its pin. */
   function verAccionEnFoto(id: string, abrir: boolean) {
     const a = acc.lista.find((x) => x.id === id);
     if (!a) return;
-    irAPestana("foto");
+    verFoto();
     setAccionSel(id);
     if (abrir) acc.alElegirAccion(id);
     if (vista || comparadas) return mirarAccion(id);
@@ -823,7 +829,7 @@ export default function FichaPunto({
   }
   /** «Nueva acción en la foto»: to the photo (the newest date when none is open), waiting for the click. */
   function nuevaAccion() {
-    irAPestana("foto");
+    verFoto();
     acc.ubicar();
     if (!vista && !comparadas && fotoAbrible) ver(fotoAbrible);
   }
@@ -1046,6 +1052,32 @@ export default function FichaPunto({
     </label>
   );
 
+  // ‹ › on the photo's sides: the point's previous / next date; on top, the date and «N de M» (09-12-2026).
+  const fotoAntes = vista ? fotoVecina(capturas ?? [], vista.capturaId, -1) : null;
+  const fotoDespues = vista ? fotoVecina(capturas ?? [], vista.capturaId, 1) : null;
+  const flecha = (lado: "antes" | "despues") => {
+    const c = lado === "antes" ? fotoAntes : fotoDespues;
+    const activa = Boolean(c) && !cargando && !calib;
+    const texto = c ? `${lado === "antes" ? "Foto anterior" : "Foto siguiente"}: ${fmtFechaHora(c.tomadaEn)}` : lado === "antes" ? "No hay fotos anteriores" : "Es la foto más reciente";
+    return (
+      <button
+        type="button"
+        onClick={() => c && ver(c)}
+        disabled={!activa}
+        aria-label={texto}
+        title={texto}
+        style={{ position: "absolute", top: "50%", ...(lado === "antes" ? { left: 6 } : { right: 6 }), transform: "translateY(-50%)", zIndex: 35, width: 30, height: 46, padding: 0, borderRadius: 6, border: "1px solid rgba(255,255,255,.75)", background: "rgba(38,50,56,.72)", color: "#fff", fontSize: 24, lineHeight: "40px", cursor: activa ? "pointer" : "default", opacity: c ? 1 : 0.3, fontFamily: "inherit" }}
+      >
+        {lado === "antes" ? "‹" : "›"}
+      </button>
+    );
+  };
+  const posicion = vista ? posicionFoto(capturas ?? [], vista.capturaId) : null;
+  const rotuloFecha = vista && (
+    <span style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", zIndex: 35, maxWidth: "70%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", background: "rgba(38,50,56,.8)", color: "#fff", fontSize: 11.5, padding: "2px 9px", borderRadius: 10, pointerEvents: "none" }}>
+      {cargando ? `${fmtFechaHora(capturaDe(cargando.id)?.tomadaEn ?? "")} · ${cargando.texto}` : `${vista.fecha}${posicion ? ` · ${posicion.numero} de ${posicion.total}` : ""}`}
+    </span>
+  );
   const cuentaAcc = cuentaAcciones(contarAcciones(acc.lista));
   const nPendientesIA = pendientesIA.length;
   const pestanas: { id: PestanaFicha; texto: string; cuenta: number | null; color: string; titulo: string }[] = [
@@ -1127,9 +1159,11 @@ export default function FichaPunto({
           alCancelar={() => setSubiendo(false)}
           alTerminar={async () => {
             setSubiendo(false);
-            irAPestana("foto");
-            await recargar();
+            const l = await recargar();
             alCambiar();
+            // The photo just uploaded (the newest) opens under the tabs.
+            const nueva = l ? fotoMasReciente(l) : null;
+            if (nueva) ver(nueva);
           }}
         />
       )}
@@ -1178,6 +1212,144 @@ export default function FichaPunto({
         })}
       </div>
 
+      {/* The 360° photo (or the comparison) under the tabs: seen from all three (09-12-2026). */}
+      <div ref={fotoRef} style={{ marginTop: 8, scrollMarginTop: 8 }}>
+        {vista && !pareja && (
+          <>
+          {volver && (
+            <button style={{ ...boton, marginBottom: 4, borderColor: "#EF6C00", color: "#EF6C00" }} onClick={() => irA(volver.puntoId)} title="Volver al punto de donde vino, en la fecha más cercana">
+              ← Volver a {volver.codigo}
+            </button>
+          )}
+          <Visor360
+            url={vista.url}
+            titulo={vista.titulo}
+            giro={giroGuardado(vista.capturaId)}
+            vista={vistaAbrir}
+            marcadores={marcadores}
+            alElegirMarcador={(id) => irA(id)}
+            alClicFoto={calib?.paso === "foto" ? clicCalibracion : acc.alClicFoto}
+            marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
+            alMoverCamara={(v) => {
+              camaraFoto.current = v;
+              canal.emitir(v);
+            }}
+            elementos={marcasVisibles}
+            alElegirElemento={(clave) => elegirElemento(clave, "foto")}
+            elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
+            acciones={acc.marcas}
+            alElegirAccion={elegirEnFoto}
+            accionResaltada={accionSel}
+            mirar={mirar}
+            pinCursor={acc.pinCursor && calib?.paso !== "foto"}
+          >
+            {!calib && acc.capa}
+            {flecha("antes")}
+            {flecha("despues")}
+            {rotuloFecha}
+          </Visor360>
+          {tiraAccion}
+          {calib && (
+            <div style={{ marginTop: 6, padding: 8, border: "1px solid #ff8a80", borderRadius: 6, background: "#fff5f5", fontSize: 12 }}>
+              <b>Calibrar rumbo</b>
+              {calib.paso === "foto" && (
+                <p style={{ margin: "4px 0" }}>
+                  1 de 2 · Haga clic en la foto sobre un elemento que también esté en el modelo 3D: el canto de una puerta, una columna, la esquina de un muro. Puede girar la foto antes de hacer clic.
+                </p>
+              )}
+              {calib.paso === "modelo" && <p style={{ margin: "4px 0" }}>2 de 2 · Ahora haga clic en el modelo 3D, a la derecha, sobre ese mismo elemento.</p>}
+              {calib.paso === "confirmar" && (
+                <>
+                  <p style={{ margin: "4px 0" }}>
+                    Rumbo calculado: <b>{calib.rumbo.toLocaleString("es-CO")}°</b> {punto.rumboGrados === null ? "(el punto no tenía rumbo)" : `(antes: ${punto.rumboGrados.toLocaleString("es-CO")}°)`}. Elemento a {calib.distancia.toLocaleString("es-CO")} m del trípode.
+                  </p>
+                  <p style={{ margin: "4px 0" }}>
+                    {marcadores.length
+                      ? "Antes de guardar, revise en la foto que los puntos vecinos (círculos naranjas) queden donde estuvieron sus trípodes."
+                      : "No hay puntos vecinos con fotos para revisarlo: después de guardar, compruebe con «Ir al punto» que el modelo mire hacia el mismo lado que la foto."}
+                  </p>
+                </>
+              )}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                {calib.paso === "confirmar" && (
+                  <button style={{ ...boton, borderColor: C.accept, background: C.accept, color: "#fff", fontWeight: 600 }} onClick={guardarRumbo} disabled={guardandoRumbo}>
+                    {guardandoRumbo ? "Guardando…" : "Guardar rumbo"}
+                  </button>
+                )}
+                {calib.paso === "confirmar" && (
+                  <button style={boton} onClick={() => setCalib({ paso: "foto" })}>
+                    Repetir
+                  </button>
+                )}
+                <button style={boton} onClick={cancelarCalibracion}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+          </>
+        )}
+        {pareja && (
+          <div style={{ border: "1px solid var(--tc-gray-200)", borderRadius: 6, padding: 6, background: "#fbfcfe" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+              {elegir("antes")}
+              {elegir("despues")}
+            </div>
+            {comparadas ? (
+              <Comparador360
+                antes={paraComparar(comparadas.antes)}
+                despues={paraComparar(comparadas.despues)}
+                puedeAlinear={puedeEditar}
+                alGuardarGiro={guardarGiro}
+                alCambiarGiro={(id, g) => (girosVistos.current[id] = g)}
+                division={division.current}
+                alCambiarDivision={(v) => (division.current = v)}
+                acciones={accionesComparadas}
+                alElegirAccion={elegirEnFoto}
+                accionResaltada={accionSel}
+                mirar={mirar}
+                elemento={marcaActiva ? { marca: marcaActiva, color: colorActivo } : null}
+                alPantallaCompleta={pantallaCompletaComparar}
+                mapaVisible={!!datosMapa && verMapa}
+                alMapa={datosMapa ? () => setVerMapa((v) => !v) : undefined}
+                pinCursor={acc.pinCursor}
+                alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? comparadas.antes.capturaId : comparadas.despues.capturaId) : undefined}
+                capa={acc.capa}
+                alMoverCamara={(v) => {
+                  camara.current = v;
+                  canal.emitir(v);
+                }}
+              />
+            ) : (
+              <div style={{ height: 300, background: "#111", color: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, padding: 12, textAlign: "center" }}>
+                {progreso || "Preparando la comparación…"}
+              </div>
+            )}
+            {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
+            {comparadas && tiraAccion}
+          </div>
+        )}
+        {!vista && !pareja && (capturas === null || cargando) && (
+          <div style={{ height: 240, background: "#111", color: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, padding: 12, textAlign: "center" }}>
+            {cargando ? `Foto del ${fmtFechaHora(capturaDe(cargando.id)?.tomadaEn ?? "")} · ${cargando.texto}` : "Buscando las fotos del punto…"}
+          </div>
+        )}
+        {!vista && !pareja && capturas !== null && !cargando && (
+          <div style={{ padding: "8px 10px", border: "1px dashed var(--tc-gray-300)", borderRadius: 6, fontSize: 12, color: "var(--tc-gray-600)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ flex: "1 1 180px" }}>
+              {fotoAbrible
+                ? "La foto 360° está cerrada."
+                : `Este punto todavía no tiene fotos 360${puedeEditar && punto.estado === "activo" ? ": use «Subir foto 360»." : "."}`}
+            </span>
+            {fotoAbrible && (
+              <button style={boton} onClick={() => ver(fotoAbrible)}>
+                Ver la foto del {fmtFecha(fotoAbrible.tomadaEn)}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       <div role="tabpanel" id="ficha-foto" aria-labelledby="tab-foto" hidden={pestana !== "foto"}>
         {editandoPlano && (
           <PlanoPiso
@@ -1200,37 +1372,7 @@ export default function FichaPunto({
         )}
 
         {vista && !pareja && (
-          <div style={{ marginTop: 10 }}>
-            {volver && (
-              <button style={{ ...boton, marginBottom: 4, borderColor: "#EF6C00", color: "#EF6C00" }} onClick={() => irA(volver.puntoId)} title="Volver al punto de donde vino, en la fecha más cercana">
-                ← Volver a {volver.codigo}
-              </button>
-            )}
-            <Visor360
-              url={vista.url}
-              titulo={vista.titulo}
-              giro={giroGuardado(vista.capturaId)}
-              vista={vistaAbrir}
-              marcadores={marcadores}
-              alElegirMarcador={(id) => irA(id)}
-              alClicFoto={calib?.paso === "foto" ? clicCalibracion : acc.alClicFoto}
-              marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
-              alMoverCamara={(v) => {
-                camaraFoto.current = v;
-                canal.emitir(v);
-              }}
-              elementos={marcasVisibles}
-              alElegirElemento={(clave) => elegirElemento(clave, "foto")}
-              elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
-              acciones={acc.marcas}
-              alElegirAccion={elegirEnFoto}
-              accionResaltada={accionSel}
-              mirar={mirar}
-              pinCursor={acc.pinCursor && calib?.paso !== "foto"}
-            >
-              {!calib && acc.capa}
-            </Visor360>
-            {tiraAccion}
+          <div style={{ marginTop: 6 }}>
             {datosMapa && (
               <MapaPiso
                 datos={datosMapa}
@@ -1305,44 +1447,6 @@ export default function FichaPunto({
             {verVistasIA && marcas !== null && (
               <VistasIA foto={vista.blob} giro={giroGuardado(vista.capturaId)} marcas={marcas} titulo={vista.titulo} alCerrar={() => setVerVistasIA(false)} />
             )}
-            {calib && (
-              <div style={{ marginTop: 6, padding: 8, border: "1px solid #ff8a80", borderRadius: 6, background: "#fff5f5", fontSize: 12 }}>
-                <b>Calibrar rumbo</b>
-                {calib.paso === "foto" && (
-                  <p style={{ margin: "4px 0" }}>
-                    1 de 2 · Haga clic en la foto sobre un elemento que también esté en el modelo 3D: el canto de una puerta, una columna, la esquina de un muro. Puede girar la foto antes de hacer clic.
-                  </p>
-                )}
-                {calib.paso === "modelo" && <p style={{ margin: "4px 0" }}>2 de 2 · Ahora haga clic en el modelo 3D, a la derecha, sobre ese mismo elemento.</p>}
-                {calib.paso === "confirmar" && (
-                  <>
-                    <p style={{ margin: "4px 0" }}>
-                      Rumbo calculado: <b>{calib.rumbo.toLocaleString("es-CO")}°</b> {punto.rumboGrados === null ? "(el punto no tenía rumbo)" : `(antes: ${punto.rumboGrados.toLocaleString("es-CO")}°)`}. Elemento a {calib.distancia.toLocaleString("es-CO")} m del trípode.
-                    </p>
-                    <p style={{ margin: "4px 0" }}>
-                      {marcadores.length
-                        ? "Antes de guardar, revise en la foto que los puntos vecinos (círculos naranjas) queden donde estuvieron sus trípodes."
-                        : "No hay puntos vecinos con fotos para revisarlo: después de guardar, compruebe con «Ir al punto» que el modelo mire hacia el mismo lado que la foto."}
-                    </p>
-                  </>
-                )}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                  {calib.paso === "confirmar" && (
-                    <button style={{ ...boton, borderColor: C.accept, background: C.accept, color: "#fff", fontWeight: 600 }} onClick={guardarRumbo} disabled={guardandoRumbo}>
-                      {guardandoRumbo ? "Guardando…" : "Guardar rumbo"}
-                    </button>
-                  )}
-                  {calib.paso === "confirmar" && (
-                    <button style={boton} onClick={() => setCalib({ paso: "foto" })}>
-                      Repetir
-                    </button>
-                  )}
-                  <button style={boton} onClick={cancelarCalibracion}>
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            )}
             {!calib && (
               <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
                 {punto.rumboGrados === null
@@ -1358,43 +1462,7 @@ export default function FichaPunto({
         )}
 
         {pareja && (
-          <div style={{ marginTop: 10, border: "1px solid var(--tc-gray-200)", borderRadius: 6, padding: 6, background: "#fbfcfe" }}>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-              {elegir("antes")}
-              {elegir("despues")}
-            </div>
-            {comparadas ? (
-              <Comparador360
-                antes={paraComparar(comparadas.antes)}
-                despues={paraComparar(comparadas.despues)}
-                puedeAlinear={puedeEditar}
-                alGuardarGiro={guardarGiro}
-                alCambiarGiro={(id, g) => (girosVistos.current[id] = g)}
-                division={division.current}
-                alCambiarDivision={(v) => (division.current = v)}
-                acciones={accionesComparadas}
-                alElegirAccion={elegirEnFoto}
-                accionResaltada={accionSel}
-                mirar={mirar}
-                elemento={marcaActiva ? { marca: marcaActiva, color: colorActivo } : null}
-                alPantallaCompleta={pantallaCompletaComparar}
-                mapaVisible={!!datosMapa && verMapa}
-                alMapa={datosMapa ? () => setVerMapa((v) => !v) : undefined}
-                pinCursor={acc.pinCursor}
-                alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? comparadas.antes.capturaId : comparadas.despues.capturaId) : undefined}
-                capa={acc.capa}
-                alMoverCamara={(v) => {
-                  camara.current = v;
-                  canal.emitir(v);
-                }}
-              />
-            ) : (
-              <div style={{ height: 300, background: "#111", color: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, padding: 12, textAlign: "center" }}>
-                {progreso || "Preparando la comparación…"}
-              </div>
-            )}
-            {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
-            {comparadas && tiraAccion}
+          <div style={{ marginTop: 6 }}>
             {comparadas && datosMapa && verMapa && (
               <MapaPiso
                 datos={datosMapa}
@@ -1544,11 +1612,13 @@ export default function FichaPunto({
                 ? "termine la calibración del rumbo para analizar la foto."
                 : pareja
                   ? "cierre la comparación y abra una sola fecha para analizarla."
-                  : "abra una foto en «360° y Mapa» para pedir a la IA el estado de los elementos."}
+                  : fotoAbrible
+                    ? "abra una foto 360° (arriba) para pedir a la IA el estado de los elementos."
+                    : "suba una foto 360 del punto para pedir a la IA el estado de los elementos."}
             </span>
-            {!calib && (
-              <button style={boton} onClick={() => irAPestana("foto")}>
-                Ir a 360° y Mapa
+            {!calib && !pareja && fotoAbrible && (
+              <button style={boton} onClick={() => ver(fotoAbrible)}>
+                Ver la foto del {fmtFecha(fotoAbrible.tomadaEn)}
               </button>
             )}
           </div>

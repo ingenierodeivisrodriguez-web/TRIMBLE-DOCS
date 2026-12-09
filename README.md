@@ -5775,12 +5775,20 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    coordenadas en m del marco del visor, altura, rumbo y quién lo creó). Debajo, **tres pestañas**
    (08-12-2026, pedido del dueño: no amontonar tanto en el menú; `FichaPunto.tsx`, reglas en
    `lib/inspeccion-360/ficha.ts`):
-   - **360° y Mapa**: la foto 360 de la fecha elegida, la comparación de fechas, el mapa del piso, la
-     calibración del rumbo, «Elementos en la foto», «Vistas para la IA» y las **fotos por fecha**.
+   **La foto 360 se ve en las tres pestañas** (09-12-2026, pedido del dueño): va debajo de las pestañas,
+   no dentro de una. Al abrir el punto se carga sola la **foto más reciente** (llegando caminando desde
+   otro punto, la fecha más cercana a la de donde vino). En los lados de la foto, **‹** pasa a la fecha
+   anterior y **›** a la siguiente (las anuladas y las que se están subiendo se saltan; en los extremos la
+   flecha queda apagada), y arriba un rótulo dice la fecha y hora y «2 de 4». Con la comparación de fechas
+   abierta, lo que se ve debajo de las pestañas es la comparación; con la foto cerrada, un aviso con «Ver
+   la foto del DD-MM-AAAA». Al terminar de subir una foto, se abre esa. Reglas `fotoMasReciente`,
+   `fotoVecina` y `posicionFoto` en `lib/inspeccion-360/ficha.ts`.
+   - **360° y Mapa**: el mapa del piso, la calibración del rumbo, «Pantalla completa», «Cerrar foto»,
+     «Elementos en la foto», «Vistas para la IA», la comparación de fechas y las **fotos por fecha**.
      «🤖 Analizar con IA →» lleva a la pestaña de elementos.
    - **Elementos (IA)** (con el número de elementos; en violeta si hay propuestas de la IA por revisar):
      los elementos del modelo del punto con su lista abierta y, debajo, el **análisis con IA** de la foto
-     abierta (si no hay foto abierta, un aviso con «Ir a 360° y Mapa»). Un clic en un elemento del modelo 3D
+     abierta (si no hay foto abierta, un aviso con «Ver la foto del DD-MM-AAAA»). Un clic en un elemento del modelo 3D
      abre esta pestaña (no mientras se calibra el rumbo o el plano del piso con clics en el modelo).
      **Miniatura por familia** (fase 2, 09-12-2026): cada elemento de la lista lleva a la izquierda un dibujo
      pequeño de su familia (muro, partición liviana, fachada de vidrio, losa, columna, viga, puerta, ventana,
@@ -5793,11 +5801,11 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
      `MiniFamilia.tsx`). No se guarda nada ni se descarga ninguna imagen. El grupo «Muro» se llama ahora
      «Muros y particiones».
    - **Acciones** (en naranja, cuántas están abiertas o en proceso; en gris, cuántas hay si todas están
-     cerradas): «＋ Nueva acción en la foto» (va a la foto, abre la más reciente si no hay ninguna abierta y
-     espera el clic), filtros Todas / Abiertas / En proceso / Cerradas y cada acción con su tipo, prioridad,
+     cerradas): «＋ Nueva acción en la foto» (abre la más reciente si no hay ninguna abierta y espera el
+     clic en la foto de arriba, sin cambiar de pestaña), filtros Todas / Abiertas / En proceso / Cerradas y cada acción con su tipo, prioridad,
      oficio, destinatario, vencimiento (DD-MM-AAAA, «vencida» en rojo) y la fecha de la foto donde se
-     marcó; las cerradas al final. **👁 Ver en la foto** va a la foto (la de esa acción si no hay ninguna
-     abierta) y la gira hasta el pin; **Abrir** además abre su formulario sobre la foto (el formulario sigue
+     marcó; las cerradas al final. **👁 Ver en la foto** gira la foto de arriba hasta el pin (abre la de esa
+     acción si no hay ninguna abierta), sin cambiar de pestaña; **Abrir** además abre su formulario sobre la foto (el formulario sigue
      sobre la foto, como antes). «Ver en la lista del proyecto →» abre la lista filtrada por el punto.
    Las tres pestañas quedan montadas aunque estén ocultas: la foto no se vuelve a descargar ni el análisis
    se pierde al cambiar de pestaña. El siguiente punto abre en la última pestaña usada; llegando

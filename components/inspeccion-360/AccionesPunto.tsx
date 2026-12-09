@@ -1,9 +1,9 @@
 "use client";
 
 // The «Acciones» tab of the point's sheet: this point's actions (open first, closed at the end)
-// with a filter by state. «Ver en la foto» goes to «360° y Mapa», opens the action's photo when
-// none is open and turns to its pin; «Abrir» also opens its form over the photo. «Nueva acción en
-// la foto» goes to the photo and waits for the click where the action goes.
+// with a filter by state. «Ver en la foto» turns the photo above the tabs to its pin (opening the
+// action's photo when none is open); «Abrir» also opens its form over the photo. «Nueva acción en
+// la foto» waits for the click on the photo where the action goes.
 
 import { useEffect, useRef, useState } from "react";
 import { COLOR_PRIORIDAD, type EstadoAccion, estaVencida, NOMBRE_ESTADO_ACCION, NOMBRE_OFICIO, NOMBRE_PRIORIDAD, NOMBRE_TIPO } from "../../lib/inspeccion-360/acciones";
@@ -75,7 +75,7 @@ export default function AccionesPunto({
           style={{ border: "none", borderRadius: 6, background: hayFotos ? AZUL : "var(--tc-gray-300)", color: "#fff", fontWeight: 600, fontSize: 13, padding: "8px 10px", cursor: hayFotos ? "pointer" : "default", fontFamily: "inherit" }}
           onClick={alNueva}
           disabled={!hayFotos}
-          title={hayFotos ? "Va a la foto 360°: haga clic en el sitio donde va la acción" : "Suba una foto 360 del punto para marcar acciones sobre ella"}
+          title={hayFotos ? "Haga clic en la foto 360° (arriba) en el sitio donde va la acción" : "Suba una foto 360 del punto para marcar acciones sobre ella"}
         >
           ＋ Nueva acción en la foto
         </button>
@@ -143,7 +143,7 @@ export default function AccionesPunto({
               </div>
               {fecha && <div style={{ fontSize: 11, color: "var(--tc-gray-500)", marginTop: 2 }}>Marcada en la foto del {fecha}</div>}
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                <button style={{ ...boton, borderColor: AZUL, color: AZUL }} onClick={() => alVer(a.id)} title="Va a la foto 360° y la gira hasta la acción">
+                <button style={{ ...boton, borderColor: AZUL, color: AZUL }} onClick={() => alVer(a.id)} title="Gira la foto 360° (arriba) hasta la acción">
                   👁 Ver en la foto
                 </button>
                 <button style={boton} onClick={() => alAbrir(a.id)} title="Abre la acción sobre la foto para verla o editarla">

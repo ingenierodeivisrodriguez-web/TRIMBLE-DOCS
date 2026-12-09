@@ -4,6 +4,8 @@
 // counters on the tabs and the order of the point's actions.
 
 import { type Accion, type EstadoAccion, filtrarAcciones } from "./acciones";
+import { capturasComparables } from "./comparar";
+import type { CapturaVista } from "./types";
 
 export const PESTANAS_FICHA = ["foto", "elementos", "acciones"] as const;
 export type PestanaFicha = (typeof PESTANAS_FICHA)[number];
@@ -48,4 +50,34 @@ export function accionesDelPunto<A extends Accion>(lista: readonly A[], estado: 
 /** The 3D viewer's selection holds at least one element (a click on the model, not an empty click). */
 export function haySeleccion(seleccion: readonly { modelId?: string; objectRuntimeIds?: readonly number[] }[] | null | undefined): boolean {
   return (seleccion ?? []).some((s) => (s.objectRuntimeIds?.length ?? 0) > 0);
+}
+
+// ---------------------------------------------------------------- the photo under the tabs (09-12-2026)
+
+type FotoDeLista = Pick<CapturaVista, "id" | "tomadaEn" | "estado" | "foto">;
+
+/** The point's newest photo that opens (in the CDE, not cancelled nor uploading): it opens with the point. */
+export function fotoMasReciente<C extends FotoDeLista>(capturas: readonly C[]): C | null {
+  return (capturasComparables(capturas as unknown as CapturaVista[])[0] as unknown as C | undefined) ?? null;
+}
+
+/**
+ * The photo before (-1, older) or after (+1, newer) the one open, for the arrows on the photo's sides;
+ * null at the ends. Cancelled photos are skipped (one opened from the list still finds its neighbours by date).
+ */
+export function fotoVecina<C extends FotoDeLista>(capturas: readonly C[], actualId: string, paso: -1 | 1): C | null {
+  const actual = capturas.find((c) => c.id === actualId);
+  if (!actual) return null;
+  const t = Date.parse(actual.tomadaEn);
+  // Newest first.
+  const lista = capturasComparables(capturas as unknown as CapturaVista[]) as unknown as C[];
+  if (paso === -1) return lista.find((c) => c.id !== actualId && Date.parse(c.tomadaEn) < t) ?? null;
+  return [...lista].reverse().find((c) => c.id !== actualId && Date.parse(c.tomadaEn) > t) ?? null;
+}
+
+/** «2 de 4»: where the open photo is among the point's photos, counted from the oldest; null if it is not one of them. */
+export function posicionFoto(capturas: readonly FotoDeLista[], actualId: string): { numero: number; total: number } | null {
+  const lista = capturasComparables(capturas as unknown as CapturaVista[]);
+  const i = lista.findIndex((c) => c.id === actualId);
+  return i < 0 ? null : { numero: lista.length - i, total: lista.length };
 }

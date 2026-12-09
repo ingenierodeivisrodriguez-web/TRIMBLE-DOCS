@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Accion } from "./acciones";
-import { accionesDelPunto, contarAcciones, cuentaAcciones, haySeleccion, pestanaInicial } from "./ficha";
+import { accionesDelPunto, contarAcciones, cuentaAcciones, fotoMasReciente, fotoVecina, haySeleccion, pestanaInicial, posicionFoto } from "./ficha";
 
 describe("la pestaña con la que abre el punto", () => {
   it("sin pestaña usada antes, abre «360° y Mapa»", () => {
@@ -60,5 +60,47 @@ describe("clic en el modelo 3D", () => {
     assert.equal(haySeleccion([{ modelId: "m1" }]), false);
     assert.equal(haySeleccion([]), false);
     assert.equal(haySeleccion(undefined), false);
+  });
+});
+
+describe("la foto debajo de las pestañas: la más reciente y las flechas de fecha", () => {
+  const foto = (id: string, tomadaEn: string, extra: { estado?: string; enCde?: boolean } = {}) => ({
+    id,
+    tomadaEn,
+    estado: (extra.estado ?? "lista") as "lista",
+    foto: extra.enCde === false ? null : ({ estado: "en_cde" } as never),
+  });
+  const lista = [
+    foto("dic07", "2026-12-07T14:42:00Z"),
+    foto("nov30", "2026-11-30T14:10:00Z"),
+    foto("nov23", "2026-11-23T15:00:00Z", { estado: "anulada" }),
+    foto("nov16", "2026-11-16T15:00:00Z"),
+    foto("dic08", "2026-12-08T10:00:00Z", { estado: "subiendo", enCde: false }),
+  ];
+
+  it("al abrir el punto sale la foto más reciente que abre (no la que se está subiendo)", () => {
+    assert.equal(fotoMasReciente(lista)?.id, "dic07");
+    assert.equal(fotoMasReciente([]), null);
+    assert.equal(fotoMasReciente([foto("x", "2026-12-01T10:00:00Z", { estado: "anulada" })]), null);
+  });
+
+  it("‹ va a la fecha anterior y › a la siguiente, saltando las anuladas; en los extremos no hay", () => {
+    assert.equal(fotoVecina(lista, "dic07", -1)?.id, "nov30");
+    assert.equal(fotoVecina(lista, "nov30", -1)?.id, "nov16");
+    assert.equal(fotoVecina(lista, "nov16", -1), null);
+    assert.equal(fotoVecina(lista, "nov16", 1)?.id, "nov30");
+    assert.equal(fotoVecina(lista, "dic07", 1), null);
+  });
+
+  it("desde una foto anulada abierta desde la lista, las flechas buscan por fecha", () => {
+    assert.equal(fotoVecina(lista, "nov23", -1)?.id, "nov16");
+    assert.equal(fotoVecina(lista, "nov23", 1)?.id, "nov30");
+    assert.equal(fotoVecina(lista, "no-existe", 1), null);
+  });
+
+  it("«N de M» contando desde la más antigua", () => {
+    assert.deepEqual(posicionFoto(lista, "dic07"), { numero: 3, total: 3 });
+    assert.deepEqual(posicionFoto(lista, "nov16"), { numero: 1, total: 3 });
+    assert.equal(posicionFoto(lista, "nov23"), null);
   });
 });
