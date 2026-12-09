@@ -201,7 +201,7 @@ export default function ProyectoInspeccion({ projectId, projectName, tokenSource
 
       {pestana === "seguimiento" && (
         <div style={{ marginTop: 10 }}>
-          <SeguimientoObra api={api} proyecto={projectName ?? ""} peso={peso} alCambiarPeso={setPeso} alVolver={() => setPestana("niveles")} alAbrirPunto={(id) => verEnVisor(puntoDe(id))} />
+          <SeguimientoObra curva api={api} proyecto={projectName ?? ""} peso={peso} alCambiarPeso={setPeso} alVolver={() => setPestana("niveles")} alAbrirPunto={(id) => verEnVisor(puntoDe(id))} />
         </div>
       )}
 

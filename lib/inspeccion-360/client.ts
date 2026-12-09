@@ -1,5 +1,6 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
+import type { CurvaSResponse } from "./curvaS";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
 import type { AccionDeLista, AccionVista, ReferenciaPisoVista, TorreGuardada, UnidadesYTorres, UnidadVista } from "./service";
@@ -57,6 +58,8 @@ export interface I360Api {
   seguimiento(peso: number, capturaId?: string): Promise<SeguimientoResponse>;
   /** The cuadro with the elements of each point at its latest photo ("modelo") or of every photo ("todo", for Excel). */
   seguimientoCon(peso: number, incluir: "modelo" | "todo"): Promise<SeguimientoResponse>;
+  /** The «Curva S»: every element of the baseline's partidas with its planned shares and validated states. */
+  curvaS(): Promise<CurvaSResponse>;
   /** The floor's background plan in force, or null. */
   plano(torre: string, piso: string): Promise<PlanoVista | null>;
   /** Every floor's plan in force. */
@@ -208,6 +211,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
       return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
     },
     seguimientoCon: (peso, incluir) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}&incluir=${incluir}`),
+    curvaS: () => request<CurvaSResponse>("/curva-s"),
     seguimiento: (peso, capturaId) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}${capturaId ? `&capturaId=${encodeURIComponent(capturaId)}` : ""}`),
     historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),
     async foto(fotoId, alAvanzar, signal) {

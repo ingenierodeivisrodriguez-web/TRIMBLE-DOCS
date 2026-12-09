@@ -52,6 +52,9 @@ export function fraccionPlaneada(t: Pick<TareaBase, "es" | "ef">, h: number): nu
   return Math.min(Math.max((h - t.es) / (t.ef - t.es), 0), 1);
 }
 
+/** What the planned value needs of a task (a baseline task, or an element's share of one). */
+export type Planeable = Pick<TareaBase, "costo" | "es" | "ef">;
+
 /** Measures against a baseline: its calendar, its partidas and their planned value over time. */
 export class Medidor {
   readonly cal: Calendario;
@@ -72,7 +75,7 @@ export class Medidor {
   }
 
   /** The baseline's planned value after `h` hours. */
-  pv(h: number, partidas: TareaBase[] = this.partidas): number {
+  pv(h: number, partidas: readonly Planeable[] = this.partidas): number {
     return partidas.reduce((s, t) => s + t.costo * fraccionPlaneada(t, h), 0);
   }
 
@@ -81,7 +84,7 @@ export class Medidor {
    * planned value stays flat (nothing planned for a while), the time closest to `h` (the cut)
    * counts: work not due yet is not late.
    */
-  horaGanada(ev: number, h: number, partidas: TareaBase[] = this.partidas): number {
+  horaGanada(ev: number, h: number, partidas: readonly Planeable[] = this.partidas): number {
     const fin = partidas.reduce((m, t) => Math.max(m, t.ef), 0);
     /** The first hour in [0, fin] where `cumple` holds (it holds from there on). */
     const primera = (cumple: (t: number) => boolean) => {

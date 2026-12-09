@@ -1,8 +1,9 @@
 "use client";
 
-// «Seguimiento de obra» (Fase 1): one card per 360° photo with the planned value, the % built, the
-// earned value and the traffic light of its point's elements at the photo's date, against the
-// Presupuesto's baseline in force. A card opens its elements. Read only.
+// «Seguimiento de obra». Two views: the «Curva S» of the whole project (main page only, 09-12-2026,
+// see CurvaS.tsx) and the cuadro por foto (Fase 1): one card per 360° photo with the planned value,
+// the % built, the earned value and the traffic light of its point's elements at the photo's date,
+// against the Presupuesto's baseline in force. A card opens its elements. Read only.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
@@ -10,7 +11,9 @@ import { COLOR_ESTADO, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import { type DetalleElemento, type FilaSeguimiento, PESO_EN_EJECUCION, PESOS_EN_EJECUCION, type Semaforo, SEMAFORO, SEMAFOROS, type SeguimientoResponse, tablasSeguimiento, CLAVE_PESO, pesoGuardado } from "../../lib/inspeccion-360/seguimiento";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
+import { Alternar } from "../presupuesto/ProgramacionDialogs";
 import { linkButton, message, Notice } from "../presupuesto/ui";
+import CurvaS from "./CurvaS";
 import { codigoCorto } from "./ElementosPunto";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
@@ -107,21 +110,50 @@ function Detalle({ api, fila, peso, alAbrirPunto }: { api: I360Api; fila: FilaSe
 
 export { pesoGuardado };
 
-export default function SeguimientoObra({
-  api,
-  proyecto,
-  peso,
-  alCambiarPeso,
-  alVolver,
-  alAbrirPunto,
-}: {
+interface PropsSeguimiento {
   api: I360Api;
   proyecto: string;
   peso: number;
   alCambiarPeso: (peso: number) => void;
   alVolver: () => void;
   alAbrirPunto: (puntoId: string) => void;
-}) {
+}
+
+const CLAVE_VISTA = "i360-seguimiento-vista";
+type Vista = "curva" | "cuadro";
+
+/** The tab: the «Curva S» (when `curva`, the main page) or the cuadro por foto (the 3D viewer's panel too). */
+export default function SeguimientoObra({ curva, ...props }: PropsSeguimiento & { curva?: boolean }) {
+  const [vista, setVista] = useState<Vista>("curva");
+  useEffect(() => {
+    if (window.localStorage.getItem(CLAVE_VISTA) === "cuadro") setVista("cuadro");
+  }, []);
+  const verCurva = Boolean(curva) && vista === "curva";
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <b style={{ fontSize: 14, color: "#4a148c" }}>Seguimiento de obra</b>
+        <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {curva && (
+            <Alternar
+              label="Vista del seguimiento"
+              value={vista}
+              opciones={[["curva", "📈 Curva S"], ["cuadro", "Por foto (cuadro)"]]}
+              onChange={(v) => {
+                window.localStorage.setItem(CLAVE_VISTA, v);
+                setVista(v);
+              }}
+            />
+          )}
+          <button style={boton} onClick={props.alVolver}>← Volver</button>
+        </span>
+      </div>
+      {verCurva ? <CurvaS api={props.api} proyecto={props.proyecto} peso={props.peso} alCambiarPeso={props.alCambiarPeso} /> : <CuadroPorFoto {...props} />}
+    </div>
+  );
+}
+
+function CuadroPorFoto({ api, proyecto, peso, alCambiarPeso, alAbrirPunto }: PropsSeguimiento) {
   const setPeso = alCambiarPeso;
   const [exportando, setExportando] = useState(false);
   const [datos, setDatos] = useState<SeguimientoResponse | null>(null);
@@ -197,14 +229,12 @@ export default function SeguimientoObra({
 
   return (
     <div style={{ marginTop: 8 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-        <b style={{ fontSize: 14, color: "#4a148c" }}>Seguimiento de obra</b>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
         <span style={{ display: "flex", gap: 4 }}>
           <button style={boton} onClick={exportar} disabled={exportando || !visibles.length} title="Descarga en Excel las fotos que se ven (con los filtros) y los elementos de cada una">
             {exportando ? "⏳ Excel" : "⬇ Excel"}
           </button>
           <button style={boton} onClick={cargar} title="Volver a calcular con los últimos estados validados">↻</button>
-          <button style={boton} onClick={alVolver}>← Volver</button>
         </span>
       </div>
       <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0" }}>

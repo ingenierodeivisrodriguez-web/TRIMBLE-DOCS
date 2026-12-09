@@ -6328,6 +6328,24 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
     **Fase 3** (01-12-2026): en Presupuesto → Avance de obra, cada corte puede **leer el avance
     de las fotos 360°** a su fecha y la persona elige qué tareas toman ese % (ver la sección de
     Presupuesto, «Con las fotos 360°»). Una foto anulada no cuenta para el avance.
+    **Curva S** (fase 1 aprobada el 09-12-2026, solo en la página principal; el panel del visor
+    sigue con el cuadro): arriba de la pestaña se elige **📈 Curva S** o **Por foto (cuadro)** (se
+    recuerda en ese navegador). La curva mide **todos los elementos del modelo vinculados a
+    partidas con costo de la línea base vigente**, estén o no en puntos 360°: el planeado de la
+    línea base (punteado azul), el ganado con un punto por periodo (verde) hasta la **fecha de
+    corte** (línea roja; de entrada, hoy), la **proyección al ritmo actual** (punteado verde) hasta
+    la terminación proyectada, y la línea del fin de la línea base. Al pasar el mouse por un punto
+    se ven el planeado, el ganado, el SPI y cuántos elementos avanzaron en ese periodo.
+    Indicadores al corte: presupuesto medido (y de cuánto de la línea base: las partidas sin
+    elementos, como preliminares o administración, quedan por fuera), planeado, ganado, SPI,
+    variación en $ y en días hábiles (cronograma ganado, como en Presupuesto) y terminación
+    proyectada, más la **cobertura** («$ X de $ Y del presupuesto medido está en puntos 360°»). Lo
+    ganado de un elemento es su costo planeado × el % de su estado vigente al final de cada periodo
+    (el de una foto cuenta desde la fecha de la foto; los mismos % del cuadro); **un elemento sin
+    estado validado cuenta 0** (decisión 4 del dueño). Se elige el periodo (semana, quincena —del 1
+    al 15 y del 16 a fin de mes— o mes; se recuerda), la fecha de corte, medir en $ o en % y cuánto
+    vale «En ejecución» sin % escrito (el mismo del cuadro). «▸ Ver los valores de cada periodo»
+    abre la tabla y **⬇ Excel** descarga las hojas «Curva S» (cada periodo) e «Indicadores».
 
 **Cómo funciona**
 
@@ -6481,6 +6499,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   `incluir=modelo` agrega el semáforo de cada elemento en la última foto de su punto
   (`Seguimiento.modelo()`, colores `PINTURA_SEMAFORO`) e `incluir=todo` los elementos de
   cada foto para el Excel (`tablasSeguimiento` → `exportarExcel` de `lib/presupuesto/excel.ts`).
+- Curva S (`lib/inspeccion-360/curvaS.ts`, reglas puras con pruebas; `GET /api/inspeccion-360/curva-s`
+  en `lib/inspeccion-360/curvaSServicio.ts`; pantalla `components/inspeccion-360/CurvaS.tsx` con
+  recharts). El servidor manda una sola vez la línea base sin tareas (fechas, total y calendario) y,
+  por cada elemento con costo, sus aportes `[costo, es, ef]` (de `aportesPorElemento`) y sus
+  estados validados `[instante, estado, %]` en el orden en que cuentan (los de una foto anulada no
+  cuentan). El navegador suma: planeado con `fraccionPlaneada` y el `Medidor` de la línea base,
+  ganado con `pctDeEstado`, cronograma ganado con `Medidor.horaGanada` y proyección = la curva
+  planeada estirada por el SPI del cronograma ganado (la gráfica llega como máximo al doble de la
+  duración de la línea base). Cambiar el periodo, el corte o el peso no vuelve a pedir nada al
+  servidor (así tampoco lo harán los filtros de la fase 3). Sin SQL nuevo.
 - Mapa del piso (`lib/inspeccion-360/mapa.ts`, reglas puras con pruebas; pantalla
   `components/inspeccion-360/MapaPiso.tsx`): `planoDelPiso` toma de las cajas de todos los
   modelos cargados (`LectorModelo.planta`, la misma lectura de geometría de la asociación) las
