@@ -105,6 +105,7 @@ export default function ElementosPunto({
   colorActivo,
   alElegir,
   alSeleccionarEnModelo,
+  listaAbierta,
 }: {
   api: I360Api;
   viewer: WorkspaceAPI.ViewerAPI;
@@ -134,13 +135,15 @@ export default function ElementosPunto({
   alElegir?: (e: ElementoPunto) => void;
   /** Fase 2: one element of this point was clicked in the 3D model (it is highlighted like a click in the list). */
   alSeleccionarEnModelo?: (e: ElementoPunto) => void;
+  /** The list starts open (the sheet's «Elementos (IA)» tab). */
+  listaAbierta?: boolean;
 }) {
   const [datos, setDatos] = useState<ElementosPuntoResponse | null>(null);
   const [error, setError] = useState("");
   const [trabajando, setTrabajando] = useState("");
   const [aviso, setAviso] = useState("");
   const [porPasar, setPorPasar] = useState<{ titulo: string; elementos: ElementoNuevo[] } | null>(null);
-  const [verLista, setVerLista] = useState(false);
+  const [verLista, setVerLista] = useState(Boolean(listaAbierta));
   // The element whose history (AI by date, validations) is open in the list.
   const [historialDe, setHistorialDe] = useState<string | null>(null);
   const [version, setVersion] = useState(0);

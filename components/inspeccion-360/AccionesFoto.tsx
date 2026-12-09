@@ -231,6 +231,12 @@ export function useAccionesFoto({
           setAbierta({ nueva: { yaw: p.yaw, pitch: p.pitch, capturaId: foto } });
         }
       : undefined,
+    /** Starts placing a new action: the next click on the photo is its spot (the «Acciones» tab's button). */
+    ubicar: () => {
+      setAbierta(null);
+      setMoviendo(null);
+      setUbicando(true);
+    },
     alElegirAccion: (id: string) => {
       if (id === "__nueva" || moviendo) return;
       setUbicando(false);

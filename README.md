@@ -5769,9 +5769,29 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    referencia física. El código se arma solo (`MAL-TR1-P05-APT501-C01`, el número sigue al
    último de esa unidad) y **nunca se reutiliza**.
 3. El punto aparece como **ícono** a la altura del trípode (azul con fotos, gris sin fotos,
-   naranja el elegido). Clic en el ícono (o en la lista) abre su ficha: código, torre, piso,
-   unidad, espacio, zona, referencia, coordenadas (m, marco del visor), altura, rumbo y quién
-   lo creó. **Ir al punto** pone la cámara del visor en el trípode.
+   naranja el elegido). Clic en el ícono (o en la lista) abre su ficha: arriba el código, la línea
+   «TR1 · P04 · APTO03 · Sala-comedor · trípode 1.50 m» y los botones **Ir al punto** (pone la cámara del
+   visor en el trípode), **Subir foto 360**, **✎ Editar** y **ⓘ Datos** (despliega zona, referencia,
+   coordenadas en m del marco del visor, altura, rumbo y quién lo creó). Debajo, **tres pestañas**
+   (08-12-2026, pedido del dueño: no amontonar tanto en el menú; `FichaPunto.tsx`, reglas en
+   `lib/inspeccion-360/ficha.ts`):
+   - **360° y Mapa**: la foto 360 de la fecha elegida, la comparación de fechas, el mapa del piso, la
+     calibración del rumbo, «Elementos en la foto», «Vistas para la IA» y las **fotos por fecha**.
+     «🤖 Analizar con IA →» lleva a la pestaña de elementos.
+   - **Elementos (IA)** (con el número de elementos; en violeta si hay propuestas de la IA por revisar):
+     los elementos del modelo del punto con su lista abierta y, debajo, el **análisis con IA** de la foto
+     abierta (si no hay foto abierta, un aviso con «Ir a 360° y Mapa»). Un clic en un elemento del modelo 3D
+     abre esta pestaña (no mientras se calibra el rumbo o el plano del piso con clics en el modelo).
+   - **Acciones** (en naranja, cuántas están abiertas o en proceso; en gris, cuántas hay si todas están
+     cerradas): «＋ Nueva acción en la foto» (va a la foto, abre la más reciente si no hay ninguna abierta y
+     espera el clic), filtros Todas / Abiertas / En proceso / Cerradas y cada acción con su tipo, prioridad,
+     oficio, destinatario, vencimiento (DD-MM-AAAA, «vencida» en rojo) y la fecha de la foto donde se
+     marcó; las cerradas al final. **👁 Ver en la foto** va a la foto (la de esa acción si no hay ninguna
+     abierta) y la gira hasta el pin; **Abrir** además abre su formulario sobre la foto (el formulario sigue
+     sobre la foto, como antes). «Ver en la lista del proyecto →» abre la lista filtrada por el punto.
+   Las tres pestañas quedan montadas aunque estén ocultas: la foto no se vuelve a descargar ni el análisis
+   se pierde al cambiar de pestaña. El siguiente punto abre en la última pestaña usada; llegando
+   caminando desde otra foto o desde la lista de acciones abre en «360° y Mapa».
 4. **Subir foto 360**: se elige el JPG equirrectangular (2:1, hasta 60 MB). El panel lee de la
    foto su tamaño y la **fecha de la cámara** (o propone la del archivo), hace la miniatura,
    y la persona confirma fecha, hora y observaciones. La foto queda en el CDE en
@@ -6192,8 +6212,8 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    «Solo vencidas», «Ver anuladas» y búsqueda en título o descripción (vencidas primero, luego por
    prioridad y vencimiento). Clic en una acción abre su punto en la foto donde se marcó, mirando
    hacia el pin y con el formulario abierto. **⬇ Excel** descarga las acciones que se ven. Si hay
-   vencidas, el panel muestra el aviso con **Ver vencidas**, y en la ficha de cada punto «📍 N
-   acciones abiertas en este punto · Ver lista» abre la lista filtrada por ese punto
+   vencidas, el panel muestra el aviso con **Ver vencidas**, y en la ficha de cada punto la pestaña
+   **Acciones** las lista con «Ver en la lista del proyecto →», que abre la lista filtrada por ese punto
    (`GET /api/inspeccion-360/acciones`, `filtrarAcciones` / `resumenAcciones` / `tablaAcciones` en
    `acciones.ts`, pantalla `ListaAcciones.tsx`).
    Mientras la lista está abierta, el **visor 3D muestra un pin por cada acción que se ve**, del color

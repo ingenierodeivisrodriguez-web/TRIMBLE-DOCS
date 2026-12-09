@@ -8,7 +8,9 @@
 // «Elementos del modelo» lists the BIM elements the point sees, by IFC GUID (ElementosPunto);
 // «Elementos en la foto» draws them numbered on the photo and «Vistas para la IA» shows the marked
 // views the AI will get (both need the point's rumbo); «Analizar con IA» asks the model for the
-// state of each element and a person accepts or corrects it (AnalisisIA).
+// state of each element and a person accepts or corrects it (AnalisisIA). Since 08-12-2026 the sheet is in
+// three tabs (rules in lib/inspeccion-360/ficha.ts): «360° y Mapa», «Elementos (IA)» (the elements and the
+// AI's analysis) and «Acciones» (AccionesPunto); every tab stays mounted, hidden.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as WorkspaceAPI from "trimble-connect-workspace-api";
@@ -30,6 +32,8 @@ import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
 import { abrirPantallaFoto, alElegirElementoDesdePantalla, alPedirAccionDesdePantalla, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
 import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
+import AccionesPunto from "./AccionesPunto";
+import { contarAcciones, cuentaAcciones, haySeleccion, type PestanaFicha, PESTANAS_FICHA, pestanaInicial } from "../../lib/inspeccion-360/ficha";
 import type { CambiosAccion, NuevaAccion } from "../../lib/inspeccion-360/acciones";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
@@ -72,6 +76,10 @@ const COLOR_DESPUES = "#EF6C00";
 
 const boton: React.CSSProperties = { ...linkButton, border: "1px solid var(--tc-gray-300)", fontSize: 12, padding: "4px 8px" };
 const fila: React.CSSProperties = { display: "flex", gap: 6, fontSize: 12, padding: "2px 0", borderBottom: "1px solid var(--tc-gray-100)" };
+const AZUL = "#0063A3";
+const VIOLETA = "#6A3FD1";
+// The tab last used: the next point opens on it (moving between points keeps what the person was looking at).
+let ultimaPestana: PestanaFicha | null = null;
 
 export default function FichaPunto({
   api,
@@ -191,6 +199,15 @@ export default function FichaPunto({
   // Fase 3: where the full screen tabs turn to look at the highlighted element (only element turns travel there).
   const [mirarPantalla, setMirarPantalla] = useState<{ yaw: number; pitch: number; n: number } | null>(null);
   const [verMapa, setVerMapa] = useState(true);
+  // The sheet in three tabs (08-12-2026): «360° y Mapa», «Elementos (IA)» and «Acciones». Every tab stays
+  // mounted (hidden), so the photo, the AI's analysis and the lists keep their state when switching.
+  const [pestana, setPestana] = useState<PestanaFicha>(() => pestanaInicial(entrada, ultimaPestana));
+  const irAPestana = (p: PestanaFicha) => {
+    ultimaPestana = p;
+    setPestana(p);
+  };
+  // The point's data rows (coordinates, rumbo, creation…), folded under «ⓘ Datos».
+  const [verDatos, setVerDatos] = useState(false);
   useEffect(() => setAccionSel(null), [punto.id]);
   // The tab's requests run with this render's functions (the point may have changed since it opened).
   const acciones = useRef<{ guardarDesdePantalla: typeof guardarDesdePantalla; irA: typeof irA; fotoParaPantalla: typeof fotoParaPantalla; verDesdePantalla: typeof verDesdePantalla; atenderAccion: typeof atenderAccion; ubicarDesdeMapa: typeof ubicarDesdeMapa; moverEnFoto: typeof moverEnFoto; elegirElemento: typeof elegirElemento } | null>(null);
@@ -287,6 +304,8 @@ export default function FichaPunto({
     const e = elemento ?? elementosPunto.find((x) => claveRef(x) === clave);
     if (!e || !viewer || !lector) return;
     setActivo(clave);
+    // Clicked in the model: its tab shows it (not while the rumbo or the floor's plan is calibrated with clicks there).
+    if (origen === "modelo" && !calib && !editandoPlano) irAPestana("elementos");
     const moverCamara = origen !== "modelo";
     // The photo open here, or both photos of the comparison (fase 3), and the full screen tabs (not the one
     // where the number was clicked).
@@ -766,6 +785,49 @@ export default function FichaPunto({
   }
   acciones.current = { guardarDesdePantalla, irA, fotoParaPantalla, verDesdePantalla, atenderAccion, ubicarDesdeMapa, moverEnFoto, elegirElemento };
 
+  // A click on an element in the 3D model shows «Elementos (IA)», where the selection is read: not for the
+  // selection the sheet opened with, nor while the rumbo or the floor's plan is calibrated with clicks there.
+  const ocupado3D = useRef(false);
+  ocupado3D.current = Boolean(calib) || editandoPlano;
+  const seleccionAlAbrir = useRef(seleccion);
+  useEffect(() => {
+    if (seleccion === seleccionAlAbrir.current || !haySeleccion(seleccion) || ocupado3D.current) return;
+    irAPestana("elementos");
+  }, [seleccion]);
+
+  // ------------------------------------------------ the «Acciones» tab
+  // An action asked from the tab before its photo was open: the photo turns to it once its pin is there.
+  const porMirar = useRef<string | null>(null);
+  useEffect(() => {
+    const id = porMirar.current;
+    if (!id || !(vista || comparadas) || !pinesEnFoto?.some((m) => m.id === id)) return;
+    porMirar.current = null;
+    mirarAccion(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vista, comparadas, pinesEnFoto]);
+  /** The newest photo of the point that opens (not cancelled), or undefined. */
+  const fotoAbrible = capturas?.find((c) => c.foto?.estado === "en_cde" && c.estado !== "subiendo" && c.estado !== "anulada");
+  /** «Ver en la foto» / «Abrir» of an action: to the photo (the action's date when none is open), turned to its pin. */
+  function verAccionEnFoto(id: string, abrir: boolean) {
+    const a = acc.lista.find((x) => x.id === id);
+    if (!a) return;
+    irAPestana("foto");
+    setAccionSel(id);
+    if (abrir) acc.alElegirAccion(id);
+    if (vista || comparadas) return mirarAccion(id);
+    const propia = capturaDe(a.capturaId);
+    const destino = propia?.foto?.estado === "en_cde" && propia.estado !== "subiendo" ? propia : fotoAbrible;
+    if (!destino) return setError("La foto de esa acción no está disponible.");
+    porMirar.current = id;
+    ver(destino);
+  }
+  /** «Nueva acción en la foto»: to the photo (the newest date when none is open), waiting for the click. */
+  function nuevaAccion() {
+    irAPestana("foto");
+    acc.ubicar();
+    if (!vista && !comparadas && fotoAbrible) ver(fotoAbrible);
+  }
+
   // The action chosen, under the photo: what it is, how far from the tripod, and its buttons.
   const accionElegida = accionSel ? acc.lista.find((a) => a.id === accionSel && !a.anulada) ?? null : null;
   const sitioElegida = accionElegida ? posiciones.current.get(accionElegida.id) : undefined;
@@ -984,15 +1046,63 @@ export default function FichaPunto({
     </label>
   );
 
+  const cuentaAcc = cuentaAcciones(contarAcciones(acc.lista));
+  const nPendientesIA = pendientesIA.length;
+  const pestanas: { id: PestanaFicha; texto: string; cuenta: number | null; color: string; titulo: string }[] = [
+    { id: "foto", texto: "360° y Mapa", cuenta: null, color: "", titulo: "La foto 360° de cada fecha, la comparación de fechas y el mapa del piso" },
+    {
+      id: "elementos",
+      texto: "Elementos (IA)",
+      cuenta: elementosPunto.length || null,
+      color: nPendientesIA ? VIOLETA : pestana === "elementos" ? AZUL : "#9AA0A6",
+      titulo: nPendientesIA ? `${nPendientesIA} ${nPendientesIA === 1 ? "propuesta" : "propuestas"} de la IA por revisar` : "Los elementos del modelo que ve este punto y el análisis con IA",
+    },
+    {
+      id: "acciones",
+      texto: "Acciones",
+      cuenta: cuentaAcc?.numero ?? null,
+      color: cuentaAcc?.alerta ? "#EF6C00" : "#9AA0A6",
+      titulo: cuentaAcc?.alerta ? `${cuentaAcc.numero} ${cuentaAcc.numero === 1 ? "acción abierta o en proceso" : "acciones abiertas o en proceso"}` : "Las acciones marcadas en las fotos de este punto",
+    },
+  ];
+  /** Left and right arrows move between the tabs (the tab list's keyboard). */
+  const teclaPestana = (ev: React.KeyboardEvent) => {
+    if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+    const i = PESTANAS_FICHA.indexOf(pestana);
+    const p = PESTANAS_FICHA[(i + (ev.key === "ArrowRight" ? 1 : PESTANAS_FICHA.length - 1)) % PESTANAS_FICHA.length];
+    irAPestana(p);
+    document.getElementById(`tab-${p}`)?.focus();
+  };
+
   return (
     <div>
       <button style={{ ...linkButton, padding: "4px 0", fontSize: 12 }} onClick={alVolver}>← Todos los puntos</button>
-      <h2 style={{ fontSize: 15, margin: "2px 0 6px", color: C.header }}>{punto.codigo}</h2>
+      <h2 style={{ fontSize: 15, margin: "2px 0 2px", color: C.header }}>{punto.codigo}</h2>
+      <div style={{ fontSize: 12, color: "var(--tc-gray-600)", marginBottom: 6 }}>
+        {[`${punto.torre} · ${punto.piso}`, punto.unidad, punto.espacio, `trípode ${punto.alturaM.toFixed(2)} m`].filter(Boolean).join(" · ")}
+      </div>
       {punto.estado === "inactivo" && <Notice kind="warning" style={{ marginBottom: 6 }}>Punto inactivo: {punto.motivo}</Notice>}
       {!modeloCargado && <Notice kind="info" style={{ marginBottom: 6 }}>El modelo de este punto no está cargado en el visor: cárguelo para ver el ícono.</Notice>}
 
-      {!editando ? (
-        <div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <button style={boton} onClick={alIrAlPunto} title="Pone la cámara del visor en el punto, a la altura del trípode">Ir al punto</button>
+        {puedeEditar && punto.estado === "activo" && !subiendo && <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={() => setSubiendo(true)}>Subir foto 360</button>}
+        {puedeEditar && !editando && <button style={boton} onClick={() => setEditando(true)}>✎ Editar</button>}
+        {!editando && (
+          <button
+            style={verDatos ? { ...boton, borderColor: AZUL, color: AZUL, background: "#E6F1FB" } : boton}
+            onClick={() => setVerDatos((v) => !v)}
+            aria-pressed={verDatos}
+            aria-expanded={verDatos}
+            title="Coordenadas, altura del trípode, rumbo y quién creó el punto"
+          >
+            ⓘ Datos
+          </button>
+        )}
+      </div>
+
+      {verDatos && !editando && (
+        <div style={{ marginTop: 6 }}>
           {dato("Torre / piso", `${punto.torre} · ${punto.piso}`)}
           {dato("Unidad", punto.unidad)}
           {dato("Espacio", punto.espacio)}
@@ -1003,15 +1113,12 @@ export default function FichaPunto({
           {dato("Rumbo", punto.rumboGrados === null ? "sin calibrar" : `${punto.rumboGrados.toFixed(1)}°`)}
           {dato("Creado", `${fmtFecha(punto.creado)} por ${punto.creadoPorNombre || punto.creadoPor}`)}
         </div>
-      ) : (
-        <EditarPunto api={api} punto={punto} alGuardar={() => { setEditando(false); alCambiar(); }} alCancelar={() => setEditando(false)} />
       )}
-
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-        <button style={boton} onClick={alIrAlPunto} title="Pone la cámara del visor en el punto, a la altura del trípode">Ir al punto</button>
-        {puedeEditar && punto.estado === "activo" && !subiendo && <button style={{ ...boton, borderColor: C.accept, color: C.accept }} onClick={() => setSubiendo(true)}>Subir foto 360</button>}
-        {puedeEditar && !editando && <button style={boton} onClick={() => setEditando(true)}>Editar</button>}
-      </div>
+      {editando && (
+        <div style={{ marginTop: 6 }}>
+          <EditarPunto api={api} punto={punto} alGuardar={() => { setEditando(false); alCambiar(); }} alCancelar={() => setEditando(false)} />
+        </div>
+      )}
 
       {subiendo && (
         <SubirFoto
@@ -1020,6 +1127,7 @@ export default function FichaPunto({
           alCancelar={() => setSubiendo(false)}
           alTerminar={async () => {
             setSubiendo(false);
+            irAPestana("foto");
             await recargar();
             alCambiar();
           }}
@@ -1042,365 +1150,427 @@ export default function FichaPunto({
         </div>
       )}
 
-      {viewer && lector && (
-        <ElementosPunto
-          api={api}
-          viewer={viewer}
-          lector={lector}
-          punto={punto}
-          puedeEditar={puedeEditar}
-          modeloCargado={modeloCargado}
-          seleccion={seleccion ?? []}
-          alAbrirPunto={(id) => alAbrirPunto?.(id)}
-          verEnModelo={Boolean(verEnModelo)}
-          alVerEnModelo={(v, l) => alVerEnModelo?.(v, l)}
-          coloresActivos={Boolean(coloresActivos)}
-          colorPunto={colorPunto}
-          versionEstados={versionEstados ?? 0}
-          activo={activo}
-          colorActivo={colorActivo}
-          alElegir={(e) => elegirElemento(claveRef(e))}
-          alSeleccionarEnModelo={(e) => elegirElemento(claveRef(e), "modelo", e)}
-          alCambiarElementos={(id, l) => {
-            setElementosPunto(l);
-            alCambiarElementos?.(id, l);
-          }}
-        />
-      )}
+      {error && <Notice kind="error" style={{ marginTop: 8 }}>{error}</Notice>}
 
-      {editandoPlano && (
-        <PlanoPiso
-          api={api}
-          viewer={viewer}
-          torre={punto.torre}
-          piso={punto.piso}
-          pisoZ={punto.z - punto.alturaM}
-          puntos={puntosParaCalibrar(punto, puntos)}
-          limites={limitesMapa}
-          alPedirClicModelo={alPedirClicModelo}
-          alCancelarClicModelo={alCancelarClicModelo}
-          actual={fondo ? { vista: fondo.vista, url: fondo.url } : null}
-          alGuardar={() => {
-            setEditandoPlano(false);
-            recargarFondo();
-          }}
-          alCerrar={() => setEditandoPlano(false)}
-        />
-      )}
-
-      {vista && !pareja && (
-        <div style={{ marginTop: 10 }}>
-          {volver && (
-            <button style={{ ...boton, marginBottom: 4, borderColor: "#EF6C00", color: "#EF6C00" }} onClick={() => irA(volver.puntoId)} title="Volver al punto de donde vino, en la fecha más cercana">
-              ← Volver a {volver.codigo}
-            </button>
-          )}
-          <Visor360
-            url={vista.url}
-            titulo={vista.titulo}
-            giro={giroGuardado(vista.capturaId)}
-            vista={vistaAbrir}
-            marcadores={marcadores}
-            alElegirMarcador={(id) => irA(id)}
-            alClicFoto={calib?.paso === "foto" ? clicCalibracion : acc.alClicFoto}
-            marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
-            alMoverCamara={(v) => {
-              camaraFoto.current = v;
-              canal.emitir(v);
-            }}
-            elementos={marcasVisibles}
-            alElegirElemento={(clave) => elegirElemento(clave, "foto")}
-            elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
-            acciones={acc.marcas}
-            alElegirAccion={elegirEnFoto}
-            accionResaltada={accionSel}
-            mirar={mirar}
-            pinCursor={acc.pinCursor && calib?.paso !== "foto"}
-          >
-            {!calib && acc.capa}
-          </Visor360>
-          {tiraAccion}
-          {datosMapa && (
-            <MapaPiso
-              datos={datosMapa}
-              canal={canal}
-              aspecto={1.5}
-              alIr={(id) => irA(id)}
-              ancho={230}
-              estilo={{ marginTop: 4 }}
-              cargando={leyendoPlano}
-              alMoverAccion={puedeEditar ? moverAccion : undefined}
-              alElegirAccion={mirarAccion}
-              accionResaltada={accionSel}
-              soloLectura={!puedeEditar}
-              aviso={errorEstados}
-              alReintentar={() => setLeerEstados((n) => n + 1)}
-            />
-          )}
-          {datosMapa && puedeEditar && (
-            <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
-              🗺 Plano del piso…
-            </button>
-          )}
-          <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-            <button style={boton} onClick={pantallaCompleta}>Pantalla completa ↗</button>
+      <div role="tablist" aria-label="Partes del punto" onKeyDown={teclaPestana} style={{ display: "flex", gap: 2, marginTop: 10, borderBottom: "1px solid var(--tc-gray-200)", overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin" }}>
+        {pestanas.map((t) => {
+          const on = pestana === t.id;
+          return (
             <button
-              style={boton}
-              onClick={() => {
-                cancelarCalibracion();
-                setVista(null);
-              }}
+              key={t.id}
+              id={`tab-${t.id}`}
+              role="tab"
+              aria-selected={on}
+              aria-controls={`ficha-${t.id}`}
+              tabIndex={on ? 0 : -1}
+              title={t.titulo}
+              onClick={() => irAPestana(t.id)}
+              style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px 6px", border: "none", borderBottom: `3px solid ${on ? AZUL : "transparent"}`, background: "transparent", color: on ? AZUL : "var(--tc-gray-700)", fontWeight: on ? 600 : 400, fontSize: 13, whiteSpace: "nowrap", cursor: "pointer", fontFamily: "inherit" }}
             >
-              Cerrar foto
+              {t.texto}
+              {t.cuenta !== null && (
+                <span style={{ minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, background: t.color, color: "#fff", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                  {t.cuenta.toLocaleString("es-CO")}
+                </span>
+              )}
             </button>
-            {puedeEditar && !calib && alPedirClicModelo && (
-              <button style={boton} onClick={empezarCalibracion} title="Un clic en la foto y otro en el modelo 3D sobre el mismo elemento">
-                {punto.rumboGrados === null ? "Calibrar rumbo" : "Recalibrar rumbo"}
-              </button>
-            )}
-            {viewer && lector && (
-              <button
-                style={verMarcas ? { ...boton, background: "#263238", border: "1px solid #263238", color: "#fff" } : boton}
-                onClick={() => setVerMarcas((v) => !v)}
-                disabled={rumbo === null || Boolean(calib)}
-                aria-pressed={verMarcas}
-                title={rumbo === null ? "Calibre el rumbo del punto para dibujar sus elementos sobre la foto" : "Dibuja sobre la foto los elementos del modelo de este punto, numerados (clic en un número: lo resalta en el modelo 3D y en las listas)"}
-              >
-                Elementos en la foto
-              </button>
-            )}
-            {viewer && lector && (
-              <button
-                style={boton}
-                onClick={() => setVerVistasIA(true)}
-                disabled={rumbo === null}
-                title={rumbo === null ? "Calibre el rumbo del punto primero" : "Las 8 vistas marcadas que recibirá la IA de esta foto (todavía no se envía nada)"}
-              >
-                Vistas para la IA
-              </button>
-            )}
-          </div>
-          {(verMarcas || verVistasIA) && notaMarcas && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "#8a6d00" }}>{notaMarcas}</p>}
-          {verMarcas && !notaMarcas && marcas && marcas.length > 0 && (
-            <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
-              Cada elemento del punto se ve con el contorno de su caja y su número (el mismo de la lista de elementos). Toque un número para resaltarlo en el modelo 3D. Si no caen sobre los elementos reales, recalibre el rumbo.
-            </p>
-          )}
-          {verVistasIA && marcas !== null && (
-            <VistasIA foto={vista.blob} giro={giroGuardado(vista.capturaId)} marcas={marcas} titulo={vista.titulo} alCerrar={() => setVerVistasIA(false)} />
-          )}
-          {!calib && viewer && lector && capturaDe(vista.capturaId) && (
-            <AnalisisIA
-              api={api}
-              captura={capturaDe(vista.capturaId)!}
-              foto={vista.blob}
-              giro={giroGuardado(vista.capturaId)}
-              marcas={marcas}
-              pedirMarcas={() => setQuiereMarcasIA(true)}
-              puedeEditar={puedeEditar}
-              rumboCalibrado={rumbo !== null}
-              hayElementos={elementosPunto.length > 0}
-              alValidar={() => alCambiarEstados?.()}
-              anterior={anteriorDe(vista.capturaId)}
-              fechaCaptura={(id) => capturaDe(id)?.tomadaEn ?? null}
-              activo={activo}
-              alElegirElemento={(clave) => elegirElemento(clave)}
-              alCambiarPendientes={setPendientesIA}
-            />
-          )}
-          {calib && (
-            <div style={{ marginTop: 6, padding: 8, border: "1px solid #ff8a80", borderRadius: 6, background: "#fff5f5", fontSize: 12 }}>
-              <b>Calibrar rumbo</b>
-              {calib.paso === "foto" && (
-                <p style={{ margin: "4px 0" }}>
-                  1 de 2 · Haga clic en la foto sobre un elemento que también esté en el modelo 3D: el canto de una puerta, una columna, la esquina de un muro. Puede girar la foto antes de hacer clic.
-                </p>
-              )}
-              {calib.paso === "modelo" && <p style={{ margin: "4px 0" }}>2 de 2 · Ahora haga clic en el modelo 3D, a la derecha, sobre ese mismo elemento.</p>}
-              {calib.paso === "confirmar" && (
-                <>
-                  <p style={{ margin: "4px 0" }}>
-                    Rumbo calculado: <b>{calib.rumbo.toLocaleString("es-CO")}°</b> {punto.rumboGrados === null ? "(el punto no tenía rumbo)" : `(antes: ${punto.rumboGrados.toLocaleString("es-CO")}°)`}. Elemento a {calib.distancia.toLocaleString("es-CO")} m del trípode.
-                  </p>
-                  <p style={{ margin: "4px 0" }}>
-                    {marcadores.length
-                      ? "Antes de guardar, revise en la foto que los puntos vecinos (círculos naranjas) queden donde estuvieron sus trípodes."
-                      : "No hay puntos vecinos con fotos para revisarlo: después de guardar, compruebe con «Ir al punto» que el modelo mire hacia el mismo lado que la foto."}
-                  </p>
-                </>
-              )}
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                {calib.paso === "confirmar" && (
-                  <button style={{ ...boton, borderColor: C.accept, background: C.accept, color: "#fff", fontWeight: 600 }} onClick={guardarRumbo} disabled={guardandoRumbo}>
-                    {guardandoRumbo ? "Guardando…" : "Guardar rumbo"}
-                  </button>
-                )}
-                {calib.paso === "confirmar" && (
-                  <button style={boton} onClick={() => setCalib({ paso: "foto" })}>
-                    Repetir
-                  </button>
-                )}
-                <button style={boton} onClick={cancelarCalibracion}>
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
-          {!calib && (
-            <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
-              {punto.rumboGrados === null
-                ? puedeEditar
-                  ? "Calibre el rumbo (un clic en la foto y otro en el modelo) para ver en la foto los puntos vecinos y pasar de uno a otro."
-                  : "Este punto no tiene el rumbo calibrado: cuando un editor lo calibre, en la foto se verán los puntos vecinos para pasar de uno a otro."
-                : marcadores.length
-                  ? "Los círculos naranjas son los puntos vecinos de este piso: haga clic en uno para ir a sus fotos."
-                  : "No hay otros puntos con fotos en este piso a menos de 20 m."}
-            </p>
-          )}
-        </div>
-      )}
+          );
+        })}
+      </div>
 
-      {pareja && (
-        <div style={{ marginTop: 10, border: "1px solid var(--tc-gray-200)", borderRadius: 6, padding: 6, background: "#fbfcfe" }}>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
-            {elegir("antes")}
-            {elegir("despues")}
-          </div>
-          {comparadas ? (
-            <Comparador360
-              antes={paraComparar(comparadas.antes)}
-              despues={paraComparar(comparadas.despues)}
-              puedeAlinear={puedeEditar}
-              alGuardarGiro={guardarGiro}
-              alCambiarGiro={(id, g) => (girosVistos.current[id] = g)}
-              division={division.current}
-              alCambiarDivision={(v) => (division.current = v)}
-              acciones={accionesComparadas}
+      <div role="tabpanel" id="ficha-foto" aria-labelledby="tab-foto" hidden={pestana !== "foto"}>
+        {editandoPlano && (
+          <PlanoPiso
+            api={api}
+            viewer={viewer}
+            torre={punto.torre}
+            piso={punto.piso}
+            pisoZ={punto.z - punto.alturaM}
+            puntos={puntosParaCalibrar(punto, puntos)}
+            limites={limitesMapa}
+            alPedirClicModelo={alPedirClicModelo}
+            alCancelarClicModelo={alCancelarClicModelo}
+            actual={fondo ? { vista: fondo.vista, url: fondo.url } : null}
+            alGuardar={() => {
+              setEditandoPlano(false);
+              recargarFondo();
+            }}
+            alCerrar={() => setEditandoPlano(false)}
+          />
+        )}
+
+        {vista && !pareja && (
+          <div style={{ marginTop: 10 }}>
+            {volver && (
+              <button style={{ ...boton, marginBottom: 4, borderColor: "#EF6C00", color: "#EF6C00" }} onClick={() => irA(volver.puntoId)} title="Volver al punto de donde vino, en la fecha más cercana">
+                ← Volver a {volver.codigo}
+              </button>
+            )}
+            <Visor360
+              url={vista.url}
+              titulo={vista.titulo}
+              giro={giroGuardado(vista.capturaId)}
+              vista={vistaAbrir}
+              marcadores={marcadores}
+              alElegirMarcador={(id) => irA(id)}
+              alClicFoto={calib?.paso === "foto" ? clicCalibracion : acc.alClicFoto}
+              marcaCalibracion={calib && calib.paso !== "foto" ? { yaw: calib.yaw, pitch: calib.pitch } : null}
+              alMoverCamara={(v) => {
+                camaraFoto.current = v;
+                canal.emitir(v);
+              }}
+              elementos={marcasVisibles}
+              alElegirElemento={(clave) => elegirElemento(clave, "foto")}
+              elementoResaltado={activo ? { clave: activo, color: colorActivo } : null}
+              acciones={acc.marcas}
               alElegirAccion={elegirEnFoto}
               accionResaltada={accionSel}
               mirar={mirar}
-              elemento={marcaActiva ? { marca: marcaActiva, color: colorActivo } : null}
-              alPantallaCompleta={pantallaCompletaComparar}
-              mapaVisible={!!datosMapa && verMapa}
-              alMapa={datosMapa ? () => setVerMapa((v) => !v) : undefined}
-              pinCursor={acc.pinCursor}
-              alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? comparadas.antes.capturaId : comparadas.despues.capturaId) : undefined}
-              capa={acc.capa}
-              alMoverCamara={(v) => {
-                camara.current = v;
-                canal.emitir(v);
-              }}
-            />
-          ) : (
-            <div style={{ height: 300, background: "#111", color: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, padding: 12, textAlign: "center" }}>
-              {progreso || "Preparando la comparación…"}
-            </div>
-          )}
-          {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
-          {comparadas && tiraAccion}
-          {comparadas && datosMapa && verMapa && (
-            <MapaPiso
-              datos={datosMapa}
-              canal={canal}
-              aspecto={1.5}
-              alIr={(id) => irA(id)}
-              ancho={230}
-              estilo={{ marginTop: 6 }}
-              cargando={leyendoPlano}
-              alMoverAccion={puedeEditar ? moverAccion : undefined}
-              alElegirAccion={mirarAccion}
-              accionResaltada={accionSel}
-              soloLectura={!puedeEditar}
-              aviso={errorEstados}
-              alReintentar={() => setLeerEstados((n) => n + 1)}
-            />
-          )}
-          {comparadas && datosMapa && puedeEditar && (
-            <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
-              🗺 Plano del piso…
-            </button>
-          )}
-          <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
-            Arrastre la barra blanca hacia los lados para ver antes y después. Al mover una foto, la otra gira con ella.
-            {puedeEditar
-              ? " Si no miran hacia el mismo lado, gire una con «Alinear» y pulse «Guardar alineación»: todas las personas del proyecto las verán alineadas."
-              : " Las fotos se ven con la alineación que guardó un editor."}
-          </p>
-          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-            <button style={boton} onClick={pantallaCompletaComparar} disabled={!comparadas}>Pantalla completa ↗</button>
-            <button style={boton} onClick={cerrarComparacion}>Cerrar comparación</button>
-          </div>
-        </div>
-      )}
-
-      {acc.lista.some((a) => !a.anulada) && (
-        <div style={{ marginTop: 10, fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ flex: 1 }}>
-            📍 {accionesAbiertas.length ? `${accionesAbiertas.length} acci${accionesAbiertas.length === 1 ? "ón abierta" : "ones abiertas"} en este punto` : "Las acciones de este punto están cerradas"}
-          </span>
-          {alVerAcciones && (
-            <button style={boton} onClick={() => alVerAcciones(punto.id)}>Ver lista</button>
-          )}
-        </div>
-      )}
-
-      <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "12px 0 4px" }}>
-        <h3 style={{ fontSize: 13, margin: 0, flex: 1 }}>Fotos por fecha</h3>
-        {comparables.length >= 2 && !pareja && (
-          <button style={{ ...boton, borderColor: COLOR_DESPUES, color: COLOR_DESPUES }} onClick={comparar} title="Comparar dos fechas con una barra que se mueve hacia los lados">
-            Comparar fechas ⇆
-          </button>
-        )}
-      </div>
-      {error && <Notice kind="error" style={{ marginBottom: 6 }}>{error}</Notice>}
-      {capturas === null && <p style={{ fontSize: 12 }}>Cargando…</p>}
-      {capturas?.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Este punto todavía no tiene fotos.</p>}
-      {capturas?.map((c) => {
-        const lado = pareja?.antesId === c.id ? "antes" : pareja?.despuesId === c.id ? "despues" : null;
-        const elegida = !pareja && vista?.capturaId === c.id;
-        const borde = lado === "antes" ? COLOR_ANTES : lado === "despues" ? COLOR_DESPUES : elegida ? "#EF6C00" : "var(--tc-gray-200)";
-        const lista = c.foto?.estado === "en_cde" && c.estado !== "subiendo";
-        return (
-          <div key={c.id} style={{ border: `${lado ? 2 : 1}px solid ${borde}`, borderRadius: 6, padding: 6, marginBottom: 6, background: c.estado === "anulada" ? "#f5f5f5" : "#fff" }}>
-            <button onClick={() => ver(c)} disabled={!lista} title={lista ? "Ver la foto 360" : undefined} style={{ display: "flex", gap: 8, width: "100%", border: "none", background: "transparent", padding: 0, cursor: lista ? "pointer" : "default", textAlign: "left", fontFamily: "inherit" }}>
-              {c.foto?.miniatura ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={c.foto.miniatura} alt="" style={{ width: 96, height: 48, objectFit: "cover", borderRadius: 3, opacity: c.estado === "anulada" ? 0.5 : 1 }} />
-              ) : (
-                <div style={{ width: 96, height: 48, background: "var(--tc-gray-100)", borderRadius: 3 }} />
+              pinCursor={acc.pinCursor && calib?.paso !== "foto"}
+            >
+              {!calib && acc.capa}
+            </Visor360>
+            {tiraAccion}
+            {datosMapa && (
+              <MapaPiso
+                datos={datosMapa}
+                canal={canal}
+                aspecto={1.5}
+                alIr={(id) => irA(id)}
+                ancho={230}
+                estilo={{ marginTop: 4 }}
+                cargando={leyendoPlano}
+                alMoverAccion={puedeEditar ? moverAccion : undefined}
+                alElegirAccion={mirarAccion}
+                accionResaltada={accionSel}
+                soloLectura={!puedeEditar}
+                aviso={errorEstados}
+                alReintentar={() => setLeerEstados((n) => n + 1)}
+              />
+            )}
+            {datosMapa && puedeEditar && (
+              <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
+                🗺 Plano del piso…
+              </button>
+            )}
+            <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+              <button style={boton} onClick={pantallaCompleta}>Pantalla completa ↗</button>
+              <button
+                style={boton}
+                onClick={() => {
+                  cancelarCalibracion();
+                  setVista(null);
+                }}
+              >
+                Cerrar foto
+              </button>
+              {puedeEditar && !calib && alPedirClicModelo && (
+                <button style={boton} onClick={empezarCalibracion} title="Un clic en la foto y otro en el modelo 3D sobre el mismo elemento">
+                  {punto.rumboGrados === null ? "Calibrar rumbo" : "Recalibrar rumbo"}
+                </button>
               )}
-              <div style={{ fontSize: 12, minWidth: 0 }}>
-                <b style={{ fontSize: 13 }}>{fmtFechaHora(c.tomadaEn)}</b>
-                {lado && (
-                  <span style={{ marginLeft: 6, background: lado === "antes" ? COLOR_ANTES : COLOR_DESPUES, color: "#fff", fontSize: 10.5, fontWeight: 600, padding: "1px 6px", borderRadius: 3 }}>
-                    {lado === "antes" ? "Antes" : "Después"}
-                  </span>
+              {viewer && lector && (
+                <button
+                  style={verMarcas ? { ...boton, background: "#263238", border: "1px solid #263238", color: "#fff" } : boton}
+                  onClick={() => setVerMarcas((v) => !v)}
+                  disabled={rumbo === null || Boolean(calib)}
+                  aria-pressed={verMarcas}
+                  title={rumbo === null ? "Calibre el rumbo del punto para dibujar sus elementos sobre la foto" : "Dibuja sobre la foto los elementos del modelo de este punto, numerados (clic en un número: lo resalta en el modelo 3D y en las listas)"}
+                >
+                  Elementos en la foto
+                </button>
+              )}
+              {viewer && lector && (
+                <button
+                  style={boton}
+                  onClick={() => setVerVistasIA(true)}
+                  disabled={rumbo === null}
+                  title={rumbo === null ? "Calibre el rumbo del punto primero" : "Las 8 vistas marcadas que recibirá la IA de esta foto (todavía no se envía nada)"}
+                >
+                  Vistas para la IA
+                </button>
+              )}
+              {viewer && lector && (
+                <button style={boton} onClick={() => irAPestana("elementos")} disabled={Boolean(calib)} title="El análisis con IA de esta foto está en la pestaña «Elementos (IA)»">
+                  🤖 Analizar con IA →
+                </button>
+              )}
+            </div>
+            {(verMarcas || verVistasIA) && notaMarcas && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "#8a6d00" }}>{notaMarcas}</p>}
+            {verMarcas && !notaMarcas && marcas && marcas.length > 0 && (
+              <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>
+                Cada elemento del punto se ve con el contorno de su caja y su número (el mismo de la lista de elementos). Toque un número para resaltarlo en el modelo 3D. Si no caen sobre los elementos reales, recalibre el rumbo.
+              </p>
+            )}
+            {verVistasIA && marcas !== null && (
+              <VistasIA foto={vista.blob} giro={giroGuardado(vista.capturaId)} marcas={marcas} titulo={vista.titulo} alCerrar={() => setVerVistasIA(false)} />
+            )}
+            {calib && (
+              <div style={{ marginTop: 6, padding: 8, border: "1px solid #ff8a80", borderRadius: 6, background: "#fff5f5", fontSize: 12 }}>
+                <b>Calibrar rumbo</b>
+                {calib.paso === "foto" && (
+                  <p style={{ margin: "4px 0" }}>
+                    1 de 2 · Haga clic en la foto sobre un elemento que también esté en el modelo 3D: el canto de una puerta, una columna, la esquina de un muro. Puede girar la foto antes de hacer clic.
+                  </p>
                 )}
-                <div style={{ color: "var(--tc-gray-500)" }}>{c.inspectorNombre}</div>
-                {c.estado === "subiendo" && <div style={{ color: "#8a6d00" }}>Subiendo…</div>}
-                {c.estado === "error" && <div style={{ color: "#b3261e" }}>No pasó a Trimble Connect{c.foto?.error ? `: ${c.foto.error}` : ""}</div>}
-                {c.estado === "anulada" && <div style={{ color: "#b3261e" }}>Anulada: {c.motivo}</div>}
-              </div>
-            </button>
-            {c.observaciones && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>{c.observaciones}</p>}
-            {cargando?.id === c.id && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{cargando.texto}</p>}
-            {c.puedeAnular && (
-              <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-                {c.estado === "error" && <button style={boton} onClick={() => reintentar(c)}>Reintentar</button>}
-                {anulando === c.id ? (
+                {calib.paso === "modelo" && <p style={{ margin: "4px 0" }}>2 de 2 · Ahora haga clic en el modelo 3D, a la derecha, sobre ese mismo elemento.</p>}
+                {calib.paso === "confirmar" && (
                   <>
-                    <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo para anular" style={{ ...baseInput, flex: "1 1 140px", fontSize: 12 }} />
-                    <button style={boton} onClick={() => anular(c)} disabled={!motivo.trim()}>Anular</button>
-                    <button style={boton} onClick={() => setAnulando(null)}>No</button>
+                    <p style={{ margin: "4px 0" }}>
+                      Rumbo calculado: <b>{calib.rumbo.toLocaleString("es-CO")}°</b> {punto.rumboGrados === null ? "(el punto no tenía rumbo)" : `(antes: ${punto.rumboGrados.toLocaleString("es-CO")}°)`}. Elemento a {calib.distancia.toLocaleString("es-CO")} m del trípode.
+                    </p>
+                    <p style={{ margin: "4px 0" }}>
+                      {marcadores.length
+                        ? "Antes de guardar, revise en la foto que los puntos vecinos (círculos naranjas) queden donde estuvieron sus trípodes."
+                        : "No hay puntos vecinos con fotos para revisarlo: después de guardar, compruebe con «Ir al punto» que el modelo mire hacia el mismo lado que la foto."}
+                    </p>
                   </>
-                ) : (
-                  <button style={{ ...boton, color: "#b3261e" }} onClick={() => { setAnulando(c.id); setMotivo(""); }}>Anular…</button>
                 )}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {calib.paso === "confirmar" && (
+                    <button style={{ ...boton, borderColor: C.accept, background: C.accept, color: "#fff", fontWeight: 600 }} onClick={guardarRumbo} disabled={guardandoRumbo}>
+                      {guardandoRumbo ? "Guardando…" : "Guardar rumbo"}
+                    </button>
+                  )}
+                  {calib.paso === "confirmar" && (
+                    <button style={boton} onClick={() => setCalib({ paso: "foto" })}>
+                      Repetir
+                    </button>
+                  )}
+                  <button style={boton} onClick={cancelarCalibracion}>
+                    Cancelar
+                  </button>
+                </div>
               </div>
             )}
+            {!calib && (
+              <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
+                {punto.rumboGrados === null
+                  ? puedeEditar
+                    ? "Calibre el rumbo (un clic en la foto y otro en el modelo) para ver en la foto los puntos vecinos y pasar de uno a otro."
+                    : "Este punto no tiene el rumbo calibrado: cuando un editor lo calibre, en la foto se verán los puntos vecinos para pasar de uno a otro."
+                  : marcadores.length
+                    ? "Los círculos naranjas son los puntos vecinos de este piso: haga clic en uno para ir a sus fotos."
+                    : "No hay otros puntos con fotos en este piso a menos de 20 m."}
+              </p>
+            )}
           </div>
-        );
-      })}
+        )}
+
+        {pareja && (
+          <div style={{ marginTop: 10, border: "1px solid var(--tc-gray-200)", borderRadius: 6, padding: 6, background: "#fbfcfe" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+              {elegir("antes")}
+              {elegir("despues")}
+            </div>
+            {comparadas ? (
+              <Comparador360
+                antes={paraComparar(comparadas.antes)}
+                despues={paraComparar(comparadas.despues)}
+                puedeAlinear={puedeEditar}
+                alGuardarGiro={guardarGiro}
+                alCambiarGiro={(id, g) => (girosVistos.current[id] = g)}
+                division={division.current}
+                alCambiarDivision={(v) => (division.current = v)}
+                acciones={accionesComparadas}
+                alElegirAccion={elegirEnFoto}
+                accionResaltada={accionSel}
+                mirar={mirar}
+                elemento={marcaActiva ? { marca: marcaActiva, color: colorActivo } : null}
+                alPantallaCompleta={pantallaCompletaComparar}
+                mapaVisible={!!datosMapa && verMapa}
+                alMapa={datosMapa ? () => setVerMapa((v) => !v) : undefined}
+                pinCursor={acc.pinCursor}
+                alClicFoto={acc.alClicFoto ? (lado, p) => acc.alClicFoto?.(p, lado === "antes" ? comparadas.antes.capturaId : comparadas.despues.capturaId) : undefined}
+                capa={acc.capa}
+                alMoverCamara={(v) => {
+                  camara.current = v;
+                  canal.emitir(v);
+                }}
+              />
+            ) : (
+              <div style={{ height: 300, background: "#111", color: "#fff", borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, padding: 12, textAlign: "center" }}>
+                {progreso || "Preparando la comparación…"}
+              </div>
+            )}
+            {comparadas && progreso && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{progreso}</p>}
+            {comparadas && tiraAccion}
+            {comparadas && datosMapa && verMapa && (
+              <MapaPiso
+                datos={datosMapa}
+                canal={canal}
+                aspecto={1.5}
+                alIr={(id) => irA(id)}
+                ancho={230}
+                estilo={{ marginTop: 6 }}
+                cargando={leyendoPlano}
+                alMoverAccion={puedeEditar ? moverAccion : undefined}
+                alElegirAccion={mirarAccion}
+                accionResaltada={accionSel}
+                soloLectura={!puedeEditar}
+                aviso={errorEstados}
+                alReintentar={() => setLeerEstados((n) => n + 1)}
+              />
+            )}
+            {comparadas && datosMapa && puedeEditar && (
+              <button style={{ ...boton, marginTop: 4 }} onClick={() => setEditandoPlano(true)} title="Poner o calibrar el plano de fondo del mapa de este piso">
+                🗺 Plano del piso…
+              </button>
+            )}
+            <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
+              Arrastre la barra blanca hacia los lados para ver antes y después. Al mover una foto, la otra gira con ella.
+              {puedeEditar
+                ? " Si no miran hacia el mismo lado, gire una con «Alinear» y pulse «Guardar alineación»: todas las personas del proyecto las verán alineadas."
+                : " Las fotos se ven con la alineación que guardó un editor."}
+            </p>
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <button style={boton} onClick={pantallaCompletaComparar} disabled={!comparadas}>Pantalla completa ↗</button>
+              <button style={boton} onClick={cerrarComparacion}>Cerrar comparación</button>
+            </div>
+          </div>
+        )}
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "12px 0 4px" }}>
+          <h3 style={{ fontSize: 13, margin: 0, flex: 1 }}>Fotos por fecha</h3>
+          {comparables.length >= 2 && !pareja && (
+            <button style={{ ...boton, borderColor: COLOR_DESPUES, color: COLOR_DESPUES }} onClick={comparar} title="Comparar dos fechas con una barra que se mueve hacia los lados">
+              Comparar fechas ⇆
+            </button>
+          )}
+        </div>
+        {capturas === null && <p style={{ fontSize: 12 }}>Cargando…</p>}
+        {capturas?.length === 0 && <p style={{ fontSize: 12, color: "var(--tc-gray-500)" }}>Este punto todavía no tiene fotos.</p>}
+        {capturas?.map((c) => {
+          const lado = pareja?.antesId === c.id ? "antes" : pareja?.despuesId === c.id ? "despues" : null;
+          const elegida = !pareja && vista?.capturaId === c.id;
+          const borde = lado === "antes" ? COLOR_ANTES : lado === "despues" ? COLOR_DESPUES : elegida ? "#EF6C00" : "var(--tc-gray-200)";
+          const lista = c.foto?.estado === "en_cde" && c.estado !== "subiendo";
+          return (
+            <div key={c.id} style={{ border: `${lado ? 2 : 1}px solid ${borde}`, borderRadius: 6, padding: 6, marginBottom: 6, background: c.estado === "anulada" ? "#f5f5f5" : "#fff" }}>
+              <button onClick={() => ver(c)} disabled={!lista} title={lista ? "Ver la foto 360" : undefined} style={{ display: "flex", gap: 8, width: "100%", border: "none", background: "transparent", padding: 0, cursor: lista ? "pointer" : "default", textAlign: "left", fontFamily: "inherit" }}>
+                {c.foto?.miniatura ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={c.foto.miniatura} alt="" style={{ width: 96, height: 48, objectFit: "cover", borderRadius: 3, opacity: c.estado === "anulada" ? 0.5 : 1 }} />
+                ) : (
+                  <div style={{ width: 96, height: 48, background: "var(--tc-gray-100)", borderRadius: 3 }} />
+                )}
+                <div style={{ fontSize: 12, minWidth: 0 }}>
+                  <b style={{ fontSize: 13 }}>{fmtFechaHora(c.tomadaEn)}</b>
+                  {lado && (
+                    <span style={{ marginLeft: 6, background: lado === "antes" ? COLOR_ANTES : COLOR_DESPUES, color: "#fff", fontSize: 10.5, fontWeight: 600, padding: "1px 6px", borderRadius: 3 }}>
+                      {lado === "antes" ? "Antes" : "Después"}
+                    </span>
+                  )}
+                  <div style={{ color: "var(--tc-gray-500)" }}>{c.inspectorNombre}</div>
+                  {c.estado === "subiendo" && <div style={{ color: "#8a6d00" }}>Subiendo…</div>}
+                  {c.estado === "error" && <div style={{ color: "#b3261e" }}>No pasó a Trimble Connect{c.foto?.error ? `: ${c.foto.error}` : ""}</div>}
+                  {c.estado === "anulada" && <div style={{ color: "#b3261e" }}>Anulada: {c.motivo}</div>}
+                </div>
+              </button>
+              {c.observaciones && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>{c.observaciones}</p>}
+              {cargando?.id === c.id && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{cargando.texto}</p>}
+              {c.puedeAnular && (
+                <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                  {c.estado === "error" && <button style={boton} onClick={() => reintentar(c)}>Reintentar</button>}
+                  {anulando === c.id ? (
+                    <>
+                      <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo para anular" style={{ ...baseInput, flex: "1 1 140px", fontSize: 12 }} />
+                      <button style={boton} onClick={() => anular(c)} disabled={!motivo.trim()}>Anular</button>
+                      <button style={boton} onClick={() => setAnulando(null)}>No</button>
+                    </>
+                  ) : (
+                    <button style={{ ...boton, color: "#b3261e" }} onClick={() => { setAnulando(c.id); setMotivo(""); }}>Anular…</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div role="tabpanel" id="ficha-elementos" aria-labelledby="tab-elementos" hidden={pestana !== "elementos"}>
+        {!(viewer && lector) && <p style={{ fontSize: 12, color: "var(--tc-gray-600)" }}>Los elementos del modelo se ven con el visor 3D cargado.</p>}
+        {viewer && lector && (
+          <ElementosPunto
+            api={api}
+            viewer={viewer}
+            lector={lector}
+            punto={punto}
+            listaAbierta
+            puedeEditar={puedeEditar}
+            modeloCargado={modeloCargado}
+            seleccion={seleccion ?? []}
+            alAbrirPunto={(id) => alAbrirPunto?.(id)}
+            verEnModelo={Boolean(verEnModelo)}
+            alVerEnModelo={(v, l) => alVerEnModelo?.(v, l)}
+            coloresActivos={Boolean(coloresActivos)}
+            colorPunto={colorPunto}
+            versionEstados={versionEstados ?? 0}
+            activo={activo}
+            colorActivo={colorActivo}
+            alElegir={(e) => elegirElemento(claveRef(e))}
+            alSeleccionarEnModelo={(e) => elegirElemento(claveRef(e), "modelo", e)}
+            alCambiarElementos={(id, l) => {
+              setElementosPunto(l);
+              alCambiarElementos?.(id, l);
+            }}
+          />
+        )}
+
+        {vista && !pareja && !calib && viewer && lector && capturaDe(vista.capturaId) && (
+          <AnalisisIA
+            api={api}
+            captura={capturaDe(vista.capturaId)!}
+            foto={vista.blob}
+            giro={giroGuardado(vista.capturaId)}
+            marcas={marcas}
+            pedirMarcas={() => setQuiereMarcasIA(true)}
+            puedeEditar={puedeEditar}
+            rumboCalibrado={rumbo !== null}
+            hayElementos={elementosPunto.length > 0}
+            alValidar={() => alCambiarEstados?.()}
+            anterior={anteriorDe(vista.capturaId)}
+            fechaCaptura={(id) => capturaDe(id)?.tomadaEn ?? null}
+            activo={activo}
+            alElegirElemento={(clave) => elegirElemento(clave)}
+            alCambiarPendientes={setPendientesIA}
+          />
+        )}
+        {viewer && lector && !(vista && !pareja && !calib) && (
+          <div style={{ marginTop: 10, padding: 8, border: "1px dashed var(--tc-gray-300)", borderRadius: 6, background: "#fff", fontSize: 12, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ flex: "1 1 180px" }}>
+              🤖 <b>Análisis con IA:</b>{" "}
+              {calib
+                ? "termine la calibración del rumbo para analizar la foto."
+                : pareja
+                  ? "cierre la comparación y abra una sola fecha para analizarla."
+                  : "abra una foto en «360° y Mapa» para pedir a la IA el estado de los elementos."}
+            </span>
+            {!calib && (
+              <button style={boton} onClick={() => irAPestana("foto")}>
+                Ir a 360° y Mapa
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div role="tabpanel" id="ficha-acciones" aria-labelledby="tab-acciones" hidden={pestana !== "acciones"} style={{ marginTop: 10 }}>
+        <AccionesPunto
+          lista={acc.lista}
+          seleccionada={accionSel}
+          puedeCrear={puedeEditar}
+          hayFotos={Boolean(fotoAbrible)}
+          fechaDe={(id) => {
+            const c = capturaDe(id);
+            return c ? fmtFecha(c.tomadaEn) : "";
+          }}
+          alNueva={nuevaAccion}
+          alVer={(id) => verAccionEnFoto(id, false)}
+          alAbrir={(id) => verAccionEnFoto(id, true)}
+          alVerTodas={alVerAcciones ? () => alVerAcciones(punto.id) : undefined}
+        />
+      </div>
     </div>
   );
 }
