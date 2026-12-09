@@ -18,6 +18,8 @@ import { C, linkButton, message, Notice } from "../presupuesto/ui";
 import { ChipEstado } from "./AnalisisIA";
 import { centrarFila } from "./centrarFila";
 import HistorialElemento from "./HistorialElemento";
+import MiniFamilia from "./MiniFamilia";
+import { familiaDe } from "../../lib/inspeccion-360/familias";
 import { distanciaSeleccionado, type LectorModelo, leerSeleccion, type Seleccionado, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 
 export const VERDE = "#2E7D32";
@@ -424,11 +426,11 @@ export default function ElementosPunto({
       )}
 
       {verLista && datos && datos.elementos.length > 0 && (
-        <div ref={listaRef} style={{ marginTop: 8, maxHeight: 320, overflowY: "auto", background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4 }}>
+        <div ref={listaRef} style={{ marginTop: 8, maxHeight: listaAbierta ? 460 : 320, overflowY: "auto", background: "#fff", border: "1px solid var(--tc-gray-200)", borderRadius: 4 }}>
           {[...grupos.entries()].map(([g, l]) => (
             <div key={g}>
               <div style={{ fontSize: 11.5, fontWeight: 600, padding: "4px 6px", background: "var(--tc-gray-100)", color: "var(--tc-gray-700)" }}>
-                {g} ({l.length})
+                {g === "Muro" ? "Muros y particiones" : g} ({l.length})
               </div>
               {l.map((e) => (
                 <div key={e.id} data-clave={claveRef(e)}>
@@ -436,23 +438,29 @@ export default function ElementosPunto({
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: 6,
-                    padding: "3px 6px",
+                    gap: 7,
+                    padding: "4px 6px",
                     borderBottom: "1px solid var(--tc-gray-100)",
                     fontSize: 12,
                     ...(activo === claveRef(e) && colorActivo ? { background: `${colorActivo}14`, boxShadow: `inset 3px 0 0 ${colorActivo}` } : {}),
                   }}
                 >
+                  <MiniFamilia familia={familiaDe(e.clase, e.nombre)} />
                   <button
                     onClick={() => (alElegir ? alElegir(e) : elegirEnModelo(e))}
                     aria-pressed={alElegir ? activo === claveRef(e) : undefined}
                     title={alElegir ? `Resaltarlo en el modelo 3D y en la foto · IFCGUID ${e.guid}` : `Seleccionarlo en el modelo · IFCGUID ${e.guid}`}
-                    style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    style={{ flex: 1, minWidth: 0, textAlign: "left", border: "none", background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 12 }}
                   >
-                    <b style={{ color: "var(--tc-gray-500)", marginRight: 4 }}>{numeroDe.get(e.id)}.</b>
-                    {e.nombre || nombreClase(e.clase)}
+                    <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <b style={{ color: "var(--tc-gray-500)", marginRight: 4 }}>{numeroDe.get(e.id)}.</b>
+                      {e.nombre || nombreClase(e.clase)}
+                    </span>
+                    <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--tc-gray-500)", fontSize: 11 }}>
+                      {tipoElemento(e)}
+                      {e.distanciaM !== null ? ` · a ${e.distanciaM.toLocaleString("es-CO", { maximumFractionDigits: 1 })} m del trípode` : ""}
+                    </span>
                   </button>
-                  {e.distanciaM !== null && <span style={{ color: "var(--tc-gray-500)", fontSize: 11 }}>{e.distanciaM.toLocaleString("es-CO", { maximumFractionDigits: 1 })} m</span>}
                   {estados.get(claveRef(e)) && <ChipEstado estado={estados.get(claveRef(e))!.estado} pequeno />}
                   <span
                     title={e.fuente === "auto" ? "Asociado automáticamente" : `Agregado a mano por ${e.creadoPorNombre || e.creadoPor}`}
@@ -483,6 +491,12 @@ export default function ElementosPunto({
       )}
     </div>
   );
+}
+
+/** The element's type under its name: the class in construction words, or its family when the name tells more (a drywall partition is an IFCWALL). */
+function tipoElemento(e: ElementoPunto): string {
+  const f = familiaDe(e.clase, e.nombre);
+  return f === "particion" ? "Partición liviana" : f === "fachada" ? "Fachada de vidrio" : nombreClase(e.clase);
 }
 
 /**

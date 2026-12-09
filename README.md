@@ -5782,6 +5782,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
      los elementos del modelo del punto con su lista abierta y, debajo, el **análisis con IA** de la foto
      abierta (si no hay foto abierta, un aviso con «Ir a 360° y Mapa»). Un clic en un elemento del modelo 3D
      abre esta pestaña (no mientras se calibra el rumbo o el plano del piso con clics en el modelo).
+     **Miniatura por familia** (fase 2, 09-12-2026): cada elemento de la lista lleva a la izquierda un dibujo
+     pequeño de su familia (muro, partición liviana, fachada de vidrio, losa, columna, viga, puerta, ventana,
+     mueble, escalera, rampa, baranda, cubierta, enchape, zapata, pilote, placa, perfil, tubería, ducto,
+     bandeja, aparato sanitario, luminaria, rejilla u «otro»), y debajo del nombre el tipo y la distancia al
+     trípode («Partición liviana · a 1,8 m del trípode»). La familia sale de la clase IFC y, cuando no
+     alcanza, de palabras del nombre: un IFCWALL con «tabique», «partición», «drywall» o «yeso» es partición
+     liviana, con «cortina» o «vidrio» es fachada; un elemento genérico (proxy) con «mueble», «mesón»,
+     «puerta», «lavamanos»… toma esa familia (`familiaDe` en `lib/inspeccion-360/familias.ts`, dibujos SVG en
+     `MiniFamilia.tsx`). No se guarda nada ni se descarga ninguna imagen. El grupo «Muro» se llama ahora
+     «Muros y particiones».
    - **Acciones** (en naranja, cuántas están abiertas o en proceso; en gris, cuántas hay si todas están
      cerradas): «＋ Nueva acción en la foto» (va a la foto, abre la más reciente si no hay ninguna abierta y
      espera el clic), filtros Todas / Abiertas / En proceso / Cerradas y cada acción con su tipo, prioridad,
