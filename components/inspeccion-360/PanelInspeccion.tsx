@@ -20,7 +20,7 @@ import { ALTURA_INICIAL_M, type EstadoResponse, type PuntoVista, type RefElement
 import { etiquetaTripode, lenteDelTripode } from "../../lib/inspeccion-360/tripode";
 import { borrarTripode, dibujarTripode } from "./tripodeVisor";
 import { selector } from "../../lib/presupuesto/viewerMap";
-import { modelosDelPiso } from "../../lib/inspeccion-360/pisos";
+import { modelosDelPiso, porUnidadYEspacio } from "../../lib/inspeccion-360/pisos";
 import { leerToque } from "../../lib/ra/anclaje";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { baseInput, C, linkButton, message, Notice } from "../presupuesto/ui";
@@ -1159,24 +1159,45 @@ export default function PanelInspeccion({
                 })()}
               </div>
               {abierto && lista.length === 0 && <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "4px 0 0 24px" }}>Este nivel todavía no tiene puntos: créelo con «+ Nuevo punto».</p>}
-              {abierto && lista.map((p, j) => (
-                <div key={p.id} style={{ marginLeft: 14 }}>
-                {(j === 0 || lista[j - 1].unidad !== p.unidad) && <div style={{ fontSize: 11, fontWeight: 600, color: "var(--tc-gray-500)", margin: "6px 0 0" }}>{p.unidad}</div>}
-                <button
-                  onClick={() => elegir(p.id)}
-                  style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", textAlign: "left", border: "none", borderBottom: "1px solid var(--tc-gray-100)", background: "transparent", padding: "5px 2px", cursor: "pointer", fontFamily: "inherit", opacity: p.estado === "inactivo" ? 0.55 : 1 }}
-                >
-                  <span style={{ width: 10, height: 10, borderRadius: 5, background: p.estado === "inactivo" ? "#bdbdbd" : p.capturas ? "#1565C0" : "#78909C", flex: "0 0 auto" }} />
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 12.5 }}>
-                    <b>C{String(p.numero).padStart(2, "0")}</b> {p.espacio}
-                    <span style={{ display: "block", fontSize: 11, color: "var(--tc-gray-500)" }}>
-                      {p.capturas ? `${p.capturas} foto${p.capturas === 1 ? "" : "s"} · última ${fmtFecha(p.ultimaCaptura!)}` : "sin fotos"}
-                      {!modelos.has(p.modelId) ? " · modelo no cargado" : ""}
-                    </span>
-                  </span>
-                </button>
-                </div>
-              ))}
+              {/* Floor › unit › space › point, as the information goes (owner's request of 09-12-2026). */}
+              {abierto && porUnidadYEspacio(lista).map((u) => {
+                const fotosU = u.puntos.reduce((n, p) => n + (p.capturas || 0), 0);
+                return (
+                  <div key={u.unidad} style={{ marginLeft: 14 }}>
+                    <div title="Unidad (apartamento, local, zona común…)" style={{ display: "flex", alignItems: "center", gap: 5, margin: "7px 0 1px", fontSize: 12, fontWeight: 700, color: "#3b4b57" }}>
+                      <span aria-hidden="true">🚪</span>
+                      {u.unidad || "Sin unidad"}
+                      <span style={{ fontSize: 11, fontWeight: 400, color: "var(--tc-gray-500)", whiteSpace: "nowrap" }}>
+                        {`${u.puntos.length} ${u.puntos.length === 1 ? "punto" : "puntos"} · ${fotosU} ${fotosU === 1 ? "foto" : "fotos"}`}
+                      </span>
+                    </div>
+                    {u.espacios.map((e) => (
+                      <div key={e.espacio || "-"} style={{ marginLeft: 7, paddingLeft: 9, borderLeft: "2px solid #dfe5ea" }}>
+                        <div title="Espacio" style={{ fontSize: 11.5, fontWeight: 600, color: e.espacio ? "#5f6b75" : "var(--tc-gray-500)", fontStyle: e.espacio ? "normal" : "italic", padding: "4px 0 0" }}>
+                          {e.espacio || "Sin espacio"}
+                        </div>
+                        {e.puntos.map((p) => (
+                          <button
+                            key={p.id}
+                            onClick={() => elegir(p.id)}
+                            title={`${p.codigo}${p.espacio ? ` · ${p.espacio}` : ""}: clic para abrirlo`}
+                            style={{ display: "flex", width: "100%", gap: 6, alignItems: "center", textAlign: "left", border: "none", borderBottom: "1px solid var(--tc-gray-100)", background: "transparent", padding: "4px 2px", cursor: "pointer", fontFamily: "inherit", opacity: p.estado === "inactivo" ? 0.55 : 1 }}
+                          >
+                            <span style={{ width: 10, height: 10, borderRadius: 5, background: p.estado === "inactivo" ? "#bdbdbd" : p.capturas ? "#1565C0" : "#78909C", flex: "0 0 auto" }} />
+                            <span style={{ flex: 1, minWidth: 0, fontSize: 12.5 }}>
+                              <b>C{String(p.numero).padStart(2, "0")}</b>
+                              <span style={{ display: "block", fontSize: 11, color: "var(--tc-gray-500)" }}>
+                                {p.capturas ? `${p.capturas} foto${p.capturas === 1 ? "" : "s"} · última ${fmtFecha(p.ultimaCaptura!)}` : "sin fotos"}
+                                {!modelos.has(p.modelId) ? " · modelo no cargado" : ""}
+                              </span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
               </div>
             </div>
             );

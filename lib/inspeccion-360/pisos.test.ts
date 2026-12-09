@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import { enFranja, franjaDelPiso } from "./mapa";
-import { cajaConjunta, compararPisos, franjaDeReferencia, modelosDelPiso, ordenNivel, planRenombrarPiso, planRenombrarTorre, validarReferencia } from "./pisos";
+import { cajaConjunta, compararPisos, franjaDeReferencia, modelosDelPiso, ordenNivel, planRenombrarPiso, planRenombrarTorre, porUnidadYEspacio, validarReferencia } from "./pisos";
 import { asociarPiso, type Ctx, quitarPiso, referenciasDePisos, renombrarPiso } from "./service";
 import type { PuntoVista } from "./types";
 import { ConflictoVersion, memoryStore } from "./store";
@@ -181,5 +181,30 @@ describe("modelos de un piso (para cargarlos al aislarlo)", () => {
     const refs = [{ torre: "TORRE4", piso: "PISO1", refs: [{ modelId: "est", guid: "g1" }] }];
     assert.deepEqual(modelosDelPiso("TORRE4", "PISO1", puntos, refs), ["est", "arq"]);
     assert.deepEqual(modelosDelPiso("TORRE4", "PISO3", puntos, refs), []);
+  });
+});
+
+describe("puntos de un piso por unidad y espacio", () => {
+  const p = (unidad: string, numero: number, espacio: string) => ({ id: `${unidad}-${numero}`, unidad, numero, espacio });
+
+  it("ordena piso › unidad › espacio › punto", () => {
+    const g = porUnidadYEspacio([p("APT502", 1, "Sala"), p("APT501", 3, "Cocina"), p("APT501", 1, "Sala"), p("APT501", 2, "Cocina")]);
+    assert.deepEqual(
+      g.map((u) => [u.unidad, u.espacios.map((e) => [e.espacio, e.puntos.map((x) => x.numero)])]),
+      [
+        ["APT501", [["Cocina", [2, 3]], ["Sala", [1]]]],
+        ["APT502", [["Sala", [1]]]],
+      ],
+    );
+    assert.deepEqual(g[0].puntos.map((x) => x.id), ["APT501-2", "APT501-3", "APT501-1"]);
+  });
+
+  it("las unidades van por número (APT2 antes que APT10)", () => {
+    assert.deepEqual(porUnidadYEspacio([p("APT10", 1, ""), p("APT2", 1, "")]).map((u) => u.unidad), ["APT2", "APT10"]);
+  });
+
+  it("un mismo espacio escrito distinto es uno solo, y «sin espacio» va al final", () => {
+    const g = porUnidadYEspacio([p("LC01", 3, "baño"), p("LC01", 1, "Baño "), p("LC01", 2, ""), p("LC01", 4, "Bodega")]);
+    assert.deepEqual(g[0].espacios.map((e) => [e.espacio, e.puntos.map((x) => x.numero)]), [["Baño", [1, 3]], ["Bodega", [4]], ["", [2]]]);
   });
 });

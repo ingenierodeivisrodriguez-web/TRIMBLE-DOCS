@@ -178,3 +178,48 @@ export function modelosDelPiso(
   ];
   return [...new Set(ids.filter(Boolean))];
 }
+
+export interface GrupoEspacio<P> {
+  /** As the first point typed it ("" = no space). */
+  espacio: string;
+  puntos: P[];
+}
+
+export interface GrupoUnidad<P> {
+  unidad: string;
+  espacios: GrupoEspacio<P>[];
+  /** All its points (to count them and their photos). */
+  puntos: P[];
+}
+
+const claveEspacio = (e: string) =>
+  e
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ");
+
+/**
+ * The points of a floor as the information goes (owner's request of 09-12-2026): floor › unit › space ›
+ * point. Units by code, spaces by name with «sin espacio» last («Cocina» and «cocina » are one space,
+ * shown as its lowest-numbered point wrote it), points by number.
+ */
+export function porUnidadYEspacio<P extends { unidad: string; espacio: string; numero: number }>(puntos: readonly P[]): GrupoUnidad<P>[] {
+  const porNumero = [...puntos].sort((a, b) => a.numero - b.numero);
+  const unidades = new Map<string, Map<string, GrupoEspacio<P>>>();
+  for (const p of porNumero) {
+    const espacios = unidades.get(p.unidad) ?? new Map<string, GrupoEspacio<P>>();
+    unidades.set(p.unidad, espacios);
+    const k = claveEspacio(p.espacio ?? "");
+    const g = espacios.get(k) ?? { espacio: (p.espacio ?? "").trim(), puntos: [] };
+    espacios.set(k, g);
+    g.puntos.push(p);
+  }
+  return [...unidades]
+    .sort(([a], [b]) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b, "es", { numeric: true }))
+    .map(([unidad, espacios]) => {
+      const lista = [...espacios.values()].sort((a, b) => (a.espacio ? 0 : 1) - (b.espacio ? 0 : 1) || a.espacio.localeCompare(b.espacio, "es", { numeric: true, sensitivity: "base" }));
+      return { unidad, espacios: lista, puntos: lista.flatMap((e) => e.puntos) };
+    });
+}

@@ -6116,6 +6116,13 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    `nombreTorre` y `nombreDePiso`). Al cerrar ⚙ la lista vuelve a leer las unidades. Si el bloque 12
    no se ha corrido, la lista se agrupa por código de torre y la sección pide ejecutarlo; sin el bloque 13,
    guardar una unidad pide ejecutar otra vez el SQL.
+   **Dentro del piso: Unidad › Espacio › Punto** (09-12-2026, pedido del dueño): al desplegar un piso,
+   sus puntos siguen la jerarquía de la información. Primero cada **unidad** del punto («🚪 APT201 · 3
+   puntos · 3 fotos», ordenadas por número: APT2 antes que APT10), debajo cada **espacio** («Cocina»,
+   «Sala comedor», con «Sin espacio» al final) y dentro sus puntos (C01, C03…, con fotos y última fecha).
+   Un mismo espacio escrito distinto («Cocina» y «cocina ») va junto. Lo mismo en la pestaña **Niveles y
+   puntos** de la página del proyecto, donde la tabla de cada nivel trae filas de unidad y de espacio
+   (`porUnidadYEspacio` en `lib/inspeccion-360/pisos.ts`).
    **Trípode provisional** (04-12-2026, fase 1 del plan del dueño): en «+ Nuevo punto», al hacer clic en la
    losa el visor 3D dibuja el trípode en azul Trimble (#0063A3): la varilla desde la losa hasta el lente
    (1,50 m), tres patas cortas y la etiqueta «Trípode (1.50 m)», con las marcas del visor

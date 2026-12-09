@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type I360Api, i360Api } from "../../lib/inspeccion-360/client";
 import { fmtFecha } from "../../lib/inspeccion-360/fechas";
 import { pisosDelProyecto } from "../../lib/inspeccion-360/mapa";
+import { porUnidadYEspacio } from "../../lib/inspeccion-360/pisos";
 import type { ReferenciaPisoVista } from "../../lib/inspeccion-360/service";
 import { PESO_EN_EJECUCION } from "../../lib/inspeccion-360/seguimiento";
 import type { EstadoResponse, PlanoVista, PuntoVista } from "../../lib/inspeccion-360/types";
@@ -166,24 +167,38 @@ export default function ProyectoInspeccion({ projectId, projectName, tokenSource
                     <thead>
                       <tr style={{ color: "var(--tc-gray-500)", textAlign: "left" }}>
                         <th style={{ padding: "4px 6px", fontWeight: 600 }}>Código</th>
-                        <th style={{ padding: "4px 6px", fontWeight: 600 }}>Unidad · espacio</th>
                         <th style={{ padding: "4px 6px", fontWeight: 600 }}>Fotos</th>
                         <th style={{ padding: "4px 6px", fontWeight: 600 }}>Última foto</th>
                         <th />
                       </tr>
                     </thead>
                     <tbody>
-                      {n.lista.map((p) => (
+                      {/* Floor › unit › space › point, as the information goes (owner's request of 09-12-2026). */}
+                      {porUnidadYEspacio(n.lista).flatMap((u) => [
+                        <tr key={`u-${u.unidad}`} style={{ borderTop: "1px solid var(--tc-gray-200)" }}>
+                          <td colSpan={4} style={{ padding: "6px 6px 2px", fontWeight: 700, color: "#3b4b57" }} title="Unidad (apartamento, local, zona común…)">
+                            🚪 {u.unidad || "Sin unidad"}{" "}
+                            <span style={{ fontWeight: 400, fontSize: 11, color: "var(--tc-gray-500)" }}>{`${u.puntos.length} ${u.puntos.length === 1 ? "punto" : "puntos"}`}</span>
+                          </td>
+                        </tr>,
+                        ...u.espacios.flatMap((e) => [
+                          <tr key={`e-${u.unidad}-${e.espacio}`}>
+                            <td colSpan={4} style={{ padding: "3px 6px 1px 22px", fontSize: 11.5, fontWeight: 600, color: e.espacio ? "#5f6b75" : "var(--tc-gray-500)", fontStyle: e.espacio ? "normal" : "italic" }} title="Espacio">
+                              {e.espacio || "Sin espacio"}
+                            </td>
+                          </tr>,
+                          ...e.puntos.map((p) => (
                         <tr key={p.id} style={{ borderTop: "1px solid var(--tc-gray-100)" }}>
-                          <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>{p.codigo}</td>
-                          <td style={{ padding: "4px 6px" }}>{[p.unidad, p.espacio].filter(Boolean).join(" · ")}</td>
+                          <td style={{ padding: "4px 6px 4px 34px", fontFamily: "monospace" }}>{p.codigo}</td>
                           <td style={{ padding: "4px 6px" }}>{p.capturas}</td>
                           <td style={{ padding: "4px 6px" }}>{p.ultimaCaptura ? fmtFecha(p.ultimaCaptura) : "—"}</td>
                           <td style={{ padding: "4px 6px", textAlign: "right" }}>
                             <button style={{ ...boton, fontSize: 11, padding: "2px 7px" }} onClick={() => verEnVisor(p)}>Ver en el visor</button>
                           </td>
                         </tr>
-                      ))}
+                          )),
+                        ]),
+                      ])}
                     </tbody>
                   </table>
                 )}
