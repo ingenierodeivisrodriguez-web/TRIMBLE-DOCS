@@ -4,7 +4,23 @@ import { memoriaLectura } from "../lecturas/presupuesto";
 import type { Caller } from "../propiedades/service";
 import { Calendario } from "../presupuesto/calendario";
 import type { LineaBaseDatos, TareaBase } from "../presupuesto/types";
-import { calcularCurvaS, datosCurvaS, type ElementoCurva, type LineaBaseCurva, lecturaSpi, periodosCurva, tablasCurvaS } from "./curvaS";
+import {
+  avanzaronEntre,
+  calcularCurvaS,
+  claveUnidad,
+  datosCurvaS,
+  type ElementoCurva,
+  enCantidad,
+  indicadoresCurva,
+  type LineaBaseCurva,
+  lecturaSpi,
+  modelosCurva,
+  periodosCurva,
+  serieGanada,
+  tablasCurvaS,
+  unidadesDe,
+  unidadVisible,
+} from "./curvaS";
 import { curvaS } from "./curvaSServicio";
 import type { Estado } from "./estados";
 import { memoryStore } from "./store";
@@ -187,5 +203,161 @@ describe("curva S · servicio", () => {
     const r = await curvaS({ projectId: P, caller: MARTA, store: memoryStore(), deps: { presupuesto: () => lectura }, ahora });
     assert.deepEqual(r.lineaBase, LB);
     assert.deepEqual([r.aviso, r.elementos.map((e) => [e.guid, e.aportes])], ["", [["A1", [[1000, 0, 40], [3000, 40, 80]]]]]);
+  });
+});
+
+describe("curva S · fase 3: datos del modelo y cantidades de cada elemento (servidor)", () => {
+  const MODELO = [{ modelId: "m1", guid: "A1", modelo: "EST-Torre1.ifc", clase: "IfcWall", nombre: "Muro bloque 15", tipo: "Muro básico:Bloque 15", torre: "T1", piso: "P02" }];
+
+  it("cada elemento lleva su categoría, tipo, torre y piso; sin leer del modelo toma clase y nombre de su punto 360°", () => {
+    const els = datosCurvaS({
+      base: BASE,
+      elementosPresupuesto: [
+        { itemId: "muro", ifcGuid: "A1", modelId: "m1", cantidad: 3, memoria: null },
+        { itemId: "muro", ifcGuid: "A2", modelId: "m1", cantidad: 1, memoria: null },
+        { itemId: "panete", ifcGuid: "B1", modelId: "m2", cantidad: null, memoria: null },
+      ],
+      capturas: [],
+      estados: [],
+      elementosPunto: [enPunto("B1")],
+      datosModelo: MODELO,
+    });
+    assert.deepEqual(
+      els.map((e) => [e.guid, e.nombre, e.categoria, e.tipo, e.leido, e.torre, e.piso]),
+      [
+        ["A1", "Muro bloque 15", "muro", "Muro básico:Bloque 15", true, "T1", "P02"],
+        ["A2", "", "", "", false, "", ""],
+        ["B1", "B1", "muro", "", false, "", ""],
+      ],
+    );
+  });
+
+  it("la cantidad del elemento en su partida se reparte entre sus aportes como su costo, con la unidad de la medición", () => {
+    const base: LineaBaseDatos = {
+      ...BASE,
+      tareas: [
+        { ...tarea("t1", 400, 0, 40, "2026-10-05", "2026-10-09"), asignaciones: [{ partida: "muro", pct: 40, costo: 400 }] },
+        { ...tarea("t2", 600, 40, 80, "2026-10-12", "2026-10-16"), asignaciones: [{ partida: "muro", pct: 60, costo: 600 }] },
+        tarea("panete", 3000, 40, 80, "2026-10-12", "2026-10-16"),
+      ],
+    };
+    const els = datosCurvaS({
+      base,
+      elementosPresupuesto: [
+        { itemId: "muro", ifcGuid: "A1", modelId: "m1", cantidad: 3, memoria: null },
+        { itemId: "panete", ifcGuid: "A1", modelId: "m1", cantidad: 12, memoria: null },
+        { itemId: "panete", ifcGuid: "B1", modelId: "m1", cantidad: null, memoria: null },
+      ],
+      capturas: [],
+      estados: [],
+      elementosPunto: [],
+      mediciones: [
+        { itemId: "muro", unidad: "M3" },
+        { itemId: "panete", unidad: "m2 " },
+      ],
+    });
+    // Pañete is split by quantity among the elements that have one: A1 takes all of it, B1 has none (no quantity, no share).
+    assert.deepEqual(els.map((e) => [e.guid, e.aportes]), [["A1", [[400, 0, 40, 1.2, "m³"], [600, 40, 80, 1.8, "m³"], [3000, 40, 80, 12, "m²"]]]]);
+    assert.deepEqual([claveUnidad("M³"), claveUnidad(" m 3."), unidadVisible("M2"), unidadVisible("Und")], ["m3", "m3", "m²", "Und"]);
+  });
+
+  it("la disciplina de cada modelo: la guardada en ⚙, si no la que sugiere el nombre del archivo, si no ninguna", () => {
+    const modelos = modelosCurva(["m2", "m1", "m3", "m1"], [{ modelId: "m1", nombre: "Modelo.ifc", disciplina: "HID" }], new Map([["m2", "ARQ_Torre1.ifc"], ["m3", "Coordinacion.ifc"]]));
+    assert.deepEqual(modelos, [
+      { modelId: "m1", nombre: "Modelo.ifc", disciplina: "HID", sugerida: false },
+      { modelId: "m2", nombre: "ARQ_Torre1.ifc", disciplina: "ARQ", sugerida: true },
+      { modelId: "m3", nombre: "Coordinacion.ifc", disciplina: null, sugerida: false },
+    ]);
+  });
+});
+
+describe("curva S · fase 3: grupos, avances y cantidades (navegador)", () => {
+  it("la franja de un grupo suma lo ganado por sus elementos en cada fecha; sus indicadores son los de la curva con solo ellos", () => {
+    const els = elementos();
+    assert.deepEqual(serieGanada(els, ["2026-10-06", "2026-10-07", "2026-10-09"], 50), [0, 750, 800]);
+    assert.deepEqual(serieGanada(els.filter((e) => e.guid === "A2"), ["2026-10-07", "2026-10-09"], 50), [0, 50]);
+    const soloA = indicadoresCurva(LB, els.filter((e) => e.guid !== "B1"), { corte: "2026-10-09", peso: 50 });
+    assert.deepEqual([soloA.bac, soloA.pv, soloA.ev, soloA.spi, soloA.ejecutados, soloA.elementos], [1000, 1000, 800, 0.8, 1, 2]);
+  });
+
+  it("clic en un punto: los elementos que avanzaron entre la fecha anterior y la suya, con cuánto ganaron", () => {
+    const els = elementos();
+    assert.deepEqual(avanzaronEntre(els, "2026-10-06", "2026-10-09", 50), [
+      { modelId: "m1", guid: "A1", antes: 0, despues: 100, ganado: 750 },
+      { modelId: "m1", guid: "A2", antes: null, despues: 20, ganado: 50 },
+    ]);
+    assert.deepEqual(avanzaronEntre(els, "2026-10-07", "2026-10-09", 50).map((a) => a.guid), ["A2"]);
+    assert.deepEqual(avanzaronEntre(els, null, "2026-10-03", 50), []);
+  });
+
+  it("en cantidad: las unidades de lo marcado (la de más costo primero) y la curva sumando m³ en vez de pesos", () => {
+    const els = datosCurvaS({
+      base: BASE,
+      elementosPresupuesto: [
+        { itemId: "muro", ifcGuid: "A1", modelId: "m1", cantidad: 3, memoria: null },
+        { itemId: "muro", ifcGuid: "A2", modelId: "m1", cantidad: 1, memoria: null },
+        { itemId: "panete", ifcGuid: "A1", modelId: "m1", cantidad: 10, memoria: null },
+        { itemId: "panete", ifcGuid: "B1", modelId: "m2", cantidad: 30, memoria: null },
+      ],
+      capturas: [C1],
+      estados: [validado("A1", "ejecutado_visualmente", "c1", "2026-10-07T12:00:00-05:00")],
+      elementosPunto: [],
+      mediciones: [
+        { itemId: "muro", unidad: "m3" },
+        { itemId: "panete", unidad: "M2" },
+      ],
+    });
+    assert.deepEqual(unidadesDe(els), [
+      { unidad: "m²", costo: 3000, cantidad: 40, elementos: 2 },
+      { unidad: "m³", costo: 1000, cantidad: 4, elementos: 2 },
+    ]);
+    const m3 = enCantidad(els, "M3");
+    assert.deepEqual(m3.map((e) => [e.guid, e.aportes]), [["A1", [[3, 0, 40]]], ["A2", [[1, 0, 40]]]]);
+    const i = indicadoresCurva(LB, m3, { corte: "2026-10-09", peso: 50 });
+    // 4 m³ planned by the 9th; A1's 3 m³ executed.
+    assert.deepEqual([i.bac, i.pv, i.ev, i.spi], [4, 4, 3, 0.75]);
+  });
+
+  it("Excel: lo marcado en el subtítulo, la hoja por grupo y, en cantidad, los encabezados con la unidad", () => {
+    const op = { periodicidad: "semana" as const, corte: "2026-10-09", peso: 50 };
+    const els = elementos();
+    const c = calcularCurvaS(LB, els, op);
+    const filas = [
+      { etiqueta: "Estructura (EST)", indicadores: indicadoresCurva(LB, els.slice(0, 2), op) },
+      { etiqueta: "Arquitectura (ARQ)", indicadores: indicadoresCurva(LB, els.slice(2), op) },
+    ];
+    const hojas = tablasCurvaS(LB, c, op, "Laboratorio", { marcado: "Torre 1", grupos: { titulo: "Por disciplina", filas } });
+    assert.deepEqual(hojas.map((h) => h.hoja), ["Curva S", "Indicadores", "Por grupo"]);
+    assert.match(hojas[0].subtitulo!, / · Medido: Torre 1$/);
+    assert.deepEqual([hojas[2].titulo, hojas[2].columnas[0].header], ["Por disciplina al 09-10-2026", "Disciplina"]);
+    assert.deepEqual(hojas[2].filas[0].celdas, ["Estructura (EST)", 1000, 1000, 800, 100, 80, 0.8, 1, 2]);
+    const enM3 = tablasCurvaS(LB, c, op, "Laboratorio", { unidad: "m³" });
+    assert.equal(enM3.length, 2);
+    assert.deepEqual(enM3[0].columnas.slice(3, 6).map((x) => x.header), ["Cantidad planeada acumulada (m³)", "% planeado", "Cantidad ejecutada acumulada (m³)"]);
+    assert.match(enM3[0].subtitulo!, /En cantidad \(m³\)$/);
+  });
+});
+
+describe("curva S · fase 3: servicio", () => {
+  const P = "BUJGfcZ3AEI";
+  const MARTA: Caller = { id: "marta3", name: "Marta Lectora", isAdmin: false };
+  const ahora = () => new Date("2026-12-10T03:00:00Z");
+
+  it("manda los modelos con su disciplina, los nombres de las torres y las cantidades con la unidad de cada partida", async () => {
+    const lectura = memoriaLectura({
+      [P]: {
+        lineaBase: { nombre: "LB-01", datos: BASE },
+        elementos: { muro: [{ ifcGuid: "A1", modelId: "m1", cantidad: 1.5, memoria: null }] },
+        mediciones: [{ itemId: "muro", campo: "Volume", campoLabel: "Volumen", unidad: "m3" }],
+      },
+    });
+    const store = memoryStore();
+    await store.guardarElementosModelo([
+      { id: "e1", projectId: P, modelId: "m1", guid: "A1", modelo: "ESTRUCTURA T1.ifc", clase: "IfcColumn", nombre: "Columna 40x40", tipo: "Columna concreto 40x40", caja: null, torre: "T1", piso: "P01", leido: "2026-12-09T10:00:00Z", leidoPor: "ana", creado: "2026-12-09T10:00:00Z", creadoPor: "ana" },
+    ]);
+    const r = await curvaS({ projectId: P, caller: MARTA, store, deps: { presupuesto: () => lectura }, ahora });
+    assert.deepEqual(r.modelos, [{ modelId: "m1", nombre: "ESTRUCTURA T1.ifc", disciplina: "EST", sugerida: true }]);
+    assert.deepEqual(r.torres, []);
+    assert.deepEqual(r.elementos.map((e) => [e.aportes, e.categoria, e.tipo, e.torre, e.piso]), [[[[1000, 0, 40, 1.5, "m³"]], "columna", "Columna concreto 40x40", "T1", "P01"]]);
   });
 });

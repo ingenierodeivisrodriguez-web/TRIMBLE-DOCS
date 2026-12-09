@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
+import type { RefElemento } from "../../lib/inspeccion-360/types";
 import { COLOR_ESTADO, NOMBRE_ESTADO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import { type DetalleElemento, type FilaSeguimiento, PESO_EN_EJECUCION, PESOS_EN_EJECUCION, type Semaforo, SEMAFORO, SEMAFOROS, type SeguimientoResponse, tablasSeguimiento, CLAVE_PESO, pesoGuardado } from "../../lib/inspeccion-360/seguimiento";
@@ -117,6 +118,8 @@ interface PropsSeguimiento {
   alCambiarPeso: (peso: number) => void;
   alVolver: () => void;
   alAbrirPunto: (puntoId: string) => void;
+  /** «Resaltar en el modelo 3D» of the curve (the project's page only). */
+  alResaltar?: (titulo: string, elementos: RefElemento[]) => Promise<string>;
 }
 
 const CLAVE_VISTA = "i360-seguimiento-vista";
@@ -148,7 +151,7 @@ export default function SeguimientoObra({ curva, ...props }: PropsSeguimiento & 
           <button style={boton} onClick={props.alVolver}>← Volver</button>
         </span>
       </div>
-      {verCurva ? <CurvaS api={props.api} proyecto={props.proyecto} peso={props.peso} alCambiarPeso={props.alCambiarPeso} /> : <CuadroPorFoto {...props} />}
+      {verCurva ? <CurvaS api={props.api} proyecto={props.proyecto} peso={props.peso} alCambiarPeso={props.alCambiarPeso} alResaltar={props.alResaltar} /> : <CuadroPorFoto {...props} />}
     </div>
   );
 }

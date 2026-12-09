@@ -394,3 +394,24 @@ export async function cargarModelos(
   }
   return fallidos;
 }
+
+/**
+ * «Resaltar en el modelo 3D» asked from the project's page (curva S, fase 3): loads the models that
+ * are missing, then selects the elements and flies the camera to them. Answers what happened.
+ */
+export async function resaltarElementos(
+  viewer: ViewerAPI,
+  lector: LectorModelo,
+  refs: RefElemento[],
+  avisar: (texto: string) => void,
+): Promise<{ encontrados: number; faltan: number; sinCargar: number }> {
+  const ids = [...new Set(refs.map((r) => r.modelId))];
+  const fallidos = new Set(await cargarModelos(viewer, ids, new Map(), avisar));
+  avisar(`Buscando ${refs.length.toLocaleString("es-CO")} elementos en el modelo…`);
+  const u = await ubicarElementos(viewer, lector, refs.filter((r) => !fallidos.has(r.modelId)), avisar);
+  if (u.encontrados > 0) {
+    await viewer.setSelection(u.selector, "set");
+    await viewer.setCamera(u.selector).catch(() => {});
+  }
+  return { encontrados: u.encontrados, faltan: u.faltan, sinCargar: refs.filter((r) => fallidos.has(r.modelId)).length };
+}

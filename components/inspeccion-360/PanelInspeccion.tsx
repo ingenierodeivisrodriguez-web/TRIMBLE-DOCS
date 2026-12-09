@@ -37,7 +37,7 @@ import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
 import { compararPisos } from "../../lib/inspeccion-360/pisos";
 import type { AccionDeLista, ReferenciaPisoVista } from "../../lib/inspeccion-360/service";
 import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
-import { cargarModelos, LectorModelo, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
+import { cargarModelos, LectorModelo, resaltarElementos, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
 import NuevoPunto, { type Continuacion, type Toque } from "./NuevoPunto";
@@ -175,6 +175,32 @@ export default function PanelInspeccion({
     leerModelos();
     viewer.getSelection().then((s) => setSeleccion(seleccionDe(s)), () => setSeleccion([]));
   }, [recargar, leerModelos, viewer]);
+
+  // «Resaltar en el modelo 3D» asked from the curva S on the project's page: taken once when the panel
+  // opens (not cancelled on cleanup, so a second run of the effect does not lose it).
+  const vistaTomada = useRef(false);
+  const [notaVista, setNotaVista] = useState<{ kind: "info" | "warning"; text: string } | null>(null);
+  useEffect(() => {
+    if (vistaTomada.current) return;
+    vistaTomada.current = true;
+    (async () => {
+      const vista = await api.tomarVista().catch(() => null);
+      if (!vista?.elementos.length) return;
+      const titulo = vista.titulo ? `«${vista.titulo}»` : "lo pedido desde la curva S";
+      setNotaVista({ kind: "info", text: `Preparando ${titulo}…` });
+      try {
+        const r = await resaltarElementos(viewer, lector, vista.elementos, (t) => setNotaVista({ kind: "info", text: t }));
+        const otros = [r.faltan ? `${r.faltan.toLocaleString("es-CO")} no están en los modelos cargados` : "", r.sinCargar ? `${r.sinCargar.toLocaleString("es-CO")} son de modelos que no se pudieron cargar` : ""].filter(Boolean).join(" y ");
+        setNotaVista(
+          r.encontrados
+            ? { kind: otros ? "warning" : "info", text: `${titulo}: ${r.encontrados.toLocaleString("es-CO")} ${r.encontrados === 1 ? "elemento seleccionado" : "elementos seleccionados"} en el modelo.${otros ? ` ${otros[0].toUpperCase()}${otros.slice(1)}.` : ""}` }
+            : { kind: "warning", text: `No se encontraron en el modelo los elementos de ${titulo}: abra el modelo al que pertenecen y vuelva a pedirlo desde la curva S.` },
+        );
+      } catch (err) {
+        setNotaVista({ kind: "warning", text: `No se pudo resaltar ${titulo}: ${message(err)}` });
+      }
+    })();
+  }, [api, viewer, lector]);
 
   // The icons: one per active point whose model is loaded, at the tripod's position.
   useEffect(() => {
@@ -809,6 +835,16 @@ export default function PanelInspeccion({
       )}
       {!modoColores && pintando && <p style={{ fontSize: 11.5, margin: "6px 0 0" }}>⏳ {pintando}</p>}
       {notaPintura && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "#8a6d00" }}>{notaPintura}</p>}
+      {notaVista && (
+        <Notice kind={notaVista.kind} style={{ marginTop: 8 }}>
+          <span style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+            <span style={{ flex: 1 }}>{notaVista.text}</span>
+            <button type="button" onClick={() => setNotaVista(null)} style={{ ...linkButton, padding: 0, fontSize: 12 }} aria-label="Cerrar aviso">
+              ✕
+            </button>
+          </span>
+        </Notice>
+      )}
       {error && <Notice kind="error" style={{ marginTop: 8 }}>{error}</Notice>}
       {aviso && <Notice kind="warning" style={{ marginTop: 8 }}>{aviso}</Notice>}
       {estado && !estado.almacenamiento && <Notice kind="warning" style={{ marginTop: 8 }}>El servidor no tiene la base de datos conectada: lo que se cree se pierde al reiniciar.</Notice>}

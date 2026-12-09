@@ -108,6 +108,8 @@ interface Aporte {
   inicio: string;
   fin: string;
   partida: string;
+  /** The partida's item id (its quantity and unit come from it). */
+  itemId: string;
 }
 
 /** What the baseline plans of each element (by IFC GUID): its share of each task that does it. */
@@ -128,7 +130,7 @@ export function aportesPorElemento(base: LineaBaseDatos, elementos: ElementoPart
       for (const e of els) {
         const w = peso(e);
         if (!(w > 0)) continue;
-        const ap: Aporte = { costo: (a.costo * w) / total, es: t.es, ef: t.ef, inicio: t.inicio, fin: t.fin, partida: descripcion.get(a.partida) ?? t.descripcion };
+        const ap: Aporte = { costo: (a.costo * w) / total, es: t.es, ef: t.ef, inicio: t.inicio, fin: t.fin, partida: descripcion.get(a.partida) ?? t.descripcion, itemId: a.partida };
         out.set(e.ifcGuid, [...(out.get(e.ifcGuid) ?? []), ap]);
       }
     }

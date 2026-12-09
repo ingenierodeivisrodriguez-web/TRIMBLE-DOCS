@@ -6373,6 +6373,36 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
     con **Guardar disciplinas**; al cambiarla, la anterior queda inactiva con su motivo. La
     categoría de cada elemento es el mismo grupo de la ficha del punto (muro, losa, columna…) y no
     se guarda: se calcula de su clase y su nombre.
+    **Qué medir, agrupar y filtrar** (curva S fase 3, 09-12-2026, bloque 16 del SQL): a la izquierda
+    de la curva, **«Qué medir»** es un árbol **Disciplina › Categoría › Familia › Elemento** con
+    casillas (y un buscador): lo marcado es lo que suman la curva, los indicadores y la tabla («Todo»
+    y «Limpiar» marcan o quitan lo que muestra el filtro; el pie dice cuántas disciplinas, categorías
+    y elementos y cuántos pesos quedaron marcados). La disciplina es la del modelo (la guardada en ⚙,
+    o la sugerida por el nombre del archivo, y un aviso lo dice); la categoría, la de su clase y
+    nombre; la familia, su tipo en el modelo; lo que no se ha leído del modelo queda en «Sin leer del
+    modelo». **Agrupar por** (disciplina, nivel, categoría, familia o elemento) reparte lo ganado en
+    **áreas apiladas** de colores (cada disciplina con su color fijo; las demás por su presupuesto en
+    todo el proyecto, así no cambian al filtrar; más de ocho se juntan en «Otros») y arma la tabla
+    **«Por …»** con presupuesto, planeado, ganado, % planeado, % ejecutado, SPI, una barra de avance
+    con la marca de lo planeado y elementos ejecutados; clic en una fila deja solo ese grupo, doble
+    clic además lo abre en el siguiente nivel (disciplina → categoría → familia → elemento). Arriba,
+    **Torre** y **Nivel / piso** filtran todo (un filtro por piso deja por fuera lo no leído). **Medir
+    en Cantidad** suma m³, m², ml o und en vez de pesos con la cantidad de cada elemento en su partida
+    (la de la memoria de cantidades del Presupuesto, repartida entre las tareas como su costo); si lo
+    marcado se mide en varias unidades (el concreto en m³ y la formaleta en m² de una columna) se
+    escoge cuál, y solo cuentan las partidas medidas en ella (la tabla oculta los grupos sin cantidades
+    en esa unidad y dice cuántos son). **Clic en un punto** de la curva ganada
+    lista los elementos que avanzaron en ese periodo (antes → después y cuánto ganó cada uno). La
+    tarjeta **«Por nivel / piso»** dibuja el corte de una torre con lo marcado: por piso, la barra del
+    % ejecutado con el color del semáforo y la marca de lo planeado (o el SPI, o lo ganado), la línea
+    ±0,00 sobre los sótanos (la cimentación, CIM o FUND, va debajo del sótano más profundo), y una
+    tabla con SPI, estado y la tendencia de los últimos periodos; clic
+    en un piso filtra toda la curva a ese piso (otro clic lo quita). **Resaltar en el modelo 3D** (en
+    «Qué medir» y en la lista de un periodo) deja esos elementos (hasta 5.000) para el panel del visor
+    de quien lo pidió y abre el visor con el modelo que más tiene; al abrir el panel Inspección 360°,
+    carga los otros modelos, selecciona los elementos y acerca la cámara (el pedido se toma una sola
+    vez y vence a los 30 minutos). El Excel suma la hoja «Por grupo» y, en cantidad, los encabezados
+    con la unidad. No hay CPI (no se registra costo real).
 
 **Cómo funciona**
 
@@ -6550,6 +6580,23 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   cuenta nuevos / cambiados / iguales (`planGuardado`). `pisosDesactualizados` compara el piso guardado
   con el de hoy para «Actualizar pisos». Disciplina sugerida: `sugerirDisciplina` (siglas y palabras del
   nombre del archivo); guardar exige la versión vista (si otra persona la cambió, 409).
+- Curva S fase 3 (`lib/inspeccion-360/curvaSGrupos.ts` y `curvaS.ts`, reglas puras con pruebas;
+  pantallas `CurvaS.tsx`, `CurvaSArbol.tsx`, `CurvaSNiveles.tsx` y `curvaSUi.tsx`). El servidor añade a
+  cada elemento `nombre`, `categoria` (`familiaDe`), `tipo`, `leido`, `torre` y `piso` de
+  `i360_elementos_modelo` (sin leer, clase y nombre de su punto 360°), y a cada aporte la cantidad y la
+  unidad (`[costo, es, ef, cantidad, unidad]`: la cantidad del elemento en su partida × el costo del
+  aporte ÷ su costo en esa partida; la unidad, la de `presupuesto_mediciones` leída con
+  `LecturaPresupuesto.mediciones`); más `modelos` (disciplina guardada o sugerida, `modelosCurva`) y
+  los nombres de las torres. En el navegador: `arbolCurva`, `buscarEnArbol`, `agruparCurva` (orden
+  por disciplina, por nivel con `compararPisos` o por presupuesto), `coloresDeGrupos`, `bandasCurva`,
+  `filtrarCurva`; `indicadoresCurva` (los indicadores al corte de un grupo), `serieGanada` (la franja
+  de un grupo), `avanzaronEntre` (clic en un punto), `unidadesDe` y `enCantidad` (aportes en cantidad).
+  Las áreas apiladas son áreas de rango `[abajo, arriba]` calculadas aquí (no el apilado de recharts,
+  que bajaría a cero después del corte). Bloque 16 del SQL: `i360_vistas` (una fila por proyecto y
+  persona con título, elementos ≤ 5.000, creado y `tomada`; nada se borra): `POST
+  /api/inspeccion-360/vistas` la deja (`pedirVista`, cualquier miembro, solo para sí mismo) y `POST
+  …/vistas/tomar` la toma una vez con un PATCH condicionado a `tomada=is.null`; el panel la cumple
+  con `resaltarElementos` (`cargarModelos`, `ubicarElementos`, `setSelection` y `setCamera`).
 - Mapa del piso (`lib/inspeccion-360/mapa.ts`, reglas puras con pruebas; pantalla
   `components/inspeccion-360/MapaPiso.tsx`): `planoDelPiso` toma de las cajas de todos los
   modelos cargados (`LectorModelo.planta`, la misma lectura de geometría de la asociación) las

@@ -12,7 +12,7 @@ import { pisosDelProyecto } from "../../lib/inspeccion-360/mapa";
 import { porUnidadYEspacio } from "../../lib/inspeccion-360/pisos";
 import type { ReferenciaPisoVista } from "../../lib/inspeccion-360/service";
 import { PESO_EN_EJECUCION } from "../../lib/inspeccion-360/seguimiento";
-import type { EstadoResponse, PlanoVista, PuntoVista } from "../../lib/inspeccion-360/types";
+import type { EstadoResponse, PlanoVista, PuntoVista, RefElemento } from "../../lib/inspeccion-360/types";
 import type { ShellContext } from "../trimble/ExtensionShell";
 import { linkButton, message, Notice } from "../presupuesto/ui";
 import ConfigInspeccion from "./ConfigInspeccion";
@@ -64,6 +64,16 @@ export default function ProyectoInspeccion({ projectId, projectName, tokenSource
     else setAviso("En el visor 3D, abra el panel «Inspección 360°» para ver los puntos y sus fotos.");
   }
   const puntoDe = (id: string) => (puntos ?? []).find((p) => p.id === id);
+
+  /** «Resaltar en el modelo 3D» of the curva S: leaves the elements for this person's viewer panel and opens the viewer with the model that has most of them. */
+  async function resaltarEnVisor(titulo: string, elementos: RefElemento[]): Promise<string> {
+    const r = await api.pedirVista({ titulo, elementos });
+    const ok = await abrirVisor(r.modelos[0] ? { modelId: r.modelos[0] } : {}).catch(() => false);
+    const cuantos = `${r.elementos.toLocaleString("es-CO")} ${r.elementos === 1 ? "elemento" : "elementos"}`;
+    const otros = r.modelos.length > 1 ? ` El panel carga también los otros ${r.modelos.length - 1} modelos.` : "";
+    if (!ok) throw new Error(`Los ${cuantos} quedaron listos, pero Trimble Connect no abrió el visor 3D: ábralo desde «Explorador» y abra el panel «Inspección 360°» (antes de 30 minutos).`);
+    return `Visor 3D abierto: abra el panel «Inspección 360°» y ahí se seleccionan los ${cuantos}.${otros}`;
+  }
   // The model most points were placed on: «Abrir en el visor 3D» loads it.
   const modeloPrincipal = useMemo(() => {
     const cuenta = new Map<string, { n: number; p: PuntoVista }>();
@@ -216,7 +226,7 @@ export default function ProyectoInspeccion({ projectId, projectName, tokenSource
 
       {pestana === "seguimiento" && (
         <div style={{ marginTop: 10 }}>
-          <SeguimientoObra curva api={api} proyecto={projectName ?? ""} peso={peso} alCambiarPeso={setPeso} alVolver={() => setPestana("niveles")} alAbrirPunto={(id) => verEnVisor(puntoDe(id))} />
+          <SeguimientoObra curva api={api} proyecto={projectName ?? ""} peso={peso} alCambiarPeso={setPeso} alVolver={() => setPestana("niveles")} alAbrirPunto={(id) => verEnVisor(puntoDe(id))} alResaltar={resaltarEnVisor} />
         </div>
       )}
 

@@ -883,3 +883,33 @@ grant select, insert, update on public.i360_modelos to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (15, 'Datos del modelo por elemento (clase, nombre, tipo, torre y piso) y disciplina de cada modelo')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 16 · Encargo para el visor 3D: resaltar elementos pedidos desde la página del proyecto
+-- (09-12-2026, curva S fase 3)
+-- La página del proyecto no ve el visor: «Resaltar en el modelo 3D» de la curva S deja aquí los
+-- elementos (por IFCGUID) para la persona que lo pidió y abre el visor; el panel Inspección 360° los
+-- toma una sola vez al abrirse (marca "tomada") y los selecciona en el modelo. Una fila por persona y
+-- proyecto: un pedido nuevo reemplaza al anterior. Vence a los 30 minutos. Nada se borra.
+-- Se puede ejecutar varias veces.
+-- =====================================================================================================
+create table if not exists public.i360_vistas (
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  user_id            text          not null check (char_length(user_id) between 1 and 200),
+  titulo             text          not null default '' check (char_length(titulo) <= 200),
+  -- [{"modelId": "...", "guid": "..."}], hasta 5000.
+  elementos          jsonb         not null check (jsonb_typeof(elementos) = 'array' and jsonb_array_length(elementos) <= 5000),
+  creado             timestamptz   not null default now(),
+  -- Cuándo lo tomó el panel del visor (null: pendiente).
+  tomada             timestamptz,
+  primary key (project_id, user_id)
+);
+
+alter table public.i360_vistas enable row level security;
+revoke all on public.i360_vistas from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_vistas to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (16, 'Encargo para el visor 3D: resaltar los elementos pedidos desde la curva S')
+on conflict (bloque) do nothing;

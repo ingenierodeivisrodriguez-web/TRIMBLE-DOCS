@@ -6,11 +6,13 @@ import type { Caja } from "./elementos";
 import type { RefElemento } from "./types";
 
 /**
- * Where a floor goes when sorted by level: basements first (S0, PS1, SS2… the deeper, the earlier),
- * then the floors by number (P1, P04, P5…), then roofs (CUB, TERR, AZ…); others in between.
+ * Where a floor goes when sorted by level: the foundation first (CIM, FUND), then basements (S0,
+ * PS1, SS2… the deeper, the earlier), then the floors by number (P1, P04, P5…), then roofs (CUB,
+ * TERR, AZ…); others in between.
  */
 export function ordenNivel(piso: string): number {
   const p = normalizarSegmento(piso);
+  if (/^(CIM|FUND)/.test(p)) return -100000;
   const sotano = /^(?:SS|PS|ST|SOT|SO|S)(\d+)$/.exec(p);
   if (sotano) return -Number(sotano[1]) - 0.5;
   const nivel = /^(?:PISO|NIV|PI|N|P|L)?(\d+)$/.exec(p);

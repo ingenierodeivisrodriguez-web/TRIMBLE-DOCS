@@ -18,6 +18,8 @@ describe("orden de los pisos por nivel", () => {
     assert.deepEqual([...pisos].sort(compararPisos), ["PS1", "S0", "P1", "P04", "P5", "P10", "MEZ", "CUB"]);
     assert.ok(ordenNivel("SS2") < ordenNivel("S1"));
     assert.equal(ordenNivel("N3"), 3);
+    // The foundation goes below the deepest basement (curva S fase 3, «Por nivel / piso»).
+    assert.deepEqual(["P01", "CIM", "SS3", "CUB", "FUND"].sort(compararPisos), ["CIM", "FUND", "SS3", "P01", "CUB"]);
   });
 });
 

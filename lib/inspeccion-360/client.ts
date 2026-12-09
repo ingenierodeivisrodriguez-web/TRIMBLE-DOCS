@@ -2,6 +2,7 @@ import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { CurvaSResponse } from "./curvaS";
 import type { CambioDisciplina, DatoElemento, DatosModeloResponse, ResultadoLectura } from "./datosModelo";
+import type { VistaVisor } from "./vistas";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
 import type { AccionDeLista, AccionVista, ReferenciaPisoVista, TorreGuardada, UnidadesYTorres, UnidadVista } from "./service";
@@ -68,6 +69,10 @@ export interface I360Api {
   /** Gives the stored elements the floor the reference floors give today. */
   actualizarPisosModelo(): Promise<{ actualizados: number }>;
   guardarDisciplinas(cambios: CambioDisciplina[]): Promise<{ guardados: number }>;
+  /** Leaves elements for this person's 3D viewer panel to highlight; the models, the one with most elements first. */
+  pedirVista(vista: VistaVisor): Promise<{ elementos: number; modelos: string[] }>;
+  /** The viewer panel takes, once, what this person asked to highlight (null: nothing pending). */
+  tomarVista(): Promise<VistaVisor | null>;
   /** The floor's background plan in force, or null. */
   plano(torre: string, piso: string): Promise<PlanoVista | null>;
   /** Every floor's plan in force. */
@@ -224,6 +229,8 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     guardarDatosModelo: (elementos) => request<ResultadoLectura>("/datos-modelo", json({ elementos })),
     actualizarPisosModelo: () => request<{ actualizados: number }>("/datos-modelo/pisos", json({})),
     guardarDisciplinas: (cambios) => request<{ guardados: number }>("/datos-modelo/disciplinas", json({ cambios })),
+    pedirVista: (vista) => request<{ elementos: number; modelos: string[] }>("/vistas", json(vista)),
+    tomarVista: async () => (await request<{ vista: VistaVisor | null }>("/vistas/tomar", json({}))).vista,
     seguimiento: (peso, capturaId) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}${capturaId ? `&capturaId=${encodeURIComponent(capturaId)}` : ""}`),
     historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),
     async foto(fotoId, alAvanzar, signal) {

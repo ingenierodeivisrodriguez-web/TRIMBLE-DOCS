@@ -5,6 +5,7 @@ import type { ElementoModeloGuardado, ModeloDisciplina } from "./datosModelo";
 import { cajaValida } from "./elementos";
 import { TIPOS_UNIDAD, type TipoUnidad, type TorreObra, type UnidadConstructiva } from "./unidades";
 import { leerCalibracion } from "./plano";
+import type { VistaVisor } from "./vistas";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
 import { type Estado, esCambio } from "./estados";
@@ -160,6 +161,10 @@ export interface I360Store {
   guardarModelo(m: ModeloDisciplina, anterior: { id: string; version: number } | null, motivo: string): Promise<ModeloDisciplina>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
+  /** Leaves this person's task for their 3D viewer panel (bloque 16): it replaces the one before. */
+  guardarVista(projectId: string, userId: string, vista: VistaVisor, creado: string): Promise<void>;
+  /** Takes this person's pending task once (the row stays, marked as taken at `ahora`); null: none pending. */
+  tomarVista(projectId: string, userId: string, ahora: string): Promise<(VistaVisor & { creado: string }) | null>;
 }
 
 // -------------------------------------------------------------------- rows
@@ -733,6 +738,23 @@ function supabaseStore(): I360Store | null {
         });
       }
     },
+    async guardarVista(projectId, userId, vista, creado) {
+      await db.call(`/i360_vistas?on_conflict=project_id,user_id`, {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({ project_id: projectId, user_id: userId, titulo: vista.titulo, elementos: vista.elementos, creado, tomada: null }),
+      });
+    },
+    async tomarVista(projectId, userId, ahora) {
+      // Only while pending: a second panel (or a reload) finds nothing.
+      const filas = await json<{ titulo: string; elementos: unknown; creado: string }[]>(`/i360_vistas?project_id=${eq(projectId)}&user_id=${eq(userId)}&tomada=is.null`, {
+        method: "PATCH",
+        headers: ret,
+        body: JSON.stringify({ tomada: ahora }),
+      });
+      const r = filas[0];
+      return r ? { titulo: r.titulo, elementos: Array.isArray(r.elementos) ? (r.elementos as RefElemento[]) : [], creado: r.creado } : null;
+    },
     async cambiarPisoElementosModelo(projectId, ids, torre, piso) {
       for (let i = 0; i < ids.length; i += 100) {
         await db.call(`/i360_elementos_modelo?project_id=${eq(projectId)}&id=${enLista(ids.slice(i, i + 100))}`, {
@@ -845,6 +867,7 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const torres: TorreObra[] = [];
   const datosModelo: ElementoModeloGuardado[] = [];
   const modelos: ModeloDisciplina[] = [];
+  const vistas = new Map<string, VistaVisor & { creado: string; tomada: string | null }>();
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -1129,6 +1152,15 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
         if (i >= 0) datosModelo[i] = copia(f);
         else datosModelo.push(copia(f));
       }
+    },
+    async guardarVista(projectId, userId, vista, creado) {
+      vistas.set(`${projectId}|${userId}`, { ...copia(vista), creado, tomada: null });
+    },
+    async tomarVista(projectId, userId, ahora) {
+      const v = vistas.get(`${projectId}|${userId}`);
+      if (!v || v.tomada) return null;
+      v.tomada = ahora;
+      return { titulo: v.titulo, elementos: copia(v.elementos), creado: v.creado };
     },
     async cambiarPisoElementosModelo(projectId, ids, torre, piso) {
       const suyos = datosModelo.filter((x) => x.projectId === projectId && ids.includes(x.id));
