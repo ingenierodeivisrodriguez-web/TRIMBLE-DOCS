@@ -1,6 +1,7 @@
 import { ApiError, createRequester, TokenSource } from "../propiedades/client";
 import type { SeguimientoResponse } from "./seguimiento";
 import type { CurvaSResponse } from "./curvaS";
+import type { CambioDisciplina, DatoElemento, DatosModeloResponse, ResultadoLectura } from "./datosModelo";
 import type { Calibracion } from "./plano";
 import type { CambiosAccion, NuevaAccion } from "./acciones";
 import type { AccionDeLista, AccionVista, ReferenciaPisoVista, TorreGuardada, UnidadesYTorres, UnidadVista } from "./service";
@@ -60,6 +61,13 @@ export interface I360Api {
   seguimientoCon(peso: number, incluir: "modelo" | "todo"): Promise<SeguimientoResponse>;
   /** The «Curva S»: every element of the baseline's partidas with its planned shares and validated states. */
   curvaS(): Promise<CurvaSResponse>;
+  /** ⚙ › Datos del modelo: the elements linked in the Presupuesto, the models with their discipline and the counts. */
+  datosModelo(): Promise<DatosModeloResponse>;
+  /** One batch (at most MAX_TANDA) of what the viewer read of the linked elements. */
+  guardarDatosModelo(elementos: DatoElemento[]): Promise<ResultadoLectura>;
+  /** Gives the stored elements the floor the reference floors give today. */
+  actualizarPisosModelo(): Promise<{ actualizados: number }>;
+  guardarDisciplinas(cambios: CambioDisciplina[]): Promise<{ guardados: number }>;
   /** The floor's background plan in force, or null. */
   plano(torre: string, piso: string): Promise<PlanoVista | null>;
   /** Every floor's plan in force. */
@@ -212,6 +220,10 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     },
     seguimientoCon: (peso, incluir) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}&incluir=${incluir}`),
     curvaS: () => request<CurvaSResponse>("/curva-s"),
+    datosModelo: () => request<DatosModeloResponse>("/datos-modelo"),
+    guardarDatosModelo: (elementos) => request<ResultadoLectura>("/datos-modelo", json({ elementos })),
+    actualizarPisosModelo: () => request<{ actualizados: number }>("/datos-modelo/pisos", json({})),
+    guardarDisciplinas: (cambios) => request<{ guardados: number }>("/datos-modelo/disciplinas", json({ cambios })),
     seguimiento: (peso, capturaId) => request<SeguimientoResponse>(`/seguimiento?peso=${peso}${capturaId ? `&capturaId=${encodeURIComponent(capturaId)}` : ""}`),
     historial: (ref) => request<HistorialElemento>(`/elementos/historial?modelId=${encodeURIComponent(ref.modelId)}&guid=${encodeURIComponent(ref.guid)}`),
     async foto(fotoId, alAvanzar, signal) {

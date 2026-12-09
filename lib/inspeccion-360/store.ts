@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Accion } from "./acciones";
 import type { ReferenciaPiso } from "./pisos";
+import type { ElementoModeloGuardado, ModeloDisciplina } from "./datosModelo";
+import { cajaValida } from "./elementos";
 import { TIPOS_UNIDAD, type TipoUnidad, type TorreObra, type UnidadConstructiva } from "./unidades";
 import { leerCalibracion } from "./plano";
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
@@ -144,6 +146,18 @@ export interface I360Store {
   guardarTorre(t: TorreObra, anterior: { id: string; version: number } | null, motivo: string): Promise<TorreObra>;
   /** The tower in force stops being so, with the reason (its code goes back to no name or unit). Only if it still has `version`. */
   quitarTorre(projectId: string, id: string, version: number, motivo: string, quien: string): Promise<TorreObra>;
+  /** The model data of every element read from the viewer (bloque 15). */
+  elementosModelo(projectId: string): Promise<ElementoModeloGuardado[]>;
+  /** The model data of some elements (those never read are left out). */
+  elementosModeloDe(projectId: string, refs: RefElemento[]): Promise<ElementoModeloGuardado[]>;
+  /** Saves rows of model data: new elements are added, those read before take the new values (same id). */
+  guardarElementosModelo(filas: ElementoModeloGuardado[]): Promise<void>;
+  /** Some stored elements move to another floor (the reference floors changed); how many. */
+  cambiarPisoElementosModelo(projectId: string, ids: string[], torre: string, piso: string): Promise<number>;
+  /** The discipline in force of every model (bloque 15). */
+  listarModelos(projectId: string): Promise<ModeloDisciplina[]>;
+  /** Saves a model's discipline; `anterior` (the one in force, if any) becomes inactive with `motivo` only if it still has its version (else ConflictoVersion). */
+  guardarModelo(m: ModeloDisciplina, anterior: { id: string; version: number } | null, motivo: string): Promise<ModeloDisciplina>;
   /** Removes every active element of a point (it was deactivated); how many. */
   soltarElementos(projectId: string, puntoId: string, quien: string, motivo: string): Promise<number>;
 }
@@ -269,6 +283,24 @@ const CAMPOS_TORRE: Record<keyof TorreObra, string> = {
   id: "id", projectId: "project_id", torre: "torre", nombre: "nombre", unidad: "unidad", activo: "activo", motivo: "motivo",
   version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
 };
+const CAMPOS_ELEMENTO_MODELO: Record<keyof ElementoModeloGuardado, string> = {
+  id: "id", projectId: "project_id", modelId: "model_id", guid: "ifc_guid", modelo: "modelo", clase: "clase", nombre: "nombre", tipo: "tipo",
+  caja: "caja", torre: "torre", piso: "piso", leido: "leido", leidoPor: "leido_por", creado: "creado", creadoPor: "creado_por",
+};
+const deElementoModelo = (f: Fila): ElementoModeloGuardado => ({
+  id: txt(f.id), projectId: txt(f.project_id), modelId: txt(f.model_id), guid: txt(f.ifc_guid), modelo: txt(f.modelo), clase: txt(f.clase),
+  nombre: txt(f.nombre), tipo: txt(f.tipo), caja: cajaValida(f.caja) ? f.caja : null, torre: txt(f.torre), piso: txt(f.piso),
+  leido: txt(f.leido), leidoPor: txt(f.leido_por), creado: txt(f.creado), creadoPor: txt(f.creado_por),
+});
+const CAMPOS_MODELO: Record<keyof ModeloDisciplina, string> = {
+  id: "id", projectId: "project_id", modelId: "model_id", nombre: "nombre", disciplina: "disciplina", activo: "activo", motivo: "motivo",
+  version: "version", creado: "creado", creadoPor: "creado_por", actualizado: "actualizado", actualizadoPor: "actualizado_por",
+};
+const deModelo = (f: Fila): ModeloDisciplina => ({
+  id: txt(f.id), projectId: txt(f.project_id), modelId: txt(f.model_id), nombre: txt(f.nombre), disciplina: txt(f.disciplina) as ModeloDisciplina["disciplina"],
+  activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
+  creado: txt(f.creado), creadoPor: txt(f.creado_por), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
+});
 const deTorre = (f: Fila): TorreObra => ({
   id: txt(f.id), projectId: txt(f.project_id), torre: txt(f.torre), nombre: txt(f.nombre), unidad: nul(f.unidad),
   activo: f.activo === true, motivo: txt(f.motivo), version: num(f.version),
@@ -678,6 +710,46 @@ function supabaseStore(): I360Store | null {
       if (!filas[0]) throw new ConflictoVersion();
       return deRefPiso(filas[0]);
     },
+    async elementosModelo(projectId) {
+      return (await all<Fila>(`/i360_elementos_modelo?project_id=${eq(projectId)}&select=*&order=model_id,ifc_guid`)).map(deElementoModelo);
+    },
+    async elementosModeloDe(projectId, refs) {
+      const quiero = new Set(refs.map((r) => `${r.modelId}|${r.guid}`));
+      const guids = [...new Set(refs.map((r) => r.guid))];
+      const salida: ElementoModeloGuardado[] = [];
+      for (let i = 0; i < guids.length; i += 100) {
+        const lista = `in.(${guids.slice(i, i + 100).map((g) => encodeURIComponent(`"${g}"`)).join(",")})`;
+        const filas = await json<Fila[]>(`/i360_elementos_modelo?project_id=${eq(projectId)}&ifc_guid=${lista}&select=*`);
+        salida.push(...filas.map(deElementoModelo).filter((e) => quiero.has(`${e.modelId}|${e.guid}`)));
+      }
+      return salida;
+    },
+    async guardarElementosModelo(filas) {
+      for (let i = 0; i < filas.length; i += 500) {
+        await db.call(`/i360_elementos_modelo?on_conflict=project_id,model_id,ifc_guid`, {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify(filas.slice(i, i + 500).map((f) => aFila(CAMPOS_ELEMENTO_MODELO, f))),
+        });
+      }
+    },
+    async cambiarPisoElementosModelo(projectId, ids, torre, piso) {
+      for (let i = 0; i < ids.length; i += 100) {
+        await db.call(`/i360_elementos_modelo?project_id=${eq(projectId)}&id=${enLista(ids.slice(i, i + 100))}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ torre, piso }),
+        });
+      }
+      return ids.length;
+    },
+    async listarModelos(projectId) {
+      return (await all<Fila>(`/i360_modelos?project_id=${eq(projectId)}&activo=is.true&select=*&order=nombre,model_id`)).map(deModelo);
+    },
+    async guardarModelo(m, anterior, motivo) {
+      if (anterior) await retirar("i360_modelos", m.projectId, anterior, motivo, m.creadoPor);
+      return primera(await json<Fila[]>(`/i360_modelos`, { method: "POST", headers: ret, body: JSON.stringify(aFila(CAMPOS_MODELO, m)) }), deModelo, "el modelo");
+    },
     async listarUnidades(projectId) {
       return (await all<Fila>(`/i360_unidades_obra?project_id=${eq(projectId)}&activo=is.true&select=*&order=orden,nombre`)).map(deUnidad);
     },
@@ -771,6 +843,8 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
   const refsPisos: ReferenciaPiso[] = [];
   const unidades: UnidadConstructiva[] = [];
   const torres: TorreObra[] = [];
+  const datosModelo: ElementoModeloGuardado[] = [];
+  const modelos: ModeloDisciplina[] = [];
   const copia = <T>(o: T): T => structuredClone(o);
   const ahora = () => new Date().toISOString();
   return {
@@ -1041,6 +1115,35 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       if (!r || r.version !== version) throw new ConflictoVersion();
       Object.assign(r, "motivo" in cambio ? { activo: false, motivo: cambio.motivo.slice(0, 300) } : cambio, { version: version + 1, actualizado: ahora(), actualizadoPor: quien });
       return copia(r);
+    },
+    async elementosModelo(projectId) {
+      return datosModelo.filter((x) => x.projectId === projectId).map(copia);
+    },
+    async elementosModeloDe(projectId, refs) {
+      const quiero = new Set(refs.map((r) => `${r.modelId}|${r.guid}`));
+      return datosModelo.filter((x) => x.projectId === projectId && quiero.has(`${x.modelId}|${x.guid}`)).map(copia);
+    },
+    async guardarElementosModelo(filas) {
+      for (const f of filas) {
+        const i = datosModelo.findIndex((x) => x.projectId === f.projectId && x.modelId === f.modelId && x.guid === f.guid);
+        if (i >= 0) datosModelo[i] = copia(f);
+        else datosModelo.push(copia(f));
+      }
+    },
+    async cambiarPisoElementosModelo(projectId, ids, torre, piso) {
+      const suyos = datosModelo.filter((x) => x.projectId === projectId && ids.includes(x.id));
+      for (const x of suyos) Object.assign(x, { torre, piso });
+      return suyos.length;
+    },
+    async listarModelos(projectId) {
+      return modelos.filter((x) => x.projectId === projectId && x.activo).map(copia);
+    },
+    async guardarModelo(m, anterior, motivo) {
+      const enUso = modelos.find((x) => x.projectId === m.projectId && x.modelId === m.modelId && x.activo);
+      if ((enUso?.id ?? null) !== (anterior?.id ?? null) || (enUso && enUso.version !== anterior?.version)) throw new ConflictoVersion();
+      if (enUso) Object.assign(enUso, { activo: false, motivo: motivo.slice(0, 300), version: enUso.version + 1, actualizado: ahora(), actualizadoPor: m.creadoPor });
+      modelos.push(copia(m));
+      return copia(m);
     },
     async listarUnidades(projectId) {
       return unidades.filter((x) => x.projectId === projectId && x.activo).map(copia);

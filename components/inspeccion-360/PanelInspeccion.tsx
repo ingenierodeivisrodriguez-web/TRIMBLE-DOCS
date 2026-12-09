@@ -827,6 +827,7 @@ export default function PanelInspeccion({
           pestanaInicial={pestanaConfig}
           puntos={puntos ?? []}
           viewer={viewer}
+          lector={lector}
           alPedirClicModelo={pedirClicModelo}
           alCancelarClicModelo={cancelarClicModelo}
           alCambiarPlanos={() => api.planos().then(setPlanos, () => {})}

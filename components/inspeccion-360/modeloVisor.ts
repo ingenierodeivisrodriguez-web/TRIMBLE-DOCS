@@ -9,6 +9,7 @@ import { type Caja, cajaDeVisor, claseNormal, claveRef, distanciaACaja, type Ele
 import type { RefElemento, Vec3 } from "../../lib/inspeccion-360/types";
 import { enFranja, type FranjaPiso, type Limites, type Plano, planoDelPiso } from "../../lib/inspeccion-360/mapa";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
+import { type DatoElemento, tipoDelObjeto } from "../../lib/inspeccion-360/datosModelo";
 import { type PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import { type PropiedadesViewer, readSelection } from "../../lib/propiedades/selection";
 
@@ -227,6 +228,71 @@ export class LectorModelo {
     // Objects the viewer gave no properties for: kept as unknown so they are not asked again.
     for (const id of faltan) if (!m.datos.has(id)) m.datos.set(id, { clase: "", nombre: "", guid: null });
   }
+}
+
+/** What «Leer datos del modelo» got from the viewer (curva S, fase 2). */
+export interface LecturaDatos {
+  datos: DatoElemento[];
+  /** Linked elements of loaded models that were not found in them (or the viewer gave nothing for). */
+  noEncontrados: number;
+  /** Linked elements whose model is not loaded, by the model's file id. */
+  sinCargar: Map<string, number>;
+}
+
+/**
+ * Reads from the loaded models, in batches, what the viewer says of some linked elements: IFC class,
+ * name, type (IFC ObjectType or a type property) and box. Only reads: nothing is written in the models.
+ */
+export async function leerDatosDeElementos(viewer: ViewerAPI, lector: LectorModelo, refs: RefElemento[], avisar: (texto: string) => void): Promise<LecturaDatos> {
+  const specs = ((await viewer.getModels("loaded").catch(() => [])) ?? []) as ModelSpec[];
+  const specDe = (id: string) => specs.find((m) => esDe(m, id));
+  const sinCargar = new Map<string, number>();
+  const cargadas = refs.filter((r) => {
+    if (specDe(r.modelId)) return true;
+    sinCargar.set(r.modelId, (sinCargar.get(r.modelId) ?? 0) + 1);
+    return false;
+  });
+  if (!cargadas.length) return { datos: [], noEncontrados: 0, sinCargar };
+  const u = await lector.mapa.ubicar(viewer, cargadas.map((r) => ({ ifcGuid: r.guid, modelId: r.modelId })), avisar);
+  // By viewer model: runtime id -> the linked element.
+  const porModelo = new Map<string, Map<number, RefElemento>>();
+  for (const r of cargadas) {
+    const x = u.ubicacion.get(r.guid);
+    if (!x) continue;
+    const m = porModelo.get(x.viewerModelId) ?? new Map<number, RefElemento>();
+    m.set(x.runtimeId, r);
+    porModelo.set(x.viewerModelId, m);
+  }
+  const total = [...porModelo.values()].reduce((n, m) => n + m.size, 0);
+  const datos: DatoElemento[] = [];
+  let hechos = 0;
+  for (const [viewerModelId, porId] of porModelo) {
+    const ids = [...porId.keys()];
+    const props = await porLotes(
+      ids,
+      LOTE_PROPIEDADES,
+      (lote) => viewer.getObjectProperties(viewerModelId, lote) as Promise<ObjectProperties[]>,
+      (n) => avisar(`Leyendo los datos de los elementos: ${pct(hechos + n, total)}`),
+    );
+    const cajas = await porLotes(ids, LOTE_CAJAS, (lote) => viewer.getObjectBoundingBoxes(viewerModelId, lote));
+    const cajaDe = new Map(cajas.map((b) => [b.id, cajaDeVisor(b?.boundingBox)]));
+    for (const p of props) {
+      const r = porId.get(p.id);
+      if (!r) continue;
+      porId.delete(p.id);
+      datos.push({
+        modelId: r.modelId,
+        guid: r.guid,
+        modelo: specDe(r.modelId)?.name ?? "",
+        clase: claseNormal(p.class),
+        nombre: (p.product?.name ?? "").trim(),
+        tipo: tipoDelObjeto(p.product?.objectType, p.properties as { properties?: { name?: string; value?: unknown }[] }[] | undefined),
+        caja: cajaDe.get(p.id) ?? null,
+      });
+    }
+    hechos += ids.length;
+  }
+  return { datos, noEncontrados: cargadas.length - datos.length, sinCargar };
 }
 
 /** A selected element of the 3D viewer, with its GUID and its distance to the tripod when known. */

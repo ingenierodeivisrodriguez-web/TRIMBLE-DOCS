@@ -823,3 +823,63 @@ grant execute on function public.i360_validar_resultados(text, jsonb, text, text
 insert into public.i360_migraciones (bloque, descripcion)
 values (14, '% de ejecución de cada elemento en los estados validados y en las decisiones sobre la IA')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 15 · Datos del modelo por elemento y disciplina de cada modelo (09-12-2026, curva S fase 2)
+-- i360_elementos_modelo: lo que el visor 3D dice de cada elemento vinculado en el Presupuesto, por
+-- IFCGUID: clase IFC, nombre, tipo (familia en el modelo), su caja y la torre y el piso que le dan los
+-- elementos de referencia de los pisos (bloque 10; vacíos = sin piso). Se lee con el botón «Leer datos
+-- del modelo» del panel del visor; leer otra vez actualiza la fila con lo que trae el modelo (y avisa
+-- cuántos cambiaron). Nada se escribe en el modelo (regla 1 del dueño) y nada se borra.
+-- i360_modelos: la disciplina de cada modelo (EST, ARQ, HID, ELE, MEC, OTR), la elige una persona en
+-- ⚙ Configuración (la app la sugiere por el nombre del archivo). Al cambiarla, la fila anterior queda
+-- inactiva con su motivo. Se puede ejecutar varias veces.
+-- =====================================================================================================
+create table if not exists public.i360_elementos_modelo (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  model_id           text          not null check (char_length(model_id) between 1 and 100),
+  ifc_guid           text          not null check (char_length(ifc_guid) between 1 and 64),
+  -- Nombre del archivo del modelo cuando se leyó.
+  modelo             text          not null default '' check (char_length(modelo) <= 300),
+  clase              text          not null default '' check (char_length(clase) <= 100),
+  nombre             text          not null default '' check (char_length(nombre) <= 300),
+  tipo               text          not null default '' check (char_length(tipo) <= 300),
+  -- {"min": [x, y, z], "max": [x, y, z]} en metros del modelo; null si el visor no la dio.
+  caja               jsonb         check (caja is null or jsonb_typeof(caja) = 'object'),
+  torre              text          not null default '' check (char_length(torre) <= 10),
+  piso               text          not null default '' check (char_length(piso) <= 10),
+  leido              timestamptz   not null default now(),
+  leido_por          text          not null,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null
+);
+create unique index if not exists i360_elementos_modelo_guid on public.i360_elementos_modelo (project_id, model_id, ifc_guid);
+
+create table if not exists public.i360_modelos (
+  id                 uuid          primary key,
+  project_id         text          not null check (project_id ~ '^[A-Za-z0-9_-]{4,64}$'),
+  model_id           text          not null check (char_length(model_id) between 1 and 100),
+  nombre             text          not null default '' check (char_length(nombre) <= 300),
+  disciplina         text          not null check (disciplina in ('EST', 'ARQ', 'HID', 'ELE', 'MEC', 'OTR')),
+  activo             boolean       not null default true,
+  motivo             text          not null default '' check (char_length(motivo) <= 300),
+  version            integer       not null default 1,
+  creado             timestamptz   not null default now(),
+  creado_por         text          not null,
+  actualizado        timestamptz   not null default now(),
+  actualizado_por    text
+);
+create unique index if not exists i360_modelos_activo on public.i360_modelos (project_id, model_id) where activo;
+
+alter table public.i360_elementos_modelo enable row level security;
+alter table public.i360_modelos enable row level security;
+revoke all on public.i360_elementos_modelo from anon, authenticated;
+revoke all on public.i360_modelos from anon, authenticated;
+-- Sin "delete" (nada se borra).
+grant select, insert, update on public.i360_elementos_modelo to service_role;
+grant select, insert, update on public.i360_modelos to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (15, 'Datos del modelo por elemento (clase, nombre, tipo, torre y piso) y disciplina de cada modelo')
+on conflict (bloque) do nothing;

@@ -6353,6 +6353,26 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
     al 15 y del 16 a fin de mes— o mes; se recuerda), la fecha de corte, medir en $ o en % y cuánto
     vale «En ejecución» sin % escrito (el mismo del cuadro). «▸ Ver los valores de cada periodo»
     abre la tabla y **⬇ Excel** descarga las hojas «Curva S» (cada periodo) e «Indicadores».
+    **Datos del modelo** (curva S fase 2, 09-12-2026, bloque 15 del SQL): para que la fase 3 pueda
+    medir y agrupar por disciplina, piso, categoría y familia, ⚙ › **«Datos del modelo»** (la ven
+    administradores y editores) muestra cuántos elementos vinculados a partidas del Presupuesto hay
+    y cuántos ya se leyeron. En el panel del visor, **Leer datos del modelo** lee de los modelos
+    cargados, por tandas, la clase IFC, el nombre, el tipo (la familia en el modelo, como
+    «Muro básico:Bloque 15») y la caja de cada elemento vinculado, y los guarda por IFCGUID en
+    Supabase (nada se escribe en el modelo). El **piso** sale de la altura del elemento contra los
+    elementos de referencia de los pisos («🎯 Elemento del piso» en «Planos de los pisos», la misma
+    regla de «Aislar piso»); sin referencia que lo contenga queda **«Sin piso»**. Leer otra vez
+    actualiza lo que cambió en el modelo y dice cuántos son nuevos, cuántos cambiaron (y de ellos
+    cuántos de piso) y cuántos siguen iguales; avisa los que ya no están en el modelo y los modelos
+    que faltan por cargar, con **Cargarlos y leer**. Si después se renombra o se quita un piso, o
+    cambia su elemento de referencia, aparece «N elementos tienen un piso distinto…» con
+    **Actualizar pisos** (no hace falta volver a leer el modelo). Cada modelo lleva su
+    **disciplina** (EST Estructura, ARQ Arquitectura, HID Hidrosanitaria, ELE Eléctrica, MEC
+    Mecánica, OTR Otra): la app la **sugiere por el nombre del archivo** (MAL-EST-TR1, «Redes
+    hidrosanitarias»…; si el nombre no dice ninguna o dice dos, no sugiere) y la persona la guarda
+    con **Guardar disciplinas**; al cambiarla, la anterior queda inactiva con su motivo. La
+    categoría de cada elemento es el mismo grupo de la ficha del punto (muro, losa, columna…) y no
+    se guarda: se calcula de su clase y su nombre.
 
 **Cómo funciona**
 
@@ -6516,6 +6536,20 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
   planeada estirada por el SPI del cronograma ganado (la gráfica llega como máximo al doble de la
   duración de la línea base). Cambiar el periodo, el corte o el peso no vuelve a pedir nada al
   servidor (así tampoco lo harán los filtros de la fase 3). Sin SQL nuevo.
+- Datos del modelo (`lib/inspeccion-360/datosModelo.ts`, reglas puras con pruebas; servidor en
+  `lib/inspeccion-360/datosModeloServicio.ts`; rutas `GET/POST /api/inspeccion-360/datos-modelo`,
+  `POST …/datos-modelo/pisos` y `POST …/datos-modelo/disciplinas`; pantalla
+  `components/inspeccion-360/DatosModelo.tsx`). Bloque 15 del SQL: `i360_elementos_modelo` (una fila
+  por proyecto + modelo + IFCGUID con modelo, clase, nombre, tipo, caja, torre, piso, quién y cuándo se
+  leyó; leer otra vez la actualiza con el mismo id) e `i360_modelos` (disciplina vigente de cada modelo,
+  versión y motivo; nada se borra). El navegador ubica los GUID con `MapaGuids` y lee propiedades
+  (250 por llamada) y cajas (1.000) con `leerDatosDeElementos` en `modeloVisor.ts`; el tipo es el
+  `ObjectType` del IFC o, sin él, una propiedad «Family and Type»/«Tipo». Manda tandas de hasta 500;
+  el servidor les da el piso con `franjasDePisos` (`franjaDelPiso` solo con las referencias) y
+  `pisoDeElemento` (`enFranja`; gana el piso con contorno; entre dos torres sin contorno no adivina) y
+  cuenta nuevos / cambiados / iguales (`planGuardado`). `pisosDesactualizados` compara el piso guardado
+  con el de hoy para «Actualizar pisos». Disciplina sugerida: `sugerirDisciplina` (siglas y palabras del
+  nombre del archivo); guardar exige la versión vista (si otra persona la cambió, 409).
 - Mapa del piso (`lib/inspeccion-360/mapa.ts`, reglas puras con pruebas; pantalla
   `components/inspeccion-360/MapaPiso.tsx`): `planoDelPiso` toma de las cajas de todos los
   modelos cargados (`LectorModelo.planta`, la misma lectura de geometría de la asociación) las

@@ -1,7 +1,8 @@
 "use client";
 
 // Configuration (project administrators): the project's short code and who else, besides the
-// administrators, creates points and uploads photos.
+// administrators, creates points and uploads photos; the floors' plans; old photos; and the model data
+// of the elements linked in the Presupuesto with each model's discipline (curva S, fase 2).
 
 import { useEffect, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
@@ -10,8 +11,17 @@ import type { ConfigI360, PuntoVista } from "../../lib/inspeccion-360/types";
 import type { ViewerAPI } from "trimble-connect-workspace-api";
 import PlanosPisos from "./PlanosPisos";
 import FotosAntiguas from "./FotosAntiguas";
+import DatosModelo from "./DatosModelo";
+import type { LectorModelo } from "./modeloVisor";
 
-export type PestanaConfig = "proyecto" | "planos" | "fotos";
+export type PestanaConfig = "proyecto" | "planos" | "fotos" | "modelo";
+
+const ETIQUETA_PESTANA: Record<PestanaConfig, string> = {
+  proyecto: "Proyecto y editores",
+  planos: "Planos de los pisos",
+  fotos: "Fotos antiguas",
+  modelo: "Datos del modelo",
+};
 import { acceptButton, baseInput, labelStyle, linkButton, message, Notice } from "../presupuesto/ui";
 
 export default function ConfigInspeccion({
@@ -24,6 +34,7 @@ export default function ConfigInspeccion({
   pestanaInicial = "proyecto",
   puntos = [],
   viewer,
+  lector,
   alPedirClicModelo,
   alCancelarClicModelo,
   alCambiarPlanos,
@@ -39,13 +50,15 @@ export default function ConfigInspeccion({
   pestanaInicial?: PestanaConfig;
   puntos?: PuntoVista[];
   viewer?: ViewerAPI;
+  /** The panel's reader of the loaded models (where each GUID is), reused by «Leer datos del modelo». */
+  lector?: LectorModelo;
   alPedirClicModelo?: () => Promise<{ x: number; y: number; z: number } | null>;
   alCancelarClicModelo?: () => void;
   alCambiarPlanos?: () => void;
   /** A floor was renamed or removed (the panel reads the points again). */
   alCambiarPisos?: () => void;
 }) {
-  const [pestana, setPestana] = useState<PestanaConfig>(esAdmin ? pestanaInicial : "planos");
+  const [pestana, setPestana] = useState<PestanaConfig>(esAdmin || pestanaInicial === "modelo" ? pestanaInicial : "planos");
   const [codigo, setCodigo] = useState(config.codigoProyecto ?? "");
   const [editores, setEditores] = useState<string[]>(config.editores);
   const [miembros, setMiembros] = useState<{ id: string; nombre: string }[] | null>(null);
@@ -71,14 +84,14 @@ export default function ConfigInspeccion({
   return (
     <div style={{ border: "1px solid var(--tc-gray-300)", borderRadius: 6, padding: 10, marginTop: 8, background: "#fbfcfe" }}>
       <b style={{ fontSize: 13 }}>Configuración inicial de Inspección 360°</b>
-      <div style={{ display: "flex", gap: 4, marginTop: 6 }}>
-        {(esAdmin ? (["proyecto", "planos", "fotos"] as const) : (["planos"] as const)).map((p, i) => (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+        {(esAdmin ? (["proyecto", "planos", "fotos", "modelo"] as const) : (["planos", "modelo"] as const)).map((p, i) => (
           <button
             key={p}
             onClick={() => setPestana(p)}
             style={{ ...linkButton, fontSize: 12, padding: "4px 10px", border: "1px solid var(--tc-gray-300)", ...(pestana === p ? { background: "#263238", color: "#fff", borderColor: "#263238" } : {}) }}
           >
-            {esAdmin ? `${i + 1}. ` : ""}{p === "proyecto" ? "Proyecto y editores" : p === "planos" ? "Planos de los pisos" : "Fotos antiguas"}
+            {esAdmin ? `${i + 1}. ` : ""}{ETIQUETA_PESTANA[p]}
           </button>
         ))}
       </div>
@@ -93,6 +106,14 @@ export default function ConfigInspeccion({
       {pestana === "fotos" && esAdmin && (
         <>
           <FotosAntiguas api={api} />
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <button style={linkButton} onClick={alCerrar}>Cerrar</button>
+          </div>
+        </>
+      )}
+      {pestana === "modelo" && (
+        <>
+          <DatosModelo api={api} viewer={viewer} lector={lector} />
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
             <button style={linkButton} onClick={alCerrar}>Cerrar</button>
           </div>
