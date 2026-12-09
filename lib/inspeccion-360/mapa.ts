@@ -402,6 +402,48 @@ export function franjaDelPiso(torre: string, piso: string, puntos: readonly Punt
   return { z0: cm(z0), z1: cm(siguiente ?? z0 + ALTURA_PISO_M) };
 }
 
+/** How far (m) below a floor's level, and below the next floor's, a tripod click still counts for it (slab thickness, uneven floors). */
+const TOLERANCIA_TOQUE_M = 0.3;
+/** Between towers that only the points can tell apart, the nearest point of the floor must be this close (m). */
+const DISTANCIA_TOQUE_M = 25;
+
+/**
+ * The floor a tripod click falls on (owner's request of 08-12-2026: placing the tripod fills the tower and
+ * floor by itself): the floors whose height band (`franjaDelPiso`, from their points and reference
+ * element) holds the click's height and, when the band has an outline, its x and y. A floor with an outline
+ * wins over one without; between floors of one tower, the highest level below the click; between towers
+ * without an outline, the one with a point nearest to the click (within DISTANCIA_TOQUE_M). null when no
+ * floor fits or it cannot be told: the person chooses it.
+ */
+export function pisoDelToque(
+  toque: readonly number[],
+  puntos: readonly PuntoVista[],
+  referencias: readonly Pick<ReferenciaPiso, "torre" | "piso" | "caja">[] = [],
+): { torre: string; piso: string } | null {
+  const [x, y, z] = toque;
+  const pisos = new Map<string, { torre: string; piso: string }>();
+  for (const p of puntos) if (p.estado === "activo") pisos.set(`${p.torre}|${p.piso}`, { torre: p.torre, piso: p.piso });
+  for (const r of referencias) pisos.set(`${r.torre}|${r.piso}`, { torre: r.torre, piso: r.piso });
+  const candidatos: { torre: string; piso: string; z0: number; contorno: boolean; distancia: number }[] = [];
+  for (const k of pisos.values()) {
+    const f = franjaDelPiso(k.torre, k.piso, puntos, referencias);
+    if (!f || z < f.z0 - TOLERANCIA_TOQUE_M || z >= f.z1 - TOLERANCIA_TOQUE_M) continue;
+    if (f.contorno && (x < f.contorno[0] || x > f.contorno[2] || y < f.contorno[1] || y > f.contorno[3])) continue;
+    const d = puntos.filter((p) => p.estado === "activo" && p.torre === k.torre && p.piso === k.piso).map((p) => Math.hypot(p.x - x, p.y - y));
+    candidatos.push({ ...k, z0: f.z0, contorno: !!f.contorno, distancia: d.length ? Math.min(...d) : Infinity });
+  }
+  const conContorno = candidatos.filter((c) => c.contorno);
+  const lista = conContorno.length ? conContorno : candidatos;
+  if (!lista.length) return null;
+  let elegido;
+  if (new Set(lista.map((c) => c.torre)).size === 1) elegido = [...lista].sort((a, b) => b.z0 - a.z0)[0];
+  else {
+    elegido = [...lista].sort((a, b) => a.distancia - b.distancia)[0];
+    if (elegido.distancia > DISTANCIA_TOQUE_M) return null;
+  }
+  return { torre: elegido.torre, piso: elegido.piso };
+}
+
 /** Whether a model element belongs to a floor: it starts within the band (the floor's slab included) and, with an outline, its centre is inside it. */
 export function enFranja(c: Caja, f: FranjaPiso): boolean {
   if (!(c.min[2] >= f.z0 - 0.5 && c.min[2] < f.z1 - 0.5)) return false;

@@ -1,7 +1,8 @@
 "use client";
 
 // The form of a new capture point, after the person clicked the floor where the tripod goes (redesign of
-// 04-12-2026): the code being created on top, the floor taken from the isolated level (or chosen from two
+// 04-12-2026): the code being created on top, the floor found where the tripod was placed (by the floors'
+// height bands, 08-12-2026; it follows the tripod when it is moved), else the isolated level (or chosen from two
 // lists, 08-12-2026: the configured towers grouped by constructive unit, then that tower's floors with their
 // plan; «+ Otra torre…» / «+ Otro piso…» type one not configured yet), the unit with chips of the floor's
 // units, and the setting-out details (height, zone, physical reference) folded away.
@@ -9,7 +10,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { errorSegmento, normalizarSegmento, siguienteNumero, unidadesDelPiso } from "../../lib/inspeccion-360/codigos";
-import { type DatosMapa, etiquetaPiso, limitesDe, pisosDelProyecto, type PuntoMapa } from "../../lib/inspeccion-360/mapa";
+import { type DatosMapa, etiquetaPiso, limitesDe, pisoDelToque, pisosDelProyecto, type PuntoMapa } from "../../lib/inspeccion-360/mapa";
+import type { ReferenciaPiso } from "../../lib/inspeccion-360/pisos";
 import { alturaValida, codigoCortoNuevo, lenteDelTripode } from "../../lib/inspeccion-360/tripode";
 import { ALTURA_INICIAL_M, type PlanoVista, type PuntoVista, type Vec3 } from "../../lib/inspeccion-360/types";
 import { etiquetaTorre, etiquetaUnidad, gruposDeUnidad, nombreDePiso, type TorreObra, type UnidadConstructiva } from "../../lib/inspeccion-360/unidades";
@@ -55,7 +57,7 @@ export default function NuevoPunto({
   aislado,
   nombresTorres,
   unidades,
-  otrosPisos,
+  referencias,
   continuar,
   alGuardarYOtro,
 }: {
@@ -80,17 +82,22 @@ export default function NuevoPunto({
   nombresTorres?: readonly Pick<TorreObra, "torre" | "nombre" | "unidad">[] | null;
   /** The constructive units in force, to group the towers' list; null when they could not be read. */
   unidades?: readonly Pick<UnidadConstructiva, "clave" | "tipo" | "nombre" | "sigla" | "orden">[] | null;
-  /** Floors known by other means (their reference element), so they are in the floors' list too. */
-  otrosPisos?: readonly { torre: string; piso: string }[];
+  /** The floors' reference elements: they say where each floor is (to find the tripod's floor) and are in the floors' list too. */
+  referencias?: readonly Pick<ReferenciaPiso, "torre" | "piso" | "caja">[];
   /** After «Guardar y otro»: the floor, unit, height and zone of the point just saved, kept for this one. */
   continuar?: Continuacion | null;
   /** «Guardar y otro»: saves and gets ready for the next point (what to keep goes along). */
   alGuardarYOtro?: (p: PuntoVista, sigue: Continuacion) => void;
 }) {
-  const inicial = continuar ?? aislado ?? sugerencia;
+  // The floor where the tripod was placed (its height, and the outline of the floor's reference element) comes
+  // first; else the one kept by «Guardar y otro», the isolated one or the chosen point's.
+  const [detectado, setDetectado] = useState(() => pisoDelToque(toque.piso3d, puntos, referencias ?? []));
+  const inicial = detectado ?? continuar ?? aislado ?? sugerencia;
+  const mismoPiso = (o: { torre: string; piso: string } | null | undefined) => !!o && o.torre === inicial?.torre && o.piso === inicial?.piso;
   const [torre, setTorre] = useState(inicial?.torre ?? "");
   const [piso, setPiso] = useState(inicial?.piso ?? "");
-  const [unidad, setUnidad] = useState(continuar?.unidad ?? sugerencia?.unidad ?? "");
+  // The unit is kept only on the same floor it came from.
+  const [unidad, setUnidad] = useState(mismoPiso(continuar) ? (continuar?.unidad ?? "") : mismoPiso(sugerencia) ? (sugerencia?.unidad ?? "") : "");
   const [espacio, setEspacio] = useState("");
   const [zona, setZona] = useState(continuar?.zona ?? "");
   const [referencia, setReferencia] = useState("");
@@ -102,11 +109,43 @@ export default function NuevoPunto({
   // «+ Otra torre…» / «+ Otro piso…» chosen: the code is typed (one not configured yet).
   const [torreLibre, setTorreLibre] = useState(false);
   const [pisoLibre, setPisoLibre] = useState(false);
+  // Once the person chooses the tower or floor, moving the tripod no longer changes them.
+  const [nivelManual, setNivelManual] = useState(false);
+  const ponerTorre = (v: string) => {
+    setNivelManual(true);
+    setTorre(v);
+  };
+  const ponerPiso = (v: string) => {
+    setNivelManual(true);
+    setPiso(v);
+  };
+  // The tripod was moved: its floor is found again and, unless the person chose one, the form follows it.
+  useEffect(() => {
+    const d = pisoDelToque(toque.piso3d, puntos, referencias ?? []);
+    const antes = detectado;
+    setDetectado(d);
+    if (nivelManual) return;
+    if (!d) {
+      // It left the floor it had filled for a place of no known floor: never keep that floor silently.
+      if (antes && torre === antes.torre && piso === antes.piso) {
+        setTorre("");
+        setPiso("");
+        setCambiandoNivel(true);
+      }
+      return;
+    }
+    setTorre(d.torre);
+    setPiso(d.piso);
+    setTorreLibre(false);
+    setPisoLibre(false);
+    setCambiandoNivel(false);
+    // Only a new tripod position finds the floor again.
+  }, [toque.piso3d]);
   const [replanteoAbierto, setReplanteoAbierto] = useState(false);
 
   const partes = { torre: normalizarSegmento(torre), piso: normalizarSegmento(piso), unidad: normalizarSegmento(unidad) };
   // The configured floors (points, plans, reference elements) and towers (those and the ones added without floors yet).
-  const pisos = useMemo(() => pisosDelProyecto(puntos, planos ?? [], otrosPisos ?? []), [puntos, planos, otrosPisos]);
+  const pisos = useMemo(() => pisosDelProyecto(puntos, planos ?? [], referencias ?? []), [puntos, planos, referencias]);
   const configurados = pisos.filter((p) => p.plano);
   const codigosTorre = [...new Set([...pisos.map((p) => p.torre), ...(nombresTorres ?? []).map((t) => t.torre)])];
   const gruposTorre = gruposDeUnidad(codigosTorre, unidades ?? null, nombresTorres ?? null);
@@ -218,7 +257,18 @@ export default function NuevoPunto({
             <span style={{ flex: 1 }}>
               Nivel: <b>{nombreDePiso(partes.torre, partes.piso, nombresTorres)}</b>{" "}
               <span style={{ color: elegido?.plano?.calibracion ? "#1E8A44" : "var(--tc-gray-500)" }}>({estadoPlano})</span>
-              {aislado && aislado.torre === partes.torre && aislado.piso === partes.piso && <span style={{ color: "var(--tc-gray-500)" }}> · piso aislado</span>}
+              {aislado && aislado.torre === partes.torre && aislado.piso === partes.piso ? (
+                <span style={{ color: "var(--tc-gray-500)" }}> · piso aislado</span>
+              ) : (
+                detectado &&
+                detectado.torre === partes.torre &&
+                detectado.piso === partes.piso && (
+                  <span style={{ color: "var(--tc-gray-500)" }} title="La torre y el piso salen de la altura del clic y del sitio de los pisos configurados">
+                    {" "}
+                    · según el sitio del trípode
+                  </span>
+                )
+              )}
             </span>
             <button style={{ ...linkButton, fontSize: 11.5 }} onClick={() => setCambiandoNivel(true)} title="Elegir otra torre y piso">
               Cambiar
@@ -234,7 +284,7 @@ export default function NuevoPunto({
                     <input
                       aria-label="Código de la torre"
                       value={torre}
-                      onChange={(e) => setTorre(normalizarSegmento(e.target.value))}
+                      onChange={(e) => ponerTorre(normalizarSegmento(e.target.value))}
                       placeholder="Ej.: TR1"
                       title="Código de una torre que aún no está configurada (por ejemplo TR1)"
                       autoFocus={torreLibre}
@@ -247,8 +297,8 @@ export default function NuevoPunto({
                         onClick={() => {
                           setTorreLibre(false);
                           setPisoLibre(false);
-                          setTorre("");
-                          setPiso("");
+                          ponerTorre("");
+                          ponerPiso("");
                         }}
                       >
                         Lista
@@ -264,13 +314,13 @@ export default function NuevoPunto({
                       setPisoLibre(false);
                       if (t === OTRO) {
                         setTorreLibre(true);
-                        setTorre("");
-                        setPiso("");
+                        ponerTorre("");
+                        ponerPiso("");
                         return;
                       }
-                      setTorre(t);
+                      ponerTorre(t);
                       // The floor stays only if the chosen tower has it.
-                      if (!pisos.some((p) => p.torre === t && p.piso === partes.piso)) setPiso("");
+                      if (!pisos.some((p) => p.torre === t && p.piso === partes.piso)) ponerPiso("");
                     }}
                     style={{ ...baseInput, width: "100%" }}
                   >
@@ -303,7 +353,7 @@ export default function NuevoPunto({
                     <input
                       aria-label="Código del piso"
                       value={piso}
-                      onChange={(e) => setPiso(normalizarSegmento(e.target.value))}
+                      onChange={(e) => ponerPiso(normalizarSegmento(e.target.value))}
                       placeholder="Ej.: P05"
                       title="Código de un piso que aún no está configurado (por ejemplo P05)"
                       autoFocus={pisoLibre}
@@ -315,7 +365,7 @@ export default function NuevoPunto({
                         title="Volver a la lista de pisos de la torre"
                         onClick={() => {
                           setPisoLibre(false);
-                          setPiso("");
+                          ponerPiso("");
                         }}
                       >
                         Lista
@@ -331,8 +381,8 @@ export default function NuevoPunto({
                     onChange={(e) => {
                       if (e.target.value === OTRO) {
                         setPisoLibre(true);
-                        setPiso("");
-                      } else setPiso(e.target.value);
+                        ponerPiso("");
+                      } else ponerPiso(e.target.value);
                     }}
                     style={{ ...baseInput, width: "100%" }}
                   >
@@ -352,6 +402,27 @@ export default function NuevoPunto({
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {detectado && partes.torre && partes.piso && (detectado.torre !== partes.torre || detectado.piso !== partes.piso) && (
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, background: "#FFF6E0", border: "1px solid #F0CF8A", color: "#7A4F00", borderRadius: 4, padding: "5px 9px", fontSize: 11.5 }}>
+            <span style={{ flex: 1 }}>
+              ⚠ Por su altura, el trípode está en <b>{nombreDePiso(detectado.torre, detectado.piso, nombresTorres)}</b>, no en {nombreDePiso(partes.torre, partes.piso, nombresTorres)}.
+            </span>
+            <button
+              style={{ ...linkButton, fontSize: 11.5, whiteSpace: "nowrap" }}
+              onClick={() => {
+                setNivelManual(false);
+                setTorreLibre(false);
+                setPisoLibre(false);
+                setTorre(detectado.torre);
+                setPiso(detectado.piso);
+                setCambiandoNivel(false);
+              }}
+            >
+              Usar ese piso
+            </button>
           </div>
         )}
 

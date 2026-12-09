@@ -6059,9 +6059,20 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    clic, **✥ Mover trípode** lo vuelve a activar. **Esc** o «Cancelar» cierran el formulario y borran el
    trípode; salir del formulario de otra forma (un ícono de punto, otra pestaña) también apaga el clic.
    **Formulario rediseñado** (04-12-2026, fase 1 del plan del dueño): «Nuevo punto de captura» muestra
-   arriba la cápsula azul «Código a crear: LAB-TR4-P01-APT501-C01», que cambia mientras se escribe. El
-   nivel sale del piso aislado en el visor (o del punto elegido) en una fila «Nivel: Tramo 1 · P01 (plano
-   calibrado ✓)» con **Cambiar**; sin nivel conocido, la elección sale abierta. **Torre y piso en dos
+   arriba la cápsula azul «Código a crear: LAB-TR4-P01-APT501-C01», que cambia mientras se escribe.
+   **El nivel sale solo al poner el trípode** (08-12-2026, pedido del dueño): la torre y el piso se buscan
+   por el sitio del clic en la losa: la altura del clic cae en la franja de un piso (la misma de «Aislar
+   piso», `franjaDelPiso`, con sus puntos y su elemento de referencia; 0,30 m de tolerancia por la losa) y,
+   si ese elemento da contorno, dentro de él (`pisoDelToque` en `mapa.ts`). Entre torres a la misma altura
+   decide el contorno o, sin contorno, el punto más cercano (hasta 25 m); si no se puede saber, no adivina
+   y la persona elige. Sale la fila «Nivel: Torre 4 · PISO2 (plano calibrado ✓) · según el sitio del
+   trípode» con **Cambiar**, y con el nivel listo aparecen el plano 2D y los chips de unidades del piso. Si
+   se mueve el trípode, el nivel lo sigue; si cae donde no hay piso conocido (la cubierta), el nivel se
+   borra y se abren las listas (nunca se queda callado con el piso anterior). Lo que la persona escoge a
+   mano ya no cambia al mover el trípode; si no coincide con la altura del trípode, un aviso dice «⚠ Por su
+   altura, el trípode está en Torre 4 · PISO2…» con **Usar ese piso**. Sin piso detectado, el nivel sale de
+   «Guardar y otro», del piso aislado en el visor o del punto elegido, como antes (la unidad se conserva
+   solo en el mismo piso); sin nivel conocido, la elección sale abierta. **Torre y piso en dos
    listas** (08-12-2026, pedido del dueño: la lista «Piso con plano configurado» y los cuadros de Torre y
    Piso repetían el mismo dato): **Torre** despliega las torres configuradas (las de los pisos y las
    agregadas en ⚙ sin pisos todavía), agrupadas por unidad constructiva («Etapa 1 (ET1)» › «Torre 1

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caja } from "./elementos";
-import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, etiquetaPiso, fondoNoCubre, franjaDelPiso, limitesDe, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
+import { anguloVisible, azimutDeVista, conEstados, encajar, estadosDePuntos, rumboDeBrujula, enFranja, etiquetaPiso, fondoNoCubre, franjaDelPiso, limitesDe, pisoDelToque, MAX_RECTS, planoDelPiso, proyeccionConFondo, pisosDelProyecto, pisosPendientes, proyeccionSinFondo, puntosDelPiso, puntosParaCalibrar, sectorEnPantalla, sectorRadar } from "./mapa";
 import type { PuntoVista } from "./types";
 
 const caja = (min: [number, number, number], max: [number, number, number]): Caja => ({ min, max });
@@ -174,6 +174,38 @@ describe("aislar un piso en el modelo", () => {
       [caja([0, 0, 2.8], [5, 5, 3]), caja([0, 0, 3], [0.2, 5, 5.8]), caja([0, 0, 5.8], [5, 5, 6]), caja([0, 0, 0], [0.2, 5, 2.8])].map((c) => enFranja(c, f)),
       [true, true, false, false],
     );
+  });
+});
+
+describe("el piso del trípode, por el sitio del clic", () => {
+  const pt = (torre: string, piso: string, x: number, y: number, z: number) => ({ torre, piso, estado: "activo", x, y, z, alturaM: 1.5 }) as PuntoVista;
+  const puntos = [pt("TR1", "P01", 2, 2, 1.5), pt("TR1", "P02", 2, 2, 4.5), pt("TR1", "P03", 3, 1, 7.5)];
+
+  it("una torre: el piso cuya franja tiene la altura del clic (la losa incluida)", () => {
+    assert.deepEqual(pisoDelToque([8, 5, 0.02], puntos), { torre: "TR1", piso: "P01" });
+    assert.deepEqual(pisoDelToque([8, 5, 3.05], puntos), { torre: "TR1", piso: "P02" });
+    assert.deepEqual(pisoDelToque([8, 5, 2.9], puntos), { torre: "TR1", piso: "P02" });
+    assert.deepEqual(pisoDelToque([8, 5, 6.9], puntos), { torre: "TR1", piso: "P03" });
+    // Above the last floor's band (the roof) or below the first one, no floor.
+    assert.equal(pisoDelToque([8, 5, 9.4], puntos), null);
+    assert.equal(pisoDelToque([8, 5, -1], puntos), null);
+    assert.equal(pisoDelToque([8, 5, 3], []), null);
+  });
+
+  it("dos torres a la misma altura: decide el contorno del elemento de referencia", () => {
+    const losa = (torre: string, x0: number) => ({ torre, piso: "P02", caja: { min: [x0, 0, 2.8] as [number, number, number], max: [x0 + 20, 15, 3] as [number, number, number] } });
+    const refs = [losa("TR1", 0), losa("TR2", 40)];
+    assert.deepEqual(pisoDelToque([50, 7, 3.0], [], refs), { torre: "TR2", piso: "P02" });
+    assert.deepEqual(pisoDelToque([10, 7, 3.0], [], refs), { torre: "TR1", piso: "P02" });
+    // Outside both outlines (a gap between the towers), no floor.
+    assert.equal(pisoDelToque([30, 7, 3.0], [], refs), null);
+  });
+
+  it("dos torres sin contorno: el punto más cercano, si está cerca; si no, la persona elige", () => {
+    const dos = [...puntos, pt("TR2", "P02", 60, 2, 4.5)];
+    assert.deepEqual(pisoDelToque([58, 3, 3.05], dos), { torre: "TR2", piso: "P02" });
+    assert.deepEqual(pisoDelToque([5, 3, 3.05], dos), { torre: "TR1", piso: "P02" });
+    assert.equal(pisoDelToque([31, 3, 3.05], dos), null);
   });
 });
 

@@ -897,7 +897,7 @@ export default function PanelInspeccion({
           aislado={aislado}
           nombresTorres={unidades?.torres ?? null}
           unidades={unidades?.unidades ?? null}
-          otrosPisos={referencias}
+          referencias={referencias}
           continuar={continuar}
           alGuardarYOtro={async (_p, sigue) => {
             // The tripod goes away with the touch; the click stays on for the next point.
