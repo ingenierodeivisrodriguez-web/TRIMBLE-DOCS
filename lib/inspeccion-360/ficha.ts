@@ -81,3 +81,30 @@ export function posicionFoto(capturas: readonly FotoDeLista[], actualId: string)
   const i = lista.findIndex((c) => c.id === actualId);
   return i < 0 ? null : { numero: lista.length - i, total: lista.length };
 }
+
+/** What the sheet says of a photo already reviewed with AI: its last finished analysis (09-12-2026, the owner's request). */
+export interface RevisionIA {
+  /** When the last finished analysis was made, and by whom. */
+  creado: string;
+  quien: string;
+  /** How many finished analyses the photo has. */
+  analisis: number;
+  /** Proposals of the last finished analysis still waiting for a person. */
+  pendientes: number;
+}
+
+/**
+ * The photo's AI review: its newest analysis that finished («ok»); null when it has none (a failed or
+ * refused call does not count as reviewed).
+ */
+export function revisionIA(lista: readonly { estado: string; creado: string; creadoPor: string; creadoPorNombre?: string; resultados: readonly { decision: string | null }[] }[]): RevisionIA | null {
+  const ok = lista.filter((a) => a.estado === "ok");
+  if (!ok.length) return null;
+  const ultimo = ok.reduce((a, b) => (Date.parse(b.creado) > Date.parse(a.creado) ? b : a));
+  return {
+    creado: ultimo.creado,
+    quien: ultimo.creadoPorNombre || ultimo.creadoPor,
+    analisis: ok.length,
+    pendientes: ultimo.resultados.filter((r) => !r.decision).length,
+  };
+}

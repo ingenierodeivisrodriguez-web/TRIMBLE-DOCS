@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Accion } from "./acciones";
-import { accionesDelPunto, contarAcciones, cuentaAcciones, fotoMasReciente, fotoVecina, haySeleccion, pestanaInicial, posicionFoto } from "./ficha";
+import { accionesDelPunto, contarAcciones, cuentaAcciones, fotoMasReciente, fotoVecina, haySeleccion, pestanaInicial, posicionFoto, revisionIA } from "./ficha";
 
 describe("la pestaña con la que abre el punto", () => {
   it("sin pestaña usada antes, abre «360° y Mapa»", () => {
@@ -102,5 +102,33 @@ describe("la foto debajo de las pestañas: la más reciente y las flechas de fec
     assert.deepEqual(posicionFoto(lista, "dic07"), { numero: 3, total: 3 });
     assert.deepEqual(posicionFoto(lista, "nov16"), { numero: 1, total: 3 });
     assert.equal(posicionFoto(lista, "nov23"), null);
+  });
+});
+
+describe("foto ya revisada con IA", () => {
+  const analisis = (estado: string, creado: string, decisiones: (string | null)[], nombre = "Ana Residente") => ({
+    estado,
+    creado,
+    creadoPor: "ana@obra.co",
+    creadoPorNombre: nombre,
+    resultados: decisiones.map((decision) => ({ decision })),
+  });
+
+  it("sin análisis, o solo con análisis fallidos o rechazados, no está revisada", () => {
+    assert.equal(revisionIA([]), null);
+    assert.equal(revisionIA([analisis("error", "2026-12-09T06:00:00Z", []), analisis("rechazado", "2026-12-09T07:00:00Z", [])]), null);
+  });
+
+  it("toma el último análisis terminado, con quién lo hizo y sus propuestas por revisar", () => {
+    const r = revisionIA([
+      analisis("error", "2026-12-09T09:00:00Z", []),
+      analisis("ok", "2026-12-08T10:00:00Z", ["ia_aceptada", "ia_aceptada"], "Luis Inspector"),
+      analisis("ok", "2026-12-09T06:26:00Z", ["ia_aceptada", null, null]),
+    ]);
+    assert.deepEqual(r, { creado: "2026-12-09T06:26:00Z", quien: "Ana Residente", analisis: 2, pendientes: 2 });
+  });
+
+  it("sin nombre usa el correo de quien lo hizo", () => {
+    assert.equal(revisionIA([analisis("ok", "2026-12-09T06:26:00Z", [], "")])?.quien, "ana@obra.co");
   });
 });

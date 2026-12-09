@@ -8,12 +8,15 @@
 // whether each element moved forward, stayed or went back; before/after views side by side.
 // 09-12-2026 (owner): elements already validated as «Ejecutado visualmente» are not sent again (not
 // drawn on the views, not asked, not charged) unless the person ticks «Revisar también los ya ejecutados».
+// 09-12-2026 (owner): «Cerrar análisis» folds the analysis shown away (and its violet highlights); a photo
+// already reviewed with AI asks before being analysed again; the sheet shows «✦ IA» on the photo.
 
 import { useEffect, useRef, useState } from "react";
 import type { I360Api } from "../../lib/inspeccion-360/client";
 import { type Cambio, COLOR_CAMBIO, COLOR_ESTADO, ESTADOS, type Estado, estadoDePorcentaje, leerPorcentaje, llevaPorcentaje, NOMBRE_CAMBIO, NOMBRE_ESTADO, paraAnalizar, porcentajeFijo, resumenCambios, SIMBOLO_CAMBIO } from "../../lib/inspeccion-360/estados";
 import { fmtFecha, fmtFechaHora } from "../../lib/inspeccion-360/fechas";
 import { claveRef } from "../../lib/inspeccion-360/elementos";
+import { type RevisionIA, revisionIA } from "../../lib/inspeccion-360/ficha";
 import { clavesPendientes, COLOR_ELEGIDO, COLOR_PROPUESTA_IA } from "../../lib/inspeccion-360/resaltado";
 import type { AnalisisVista, CapturaVista, EstadoIAResponse, EstadoVigente, ResultadoIA } from "../../lib/inspeccion-360/types";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
@@ -41,6 +44,49 @@ function decisionConPorcentaje(propuesto: Estado, texto: string): { estado: Esta
   if (p === undefined) return null;
   if (p === null) return { estado: propuesto, porcentaje: null };
   return { estado: estadoDePorcentaje(p), porcentaje: p };
+}
+
+/** «✦ IA»: the photo was already reviewed with AI (its last analysis and the proposals still waiting). */
+export function InsigniaIA({ revision, sobreFoto, alClic }: { revision: RevisionIA; sobreFoto?: boolean; alClic?: () => void }) {
+  const texto = `Analizada con IA el ${fmtFechaHora(revision.creado)} por ${revision.quien}${revision.analisis > 1 ? ` (${revision.analisis} análisis)` : ""}${revision.pendientes ? ` · ${revision.pendientes} ${revision.pendientes === 1 ? "propuesta" : "propuestas"} por revisar` : " · todo revisado"}`;
+  const estilo: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    background: MORADO,
+    color: "#fff",
+    fontSize: sobreFoto ? 11.5 : 10.5,
+    fontWeight: 700,
+    padding: sobreFoto ? "3px 8px" : "1px 6px",
+    borderRadius: 10,
+    whiteSpace: "nowrap",
+    border: sobreFoto ? "1px solid rgba(255,255,255,.85)" : "none",
+    boxShadow: sobreFoto ? "0 1px 4px rgba(0,0,0,.4)" : "none",
+    fontFamily: "inherit",
+    lineHeight: 1.3,
+  };
+  const contenido = (
+    <>
+      <span aria-hidden>✦</span>
+      {sobreFoto ? "IA" : "Revisada con IA"}
+      {revision.pendientes > 0 ? (
+        <span style={{ background: "#fff", color: MORADO, borderRadius: 8, padding: "0 5px", fontSize: 10.5 }}>{revision.pendientes}</span>
+      ) : (
+        <span aria-hidden>✓</span>
+      )}
+    </>
+  );
+  if (!alClic)
+    return (
+      <span title={texto} aria-label={texto} style={estilo}>
+        {contenido}
+      </span>
+    );
+  return (
+    <button type="button" title={`${texto}. Clic para ver el análisis.`} aria-label={texto} onClick={alClic} style={{ ...estilo, cursor: "pointer" }}>
+      {contenido}
+    </button>
+  );
 }
 
 export function ChipCambio({ cambio, fecha }: { cambio: Cambio; fecha?: string | null }) {
@@ -97,6 +143,8 @@ export default function AnalisisIA({
   alCambiarPendientes,
   elementos = [],
   versionEstados = 0,
+  alCambiarRevision,
+  abrir = 0,
 }: {
   api: I360Api;
   captura: CapturaVista;
@@ -126,6 +174,10 @@ export default function AnalisisIA({
   elementos?: { clave: string; numero: number; nombre: string }[];
   /** Changes when validated states change elsewhere (a change by hand): they are read again. */
   versionEstados?: number;
+  /** The photo's AI review (its last finished analysis), each time the list of analyses is read. */
+  alCambiarRevision?: (capturaId: string, revision: RevisionIA | null) => void;
+  /** Changes when the sheet asks to show the analysis (the «✦ IA» on the photo): it opens and comes into sight. */
+  abrir?: number;
 }) {
   const [ia, setIa] = useState<EstadoIAResponse | null>(null);
   const [lista, setLista] = useState<AnalisisVista[] | null>(null);
@@ -138,6 +190,11 @@ export default function AnalisisIA({
   const [confirmarTodas, setConfirmarTodas] = useState(false);
   const [vistaGrande, setVistaGrande] = useState<{ titulo: string; antes: string | null; despues: string } | null>(null);
   const [comparar, setComparar] = useState(true);
+  // «Cerrar análisis»: the analysis shown is folded away (it opens again with «Ver análisis» or a new analysis).
+  const [cerrado, setCerrado] = useState(false);
+  // The photo was already reviewed with AI: «Analizar con IA» first asks whether to analyse it again.
+  const [confirmarOtra, setConfirmarOtra] = useState(false);
+  const raiz = useRef<HTMLDivElement>(null);
   // The validated state of each element (modelId|guid): the executed ones are left out of the analysis.
   const [vigentesTodo, setVigentesTodo] = useState<Map<string, EstadoVigente>>(() => new Map());
   const vigentes = new Map([...vigentesTodo].map(([k, v]) => [k, v.estado]));
@@ -177,6 +234,8 @@ export default function AnalisisIA({
   useEffect(() => {
     setLista(null);
     setError("");
+    setCerrado(false);
+    setConfirmarOtra(false);
     cargar();
     leerVigentes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,8 +250,19 @@ export default function AnalisisIA({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marcas]);
 
+  /** «Analizar con IA»: a photo already reviewed asks first (it spends the AI quota again). */
+  function pedirAnalisis() {
+    if (revision && !confirmarOtra) {
+      setError("");
+      setConfirmarOtra(true);
+      return;
+    }
+    analizar();
+  }
+
   async function analizar() {
     setError("");
+    setConfirmarOtra(false);
     if (!marcas) {
       esperandoMarcas.current = true;
       setTrabajando("Buscando los elementos en el modelo…");
@@ -231,6 +301,7 @@ export default function AnalisisIA({
       vistasHechas.current.set(a.id, { actual: vistas.map((v) => v.url), anterior: vistasAntes.map((v) => v.url) });
       setLista((l) => [a, ...(l ?? [])]);
       setElegido(0);
+      setCerrado(false);
       api.estadoIA().then(setIa, () => {});
     } catch (err) {
       setError(message(err));
@@ -283,8 +354,22 @@ export default function AnalisisIA({
   const avisarPendientes = useRef(alCambiarPendientes);
   avisarPendientes.current = alCambiarPendientes;
   useEffect(() => {
-    avisarPendientes.current?.(actual?.estado === "ok" ? clavesPendientes(actual.resultados) : []);
-  }, [actual]);
+    avisarPendientes.current?.(actual?.estado === "ok" && !cerrado ? clavesPendientes(actual.resultados) : []);
+  }, [actual, cerrado]);
+  // The sheet learns whether the photo was already reviewed with AI (the «✦ IA» on the photo).
+  const revision = lista ? revisionIA(lista) : null;
+  const avisarRevision = useRef(alCambiarRevision);
+  avisarRevision.current = alCambiarRevision;
+  useEffect(() => {
+    if (lista) avisarRevision.current?.(captura.id, revisionIA(lista));
+  }, [lista, captura.id]);
+  // The sheet asks to show the analysis: it opens and comes into sight.
+  useEffect(() => {
+    if (!abrir) return;
+    setCerrado(false);
+    // The tab is already shown when this runs (same commit as the tab change).
+    raiz.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [abrir]);
   useEffect(() => () => avisarPendientes.current?.([]), []);
   // The highlighted element's card is brought into sight in the list of cards (centred inside it).
   const tarjetasRef = useRef<HTMLDivElement>(null);
@@ -307,15 +392,56 @@ export default function AnalisisIA({
             : "";
 
   return (
-    <div style={{ marginTop: 8, padding: 8, border: "1px solid #e1bee7", borderRadius: 6, background: "#fcf7fd" }}>
+    <div ref={raiz} style={{ marginTop: 8, padding: 8, border: "1px solid #e1bee7", borderRadius: 6, background: "#fcf7fd", scrollMarginTop: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <h3 style={{ fontSize: 13, margin: 0, flex: 1, color: MORADO }}>Estado de los elementos con IA</h3>
+        <h3 style={{ fontSize: 13, margin: 0, flex: 1, color: MORADO, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          Estado de los elementos con IA
+          {revision && <InsigniaIA revision={revision} />}
+        </h3>
+        {actual &&
+          (cerrado ? (
+            <button style={boton} onClick={() => setCerrado(false)} title="Vuelve a mostrar el análisis de esta foto con sus propuestas">
+              Ver análisis
+            </button>
+          ) : (
+            <button style={boton} onClick={() => setCerrado(true)} title="Oculta el análisis de esta foto (no borra nada: se vuelve a abrir con «Ver análisis»)">
+              ✕ Cerrar análisis
+            </button>
+          ))}
         {puedeEditar && (
-          <button style={{ ...boton, borderColor: MORADO, color: MORADO }} onClick={analizar} disabled={!sePuede || Boolean(trabajando)} title={motivoNo || "La IA propone el estado de cada elemento marcado; usted acepta o corrige"}>
+          <button
+            style={{ ...boton, borderColor: MORADO, color: MORADO }}
+            onClick={pedirAnalisis}
+            disabled={!sePuede || Boolean(trabajando) || confirmarOtra}
+            title={motivoNo || (revision ? "Esta foto ya fue revisada con IA: antes de analizarla otra vez se le pide confirmar" : "La IA propone el estado de cada elemento marcado; usted acepta o corrige")}
+          >
             Analizar con IA
           </button>
         )}
       </div>
+      {confirmarOtra && revision && (
+        <div role="alertdialog" aria-label="Foto ya revisada con IA" style={{ marginTop: 6, padding: "8px 10px", background: "#fff8e1", border: "2px solid #F9A825", borderRadius: 6, fontSize: 12.5 }}>
+          <div style={{ fontWeight: 700, color: "#8a5a00" }}>⚠ Esta foto ya fue revisada con IA</div>
+          <p style={{ margin: "4px 0" }}>
+            {revision.analisis === 1 ? "La analizó" : `Tiene ${revision.analisis} análisis; el último lo hizo`} {revision.quien} el {fmtFechaHora(revision.creado)}.
+            {revision.pendientes > 0 && (
+              <>
+                {" "}
+                Ese análisis todavía tiene <b>{revision.pendientes} {revision.pendientes === 1 ? "propuesta sin revisar" : "propuestas sin revisar"}</b>: revíselas antes de pedir otro.
+              </>
+            )}{" "}
+            Analizarla otra vez gasta de nuevo cupo de IA (unos $ 150 a $ 300).
+          </p>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button style={{ ...boton, borderColor: MORADO, background: MORADO, color: "#fff", fontWeight: 600 }} onClick={analizar} disabled={!sePuede || Boolean(trabajando)}>
+              Sí, analizar otra vez
+            </button>
+            <button style={boton} onClick={() => setConfirmarOtra(false)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
       {ia && (
         <p style={{ fontSize: 11, margin: "3px 0 0", color: "var(--tc-gray-600)" }}>
           {ia.habilitada ? `Cupo de IA de este mes: ${fmtCop(ia.gastoCop)} de ${fmtCop(ia.cupoCop)} · una foto cuesta unos $ 150 a $ 300.` : ia.mensaje}
@@ -347,7 +473,16 @@ export default function AnalisisIA({
       {error && <Notice kind="error" style={{ marginTop: 6 }}>{error}</Notice>}
       {lista && lista.length === 0 && !trabajando && <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>Esta foto todavía no se ha analizado con IA.</p>}
 
-      {lista && lista.length > 1 && (
+      {actual && cerrado && (
+        <p style={{ fontSize: 11.5, margin: "6px 0 0", color: "var(--tc-gray-600)" }}>
+          Análisis cerrado ({fmtFechaHora(actual.creado)}).
+          {pendientes.length > 0 && actual.estado === "ok" && (
+            <b style={{ color: MORADO }}> {pendientes.length} {pendientes.length === 1 ? "propuesta espera" : "propuestas esperan"} su revisión.</b>
+          )}
+        </p>
+      )}
+
+      {lista && lista.length > 1 && !cerrado && (
         <label style={{ display: "block", fontSize: 11.5, marginTop: 6 }}>
           Análisis:{" "}
           <select value={elegido} onChange={(e) => setElegido(Number(e.target.value))} style={{ fontSize: 11.5 }}>
@@ -361,7 +496,7 @@ export default function AnalisisIA({
         </label>
       )}
 
-      {actual && (
+      {actual && !cerrado && (
         <div style={{ marginTop: 6 }}>
           <div style={{ fontSize: 11.5, color: "var(--tc-gray-600)" }}>
             {fmtFechaHora(actual.creado)} por {actual.creadoPorNombre || actual.creadoPor} · {actual.modelo} · {fmtCop(actual.costoCop)}

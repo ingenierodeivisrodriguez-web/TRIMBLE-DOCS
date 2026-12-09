@@ -28,14 +28,14 @@ import ElementosPunto from "./ElementosPunto";
 import { type LectorModelo, type SeleccionVisor } from "./modeloVisor";
 import { camaraHacia, colorResaltado, limitarMirada, miradaAElemento, objetivoDe } from "../../lib/inspeccion-360/resaltado";
 import VistasIA from "./VistasIA";
-import AnalisisIA from "./AnalisisIA";
+import AnalisisIA, { InsigniaIA } from "./AnalisisIA";
 import { megas, urlParaVisor } from "./imagen";
 import SubirFoto from "./SubirFoto";
 import { azimutEntre, capturaMasCercana, distanciaHorizontal, rumboDesdeCalibracion, vecinos, yawEquivalente } from "../../lib/inspeccion-360/recorrido";
 import { abrirPantallaFoto, alElegirElementoDesdePantalla, alPedirAccionDesdePantalla, alPedirFechaDesdePantalla, alPedirPuntoDesdePantalla, avisarPantallaFoto, enviarAPantallaFoto, pantallaFotoAbierta } from "./enlacePantalla";
 import { type FuenteAcciones, useAccionesFoto } from "./AccionesFoto";
 import AccionesPunto from "./AccionesPunto";
-import { contarAcciones, cuentaAcciones, fotoMasReciente, fotoVecina, haySeleccion, type PestanaFicha, PESTANAS_FICHA, pestanaInicial, posicionFoto } from "../../lib/inspeccion-360/ficha";
+import { contarAcciones, cuentaAcciones, fotoMasReciente, fotoVecina, haySeleccion, type PestanaFicha, PESTANAS_FICHA, pestanaInicial, posicionFoto, type RevisionIA } from "../../lib/inspeccion-360/ficha";
 import type { CambiosAccion, NuevaAccion } from "../../lib/inspeccion-360/acciones";
 import Visor360, { type MarcaElemento, type MarcadorPunto, type VistaFoto } from "./Visor360";
 import MapaPiso, { CanalVista } from "./MapaPiso";
@@ -231,6 +231,9 @@ export default function FichaPunto({
   // and the elements whose AI proposal in the open photo waits for a person (they are highlighted in violet).
   const [activo, setActivo] = useState<string | null>(null);
   const [pendientesIA, setPendientesIA] = useState<string[]>([]);
+  // The photos already reviewed with AI (by capture id), for the «✦ IA» on the photo; a click on it opens the analysis.
+  const [revisionesIA, setRevisionesIA] = useState<Record<string, RevisionIA | null>>({});
+  const [abrirIA, setAbrirIA] = useState(0);
   const hayActivo = activo !== null;
   useEffect(() => {
     if (!(verMarcas || verVistasIA || quiereMarcasIA || hayActivo) || rumbo === null || !viewer || !lector) {
@@ -1078,6 +1081,20 @@ export default function FichaPunto({
       {cargando ? `${fmtFechaHora(capturaDe(cargando.id)?.tomadaEn ?? "")} · ${cargando.texto}` : `${vista.fecha}${posicion ? ` · ${posicion.numero} de ${posicion.total}` : ""}`}
     </span>
   );
+  // «✦ IA» on the photo's top left corner: the photo was already reviewed with AI (09-12-2026, the owner's request).
+  const revisionFoto = vista && !cargando ? (revisionesIA[vista.capturaId] ?? null) : null;
+  const insigniaIA = revisionFoto && (
+    <span style={{ position: "absolute", top: 6, left: 6, zIndex: 36 }}>
+      <InsigniaIA
+        revision={revisionFoto}
+        sobreFoto
+        alClic={() => {
+          irAPestana("elementos");
+          setAbrirIA((n) => n + 1);
+        }}
+      />
+    </span>
+  );
   const cuentaAcc = cuentaAcciones(contarAcciones(acc.lista));
   const nPendientesIA = pendientesIA.length;
   const pestanas: { id: PestanaFicha; texto: string; cuenta: number | null; color: string; titulo: string }[] = [
@@ -1247,6 +1264,7 @@ export default function FichaPunto({
             {flecha("antes")}
             {flecha("despues")}
             {rotuloFecha}
+            {insigniaIA}
           </Visor360>
           {tiraAccion}
           {calib && (
@@ -1605,6 +1623,8 @@ export default function FichaPunto({
             alCambiarPendientes={setPendientesIA}
             elementos={elementosPunto.map((e, i) => ({ clave: claveRef(e), numero: i + 1, nombre: e.nombre || nombreClase(e.clase) }))}
             versionEstados={versionEstados ?? 0}
+            alCambiarRevision={(id, r) => setRevisionesIA((m) => (m[id] === r || (m[id] && r && JSON.stringify(m[id]) === JSON.stringify(r)) ? m : { ...m, [id]: r }))}
+            abrir={abrirIA}
           />
         )}
         {viewer && lector && !(vista && !pareja && !calib) && (

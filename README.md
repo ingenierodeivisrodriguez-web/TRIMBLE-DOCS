@@ -6008,6 +6008,16 @@ más vieja, con un visor 360 en el panel y a pantalla completa.
    (`cambiarEstado` en `service.ts`); reglas en `lib/inspeccion-360/estados.ts` (`porcentajeParaGuardar`,
    `estadoDePorcentaje`, `porcentajeDe`). Sin el bloque 14 los estados se siguen guardando, pero el % escrito
    no (la pantalla lo avisa) y el cambio a mano pide ejecutar `supabase/inspeccion-360.sql`.
+   **Foto ya revisada con IA** (09-12-2026): junto a «Analizar con IA», el botón **✕ Cerrar análisis**
+   oculta el análisis de la foto (tarjetas, selector y resaltado violeta; no borra nada) y deja una línea
+   «Análisis cerrado (fecha). N propuestas esperan su revisión.» con **Ver análisis** para abrirlo otra vez;
+   un análisis nuevo o cambiar de foto lo vuelve a abrir. Si la foto ya tiene un análisis terminado, el
+   título dice **✦ Revisada con IA** y «Analizar con IA» primero muestra un aviso amarillo **⚠ Esta foto ya
+   fue revisada con IA** (quién y cuándo, cuántas propuestas siguen sin revisar, que gasta cupo otra vez)
+   con **Sí, analizar otra vez** o **Cancelar**. Sobre la foto 360°, en la esquina de arriba a la
+   izquierda, la insignia **✦ IA** (con el número de propuestas por revisar, o ✓ si todo está revisado)
+   dice que esa foto ya se analizó; un clic lleva a la pestaña «Elementos (IA)» y abre el análisis. Los
+   análisis fallidos o rechazados no cuentan como revisión (`revisionIA` en `lib/inspeccion-360/ficha.ts`).
    **Elemento resaltado entre la foto, las listas y el modelo 3D** (selección bidireccional,
    fase 1 aprobada el 07-12-2026): al tocar un elemento en **Ver lista**, su **número en la foto
    360** o su **tarjeta de la IA**, ese elemento queda resaltado a la vez en todas partes: el
