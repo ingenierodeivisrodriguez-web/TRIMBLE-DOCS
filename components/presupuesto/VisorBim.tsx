@@ -5,7 +5,7 @@ import * as WorkspaceAPI from "trimble-connect-workspace-api";
 import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
-import { asignarNiveles, ElementoBim, esElementoFisico, FilaResumenBim, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
+import { asignarNiveles, ElementoBim, elementosDeFila, esElementoFisico, FilaResumenBim, filasDeElementos, nivelDePropiedades, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { baseInput, C, message, Notice } from "./ui";
@@ -49,6 +49,8 @@ export default function VisorBim({
   nombrePartida,
   onLeido,
   leidoExterno,
+  seleccionExterna,
+  onSeleccion,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe">;
   projectId: string;
@@ -58,6 +60,10 @@ export default function VisorBim({
   onLeido?: (m: ModeloLeido | null) => void;
   /** A newer reading from outside (after linking elements): the table and colours follow it. */
   leidoExterno?: ModeloLeido | null;
+  /** Elements to select in the viewer from outside (a click on an AI proposal); a new object each time. */
+  seleccionExterna?: { guids: string[] } | null;
+  /** The IFCGUIDs selected in the viewer (by a click there or from a table). */
+  onSeleccion?: (guids: string[]) => void;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -72,7 +78,20 @@ export default function VisorBim({
   const [leido, setLeido] = useState<ModeloLeido | null>(null);
   const [colorPor, setColorPor] = useState<"nivel" | "partida" | null>(null);
   const [tocado, setTocado] = useState("");
+  /** Rows of the table lit by the viewer's selection (or clicked). */
+  const [filasSel, setFilasSel] = useState<number[]>([]);
+  /** The row clicked: when the viewer reports the selection it made, only that row stays lit. */
+  const filaClic = useRef<number | null>(null);
   leidoRef.current = leido;
+
+  useEffect(() => {
+    const m = leidoRef.current;
+    if (!seleccionExterna || !m) return;
+    const quiero = new Set(seleccionExterna.guids);
+    filaClic.current = null;
+    void seleccionar(m.elementos.filter((e) => e.guid && quiero.has(e.guid)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seleccionExterna]);
 
   useEffect(() => {
     if (leidoExterno && leidoExterno !== leidoRef.current) setLeido(leidoExterno);
@@ -204,14 +223,50 @@ export default function VisorBim({
     }
   }
 
-  /** A click on an element in the viewer: what it is, its level and its partidas. */
+  /** Selects these elements in the viewer and frames them. */
+  async function seleccionar(lista: ElementoBim[]) {
+    const v = ws.current?.viewer;
+    if (!v) return;
+    if (!lista.length) {
+      await v.setSelection({ modelObjectIds: [] }, "set").catch(() => undefined);
+      return;
+    }
+    const selector = selectorDe(lista);
+    await v.setSelection(selector, "set").catch(() => undefined);
+    await v.setCamera(selector, { animationTime: 400 }).catch(() => undefined);
+  }
+
+  /** A click on a row of the table: its elements get selected in the viewer. */
+  function clicFila(i: number) {
+    const m = leidoRef.current;
+    if (!m) return;
+    if (filaClic.current === i && filasSel.length === 1 && filasSel[0] === i) {
+      filaClic.current = null;
+      setFilasSel([]);
+      void seleccionar([]);
+      return;
+    }
+    filaClic.current = i;
+    setFilasSel([i]);
+    void seleccionar(elementosDeFila(m.elementos, m.filas[i], m.nivelDe, m.partidasDe));
+  }
+
+  /** The viewer's selection changed: what it is, and which rows of the table it is in. */
   async function alSeleccionar() {
     const m = leidoRef.current;
     const sel = ((await ws.current?.viewer.getSelection().catch(() => [])) ?? []) as { modelId: string; objectRuntimeIds?: number[] }[];
-    const primero = sel.find((s) => s.objectRuntimeIds?.length);
-    if (!m || !primero) return setTocado("");
-    const e = m.elementos.find((x) => x.modelId === primero.modelId && x.id === primero.objectRuntimeIds![0]);
-    if (!e) return setTocado("");
+    if (!m) return;
+    const ids = new Set(sel.flatMap((s) => (s.objectRuntimeIds ?? []).map((id) => `${s.modelId}|${id}`)));
+    const elegidos = m.elementos.filter((e) => ids.has(`${e.modelId}|${e.id}`));
+    onSeleccion?.(elegidos.map((e) => e.guid).filter((g): g is string => !!g));
+    if (filaClic.current !== null) {
+      // The selection a row click made: keep just that row.
+      filaClic.current = null;
+    } else {
+      setFilasSel(filasDeElementos(m.filas, elegidos, m.nivelDe, m.partidasDe));
+    }
+    if (elegidos.length !== 1) return setTocado(elegidos.length ? `${elegidos.length} elementos seleccionados` : "");
+    const e = elegidos[0];
     const partidas = (e.guid && m.partidasDe.get(e.guid)) || [];
     setTocado(`${e.clase || "Elemento"} · ${e.nombre || "(sin nombre)"} · ${m.nivelDe.get(e)} · ${partidas.length ? partidas.map(nombrePartida).join("; ") : "sin partida asociada"}`);
   }
@@ -282,7 +337,7 @@ export default function VisorBim({
               )}
             </div>
           )}
-          <TablaResumen leido={leido} nombrePartida={nombrePartida} />
+          <TablaResumen leido={leido} nombrePartida={nombrePartida} marcadas={filasSel} onClic={clicFila} />
         </>
       )}
     </div>
@@ -290,14 +345,20 @@ export default function VisorBim({
 }
 
 /** "Lo que la IA va a recibir": per level, bottom to top, the partidas and the elements without one. */
-function TablaResumen({ leido, nombrePartida }: { leido: ModeloLeido; nombrePartida: (id: string) => string }) {
+function TablaResumen({ leido, nombrePartida, marcadas, onClic }: { leido: ModeloLeido; nombrePartida: (id: string) => string; marcadas: number[]; onClic: (i: number) => void }) {
+  const cuerpo = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    // The first lit row comes into view (when the selection comes from the viewer).
+    if (marcadas.length) cuerpo.current?.children[marcadas[0]]?.scrollIntoView({ block: "nearest" });
+  }, [marcadas]);
   const sinPartida = leido.filas.filter((f) => !f.partida).reduce((s, f) => s + f.elementos, 0);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <strong style={{ fontSize: 13.5 }}>Lo que la IA va a recibir</strong>
       <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>
         Niveles de abajo hacia arriba ({leido.origen === "propiedades" ? "según las propiedades del modelo" : "agrupados por la altura donde empieza cada elemento"}), las partidas con sus elementos y cantidades en cada
-        uno{sinPartida ? `, y ${sinPartida} elemento(s) sin partida por tipo (la IA propondrá su partida y tú la confirmas)` : ""}. Sin precios.
+        uno{sinPartida ? `, y ${sinPartida} elemento(s) sin partida por tipo (la IA propondrá su partida y tú la confirmas)` : ""}. Sin precios. Toca un renglón para
+        seleccionar sus elementos en el visor; toca un elemento en el visor y se marca su renglón.
       </span>
       <div style={{ maxHeight: 300, overflow: "auto", border: `1px solid ${C.border}` }}>
         <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
@@ -309,9 +370,15 @@ function TablaResumen({ leido, nombrePartida }: { leido: ModeloLeido; nombrePart
               <th style={{ ...th, width: 110 }}>Cantidad</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={cuerpo}>
             {leido.filas.map((f, i) => (
-              <tr key={i} style={{ color: f.partida ? undefined : "#7a5300" }}>
+              <tr
+                key={i}
+                onClick={() => onClic(i)}
+                aria-selected={marcadas.includes(i)}
+                title="Seleccionar sus elementos en el visor"
+                style={{ color: f.partida ? undefined : "#7a5300", cursor: "pointer", background: marcadas.includes(i) ? "#fff3b0" : undefined }}
+              >
                 <td style={td}>{f.nivel}</td>
                 <td style={td}>{f.partida ? nombrePartida(f.partida) : `${f.clase || "Elemento"} (sin partida)`}</td>
                 <td style={{ ...td, textAlign: "right" }}>{f.elementos}</td>

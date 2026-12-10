@@ -218,3 +218,31 @@ export function repartoPorNiveles(
   }
   return { ubicaciones: ubicaciones.filter((u) => Object.keys(u.pcts).length), sinElementos: partidas.filter((p) => !porPartida.has(p)) };
 }
+
+/** Whether an element is counted in a row of "Lo que la IA va a recibir". */
+export function enFila(e: ElementoBim, f: Pick<FilaResumenBim, "nivel" | "partida" | "clase">, nivelDe: Map<ElementoBim, string>, partidasDe: Map<string, string[]>): boolean {
+  if ((nivelDe.get(e) ?? SIN_NIVEL_BIM) !== f.nivel) return false;
+  const partidas = (e.guid && partidasDe.get(e.guid)) || [];
+  return f.partida ? partidas.includes(f.partida) : !partidas.length && e.clase === f.clase;
+}
+
+/** The elements of a row (to select them in the viewer). */
+export function elementosDeFila(elementos: ElementoBim[], f: Pick<FilaResumenBim, "nivel" | "partida" | "clase">, nivelDe: Map<ElementoBim, string>, partidasDe: Map<string, string[]>): ElementoBim[] {
+  return elementos.filter((e) => enFila(e, f, nivelDe, partidasDe));
+}
+
+/** The rows that contain any of these elements (selected in the viewer). */
+export function filasDeElementos(filas: FilaResumenBim[], elegidos: ElementoBim[], nivelDe: Map<ElementoBim, string>, partidasDe: Map<string, string[]>): number[] {
+  const out: number[] = [];
+  filas.forEach((f, i) => {
+    if (elegidos.some((e) => enFila(e, f, nivelDe, partidasDe))) out.push(i);
+  });
+  return out;
+}
+
+/** Viewer selector for some elements, grouped by model. */
+export function selectorDe(elementos: Pick<ElementoBim, "modelId" | "id">[]): { modelObjectIds: { modelId: string; objectRuntimeIds: number[] }[] } {
+  const porModelo = new Map<string, number[]>();
+  for (const e of elementos) porModelo.set(e.modelId, [...(porModelo.get(e.modelId) ?? []), e.id]);
+  return { modelObjectIds: [...porModelo].map(([modelId, objectRuntimeIds]) => ({ modelId, objectRuntimeIds })) };
+}

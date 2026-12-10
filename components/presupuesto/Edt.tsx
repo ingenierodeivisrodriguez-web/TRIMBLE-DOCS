@@ -1032,6 +1032,8 @@ function ProgramaIADialog({
   // BIM models (phase 1): Trimble's clean viewer and what the AI will get from them.
   const [verModelos, setVerModelos] = useState(false);
   const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
+  const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
+  const [enVisor, setEnVisor] = useState<string[]>([]);
   const nombresPresupuesto = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, `${p.numero} ${p.descripcion}`])), [partidasPresupuesto]);
 
   useEffect(() => {
@@ -1162,7 +1164,7 @@ function ProgramaIADialog({
             </button>
           </div>
         )}
-        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} />}
+        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} />}
         {verModelos && modeloLeido && (
           <SecuenciaBim
             api={api}
@@ -1175,6 +1177,8 @@ function ProgramaIADialog({
             setProg={setProg}
             bloqueo={!estado ? "Cargando el asistente..." : bloqueo}
             onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
+            onSeleccionar={(guids) => setSeleccionBim({ guids })}
+            seleccionVisor={enVisor}
           />
         )}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}

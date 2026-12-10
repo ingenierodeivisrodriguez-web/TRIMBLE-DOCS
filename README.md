@@ -1488,7 +1488,11 @@ siguen sirviendo. En la ventana:
   elementos y su cantidad, y los elementos sin partida por tipo (la IA
   propondrá su partida en la fase 2 y la persona la confirma). Colorea el modelo
   por nivel o por partida (gris: sin partida) y al tocar un elemento dice qué
-  es, su nivel y sus partidas. Nada se guarda en el modelo. Probado en Trimble
+  es, su nivel y sus partidas. **Selección en los dos sentidos:** tocar un
+  renglón de la tabla selecciona y encuadra sus elementos en el visor (otro
+  toque lo suelta); seleccionar elementos en el visor marca en amarillo los
+  renglones donde están (y los trae a la vista). Lo mismo con las propuestas de
+  la IA para los elementos sin partida: tocar una selecciona esos elementos. Nada se guarda en el modelo. Probado en Trimble
   Connect real con un modelo de Revit (10-12-2026).
 - **Con el modelo BIM** (debajo del visor, fase 2; aparece después de «Cargar y
   leer»):

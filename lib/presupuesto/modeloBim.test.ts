@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { asignarNiveles, ElementoBim, esElementoFisico, gruposSinPartida, nivelDePropiedades, repartoPorNiveles, resumenParaIA, SIN_NIVEL_BIM } from "./modeloBim";
+import { asignarNiveles, ElementoBim, elementosDeFila, esElementoFisico, filasDeElementos, gruposSinPartida, nivelDePropiedades, repartoPorNiveles, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "./modeloBim";
 
 const el = (id: number, clase: string, zmin: number | null, nivelPropio: string | null = null, guid: string | null = `g${id}`): ElementoBim => ({
   modelId: "m",
@@ -86,5 +86,25 @@ describe("modelos BIM para la IA de la programación", () => {
       { valor: "PISO 3", pcts: { losa: 50 } },
     ]);
     assert.deepEqual(sinElementos, ["pintura"]);
+  });
+
+  it("une la tabla y el visor: elementos de un renglón y renglones de lo seleccionado", () => {
+    const e = [el(1, "IfcSlab", 0, "PISO 1"), el(2, "IfcSlab", 3, "PISO 2"), el(3, "IfcWall", 0, "PISO 1"), el(4, "IfcColumn", 0, "PISO 1")];
+    const r = asignarNiveles(e);
+    const partidasDe = new Map([["g1", ["losa"]], ["g2", ["losa"]], ["g4", ["col", "acero"]]]);
+    const filas = resumenParaIA(e, r.niveles, r.nivelDe, [
+      { ifcGuid: "g1", itemId: "losa", cantidad: 1 },
+      { ifcGuid: "g2", itemId: "losa", cantidad: 1 },
+      { ifcGuid: "g4", itemId: "col", cantidad: 1 },
+      { ifcGuid: "g4", itemId: "acero", cantidad: 1 },
+    ]);
+    const losaPiso1 = filas.find((f) => f.nivel === "PISO 1" && f.partida === "losa")!;
+    assert.deepEqual(elementosDeFila(e, losaPiso1, r.nivelDe, partidasDe).map((x) => x.id), [1]);
+    const muros = filas.find((f) => f.partida === null)!;
+    assert.deepEqual(elementosDeFila(e, muros, r.nivelDe, partidasDe).map((x) => x.id), [3]);
+    // A column in two partidas lights both rows; a slab of floor 2 only its own.
+    assert.deepEqual(filasDeElementos(filas, [e[3]], r.nivelDe, partidasDe).map((i) => filas[i].partida).sort(), ["acero", "col"]);
+    assert.deepEqual(filasDeElementos(filas, [e[1]], r.nivelDe, partidasDe).map((i) => `${filas[i].nivel} ${filas[i].partida}`), ["PISO 2 losa"]);
+    assert.deepEqual(selectorDe([e[0], e[2]]), { modelObjectIds: [{ modelId: "m", objectRuntimeIds: [1, 3] }] });
   });
 });

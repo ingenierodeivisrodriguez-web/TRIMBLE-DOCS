@@ -38,6 +38,8 @@ export default function SecuenciaBim({
   setProg,
   bloqueo,
   onCupo,
+  onSeleccionar,
+  seleccionVisor,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -51,6 +53,10 @@ export default function SecuenciaBim({
   /** Why the assistant can't be used now ("" when it can). */
   bloqueo: string;
   onCupo: (c: EstadoCupo) => void;
+  /** Selects these elements in the viewer. */
+  onSeleccionar: (guids: string[]) => void;
+  /** IFCGUIDs selected now in the viewer (to light the proposals they are in). */
+  seleccionVisor: string[];
 }) {
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
   const [elegida, setElegida] = useState<Record<number, string>>({});
@@ -66,6 +72,7 @@ export default function SecuenciaBim({
   const reparto = repartoPorNiveles(leido.elementos, leido.niveles, leido.nivelDe, leido.asociados, partidasAlcance);
   const partidasConModelo = partidasAlcance.filter((p) => !reparto.sinElementos.includes(p));
   const nivelesReales = leido.niveles.filter((n) => n !== SIN_NIVEL_BIM);
+  const enVisor = new Set(seleccionVisor);
 
   async function pedirPartidas() {
     setOcupado(true);
@@ -152,7 +159,7 @@ export default function SecuenciaBim({
         ) : (
           <>
             <span style={{ color: "var(--tc-gray-500)" }}>
-              {grupos.reduce((s, g) => s + g.elementos, 0)} elemento(s) de {grupos.length} tipo(s) sin partida. La IA propone la partida de cada tipo entre las del presupuesto; tú
+              {grupos.reduce((s, g) => s + g.elementos, 0)} elemento(s) de {grupos.length} tipo(s) sin partida. Toca una propuesta para ver sus elementos en el visor. La IA propone la partida de cada tipo entre las del presupuesto; tú
               confirmas cuáles se asocian. Se envían el tipo, los niveles, unos nombres de ejemplo y la lista de partidas (sin precios).
             </span>{" "}
             <button
@@ -186,7 +193,16 @@ export default function SecuenciaBim({
                   const g = grupos.find((x) => x.clase === enviadosAlPedir[p.grupo]);
                   if (!g) return null;
                   return (
-                    <tr key={p.grupo} style={{ borderTop: `1px solid ${C.border}` }}>
+                    <tr
+                      key={p.grupo}
+                      title="Seleccionar estos elementos en el visor"
+                      onClick={(e) => {
+                        // The checkbox and the list keep their own clicks.
+                        if ((e.target as HTMLElement).closest("input, select, option")) return;
+                        onSeleccionar(g.miembros.map((x) => x.guid));
+                      }}
+                      style={{ borderTop: `1px solid ${C.border}`, cursor: "pointer", background: g.miembros.some((x) => enVisor.has(x.guid)) ? "#fff3b0" : undefined }}
+                    >
                       <td style={td}>
                         <input
                           type="checkbox"
