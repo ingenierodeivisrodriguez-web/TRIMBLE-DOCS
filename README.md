@@ -1482,6 +1482,20 @@ siguen sirviendo. En la ventana:
   https (`frame-ancestors 'self' https:`). No cambia nada del modelo ni del
   presupuesto. Las fases siguientes (elegir modelos, que la IA lea el modelo y
   la simulación 4D) se construyen sobre lo que esta prueba confirme.
+- **🧪 Probar el visor propio (IFC, sin barras ni paneles)**: la alternativa
+  limpia, porque el visor de Trimble trae toda su interfaz. Lista los modelos
+  con elementos asociados a partidas (`GET /api/presupuesto/modelos-bim`;
+  solo los IFC se pueden leer, un Revit se exporta a IFC), descarga el IFC con
+  la sesión del usuario a través del servidor (`GET /api/presupuesto/ifc`,
+  como Realidad aumentada; nada se guarda) y lo lee en el navegador con el
+  lector IFC de Realidad aumentada (web-ifc): cada elemento con su IFCGUID, su
+  tipo y su nivel. Lo muestra solo, sin barras: se gira con el mouse, se acerca
+  con la rueda y al tocar un elemento dice qué es, su nivel y sus partidas.
+  Comprueba los niveles **de abajo hacia arriba** (por la altura de sus
+  elementos, no por el nombre), los tipos de elementos, los IFCGUID, el cruce
+  con las partidas del alcance, el color por nivel y por partida (azul
+  asociado, gris sin partida) y la foto del visor. **Copiar resultado** da el
+  resumen para pegarlo.
 
 **📐 Línea de balance** (fase 4): las ubicaciones hacia arriba (el primer piso
 abajo) y el tiempo hacia la derecha; cada tipo de trabajo (la partida que hacen

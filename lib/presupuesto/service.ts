@@ -22,6 +22,8 @@ import {
   MAX_EDITORES,
   MAX_ELEMENTS_PER_REQUEST,
   MAX_IMPORT_ROWS,
+  MAX_MODELOS_BIM,
+  ModeloBim,
   OmniclassEntry,
   PresupuestoDoc,
   Programacion,
@@ -413,6 +415,22 @@ export async function pedirActualizacionMemoria(ctx: Ctx): Promise<{ modelId: st
   if (usados.length === 0) bad("Todavía no hay elementos del modelo asociados a ninguna partida.");
   await ctx.store.saveVista(ctx.projectId, ctx.caller.id, { tarea: "memoria", itemId: "", elementos: [] });
   return { modelId: usados[0].modelId, modelos: usados.length, elementos: usados.reduce((sum, m) => sum + m.elementos, 0) };
+}
+
+/**
+ * The model files with elements linked to the budget, most linked first, with
+ * their name and version from Trimble Connect (`detalle`; null when the file
+ * can't be read any more).
+ */
+export async function modelosBim(ctx: Ctx, detalle: (fileId: string) => Promise<{ nombre: string; versionId: string } | null>): Promise<{ modelos: ModeloBim[] }> {
+  const usados = [...(await ctx.store.modelosUsados(ctx.projectId))].sort((a, b) => b.elementos - a.elementos).slice(0, MAX_MODELOS_BIM);
+  const modelos = await Promise.all(
+    usados.map(async (u): Promise<ModeloBim | null> => {
+      const d = await detalle(u.modelId).catch(() => null);
+      return d ? { fileId: u.modelId, versionId: d.versionId, nombre: d.nombre, elementos: u.elementos, esIfc: /\.ifc$/i.test(d.nombre) } : null;
+    })
+  );
+  return { modelos: modelos.filter((m): m is ModeloBim => m !== null) };
 }
 
 /** What this user asked to see in 3D, once (it is removed when read), if it is recent. */

@@ -301,6 +301,20 @@ export interface ModeloUsado {
   elementos: number;
 }
 
+/** A model file of the project with elements linked to the budget (for the 3D viewer of the AI sequence). */
+export interface ModeloBim {
+  fileId: string;
+  versionId: string;
+  nombre: string;
+  /** Elements of it linked to partidas. */
+  elementos: number;
+  /** Only IFC files can be read in the page (a Revit model is exported to IFC first). */
+  esIfc: boolean;
+}
+
+/** Most models listed for the 3D viewer of the AI sequence. */
+export const MAX_MODELOS_BIM = 30;
+
 export const MAX_ELEMENTOS_VISTA = 2000;
 export const VISTA_MINUTOS = 30;
 

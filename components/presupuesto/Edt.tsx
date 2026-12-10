@@ -31,6 +31,7 @@ import { reglaDel100, textoDependencia, type Programado } from "../../lib/presup
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
 import PruebaVisorIncrustado from "./PruebaVisorIncrustado";
+import PruebaVisorPropio from "./PruebaVisorPropio";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
 
@@ -1016,6 +1017,8 @@ function ProgramaIADialog({
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   // Phase 0 of the BIM-aware sequence: Trimble's viewer embedded here (undefined: closed; null: no model to suggest).
   const [visor, setVisor] = useState<{ modelo: string | null } | undefined>(undefined);
+  // Phase 0, second try: the budget's own clean viewer (IFC read in the browser).
+  const [visorPropio, setVisorPropio] = useState(false);
 
   useEffect(() => {
     api.getEstadoIA().then(setEstado, (err) => setNota({ kind: "error", texto: message(err) }));
@@ -1023,13 +1026,21 @@ function ProgramaIADialog({
 
   /** Opens the viewer with the model most of these partidas' elements are in. */
   async function abrirVisor() {
-    const ids = [...new Set(filas.flatMap((f) => (f.asignaciones.length ? f.asignaciones.map((a) => a.partida) : [f.id])))].slice(0, 200);
+    const ids = partidasAlcance.slice(0, 200);
     const elementos = ids.length ? await api.elementosDe({ itemIds: ids }).catch(() => []) : [];
     setVisor({ modelo: modeloMasUsado(elementos) });
   }
 
   const filas = res.filas.filter((f) => f.tipo === "partida" && (!alcance || f.ancestros.includes(alcance)));
   const nombres = new Map(res.filas.map((f) => [f.id, `${f.numero} ${f.descripcion}`]));
+  /** The partidas the activities in scope do, and their names. */
+  const partidasAlcance = [...new Set(filas.flatMap((f) => (f.asignaciones.length ? f.asignaciones.map((a) => a.partida) : [f.id])))];
+  const nombresPartida = new Map<string, string>();
+  for (const f of res.filas) {
+    for (const a of f.asignaciones) nombresPartida.set(a.partida, a.item.descripcion);
+    if (f.tipo === "partida" && !f.asignaciones.length) nombresPartida.set(f.id, f.descripcion);
+  }
+
   const bloqueo = estado ? bloqueadoPor(estado) : "";
   const estimado = estado ? estimarCostoCop(estado.modelo, SISTEMA_PROGRAMA.length + filas.length * 160, filas.length * 70 + 2000, estado.cupo.trm) : 0;
 
@@ -1143,6 +1154,14 @@ function ProgramaIADialog({
           </div>
         )}
         {visor && api.tokenTrimble && <PruebaVisorIncrustado projectId={projectId} obtenerToken={(fresh) => api.tokenTrimble!(fresh)} modeloSugerido={visor.modelo} />}
+        {api.modelosBim && (
+          <div>
+            <button type="button" style={botonSec} onClick={() => setVisorPropio((v) => !v)} title="Fase 0: el visor propio, limpio, que lee el IFC en el navegador">
+              {visorPropio ? "Cerrar la prueba del visor propio" : "🧪 Probar el visor propio (IFC, sin barras ni paneles)"}
+            </button>
+          </div>
+        )}
+        {visorPropio && <PruebaVisorPropio api={api} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPartida.get(id) ?? id} />}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>

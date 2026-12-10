@@ -52,13 +52,17 @@ export function modeloMasUsado(elementos: { modelId: string }[]): string | null 
 
 const SIMBOLO: Record<EstadoPaso, string> = { ok: "✓", aviso: "⚠", error: "✗", pendiente: "·" };
 
-/** The outcome as text to paste in the conversation: steps and the viewer's event names, never the session. */
-export function resumenPrueba(pasos: PasoPrueba[], eventos: string[], ahora: Date): string {
+/**
+ * The outcome as text to paste in the conversation: steps and the embedded
+ * viewer's event names (only with a `titulo` of the embedded test), never the session.
+ */
+export function resumenPrueba(pasos: PasoPrueba[], eventos: string[], ahora: Date, titulo = "Prueba del visor 3D incrustado (Presupuesto)"): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const fecha = `${p(ahora.getDate())}-${p(ahora.getMonth() + 1)}-${ahora.getFullYear()} ${p(ahora.getHours())}:${p(ahora.getMinutes())}`;
+  const incrustado = titulo.includes("incrustado");
   return [
-    `Prueba del visor 3D incrustado (Presupuesto) — ${fecha}`,
+    `${titulo} — ${fecha}`,
     ...pasos.map((x) => `${SIMBOLO[x.estado]} ${x.nombre}${x.detalle ? `: ${x.detalle}` : ""}`),
-    `Eventos del visor: ${eventos.length ? [...new Set(eventos)].slice(0, 20).join(", ") : "ninguno"}`,
+    ...(incrustado ? [`Eventos del visor: ${eventos.length ? [...new Set(eventos)].slice(0, 20).join(", ") : "ninguno"}`] : []),
   ].join("\n");
 }
