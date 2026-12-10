@@ -1439,7 +1439,11 @@ siguen sirviendo. En la ventana:
 - El **árbol** con los paquetes (responsable 👤, ubicación 📍, costo) y sus
   actividades; a la derecha se edita lo elegido: nombre, responsable, dónde va,
   filtros de ubicación, subir y bajar, agregar subpaquetes o actividades,
-  eliminar (lo que contiene pasa al paquete de arriba). En una actividad, las
+  eliminar (lo que contiene pasa al paquete de arriba). Para cambiar de nivel
+  con un clic: **→ Meter en el de arriba** mete el paquete (con todo lo que
+  tiene) en el paquete que está justo encima, como su último subpaquete (2 →
+  1.2; otra vez → 1.1.1), y **← Sacar del paquete** lo saca y lo deja justo
+  después del paquete que lo contenía (1.1.1 → 1.2). En una actividad, las
   partidas que hace con su %, su cantidad y su costo, y cuánto suma cada partida
   entre todas sus actividades.
 - **Regla del 100 %:** cada partida debe quedar asignada completa y una sola vez.

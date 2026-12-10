@@ -137,6 +137,34 @@ export function cambiarPadre(edt: NodoEdt[], id: string, padre: string | null): 
 }
 
 /**
+ * One level deeper (→): the node goes inside the sibling just above it, as its
+ * last package, so it keeps its place on screen (2 → 1.2, and again → 1.1.1).
+ * Everything it holds goes with it. Null when there is no sibling above.
+ */
+export function bajarNivel(edt: NodoEdt[], id: string): NodoEdt[] | null {
+  const n = edt.find((x) => x.id === id);
+  if (!n) return null;
+  const hermanos = edt.filter((x) => x.padre === n.padre);
+  const arriba = hermanos[hermanos.indexOf(n) - 1];
+  if (!arriba) return null;
+  // Siblings follow the array order: at the end, it is the last one inside `arriba`.
+  return [...edt.filter((x) => x.id !== id), { ...n, padre: arriba.id }];
+}
+
+/**
+ * One level up (←): the node leaves its package and goes right after it, at the
+ * package's level (1.1.1 → 1.2). Null at the top.
+ */
+export function subirNivel(edt: NodoEdt[], id: string): NodoEdt[] | null {
+  const n = edt.find((x) => x.id === id);
+  const padre = n?.padre ? edt.find((x) => x.id === n.padre) : undefined;
+  if (!n || !padre) return null;
+  const resto = edt.filter((x) => x.id !== id);
+  const i = resto.indexOf(padre);
+  return [...resto.slice(0, i + 1), { ...n, padre: padre.padre }, ...resto.slice(i + 1)];
+}
+
+/**
  * Removes a node: what it holds (nodes and activities) goes to its parent. A
  * node at the top with activities can't be removed: they would have no place.
  */

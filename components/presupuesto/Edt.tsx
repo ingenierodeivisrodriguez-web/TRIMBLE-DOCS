@@ -5,6 +5,7 @@ import type { SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import {
   aplicarPrograma,
+  bajarNivel,
   cambiarPadre,
   completarAsignaciones,
   descendientes,
@@ -17,6 +18,7 @@ import {
   repartoIgual,
   rutaNodo,
   SIN_DATO,
+  subirNivel,
   Ubicacion,
 } from "../../lib/presupuesto/edtProgramacion";
 import { coincide, fmt } from "../../lib/presupuesto/format";
@@ -296,6 +298,14 @@ export function EdtDialog({
                 else setProg((x) => ({ ...x, edt: r }));
               }}
               onMover={(dir) => setProg((x) => ({ ...x, edt: moverNodo(x.edt ?? [], nodo.id, dir) }))}
+              onNivel={(dir) => {
+                const r = dir === "bajar" ? bajarNivel(edt, nodo.id) : subirNivel(edt, nodo.id);
+                if (!r) return;
+                setProg((x) => ({ ...x, edt: r }));
+                // Its new package opens, so it stays in view.
+                const padre = r.find((n) => n.id === nodo.id)?.padre;
+                if (padre) setPlegados((s) => new Set([...s].filter((id) => id !== padre)));
+              }}
               onSubpaquete={() => nuevoNodo(nodo.id)}
               onActividad={() => nuevaActividad(nodo.id)}
               onEliminar={() =>
@@ -385,6 +395,7 @@ function DetalleNodo({
   onCambiar,
   onPadre,
   onMover,
+  onNivel,
   onSubpaquete,
   onActividad,
   onEliminar,
@@ -398,6 +409,8 @@ function DetalleNodo({
   onCambiar: (c: Partial<NodoEdt>) => void;
   onPadre: (padre: string | null) => void;
   onMover: (dir: -1 | 1) => void;
+  /** One level up (out of its package) or down (into the package above). */
+  onNivel: (dir: "subir" | "bajar") => void;
   onSubpaquete: () => void;
   onActividad: () => void;
   onEliminar: () => void;
@@ -405,6 +418,8 @@ function DetalleNodo({
   const [colNueva, setColNueva] = useState(columnas[0]?.id ?? "");
   const [valNuevo, setValNuevo] = useState("");
   const dentro = descendientes(edt, nodo.id);
+  const hermanos = edt.filter((n) => n.padre === nodo.padre);
+  const hayArriba = hermanos.indexOf(nodo) > 0;
   return (
     <>
       <Titulo>Paquete {fila?.numero}</Titulo>
@@ -474,6 +489,24 @@ function DetalleNodo({
           </button>
           <button type="button" style={botonSec} onClick={() => onMover(1)}>
             ↓ Bajar
+          </button>
+          <button
+            type="button"
+            style={{ ...botonSec, ...(nodo.padre ? {} : apagado) }}
+            disabled={!nodo.padre}
+            onClick={() => onNivel("subir")}
+            title="Sale del paquete que lo contiene y queda justo después de él, con todo lo que tiene (1.1.1 → 1.2)"
+          >
+            ← Sacar del paquete
+          </button>
+          <button
+            type="button"
+            style={{ ...botonSec, ...(hayArriba ? {} : apagado) }}
+            disabled={!hayArriba}
+            onClick={() => onNivel("bajar")}
+            title="Entra en el paquete de arriba como su último subpaquete, con todo lo que tiene (2 → 1.2; otra vez → 1.1.1)"
+          >
+            → Meter en el de arriba
           </button>
           <button type="button" style={botonSec} onClick={onSubpaquete}>
             + Subpaquete

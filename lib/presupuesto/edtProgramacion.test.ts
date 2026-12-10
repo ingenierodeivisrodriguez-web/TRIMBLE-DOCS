@@ -4,6 +4,7 @@ import { ServiceError } from "../propiedades/service";
 import { calcularSubpresupuesto, SubpresupuestoCalculado } from "./calc";
 import { documentoVacio, resolverPresupuesto } from "./doc";
 import {
+  bajarNivel,
   cambiarPadre,
   completarAsignaciones,
   dividirPorUbicacion,
@@ -15,10 +16,11 @@ import {
   repartoIgual,
   rutaNodo,
   SIN_DATO,
+  subirNivel,
 } from "./edtProgramacion";
 import { controlPorCuenta, controlPorPresupuesto, estadoElementos, estructuraPresupuesto, indicadores, lineaBaseDe, Medidor, pctTareaDelModelo } from "./avance";
 import { calendarioInsumos, conTareas, enlazar, programacionVacia, programar, reglaDel100, tareasDe } from "./programacion";
-import type { ItemPartida, PresupuestoDoc, Programacion } from "./types";
+import type { ItemPartida, NodoEdt, PresupuestoDoc, Programacion } from "./types";
 import { validarProgramacion } from "./validate";
 
 const LV = { horasSemana: [8, 8, 8, 8, 8, 0, 0], jornada: 8, especiales: [] };
@@ -149,6 +151,28 @@ describe("la EDT de la programación", () => {
     assert.deepEqual(moverNodo(dos, "t2", -1).map((n) => n.id), [raiz, "t2", "t1"]);
     const sinP2 = eliminarActividades(edt, new Set(["p2"]));
     assert.equal(sinP2.actividades!.find((a) => a.id === "p3")!.predecesoras, undefined); // the link to it goes too
+  });
+
+  it("→ mete el paquete en el de arriba y ← lo saca, con todo lo que contiene", () => {
+    const N = (id: string, padre: string | null, nombre: string): NodoEdt => ({ id, padre, nombre, responsable: "", ubicacion: [] });
+    // ETAPA 1 > TORRE 4, then ESTRUCTURA (with PISO 2) and MAMPOSTERIA at the top.
+    const arbol = [N("etapa", null, "ETAPA 1"), N("torre", "etapa", "TORRE 4"), N("est", null, "ESTRUCTURA"), N("piso", "est", "PISO 2"), N("mam", null, "MAMPOSTERIA")];
+    const numeros = (edt: typeof arbol) => {
+      const { prog } = base();
+      const r = programar(documentoVacio(), new Map(), { ...prog, edt, actividades: [] });
+      return Object.fromEntries(r.filas.map((f) => [f.descripcion, f.numero]));
+    };
+    const una = bajarNivel(arbol, "est")!;
+    assert.equal(numeros(una).ESTRUCTURA, "1.2");
+    const dos = bajarNivel(una, "est")!;
+    assert.deepEqual(numeros(dos), { "ETAPA 1": "1", "TORRE 4": "1.1", ESTRUCTURA: "1.1.1", "PISO 2": "1.1.1.1", MAMPOSTERIA: "2" });
+    // The next one goes after it, not before.
+    assert.equal(numeros(bajarNivel(bajarNivel(dos, "mam")!, "mam")!).MAMPOSTERIA, "1.1.2");
+    assert.equal(bajarNivel(arbol, "etapa"), null); // nothing above it
+    // ← brings it back right after its package.
+    assert.deepEqual(numeros(subirNivel(dos, "est")!), { "ETAPA 1": "1", "TORRE 4": "1.1", ESTRUCTURA: "1.2", "PISO 2": "1.2.1", MAMPOSTERIA: "2" });
+    assert.equal(numeros(subirNivel(subirNivel(dos, "est")!, "est")!).ESTRUCTURA, "2");
+    assert.equal(subirNivel(arbol, "etapa"), null); // already at the top
   });
 });
 
