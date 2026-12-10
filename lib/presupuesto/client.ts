@@ -59,6 +59,8 @@ import {
 
 /** What the budget screen and the 3D viewer panel need from the data service. */
 export interface PresupuestoApi {
+  /** The user's Trimble session, for Trimble's own components embedded in the page (never sent to this app's server). */
+  tokenTrimble?(fresh?: boolean): Promise<string>;
   getEstado(): Promise<EstadoResponse>;
   updateConfig(patch: { baseProjectId?: string | null; editores?: Responsable[]; memoriaColumnas?: ColumnaMemoria[] }): Promise<EstadoResponse>;
   /** Attributes of the Propiedades app, to choose as columns of the memoria de cantidades. */
@@ -142,6 +144,10 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
   }
 
   return {
+    async tokenTrimble(fresh) {
+      const nuevo = fresh && auth.refresh ? await auth.refresh().catch(() => "") : "";
+      return nuevo || auth.get();
+    },
     getEstado: () => request("/estado"),
     updateConfig: (patch) => request("/config", send("PUT", patch)),
     getContacts: () => request("/contactos"),

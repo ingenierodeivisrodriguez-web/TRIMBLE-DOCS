@@ -1470,6 +1470,18 @@ siguen sirviendo. En la ventana:
   como borrador en la evaluación del asistente (tarea «Secuencia
   (programación)»). Se envían nombre, unidad, cantidad, duración y paquete de
   cada actividad, sin precios.
+- **🧪 Probar el visor 3D de Trimble aquí** (en la misma ventana; fase 0 de la
+  secuencia con modelos BIM): incrusta el visor oficial de Trimble
+  (`https://web.connect.trimble.com/?isEmbedded=true`, con la sesión del
+  usuario por la API de Workspace: `embed.setTokens` e `embed.init3DViewer`)
+  abriendo el modelo con más elementos asociados a las partidas, y comprueba
+  paso a paso qué permite: conectar, entregar la sesión, abrir el proyecto,
+  ver los modelos, leer los elementos, sus propiedades (clase e IFCGUID) y su
+  nivel, pintarlos y tomar una foto. **Copiar resultado** da el resumen para
+  pegarlo (nunca la sesión). Trimble permite incrustar su visor en páginas
+  https (`frame-ancestors 'self' https:`). No cambia nada del modelo ni del
+  presupuesto. Las fases siguientes (elegir modelos, que la IA lea el modelo y
+  la simulación 4D) se construyen sobre lo que esta prueba confirme.
 
 **📐 Línea de balance** (fase 4): las ubicaciones hacia arriba (el primer piso
 abajo) y el tiempo hacia la derecha; cada tipo de trabajo (la partida que hacen

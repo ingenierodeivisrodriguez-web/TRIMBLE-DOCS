@@ -21,6 +21,7 @@ import {
   subirNivel,
   Ubicacion,
 } from "../../lib/presupuesto/edtProgramacion";
+import { modeloMasUsado } from "../../lib/presupuesto/visorIncrustado";
 import { coincide, fmt } from "../../lib/presupuesto/format";
 import { estimarCostoCop, fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { SISTEMA_PROGRAMA } from "../../lib/presupuesto/ia/programa";
@@ -29,6 +30,7 @@ import { MAX_ACTIVIDADES_PROGRAMA_IA } from "../../lib/presupuesto/ia/tipos";
 import { reglaDel100, textoDependencia, type Programado } from "../../lib/presupuesto/programacion";
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
+import PruebaVisorIncrustado from "./PruebaVisorIncrustado";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
 
@@ -1012,10 +1014,19 @@ function ProgramaIADialog({
   const [reemplazar, setReemplazar] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
+  // Phase 0 of the BIM-aware sequence: Trimble's viewer embedded here (undefined: closed; null: no model to suggest).
+  const [visor, setVisor] = useState<{ modelo: string | null } | undefined>(undefined);
 
   useEffect(() => {
     api.getEstadoIA().then(setEstado, (err) => setNota({ kind: "error", texto: message(err) }));
   }, [api]);
+
+  /** Opens the viewer with the model most of these partidas' elements are in. */
+  async function abrirVisor() {
+    const ids = [...new Set(filas.flatMap((f) => (f.asignaciones.length ? f.asignaciones.map((a) => a.partida) : [f.id])))].slice(0, 200);
+    const elementos = ids.length ? await api.elementosDe({ itemIds: ids }).catch(() => []) : [];
+    setVisor({ modelo: modeloMasUsado(elementos) });
+  }
 
   const filas = res.filas.filter((f) => f.tipo === "partida" && (!alcance || f.ancestros.includes(alcance)));
   const nombres = new Map(res.filas.map((f) => [f.id, `${f.numero} ${f.descripcion}`]));
@@ -1124,6 +1135,14 @@ function ProgramaIADialog({
             {ocupado && !borrador ? "Proponiendo..." : "Proponer"}
           </button>
         </div>
+        {api.tokenTrimble && (
+          <div>
+            <button type="button" style={botonSec} onClick={() => (visor ? setVisor(undefined) : void abrirVisor())} title="Fase 0: comprobar que el visor de Trimble funciona dentro de esta ventana">
+              {visor ? "Cerrar la prueba del visor 3D" : "🧪 Probar el visor 3D de Trimble aquí (modelos BIM)"}
+            </button>
+          </div>
+        )}
+        {visor && api.tokenTrimble && <PruebaVisorIncrustado projectId={projectId} obtenerToken={(fresh) => api.tokenTrimble!(fresh)} modeloSugerido={visor.modelo} />}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>
