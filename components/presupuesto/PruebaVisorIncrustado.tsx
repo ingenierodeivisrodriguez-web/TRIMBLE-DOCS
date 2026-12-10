@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as WorkspaceAPI from "trimble-connect-workspace-api";
 import { PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import { conLimite, EstadoPaso, PasoPrueba, pasosIniciales, resumenPrueba, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
+import type { ModeloBim } from "../../lib/presupuesto/types";
 import { baseInput, C, message, Notice } from "./ui";
 
 type HierarchyKind = Parameters<WorkspaceAPI.ViewerAPI["getHierarchyParents"]>[2];
@@ -11,6 +12,8 @@ type HierarchyKind = Parameters<WorkspaceAPI.ViewerAPI["getHierarchyParents"]>[2
 const CONTENCION_ESPACIAL = 2 as HierarchyKind;
 /** How long a step may take before it counts as not answered. */
 const ESPERA = 45_000;
+/** Trimble's toolbar and panels, hidden so only the model shows (the models load from our own list). */
+const UI_OCULTA = ["MainToolbar", "SidePanel", "DetailsPanel"] as const;
 
 const COLOR_PASO: Record<EstadoPaso, string> = { ok: "#1e6b2e", aviso: "#7a5300", error: "#8a1c14", pendiente: "var(--tc-gray-500)" };
 const SIMBOLO: Record<EstadoPaso, string> = { ok: "✓", aviso: "⚠", error: "✗", pendiente: "·" };
@@ -25,12 +28,15 @@ export default function PruebaVisorIncrustado({
   projectId,
   obtenerToken,
   modeloSugerido,
+  cargarModelos,
 }: {
   projectId: string;
   /** The user's Trimble session; `fresh` asks Trimble Connect for it again. */
   obtenerToken: (fresh?: boolean) => Promise<string>;
   /** The model to open with (the one with most elements linked to partidas), if any. */
   modeloSugerido: string | null;
+  /** The models with elements linked to the budget (any format: Revit too), to load them without Trimble's panel. */
+  cargarModelos?: () => Promise<ModeloBim[]>;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -40,6 +46,50 @@ export default function PruebaVisorIncrustado({
   const [ocupado, setOcupado] = useState(false);
   const [foto, setFoto] = useState<string | null>(null);
   const [copia, setCopia] = useState<"" | "ok" | "manual">("");
+  const [modelos, setModelos] = useState<ModeloBim[]>([]);
+  const [elegidos, setElegidos] = useState<Set<string>>(new Set(modeloSugerido ? [modeloSugerido] : []));
+
+  useEffect(() => {
+    cargarModelos?.().then(
+      (ms) => {
+        setModelos(ms);
+        if (!modeloSugerido && ms[0]) setElegidos(new Set([ms[0].fileId]));
+      },
+      () => setModelos([])
+    );
+  }, [cargarModelos, modeloSugerido]);
+
+  /** Hides Trimble's toolbar and panels; says which could be hidden. */
+  async function limpiar() {
+    const ui = ws.current?.ui;
+    if (!ui) return;
+    const ocultos: string[] = [];
+    const fallas: string[] = [];
+    for (const name of UI_OCULTA) {
+      try {
+        await conLimite(ui.setUI({ name, state: "hidden" }), 10_000, "sin respuesta");
+        ocultos.push(name);
+      } catch (err) {
+        fallas.push(`${name} (${message(err)})`);
+      }
+    }
+    marcar("limpiar", fallas.length ? (ocultos.length ? "aviso" : "error") : "ok", [ocultos.length ? `Ocultos: ${ocultos.join(", ")}` : "", fallas.length ? `No se pudieron ocultar: ${fallas.join("; ")}` : ""].filter(Boolean).join(" · "));
+  }
+
+  /** Loads the chosen models in the embedded viewer (Revit or IFC) and hides Trimble's panels again. */
+  async function cargarElegidos() {
+    const v = ws.current?.viewer;
+    if (!v || !elegidos.size) return;
+    setOcupado(true);
+    try {
+      await conLimite(v.toggleModel([...elegidos], true, true), 120_000, "El visor no cargó el modelo en 2 minutos.");
+      await limpiar();
+    } catch (err) {
+      marcar("modelos", "error", message(err));
+    } finally {
+      setOcupado(false);
+    }
+  }
 
   const marcar = (clave: string, estado: EstadoPaso, detalle: string) => setPasos((ps) => ps.map((p) => (p.clave === clave ? { ...p, estado, detalle } : p)));
   const listo = (clave: string) => pasos.find((p) => p.clave === clave)?.estado === "ok";
@@ -88,8 +138,9 @@ export default function PruebaVisorIncrustado({
       marcar(
         "proyecto",
         ok ? "ok" : "error",
-        ok ? (modeloSugerido ? "Abierto con el modelo que más elementos tiene asociados." : "Abierto; abre un modelo en el visor.") : "El visor no abrió el proyecto."
+        ok ? (modeloSugerido ? "Abierto con el modelo que más elementos tiene asociados." : "Abierto; carga un modelo con la lista de arriba.") : "El visor no abrió el proyecto."
       );
+      if (ok) await limpiar();
     } catch (err) {
       marcar("proyecto", "error", message(err));
     }
@@ -183,9 +234,37 @@ export default function PruebaVisorIncrustado({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.border}`, padding: 10, background: "#fff" }}>
       <Notice kind="info">
-        Prueba técnica (fase 0): el visor 3D de Trimble dentro de esta ventana. Espera a que abra el proyecto, abre un modelo si no aparece, pulsa{" "}
+        Prueba técnica (fase 0): el visor de Trimble dentro de esta ventana, sin sus barras ni paneles, así abre también modelos de <strong>Revit</strong>.
+        Espera a que abra el proyecto (si no aparece el modelo, elígelo arriba y pulsa <strong>Cargar en el visor</strong>), pulsa{" "}
         <strong>Leer el modelo</strong> y luego <strong>Copiar resultado</strong> para pegarlo en la conversación. No cambia nada del modelo ni del presupuesto.
       </Notice>
+      {modelos.length > 0 && (
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+          {modelos.map((m) => (
+            <label key={m.fileId} style={{ display: "flex", gap: 4, alignItems: "center" }}>
+              <input
+                type="checkbox"
+                checked={elegidos.has(m.fileId)}
+                onChange={(e) =>
+                  setElegidos((s) => {
+                    const x = new Set(s);
+                    if (e.target.checked) x.add(m.fileId);
+                    else x.delete(m.fileId);
+                    return x;
+                  })
+                }
+              />
+              {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>({m.elementos} asociados)</span>
+            </label>
+          ))}
+          <button type="button" style={baseBoton} disabled={!listo("proyecto") || ocupado || !elegidos.size} onClick={() => void cargarElegidos()}>
+            Cargar en el visor
+          </button>
+          <button type="button" style={baseBoton} disabled={!listo("proyecto")} onClick={() => void limpiar()} title="Si Trimble volvió a mostrar sus barras o paneles">
+            Ocultar barras otra vez
+          </button>
+        </div>
+      )}
       <div style={{ display: "flex", gap: 10, minHeight: 0, flexWrap: "wrap" }}>
         <iframe
           ref={marco}

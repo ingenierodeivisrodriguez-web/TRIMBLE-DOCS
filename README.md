@@ -1470,7 +1470,7 @@ siguen sirviendo. En la ventana:
   como borrador en la evaluación del asistente (tarea «Secuencia
   (programación)»). Se envían nombre, unidad, cantidad, duración y paquete de
   cada actividad, sin precios.
-- **🧪 Probar el visor 3D de Trimble aquí** (en la misma ventana; fase 0 de la
+- **🧪 Probar el visor de Trimble limpio (Revit e IFC)** (en la misma ventana; fase 0 de la
   secuencia con modelos BIM): incrusta el visor oficial de Trimble
   (`https://web.connect.trimble.com/?isEmbedded=true`, con la sesión del
   usuario por la API de Workspace: `embed.setTokens` e `embed.init3DViewer`)
@@ -1480,8 +1480,13 @@ siguen sirviendo. En la ventana:
   nivel, pintarlos y tomar una foto. **Copiar resultado** da el resumen para
   pegarlo (nunca la sesión). Trimble permite incrustar su visor en páginas
   https (`frame-ancestors 'self' https:`). No cambia nada del modelo ni del
-  presupuesto. Las fases siguientes (elegir modelos, que la IA lea el modelo y
-  la simulación 4D) se construyen sobre lo que esta prueba confirme.
+  presupuesto. Al abrir oculta la barra de herramientas y los paneles de
+  Trimble (`ui.setUI` con MainToolbar, SidePanel y DetailsPanel en "hidden";
+  **Ocultar barras otra vez** si reaparecen) y los modelos se cargan desde la
+  lista de la app (`viewer.toggleModel`), así se ven **modelos de Revit** (que
+  Trimble ya convierte) sin la interfaz de Trimble. Las fases siguientes
+  (elegir modelos, que la IA lea el modelo y la simulación 4D) se construyen
+  sobre lo que esta prueba confirme.
 - **🧪 Probar el visor propio (IFC, sin barras ni paneles)**: la alternativa
   limpia, porque el visor de Trimble trae toda su interfaz. Lista los modelos
   con elementos asociados a partidas (`GET /api/presupuesto/modelos-bim`;

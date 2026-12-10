@@ -23,6 +23,6 @@ describe("prueba del visor 3D incrustado", () => {
     assert.match(texto, /✗ Pintar elementos: No permitido/);
     assert.match(texto, /· Tomar una foto del visor$/m);
     assert.match(texto, /Eventos del visor: embed\.session\.invalid, viewer\.onModelStateChanged$/);
-    assert.equal(pasosIniciales().length, 9);
+    assert.equal(pasosIniciales().length, 10);
   });
 });

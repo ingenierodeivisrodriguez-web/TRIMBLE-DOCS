@@ -72,7 +72,7 @@ export default function PruebaVisorPropio({
           "modelos",
           ifc.length ? "ok" : "aviso",
           ms.length
-            ? `${ms.length} modelo(s) con elementos asociados; ${ifc.length} en IFC.${ms.length > ifc.length ? " Los demás (p. ej. Revit) hay que exportarlos a IFC." : ""}`
+            ? `${ms.length} modelo(s) con elementos asociados; ${ifc.length} en IFC.${ms.length > ifc.length ? " Los de Revit se ven con «Probar el visor de Trimble limpio» (o exportándolos a IFC)." : ""}`
             : "Ningún modelo tiene elementos asociados a partidas: asócialos en el panel Presupuesto del visor 3D."
         );
       },
@@ -286,7 +286,7 @@ export default function PruebaVisorPropio({
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
         {modelos === null && <span style={{ color: "var(--tc-gray-500)" }}>Buscando los modelos del presupuesto...</span>}
         {modelos?.map((m) => (
-          <label key={m.fileId} title={m.esIfc ? "" : "Solo se pueden leer archivos IFC: exporta este modelo a IFC"} style={{ display: "flex", gap: 4, alignItems: "center", opacity: m.esIfc ? 1 : 0.5 }}>
+          <label key={m.fileId} title={m.esIfc ? "" : "Este visor solo lee IFC: para Revit usa «Probar el visor de Trimble limpio»"} style={{ display: "flex", gap: 4, alignItems: "center", opacity: m.esIfc ? 1 : 0.5 }}>
             <input
               type="checkbox"
               disabled={!m.esIfc || ocupado}

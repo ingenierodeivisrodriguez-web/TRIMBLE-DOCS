@@ -1149,11 +1149,13 @@ function ProgramaIADialog({
         {api.tokenTrimble && (
           <div>
             <button type="button" style={botonSec} onClick={() => (visor ? setVisor(undefined) : void abrirVisor())} title="Fase 0: comprobar que el visor de Trimble funciona dentro de esta ventana">
-              {visor ? "Cerrar la prueba del visor 3D" : "🧪 Probar el visor 3D de Trimble aquí (modelos BIM)"}
+              {visor ? "Cerrar la prueba del visor de Trimble" : "🧪 Probar el visor de Trimble limpio (Revit e IFC)"}
             </button>
           </div>
         )}
-        {visor && api.tokenTrimble && <PruebaVisorIncrustado projectId={projectId} obtenerToken={(fresh) => api.tokenTrimble!(fresh)} modeloSugerido={visor.modelo} />}
+        {visor && api.tokenTrimble && (
+          <PruebaVisorIncrustado projectId={projectId} obtenerToken={(fresh) => api.tokenTrimble!(fresh)} modeloSugerido={visor.modelo} cargarModelos={api.modelosBim} />
+        )}
         {api.modelosBim && (
           <div>
             <button type="button" style={botonSec} onClick={() => setVisorPropio((v) => !v)} title="Fase 0: el visor propio, limpio, que lee el IFC en el navegador">

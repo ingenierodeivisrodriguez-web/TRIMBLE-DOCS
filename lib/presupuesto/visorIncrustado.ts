@@ -20,6 +20,7 @@ const PASOS: [string, string][] = [
   ["conectar", "Conectar con el visor incrustado"],
   ["sesion", "Entregarle tu sesión"],
   ["proyecto", "Abrir el proyecto (y el modelo)"],
+  ["limpiar", "Ocultar las barras y paneles de Trimble"],
   ["modelos", "Ver los modelos cargados"],
   ["elementos", "Leer los elementos"],
   ["propiedades", "Leer las propiedades de los elementos"],
