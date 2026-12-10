@@ -51,6 +51,17 @@ export function nivelDePropiedades(sets: { properties?: { name: string; value: u
 
 export const SIN_NIVEL_BIM = "Sin nivel";
 
+/** IFC classes that organise the model (project, site, levels, groups, spaces...) and are not built. */
+const NO_FISICAS = new Set(
+  ["ifcproject", "ifcsite", "ifcbuilding", "ifcbuildingstorey", "ifcspace", "ifcgroup", "ifczone", "ifcsystem", "ifcdistributionsystem", "ifcbuildingsystem",
+    "ifcannotation", "ifcgrid", "ifcopeningelement", "ifcvirtualelement", "ifcspatialzone", "ifcfacility", "ifcfacilitypart"]
+);
+
+/** True for elements that get built (columns, slabs, walls...), false for the model's containers and helpers. */
+export function esElementoFisico(clase: string): boolean {
+  return !NO_FISICAS.has(clase.trim().toLowerCase());
+}
+
 /**
  * Each element's level, and the levels bottom to top. With levels in the
  * properties those are used (ordered by the height of their elements);

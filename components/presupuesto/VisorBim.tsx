@@ -5,7 +5,7 @@ import * as WorkspaceAPI from "trimble-connect-workspace-api";
 import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
-import { asignarNiveles, ElementoBim, FilaResumenBim, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
+import { asignarNiveles, ElementoBim, esElementoFisico, FilaResumenBim, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { baseInput, C, message, Notice } from "./ui";
@@ -146,10 +146,12 @@ export default function VisorBim({
           setEstado(`Leyendo los elementos... ${hechos.toLocaleString("es-CO")} de ${total.toLocaleString("es-CO")}`);
         }
       }
-      const fisicos = elementos.filter((e) => e.zmin !== null);
+      const fisicos = elementos.filter((e) => e.zmin !== null && esElementoFisico(e.clase));
       const { niveles, nivelDe, origen } = asignarNiveles(fisicos);
       const guids = new Set(fisicos.map((e) => e.guid).filter((g): g is string => !!g));
-      const asociados = (partidaIds.length ? await api.elementosDe({ itemIds: partidaIds.slice(0, 500) }) : []).filter((a) => guids.has(a.ifcGuid));
+      // By IFCGUID in the whole budget: the activities in scope may not have their partidas assigned yet.
+      setEstado("Buscando las partidas de los elementos...");
+      const asociados = guids.size ? await api.elementosDe({ ifcGuids: [...guids] }) : [];
       const partidasDe = new Map<string, string[]>();
       for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
       const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe };

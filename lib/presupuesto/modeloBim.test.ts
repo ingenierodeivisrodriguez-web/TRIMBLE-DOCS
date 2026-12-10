@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { asignarNiveles, ElementoBim, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "./modeloBim";
+import { asignarNiveles, ElementoBim, esElementoFisico, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "./modeloBim";
 
 const el = (id: number, clase: string, zmin: number | null, nivelPropio: string | null = null, guid: string | null = `g${id}`): ElementoBim => ({
   modelId: "m",
@@ -17,6 +17,10 @@ describe("modelos BIM para la IA de la programación", () => {
     assert.equal(nivelDePropiedades([{ properties: [{ name: "Base Constraint", value: "Nivel 1" }, { name: "Reference_Level", value: "PISO 2" }] }]), "PISO 2");
     assert.equal(nivelDePropiedades([{ properties: [{ name: "Restricción de base", value: "Nivel 1" }] }]), "Nivel 1");
     assert.equal(nivelDePropiedades([{ properties: [{ name: "Volumen", value: 3 }] }]), null);
+  });
+
+  it("deja fuera los contenedores del modelo (proyecto, niveles, grupos)", () => {
+    assert.deepEqual(["IFCWALL", "IFCSLAB", "IFCBUILDINGSTOREY", "IFCGROUP", "IFCPROJECT", "IfcSite", "IfcColumn"].map(esElementoFisico), [true, true, false, false, false, false, true]);
   });
 
   it("con niveles en las propiedades, los ordena de abajo hacia arriba por altura", () => {

@@ -367,7 +367,18 @@ export function EdtDialog({
           onClose={() => setVentana(null)}
         />
       )}
-      {ventana === "ia" && <ProgramaIADialog prog={prog} setProg={setProg} res={res} api={api} projectId={projectId} alcanceInicial={nodo?.id ?? null} onClose={() => setVentana(null)} />}
+      {ventana === "ia" && (
+        <ProgramaIADialog
+          prog={prog}
+          setProg={setProg}
+          res={res}
+          api={api}
+          projectId={projectId}
+          alcanceInicial={nodo?.id ?? null}
+          nombresPresupuesto={new Map(partidas.map((p) => [p.id, `${p.numero} ${p.descripcion}`]))}
+          onClose={() => setVentana(null)}
+        />
+      )}
       {confirmar && (
         <ConfirmDialog
           title="Confirmar"
@@ -987,6 +998,7 @@ function ProgramaIADialog({
   api,
   projectId,
   alcanceInicial,
+  nombresPresupuesto,
   onClose,
 }: {
   prog: Programacion;
@@ -995,6 +1007,8 @@ function ProgramaIADialog({
   api: PresupuestoApi;
   projectId: string;
   alcanceInicial: string | null;
+  /** Every partida of the budget with its number (the model's elements may belong to any). */
+  nombresPresupuesto: Map<string, string>;
   onClose: () => void;
 }) {
   const edt = prog.edt ?? [];
@@ -1144,7 +1158,7 @@ function ProgramaIADialog({
             </button>
           </div>
         )}
-        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPartida.get(id) ?? id} onLeido={setModeloLeido} />}
+        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} />}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>
