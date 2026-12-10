@@ -45,6 +45,8 @@ interface PartidaInfo {
   metrado: number;
   parcial: number;
   capitulo: string;
+  /** "manual": its typed quantity counts even if it measures model elements. */
+  modo?: "manual" | "3d";
 }
 
 /** The budget's partidas with their numbering and chapter, in order. */
@@ -58,7 +60,7 @@ function partidasDelPresupuesto(doc: PresupuestoDoc, calculados: Map<string, Sub
         titulos.push({ nivel: f.item.nivel, texto: f.item.descripcion });
         continue;
       }
-      out.push({ id: f.item.id, numero: f.numero, descripcion: f.item.descripcion, unidad: f.item.unidad, metrado: f.metrado ?? 0, parcial: f.parcial, capitulo: titulos.map((t) => t.texto).join(" > ") });
+      out.push({ id: f.item.id, numero: f.numero, descripcion: f.item.descripcion, unidad: f.item.unidad, metrado: f.metrado ?? 0, parcial: f.parcial, capitulo: titulos.map((t) => t.texto).join(" > "), ...(f.item.modo ? { modo: f.item.modo } : {}) });
     }
   }
   return out;

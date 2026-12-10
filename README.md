@@ -1506,7 +1506,17 @@ siguen sirviendo. En la ventana:
      marcados** vincula esos elementos a su partida por IFCGUID (cantidad
      vacía: se mide después desde el panel del visor). Solo toca elementos que
      no tenían partida.
-  2. **Actividades por nivel → Crear actividades por nivel**: cada partida del
+  2. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
+     guardan las propiedades numéricas de cada elemento; para cada partida con
+     elementos se muestra la propiedad que la mide (la que ya usa, o la que
+     sugiere su unidad: m³ volumen, m² área, m longitud, und conteo; se puede
+     cambiar), la cantidad del modelo, la de ahora (en rojo si difiere) y los
+     elementos sin el dato (`lib/presupuesto/cantidadesBim.ts`). Las marcadas
+     guardan esa medición y la cantidad de cada elemento (sin perder su memoria),
+     así su metrado queda «3D» y el presupuesto lo recarga solo. Las partidas en
+     metrado manual se señalan. La formaleta de columnas suele no venir en el
+     modelo (el área de Revit es la de toda la superficie): revisarla.
+  3. **Actividades por nivel → Crear actividades por nivel**: cada partida del
      presupuesto con elementos en el modelo (tenga o no actividad todavía) se
      vuelve en una actividad por nivel, en un paquete
      por nivel (de abajo hacia arriba), con el % de sus elementos en ese nivel
@@ -1514,12 +1524,12 @@ siguen sirviendo. En la ventana:
      Cada partida queda después de sí misma en el nivel de abajo (FC, 0 días).
      Los paquetes por nivel van dentro del alcance elegido, o arriba si no hay
      alcance; las actividades sin costo quedan como están.
-  3. **Proponer** envía además los niveles del modelo de abajo hacia arriba
+  4. **Proponer** envía además los niveles del modelo de abajo hacia arriba
      (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
      respeta el orden de los pisos en las predecesoras. Al aplicar, la ruta que
      propone no repite el nombre del alcance ni el de sus padres (en ESTRUCTURA,
      «ESTRUCTURA > PISO 1» queda solo PISO 1).
-  4. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
+  5. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
      las fechas de la actividad de su partida en un paquete con el nombre de su
      nivel (o, si la partida no está partida por nivel, de su primera a su última
      actividad; `lib/presupuesto/simulacion4d.ts`). Con la barra de fechas o

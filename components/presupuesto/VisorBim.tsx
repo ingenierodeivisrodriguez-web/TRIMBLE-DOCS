@@ -6,6 +6,8 @@ import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propie
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
 import { claveElemento, type Estado4D } from "../../lib/presupuesto/simulacion4d";
+import { buildDataset, type ModelDataset, type ObjectRecord, type RawObject } from "../../lib/graficos/modelData";
+import type { AsociadoBim } from "../../lib/presupuesto/cantidadesBim";
 import { asignarNiveles, ElementoBim, elementosDeFila, esElementoFisico, FilaResumenBim, filasDeElementos, nivelDePropiedades, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
@@ -24,13 +26,19 @@ export interface ModeloLeido {
   filas: FilaResumenBim[];
   /** Partidas of each element (by IFCGUID). */
   partidasDe: Map<string, string[]>;
-  /** The budget's links of these elements (partida, IFCGUID, quantity). */
-  asociados: { ifcGuid: string; itemId: string; cantidad: number | null }[];
+  /** The budget's links of these elements (partida, IFCGUID, quantity, and what is kept when re-saved). */
+  asociados: AsociadoBim[];
+  /** Each element's properties by IFCGUID, and the models' fields (to measure partidas). */
+  registros: Map<string, ObjectRecord>;
+  datasets: ModelDataset[];
 }
 
 /** The same reading with more elements linked (once a person confirms the partidas the AI proposed). */
-export function conAsociados(m: ModeloLeido, nuevos: { ifcGuid: string; itemId: string; cantidad: number | null }[]): ModeloLeido {
-  const asociados = [...m.asociados, ...nuevos];
+export function conAsociados(m: ModeloLeido, nuevos: AsociadoBim[]): ModeloLeido {
+  // A link that is saved again (new quantity) replaces the old one.
+  const k = (a: AsociadoBim) => `${a.itemId}|${a.ifcGuid}`;
+  const reemplazos = new Set(nuevos.map(k));
+  const asociados = [...m.asociados.filter((a) => !reemplazos.has(k(a))), ...nuevos];
   const partidasDe = new Map<string, string[]>();
   for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
   return { ...m, asociados, partidasDe, filas: resumenParaIA(m.elementos, m.niveles, m.nivelDe, asociados) };
@@ -214,6 +222,7 @@ export default function VisorBim({
       setEstado("Leyendo los elementos...");
       const grupos = ((await v.getObjects()) ?? []).filter((g) => elegidos.has(g.modelId));
       const elementos: ElementoBim[] = [];
+      const crudos = new Map<string, { raws: RawObject[]; guids: (string | null)[] }>();
       let hechos = 0;
       const total = grupos.reduce((s, g) => s + (g.objects?.length ?? 0), 0);
       for (const g of grupos) {
@@ -229,6 +238,10 @@ export default function VisorBim({
             // Containers (project, building, level...) have no geometry: they are left out.
             if (typeof z !== "number" && !p.class) continue;
             elementos.push({ modelId: g.modelId, id: p.id, guid, clase: p.class ?? "", nombre: p.product?.name ?? "", nivelPropio: nivelDePropiedades(sets), zmin: typeof z === "number" ? z : null });
+            const c = crudos.get(g.modelId) ?? { raws: [], guids: [] };
+            c.raws.push(p as RawObject);
+            c.guids.push(guid);
+            crudos.set(g.modelId, c);
           }
           hechos += lote.length;
           setEstado(`Leyendo los elementos... ${hechos.toLocaleString("es-CO")} de ${total.toLocaleString("es-CO")}`);
@@ -242,7 +255,21 @@ export default function VisorBim({
       const asociados = guids.size ? await api.elementosDe({ ifcGuids: [...guids] }) : [];
       const partidasDe = new Map<string, string[]>();
       for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
-      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe, asociados };
+      // Each element's numeric properties (volume, area, length...) to measure the partidas.
+      const datasets: ModelDataset[] = [];
+      const registros = new Map<string, ObjectRecord>();
+      for (const [modelId, c] of crudos) {
+        const ds = buildDataset(modelId, modelos.find((x) => x.fileId === modelId)?.nombre ?? modelId, c.raws);
+        ds.records.forEach((rec, i) => {
+          const g = c.guids[i];
+          if (g) {
+            rec.ifcGuid = g;
+            registros.set(g, rec);
+          }
+        });
+        datasets.push(ds);
+      }
+      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe, asociados, registros, datasets };
       setLeido(m);
       onLeido?.(m);
       await colorear("nivel", m);

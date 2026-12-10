@@ -4,6 +4,10 @@ import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { diasEntre, fechaCorta, sumarDias } from "../../lib/presupuesto/calendario";
 import type { Programado } from "../../lib/presupuesto/programacion";
 import { estadosEn, fechasDeElementos, type Actividad4D } from "../../lib/presupuesto/simulacion4d";
+import { cantidadesDelModelo, type CantidadPartida } from "../../lib/presupuesto/cantidadesBim";
+import { fmt } from "../../lib/presupuesto/format";
+import { CONTEO, type Medicion } from "../../lib/presupuesto/types";
+import { EVENTO_RESUMEN } from "./usePresupuesto";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { dividirPorUbicacion } from "../../lib/presupuesto/edtProgramacion";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
@@ -20,6 +24,10 @@ export interface PartidaDelPresupuesto {
   numero: string;
   descripcion: string;
   unidad: string;
+  /** "manual": its typed quantity counts even if it measures model elements. */
+  modo?: "manual" | "3d";
+  /** Its quantity in the budget now. */
+  metrado?: number;
 }
 
 /**
@@ -283,8 +291,10 @@ export default function SecuenciaBim({
         )}
       </div>
 
+      <Cantidades api={api} leido={leido} onLeido={onLeido} partidasPresupuesto={partidasPresupuesto} />
+
       <div>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Actividades por nivel</div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>3. Actividades por nivel</div>
         {!partidasConModelo.length ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo tiene partida todavía (asócialos en el paso 1 o en el panel del visor).</span>
         ) : (
@@ -303,9 +313,164 @@ export default function SecuenciaBim({
       </div>
 
       <div style={{ color: "var(--tc-gray-500)" }}>
-        3. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
+        4. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
       <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />
+      {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
+    </div>
+  );
+}
+
+/**
+ * Each partida's quantity from its elements' properties (volume for m³, area
+ * for m², length for m, count for und), compared with what the budget has
+ * now. The marked ones get that property as their measure and each element its
+ * value, so their metrado comes from the model ("3D"). Nothing changes
+ * without the person's mark.
+ */
+function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: PresupuestoApi; leido: ModeloLeido; onLeido: (m: ModeloLeido) => void; partidasPresupuesto: PartidaDelPresupuesto[] }) {
+  const [mediciones, setMediciones] = useState<Medicion[] | null>(null);
+  const [elegidos, setElegidos] = useState<Record<string, string | null>>({});
+  const [marcadas, setMarcadas] = useState<Set<string> | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
+
+  useEffect(() => {
+    api.getResumen().then(
+      (r) => setMediciones(r.mediciones),
+      () => setMediciones([])
+    );
+  }, [api]);
+
+  const filas = useMemo(
+    () => (mediciones ? cantidadesDelModelo(leido.asociados, leido.registros, leido.datasets, partidasPresupuesto, mediciones, elegidos) : []),
+    [leido, partidasPresupuesto, mediciones, elegidos]
+  );
+  const porId = new Map(partidasPresupuesto.map((p) => [p.id, p]));
+  // By default: the ones whose quantity would change and have a property.
+  const marcadasEf = marcadas ?? new Set(filas.filter((f) => f.campo && f.cambian > 0).map((f) => f.itemId));
+  const modeloDe = new Map(leido.elementos.filter((e) => e.guid).map((e) => [e.guid!, e.modelId]));
+
+  async function actualizar() {
+    setOcupado(true);
+    setNota(null);
+    let hechas = 0;
+    const nuevos: { ifcGuid: string; itemId: string; cantidad: number | null; modelId?: string; memoria?: import("../../lib/presupuesto/types").Memoria | null }[] = [];
+    try {
+      for (const f of filas) {
+        if (!marcadasEf.has(f.itemId) || !f.campo) continue;
+        const actual = mediciones?.find((m) => m.itemId === f.itemId);
+        if (actual?.campo !== f.campo) {
+          const unidad = f.campo === CONTEO ? "und" : f.campos.find((c) => c.key === f.campo)?.unit ?? "";
+          await api.guardarMedicion({ itemId: f.itemId, campo: f.campo, campoLabel: f.campoLabel, unidad });
+        }
+        const upsert = f.valores.map((v) => ({ ifcGuid: v.ifcGuid, modelId: v.modelId ?? modeloDe.get(v.ifcGuid) ?? "", cantidad: v.cantidad, memoria: v.memoria })).filter((v) => v.modelId);
+        for (let k = 0; k < upsert.length; k += MAX_ELEMENTS_PER_REQUEST) await api.guardarElementos(f.itemId, upsert.slice(k, k + MAX_ELEMENTS_PER_REQUEST), []);
+        nuevos.push(...upsert.map((v) => ({ ...v, itemId: f.itemId })));
+        hechas++;
+      }
+      setNota({ kind: "info", texto: `${hechas} partida(s) quedaron medidas desde el modelo: su metrado es ahora la suma de sus elementos (3D). Revisa las duraciones en el Gantt.` });
+      setMarcadas(null);
+      setElegidos({});
+    } catch (err) {
+      setNota({ kind: "error", texto: `${message(err)}${hechas ? ` (alcanzaron a actualizarse ${hechas} partida(s))` : ""}` });
+    } finally {
+      if (nuevos.length) {
+        onLeido(conAsociados(leido, nuevos));
+        window.dispatchEvent(new Event(EVENTO_RESUMEN));
+        api.getResumen().then((r) => setMediciones(r.mediciones), () => undefined);
+      }
+      setOcupado(false);
+    }
+  }
+
+  const marcar = (id: string, si: boolean) =>
+    setMarcadas(() => {
+      const n = new Set(marcadasEf);
+      if (si) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+
+  return (
+    <div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Cantidades desde el modelo</div>
+      {!mediciones ? (
+        <span style={{ color: "var(--tc-gray-500)" }}>Leyendo cómo se miden las partidas...</span>
+      ) : !filas.length ? (
+        <span style={{ color: "var(--tc-gray-500)" }}>Ninguna partida tiene elementos de este modelo todavía.</span>
+      ) : (
+        <>
+          <span style={{ color: "var(--tc-gray-500)" }}>
+            La cantidad de cada partida sale de las propiedades de sus elementos (m³: volumen; m²: área; m: longitud; und: conteo). Compárala con la de ahora, cambia la propiedad si
+            hace falta y actualiza las marcadas: su metrado queda medido desde el modelo. La duración de las actividades sale de esa cantidad ÷ rendimiento.
+          </span>
+          <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13, marginTop: 6 }}>
+            <thead>
+              <tr style={{ background: "var(--tc-gray-50, #f4f5f7)" }}>
+                <th style={th} />
+                <th style={th}>Partida</th>
+                <th style={th}>Unidad</th>
+                <th style={th}>Propiedad del modelo</th>
+                <th style={{ ...th, textAlign: "right" }}>Elementos</th>
+                <th style={{ ...th, textAlign: "right" }}>Del modelo</th>
+                <th style={{ ...th, textAlign: "right" }}>Ahora</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filas.map((f: CantidadPartida) => {
+                const p = porId.get(f.itemId);
+                const distinta = f.total !== null && f.actual !== null && Math.abs(f.total - f.actual) > 1e-4;
+                return (
+                  <tr key={f.itemId} style={{ borderTop: `1px solid ${C.border}` }}>
+                    <td style={td}>
+                      <input type="checkbox" aria-label={`Actualizar ${p?.descripcion ?? f.itemId}`} disabled={!f.campo} checked={!!f.campo && marcadasEf.has(f.itemId)} onChange={(e) => marcar(f.itemId, e.target.checked)} />
+                    </td>
+                    <td style={td}>
+                      {p ? `${p.numero} ${p.descripcion}` : f.itemId}
+                      {p?.modo === "manual" && <div style={{ color: "#8a5a00", fontSize: 12 }}>La partida está en metrado manual: cámbiala a «del modelo» en su análisis para que cuente.</div>}
+                    </td>
+                    <td style={td}>{f.unidad}</td>
+                    <td style={td}>
+                      <select
+                        aria-label={`Propiedad para ${p?.descripcion ?? f.itemId}`}
+                        value={f.campo ?? ""}
+                        style={{ ...baseInput, maxWidth: 260 }}
+                        onChange={(e) => {
+                          setElegidos((x) => ({ ...x, [f.itemId]: e.target.value || null }));
+                          if (e.target.value) marcar(f.itemId, true);
+                        }}
+                      >
+                        <option value="">(sin propiedad: no se mide)</option>
+                        <option value={CONTEO}>Conteo de elementos</option>
+                        {f.campos.map((c) => (
+                          <option key={c.key} value={c.key}>
+                            {c.label}
+                            {c.unit ? ` (${c.unit})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                      {f.origen === "sugerida" && <div style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>Sugerida por la unidad</div>}
+                      {!f.campo && <div style={{ color: "#8a5a00", fontSize: 12 }}>Ninguna propiedad corresponde a {f.unidad}: mídela a mano o elige una.</div>}
+                    </td>
+                    <td style={{ ...td, textAlign: "right" }}>
+                      {f.elementos}
+                      {f.campo && f.campo !== CONTEO && f.conValor < f.elementos && <div style={{ color: "#8a5a00", fontSize: 12 }}>{f.elementos - f.conValor} sin el dato (cuentan 0)</div>}
+                    </td>
+                    <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{f.total === null ? "—" : fmt(f.total, 2)}</td>
+                    <td style={{ ...td, textAlign: "right", color: distinta ? "#8a1c14" : undefined }}>{f.actual === null ? `manual ${fmt(p?.metrado ?? 0, 2)}` : fmt(f.actual, 2)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 6 }}>
+            <button type="button" style={{ ...acceptButton, padding: "6px 14px", fontSize: 14, ...(ocupado || !marcadasEf.size ? apagado : {}) }} disabled={ocupado || !marcadasEf.size} onClick={actualizar}>
+              {ocupado ? "Actualizando..." : `Actualizar metrados (${[...marcadasEf].filter((id) => filas.some((f) => f.itemId === id && f.campo)).length})`}
+            </button>
+          </div>
+        </>
+      )}
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
     </div>
   );
@@ -387,7 +552,7 @@ function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido;
 
   return (
     <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>4. Simulación 4D</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>5. Simulación 4D</div>
       {!rango ? (
         <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo pertenece a una actividad de la programación todavía (asocia las partidas y crea las actividades).</span>
       ) : !activa ? (

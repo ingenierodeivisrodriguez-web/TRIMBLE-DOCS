@@ -18,6 +18,9 @@ import {
 } from "../../lib/presupuesto/types";
 import { message } from "./ui";
 
+/** Fired when linked elements' quantities change outside the budget screen (the budget reloads its model metrados). */
+export const EVENTO_RESUMEN = "presupuesto:cantidades-del-modelo";
+
 export interface Catalogo {
   baseProjectId: string;
   insumos: Insumo[];
@@ -83,6 +86,13 @@ export function usePresupuesto(api: PresupuestoApi) {
       // The quantities from the model are optional: without them the typed ones count.
     }
   }, [api]);
+
+  // Quantities measured elsewhere in the app (the BIM models of the schedule's AI) refresh the metrados.
+  useEffect(() => {
+    const alCambiar = () => void reloadResumen();
+    window.addEventListener(EVENTO_RESUMEN, alCambiar);
+    return () => window.removeEventListener(EVENTO_RESUMEN, alCambiar);
+  }, [reloadResumen]);
 
   const reloadCatalogo = useCallback(async () => {
     try {
