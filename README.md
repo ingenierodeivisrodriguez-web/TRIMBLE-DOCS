@@ -1490,6 +1490,27 @@ siguen sirviendo. En la ventana:
   por nivel o por partida (gris: sin partida) y al tocar un elemento dice qué
   es, su nivel y sus partidas. Nada se guarda en el modelo. Probado en Trimble
   Connect real con un modelo de Revit (10-12-2026).
+- **Con el modelo BIM** (debajo del visor, fase 2; aparece después de «Cargar y
+  leer»):
+  1. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
+     partida se agrupan por tipo (clase IFC, con hasta 3 nombres de familia y
+     tipo de Revit y sus niveles) y la IA elige para cada tipo una partida del
+     presupuesto, solo de la lista, o ninguna, con una frase de por qué
+     (`POST /api/presupuesto/ia/programa/partidas-bim`, prompt
+     `partidas-bim-co-1`; sin precios ni cantidades). La persona revisa cada
+     fila, la cambia si hace falta («Cambiada por ti») y **Asociar los
+     marcados** vincula esos elementos a su partida por IFCGUID (cantidad
+     vacía: se mide después desde el panel del visor). Solo toca elementos que
+     no tenían partida.
+  2. **Actividades por nivel → Crear actividades por nivel** (con un paquete
+     elegido como alcance, por ejemplo ESTRUCTURA): cada partida del alcance con
+     elementos en el modelo se parte en una actividad por nivel, en un paquete
+     por nivel (de abajo hacia arriba), con el % de sus elementos en ese nivel
+     por su cantidad, o por número de elementos si no mide (nunca de la IA).
+     Cada partida queda después de sí misma en el nivel de abajo (FC, 0 días).
+  3. **Proponer** envía además los niveles del modelo de abajo hacia arriba
+     (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
+     respeta el orden de los pisos en las predecesoras.
 
 **📐 Línea de balance** (fase 4): las ubicaciones hacia arriba (el primer piso
 abajo) y el tiempo hacia la derecha; cada tipo de trabajo (la partida que hacen

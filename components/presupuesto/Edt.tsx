@@ -29,7 +29,9 @@ import { MAX_ACTIVIDADES_PROGRAMA_IA } from "../../lib/presupuesto/ia/tipos";
 import { reglaDel100, textoDependencia, type Programado } from "../../lib/presupuesto/programacion";
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
+import SecuenciaBim from "./SecuenciaBim";
 import VisorBim, { type ModeloLeido } from "./VisorBim";
+import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
 
@@ -375,7 +377,7 @@ export function EdtDialog({
           api={api}
           projectId={projectId}
           alcanceInicial={nodo?.id ?? null}
-          nombresPresupuesto={new Map(partidas.map((p) => [p.id, `${p.numero} ${p.descripcion}`]))}
+          partidasPresupuesto={partidas}
           onClose={() => setVentana(null)}
         />
       )}
@@ -998,7 +1000,7 @@ function ProgramaIADialog({
   api,
   projectId,
   alcanceInicial,
-  nombresPresupuesto,
+  partidasPresupuesto,
   onClose,
 }: {
   prog: Programacion;
@@ -1007,8 +1009,8 @@ function ProgramaIADialog({
   api: PresupuestoApi;
   projectId: string;
   alcanceInicial: string | null;
-  /** Every partida of the budget with its number (the model's elements may belong to any). */
-  nombresPresupuesto: Map<string, string>;
+  /** Every partida of the budget (the model's elements may belong to any). */
+  partidasPresupuesto: PartidaInfo[];
   onClose: () => void;
 }) {
   const edt = prog.edt ?? [];
@@ -1029,7 +1031,8 @@ function ProgramaIADialog({
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   // BIM models (phase 1): Trimble's clean viewer and what the AI will get from them.
   const [verModelos, setVerModelos] = useState(false);
-  const [, setModeloLeido] = useState<ModeloLeido | null>(null);
+  const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
+  const nombresPresupuesto = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, `${p.numero} ${p.descripcion}`])), [partidasPresupuesto]);
 
   useEffect(() => {
     api.getEstadoIA().then(setEstado, (err) => setNota({ kind: "error", texto: message(err) }));
@@ -1063,6 +1066,7 @@ function ProgramaIADialog({
           contexto,
           alcance,
           actividades: filas.map((f) => ({ id: f.id, nombre: f.descripcion, unidad: f.unidad, cantidad: f.metrado, duracion: f.duracion, ruta: rutaNodo(edt, f.ancestros[f.ancestros.length - 1] ?? "") })),
+          ...(modeloLeido ? { niveles: modeloLeido.niveles.filter((n) => n !== SIN_NIVEL_BIM) } : {}),
         })
       );
       setBorrador(r.borrador);
@@ -1158,7 +1162,21 @@ function ProgramaIADialog({
             </button>
           </div>
         )}
-        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} />}
+        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} />}
+        {verModelos && modeloLeido && (
+          <SecuenciaBim
+            api={api}
+            leido={modeloLeido}
+            onLeido={setModeloLeido}
+            partidasPresupuesto={partidasPresupuesto}
+            partidasAlcance={partidasAlcance}
+            alcance={alcance}
+            nombreAlcance={alcance ? rutaNodo(edt, alcance) : ""}
+            setProg={setProg}
+            bloqueo={!estado ? "Cargando el asistente..." : bloqueo}
+            onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
+          />
+        )}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>

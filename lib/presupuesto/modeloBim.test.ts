@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { asignarNiveles, ElementoBim, esElementoFisico, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "./modeloBim";
+import { asignarNiveles, ElementoBim, esElementoFisico, gruposSinPartida, nivelDePropiedades, repartoPorNiveles, resumenParaIA, SIN_NIVEL_BIM } from "./modeloBim";
 
 const el = (id: number, clase: string, zmin: number | null, nivelPropio: string | null = null, guid: string | null = `g${id}`): ElementoBim => ({
   modelId: "m",
@@ -56,5 +56,35 @@ describe("modelos BIM para la IA de la programación", () => {
         ["PISO 2", "concreto", "IfcColumn", 1, 0.45],
       ]
     );
+  });
+
+  it("agrupa por tipo los elementos sin partida, con sus niveles y ejemplos", () => {
+    const e = [el(1, "IfcSlab", 3, "PISO 2"), el(2, "IfcSlab", 0, "PISO 1"), el(3, "IfcWall", 0, "PISO 1"), el(4, "IfcSlab", 0, "PISO 1", null)];
+    const r = asignarNiveles(e);
+    const g = gruposSinPartida(e, r.niveles, r.nivelDe, new Map([["g3", ["p1"]]]));
+    assert.equal(g.length, 1);
+    assert.equal(g[0].clase, "IfcSlab");
+    assert.equal(g[0].elementos, 2);
+    assert.deepEqual(g[0].niveles, ["PISO 1", "PISO 2"]);
+    assert.deepEqual(g[0].miembros.map((x) => x.guid), ["g1", "g2"]);
+  });
+
+  it("reparte cada partida por nivel según su cantidad, o por número de elementos si no mide", () => {
+    const e = [el(1, "IfcColumn", 0, "PISO 1"), el(2, "IfcColumn", 0, "PISO 1"), el(3, "IfcColumn", 3, "PISO 2"), el(4, "IfcSlab", 3, "PISO 2"), el(5, "IfcSlab", 6, "PISO 3")];
+    const r = asignarNiveles(e);
+    const asociados = [
+      { ifcGuid: "g1", itemId: "col", cantidad: 1 },
+      { ifcGuid: "g2", itemId: "col", cantidad: 1 },
+      { ifcGuid: "g3", itemId: "col", cantidad: 2 },
+      { ifcGuid: "g4", itemId: "losa", cantidad: null },
+      { ifcGuid: "g5", itemId: "losa", cantidad: null },
+    ];
+    const { ubicaciones, sinElementos } = repartoPorNiveles(e, r.niveles, r.nivelDe, asociados, ["col", "losa", "pintura"]);
+    assert.deepEqual(ubicaciones, [
+      { valor: "PISO 1", pcts: { col: 50 } },
+      { valor: "PISO 2", pcts: { col: 50, losa: 50 } },
+      { valor: "PISO 3", pcts: { losa: 50 } },
+    ]);
+    assert.deepEqual(sinElementos, ["pintura"]);
   });
 });

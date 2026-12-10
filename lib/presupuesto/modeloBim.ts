@@ -3,6 +3,7 @@
 // partidas it belongs to. The level comes from the element's own properties
 // (Revit's "Level", "Reference Level"...) or, when the model has none, from its
 // height: elements are grouped by where they start. Never prices.
+import { porcentajes, type Ubicacion } from "./edtProgramacion";
 import { plegar } from "./format";
 
 export interface ElementoBim {
@@ -143,4 +144,77 @@ export function resumenParaIA(
   return [...filas.values()].sort(
     (a, b) => (orden.get(a.nivel) ?? 999) - (orden.get(b.nivel) ?? 999) || Number(a.partida === null) - Number(b.partida === null) || b.elementos - a.elementos
   );
+}
+
+/** Unlinked elements of one type, for the AI to propose their partida. */
+export interface GrupoSinPartida {
+  clase: string;
+  elementos: number;
+  /** Levels they are on, bottom to top. */
+  niveles: string[];
+  /** Up to 3 different names (Revit family and type) to tell what they are. */
+  ejemplos: string[];
+  /** The elements, to link them once a person confirms. */
+  miembros: { guid: string; modelId: string }[];
+}
+
+/** The model's elements with an IFCGUID and no partida, grouped by type (largest group first). */
+export function gruposSinPartida(elementos: ElementoBim[], niveles: string[], nivelDe: Map<ElementoBim, string>, partidasDe: Map<string, string[]>): GrupoSinPartida[] {
+  const orden = new Map(niveles.map((n, i) => [n, i]));
+  const grupos = new Map<string, GrupoSinPartida & { nivelesSet: Set<string> }>();
+  for (const e of elementos) {
+    if (!e.guid || partidasDe.get(e.guid)?.length) continue;
+    const g = grupos.get(e.clase) ?? { clase: e.clase, elementos: 0, niveles: [], ejemplos: [], miembros: [], nivelesSet: new Set<string>() };
+    g.elementos++;
+    g.nivelesSet.add(nivelDe.get(e) ?? SIN_NIVEL_BIM);
+    const nombre = e.nombre.trim();
+    if (nombre && g.ejemplos.length < 3 && !g.ejemplos.includes(nombre)) g.ejemplos.push(nombre);
+    g.miembros.push({ guid: e.guid, modelId: e.modelId });
+    grupos.set(e.clase, g);
+  }
+  return [...grupos.values()]
+    .map(({ nivelesSet, ...g }) => ({ ...g, niveles: [...nivelesSet].sort((a, b) => (orden.get(a) ?? 999) - (orden.get(b) ?? 999)) }))
+    .sort((a, b) => b.elementos - a.elementos || a.clase.localeCompare(b.clase));
+}
+
+/**
+ * Each partida's % on each level of the model, by its elements' measured
+ * quantity (by count when it doesn't measure), levels bottom to top and
+ * "Sin nivel" last: the places for `dividirPorUbicacion`.
+ */
+export function repartoPorNiveles(
+  elementos: ElementoBim[],
+  niveles: string[],
+  nivelDe: Map<ElementoBim, string>,
+  asociados: { ifcGuid: string; itemId: string; cantidad: number | null }[],
+  partidas: string[]
+): { ubicaciones: Ubicacion[]; sinElementos: string[] } {
+  const quiero = new Set(partidas);
+  const nivelDeGuid = new Map<string, string>();
+  for (const e of elementos) if (e.guid) nivelDeGuid.set(e.guid, nivelDe.get(e) ?? SIN_NIVEL_BIM);
+  const porPartida = new Map<string, Map<string, { cantidad: number; cuenta: number }>>();
+  const vistos = new Set<string>();
+  for (const a of asociados) {
+    const nivel = nivelDeGuid.get(a.ifcGuid);
+    const clave = `${a.itemId}|${a.ifcGuid}`;
+    if (!quiero.has(a.itemId) || nivel === undefined || vistos.has(clave)) continue;
+    vistos.add(clave);
+    const m = porPartida.get(a.itemId) ?? new Map<string, { cantidad: number; cuenta: number }>();
+    const x = m.get(nivel) ?? { cantidad: 0, cuenta: 0 };
+    x.cantidad += a.cantidad ?? 0;
+    x.cuenta++;
+    m.set(nivel, x);
+    porPartida.set(a.itemId, m);
+  }
+  const lista = [...niveles.filter((n) => n !== SIN_NIVEL_BIM), SIN_NIVEL_BIM];
+  const ubicaciones: Ubicacion[] = lista.map((valor) => ({ valor, pcts: {} }));
+  for (const p of partidas) {
+    const m = porPartida.get(p);
+    if (!m) continue;
+    const porCantidad = [...m.values()].some((x) => x.cantidad > 0);
+    porcentajes(lista.map((n) => (m.get(n) ? (porCantidad ? m.get(n)!.cantidad : m.get(n)!.cuenta) : 0))).forEach((pct, i) => {
+      if (pct > 0) ubicaciones[i].pcts[p] = pct;
+    });
+  }
+  return { ubicaciones: ubicaciones.filter((u) => Object.keys(u.pcts).length), sinElementos: partidas.filter((p) => !porPartida.has(p)) };
 }

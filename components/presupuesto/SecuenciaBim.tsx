@@ -1,0 +1,286 @@
+"use client";
+
+import { CSSProperties, useState } from "react";
+import type { PresupuestoApi } from "../../lib/presupuesto/client";
+import { dividirPorUbicacion } from "../../lib/presupuesto/edtProgramacion";
+import { fmtCop } from "../../lib/presupuesto/ia/cupo";
+import { MAX_GRUPOS_BIM_IA, MAX_PARTIDAS_BIM_IA, type PropuestaPartidaBim } from "../../lib/presupuesto/ia/partidasBim";
+import type { EstadoCupo } from "../../lib/presupuesto/ia/tipos";
+import { gruposSinPartida, repartoPorNiveles, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
+import { MAX_ELEMENTS_PER_REQUEST, type Programacion } from "../../lib/presupuesto/types";
+import { conReintento } from "./AsistenteIAFases";
+import { acceptButton, baseInput, C, message, Notice } from "./ui";
+import { conAsociados, type ModeloLeido } from "./VisorBim";
+
+export interface PartidaDelPresupuesto {
+  id: string;
+  numero: string;
+  descripcion: string;
+  unidad: string;
+}
+
+/**
+ * Phase 2 of the BIM sequence, under the viewer: (1) the AI proposes the
+ * partida of each type of element that has none and a person confirms which
+ * get linked; (2) the scope's partidas are split into one activity per level
+ * of the model (each partida's % on a level from its elements' quantities,
+ * never from the AI), each after itself on the level below. The sequence
+ * proposal then receives the levels bottom to top.
+ */
+export default function SecuenciaBim({
+  api,
+  leido,
+  onLeido,
+  partidasPresupuesto,
+  partidasAlcance,
+  alcance,
+  nombreAlcance,
+  setProg,
+  bloqueo,
+  onCupo,
+}: {
+  api: PresupuestoApi;
+  leido: ModeloLeido;
+  onLeido: (m: ModeloLeido) => void;
+  partidasPresupuesto: PartidaDelPresupuesto[];
+  /** The partidas the activities in scope do, in budget order. */
+  partidasAlcance: string[];
+  alcance: string | null;
+  nombreAlcance: string;
+  setProg: (cambio: (p: Programacion) => Programacion) => void;
+  /** Why the assistant can't be used now ("" when it can). */
+  bloqueo: string;
+  onCupo: (c: EstadoCupo) => void;
+}) {
+  const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
+  const [elegida, setElegida] = useState<Record<number, string>>({});
+  const [marcados, setMarcados] = useState<Set<number>>(new Set());
+  const [ocupado, setOcupado] = useState(false);
+  const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
+  /** The types of element as they were sent (the proposals refer to them by position). */
+  const [enviadosAlPedir, setEnviadosAlPedir] = useState<string[]>([]);
+
+  const grupos = gruposSinPartida(leido.elementos, leido.niveles, leido.nivelDe, leido.partidasDe);
+  const porId = new Map(partidasPresupuesto.map((p) => [p.id, p]));
+  const nombre = (id: string) => (porId.get(id) ? `${porId.get(id)!.numero} ${porId.get(id)!.descripcion}` : id);
+  const reparto = repartoPorNiveles(leido.elementos, leido.niveles, leido.nivelDe, leido.asociados, partidasAlcance);
+  const partidasConModelo = partidasAlcance.filter((p) => !reparto.sinElementos.includes(p));
+  const nivelesReales = leido.niveles.filter((n) => n !== SIN_NIVEL_BIM);
+
+  async function pedirPartidas() {
+    setOcupado(true);
+    setNota(null);
+    try {
+      const enviados = grupos.slice(0, MAX_GRUPOS_BIM_IA);
+      const r = await conReintento(() =>
+        api.proponerPartidasBimIA({
+          grupos: enviados.map((g) => ({ clase: g.clase, elementos: g.elementos, niveles: g.niveles, ejemplos: g.ejemplos })),
+          partidas: partidasPresupuesto.slice(0, MAX_PARTIDAS_BIM_IA),
+        })
+      );
+      setPropuestas(r.propuestas);
+      setElegida(Object.fromEntries(r.propuestas.filter((p) => p.partida).map((p) => [p.grupo, p.partida!])));
+      setMarcados(new Set(r.propuestas.filter((p) => p.partida).map((p) => p.grupo)));
+      onCupo(r.cupo);
+      setNota({ kind: "info", texto: `Propuesta lista por ${fmtCop(r.costoCop)}: ${r.propuestas.filter((p) => p.partida).length} de ${enviados.length} tipo(s) con partida. Revisa cada una, cámbiala si hace falta y asocia las marcadas.` });
+    } catch (err) {
+      setNota({ kind: "error", texto: message(err) });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function asociar() {
+    if (!propuestas) return;
+    setOcupado(true);
+    setNota(null);
+    const nuevos: { ifcGuid: string; itemId: string; cantidad: number | null }[] = [];
+    try {
+      const porPartida = new Map<string, { ifcGuid: string; modelId: string }[]>();
+      for (const i of marcados) {
+        const g = grupos.find((x) => x.clase === enviadosAlPedir[i]);
+        const partida = elegida[i];
+        if (!g || !partida) continue;
+        porPartida.set(partida, [...(porPartida.get(partida) ?? []), ...g.miembros.map((m) => ({ ifcGuid: m.guid, modelId: m.modelId }))]);
+      }
+      for (const [partida, lista] of porPartida) {
+        for (let k = 0; k < lista.length; k += MAX_ELEMENTS_PER_REQUEST) {
+          const lote = lista.slice(k, k + MAX_ELEMENTS_PER_REQUEST);
+          await api.guardarElementos(partida, lote.map((e) => ({ ...e, cantidad: null, memoria: null })), []);
+          nuevos.push(...lote.map((e) => ({ ifcGuid: e.ifcGuid, itemId: partida, cantidad: null })));
+        }
+      }
+      setPropuestas(null);
+      setNota({ kind: "info", texto: `${nuevos.length} elemento(s) asociados a ${porPartida.size} partida(s). Sus cantidades se miden después desde el panel del visor; mientras tanto se reparten por número de elementos.` });
+    } catch (err) {
+      setNota({ kind: "error", texto: `${message(err)}${nuevos.length ? ` (alcanzaron a asociarse ${nuevos.length} elemento(s))` : ""}` });
+    } finally {
+      if (nuevos.length) onLeido(conAsociados(leido, nuevos));
+      setOcupado(false);
+    }
+  }
+
+  function partirPorNiveles() {
+    if (!alcance) return;
+    const descripcion = new Map(partidasPresupuesto.map((p) => [p.id, p.descripcion]));
+    const creadas = reparto.ubicaciones.reduce((s, u) => s + Object.keys(u.pcts).length, 0);
+    setProg((x) =>
+      dividirPorUbicacion(x, {
+        partidas: partidasConModelo.map((id) => ({ id, descripcion: descripcion.get(id) ?? id })),
+        ubicaciones: reparto.ubicaciones,
+        columna: null,
+        padre: alcance,
+        nodoPorUbicacion: true,
+        enCadaUbicacion: null,
+        entreUbicaciones: { desfase: 0 },
+      }).prog
+    );
+    setNota({
+      kind: "info",
+      texto: `Listo: ${creadas} actividad(es) por nivel dentro de ${nombreAlcance}, cada partida después de sí misma en el nivel de abajo. Ahora pulsa «Proponer» para que la IA ordene la secuencia; revisa el Gantt y guarda.`,
+    });
+  }
+
+  return (
+    <div style={{ border: `1px solid ${C.border}`, borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+      <strong>Con el modelo BIM</strong>
+
+      <div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>1. Elementos sin partida</div>
+        {grupos.length === 0 ? (
+          <span style={{ color: "var(--tc-gray-500)" }}>Todos los elementos del modelo tienen partida.</span>
+        ) : (
+          <>
+            <span style={{ color: "var(--tc-gray-500)" }}>
+              {grupos.reduce((s, g) => s + g.elementos, 0)} elemento(s) de {grupos.length} tipo(s) sin partida. La IA propone la partida de cada tipo entre las del presupuesto; tú
+              confirmas cuáles se asocian. Se envían el tipo, los niveles, unos nombres de ejemplo y la lista de partidas (sin precios).
+            </span>{" "}
+            <button
+              type="button"
+              style={{ ...botonSec, ...(bloqueo || ocupado || !partidasPresupuesto.length ? apagado : {}) }}
+              disabled={!!bloqueo || ocupado || !partidasPresupuesto.length}
+              onClick={() => {
+                setEnviadosAlPedir(grupos.slice(0, MAX_GRUPOS_BIM_IA).map((g) => g.clase));
+                void pedirPartidas();
+              }}
+            >
+              {ocupado && !propuestas ? "Proponiendo..." : "🤖 La IA propone su partida"}
+            </button>
+          </>
+        )}
+        {propuestas && (
+          <div style={{ marginTop: 8 }}>
+            <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+              <thead>
+                <tr style={{ background: "var(--tc-gray-50, #f4f5f7)" }}>
+                  <th style={th} />
+                  <th style={th}>Tipo</th>
+                  <th style={{ ...th, textAlign: "right" }}>Elementos</th>
+                  <th style={th}>Niveles</th>
+                  <th style={th}>Partida</th>
+                  <th style={th}>Por qué</th>
+                </tr>
+              </thead>
+              <tbody>
+                {propuestas.map((p) => {
+                  const g = grupos.find((x) => x.clase === enviadosAlPedir[p.grupo]);
+                  if (!g) return null;
+                  return (
+                    <tr key={p.grupo} style={{ borderTop: `1px solid ${C.border}` }}>
+                      <td style={td}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Asociar ${g.clase}`}
+                          checked={marcados.has(p.grupo)}
+                          disabled={!elegida[p.grupo]}
+                          onChange={(e) =>
+                            setMarcados((s) => {
+                              const n = new Set(s);
+                              if (e.target.checked) n.add(p.grupo);
+                              else n.delete(p.grupo);
+                              return n;
+                            })
+                          }
+                        />
+                      </td>
+                      <td style={td} title={g.ejemplos.join(" · ")}>
+                        {g.clase}
+                        {g.ejemplos[0] && <div style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>{g.ejemplos[0]}</div>}
+                      </td>
+                      <td style={{ ...td, textAlign: "right" }}>{g.elementos}</td>
+                      <td style={td}>{g.niveles.join(", ")}</td>
+                      <td style={td}>
+                        <select
+                          aria-label={`Partida para ${g.clase}`}
+                          value={elegida[p.grupo] ?? ""}
+                          style={{ ...baseInput, maxWidth: 320 }}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setElegida((x) => ({ ...x, [p.grupo]: v }));
+                            setMarcados((s) => {
+                              const n = new Set(s);
+                              if (v) n.add(p.grupo);
+                              else n.delete(p.grupo);
+                              return n;
+                            });
+                          }}
+                        >
+                          <option value="">(ninguna)</option>
+                          {partidasPresupuesto.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {nombre(x.id)}
+                            </option>
+                          ))}
+                        </select>
+                        {elegida[p.grupo] && elegida[p.grupo] !== p.partida && <div style={{ color: "#8a5a00", fontSize: 12 }}>Cambiada por ti</div>}
+                      </td>
+                      <td style={{ ...td, color: "var(--tc-gray-500)" }}>{p.motivo}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button type="button" style={{ ...acceptButton, padding: "6px 14px", fontSize: 14, ...(ocupado || !marcados.size ? apagado : {}) }} disabled={ocupado || !marcados.size} onClick={asociar}>
+                {ocupado ? "Asociando..." : `Asociar los marcados (${[...marcados].reduce((s, i) => s + (grupos.find((x) => x.clase === enviadosAlPedir[i])?.elementos ?? 0), 0)} elementos)`}
+              </button>
+              <button type="button" style={botonSec} disabled={ocupado} onClick={() => setPropuestas(null)}>
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Actividades por nivel</div>
+        {!alcance ? (
+          <span style={{ color: "var(--tc-gray-500)" }}>Elige arriba un paquete como alcance (por ejemplo ESTRUCTURA) para crear dentro sus actividades por nivel.</span>
+        ) : !partidasConModelo.length ? (
+          <span style={{ color: "var(--tc-gray-500)" }}>Ninguna partida de {nombreAlcance} tiene elementos en este modelo.</span>
+        ) : (
+          <>
+            <span style={{ color: "var(--tc-gray-500)" }}>
+              {partidasConModelo.length} partida(s) de {nombreAlcance} tienen elementos en {reparto.ubicaciones.length} nivel(es) ({reparto.ubicaciones.map((u) => u.valor).join(", ")}). Cada una
+              se parte en una actividad por nivel con el % de sus elementos allí (por su cantidad, o por número de elementos si no mide), en un paquete por nivel.
+              {reparto.sinElementos.length ? ` ${reparto.sinElementos.length} partida(s) sin elementos en el modelo no cambian.` : ""}
+            </span>{" "}
+            <button type="button" style={botonSec} onClick={partirPorNiveles}>
+              Crear actividades por nivel
+            </button>
+          </>
+        )}
+      </div>
+
+      <div style={{ color: "var(--tc-gray-500)" }}>
+        3. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
+      </div>
+      {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
+    </div>
+  );
+}
+
+const botonSec: CSSProperties = { border: `1px solid ${C.border}`, background: "#fff", borderRadius: 4, padding: "5px 10px", cursor: "pointer", fontFamily: "inherit", fontSize: 13 };
+const apagado: CSSProperties = { opacity: 0.45, cursor: "not-allowed" };
+const th: CSSProperties = { textAlign: "left", padding: "6px 8px", fontWeight: 600 };
+const td: CSSProperties = { padding: "6px 8px", verticalAlign: "top" };

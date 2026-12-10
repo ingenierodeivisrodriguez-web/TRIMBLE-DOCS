@@ -11,7 +11,20 @@ import { TipoInsumo, TIPOS_INSUMO } from "../types";
 import { claveLinea, ESQUEMA_APU, leerApu, MAX_CUADRILLA, maxTokensApu, mensajeApu, SISTEMA_APU, VERSION_PROMPT_APU } from "./apu";
 import { ESQUEMA_CHAT, leerChat, mensajeChat, presupuestoComoDatos, SISTEMA_CHAT, VERSION_PROMPT_CHAT } from "./chat";
 import { errorDeIA, RespuestaIA } from "./claude";
-import { ESQUEMA_PROGRAMA, leerPrograma, maxTokensPrograma, mensajePrograma, SISTEMA_PROGRAMA, VERSION_PROMPT_PROGRAMA } from "./programa";
+import { ESQUEMA_PROGRAMA, leerPrograma, MAX_NIVELES_MODELO, maxTokensPrograma, mensajePrograma, SISTEMA_PROGRAMA, VERSION_PROMPT_PROGRAMA } from "./programa";
+import {
+  ESQUEMA_PARTIDAS_BIM,
+  GrupoBimIA,
+  leerPartidasBim,
+  MAX_GRUPOS_BIM_IA,
+  MAX_PARTIDAS_BIM_IA,
+  maxTokensPartidasBim,
+  mensajePartidasBim,
+  PartidaBimIA,
+  PropuestaPartidaBim,
+  SISTEMA_PARTIDAS_BIM,
+  VERSION_PROMPT_PARTIDAS_BIM,
+} from "./partidasBim";
 import { aCop, costoUsd, disponibleCop, estadoCupo, estimarCostoCop, fmtCop, globalPorDefecto, inicioDeMes } from "./cupo";
 import { ESQUEMA_EDT, leerRespuestaEdt, maxTokensEdt, mensajeEdt, SISTEMA_EDT, VERSION_PROMPT_EDT } from "./edt";
 import {
@@ -679,11 +692,12 @@ export async function generarProgramaIA(ctx: Ctx, body: unknown): Promise<{ borr
       ruta: texto(a.ruta, `${what}: paquete`, 600),
     };
   });
+  const niveles = listaTextos(o.niveles, "Niveles del modelo", MAX_NIVELES_MODELO, 120);
   const { resultado, usoId, costoCop } = await llamar(ctx, {
     tarea: "programa",
     version: VERSION_PROMPT_PROGRAMA,
     sistema: SISTEMA_PROGRAMA,
-    usuario: mensajePrograma(contexto, actividades),
+    usuario: mensajePrograma(contexto, actividades, niveles),
     esquema: ESQUEMA_PROGRAMA,
     maxTokens: maxTokensPrograma(actividades.length),
     esfuerzo: ESFUERZO,
@@ -701,6 +715,56 @@ export async function generarProgramaIA(ctx: Ctx, body: unknown): Promise<{ borr
   });
   await ctx.store.guardarBorradoresIA(ctx.projectId, [borrador]);
   return { borrador, faltantes: resultado.faltantes, costoCop, cupo: await cupoActual(ctx) };
+}
+
+/** Short texts (levels, names...), at most `max`, each cut to `largo`; missing: none. */
+function listaTextos(value: unknown, what: string, max: number, largo: number): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) bad(`${what}: se esperaba una lista.`);
+  if (value.length > max) bad(`${what}: máximo ${max}.`);
+  return value.map((v, i) => texto(v, `${what} ${i + 1}`, largo, true));
+}
+
+/** BIM sequence: for each type of model element without partida, the partida of the budget the AI proposes (a person confirms). */
+export async function proponerPartidasBimIA(ctx: Ctx, body: unknown): Promise<{ propuestas: PropuestaPartidaBim[]; costoCop: number; cupo: EstadoCupo }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(o.grupos) || o.grupos.length === 0) bad("No hay elementos sin partida para enviar.");
+  if (o.grupos.length > MAX_GRUPOS_BIM_IA) bad(`Máximo ${MAX_GRUPOS_BIM_IA} tipos de elemento por solicitud.`);
+  if (!Array.isArray(o.partidas) || o.partidas.length === 0) bad("El presupuesto no tiene partidas para proponer.");
+  if (o.partidas.length > MAX_PARTIDAS_BIM_IA) bad(`Máximo ${MAX_PARTIDAS_BIM_IA} partidas por solicitud.`);
+  const grupos = o.grupos.map((v, i): GrupoBimIA => {
+    const g = (v ?? {}) as Record<string, unknown>;
+    const what = `Tipo ${i + 1}`;
+    return {
+      clase: texto(g.clase, `${what}: clase`, 120, true),
+      elementos: cifra(g.elementos ?? 0, `${what}: elementos`, 1_000_000)!,
+      niveles: listaTextos(g.niveles, `${what}: niveles`, MAX_NIVELES_MODELO, 120),
+      ejemplos: listaTextos(g.ejemplos, `${what}: ejemplos`, 3, 200),
+    };
+  });
+  const ids = new Set<string>();
+  const partidas = o.partidas.map((v, i): PartidaBimIA => {
+    const p = (v ?? {}) as Record<string, unknown>;
+    const what = `Partida ${i + 1}`;
+    const id = idValido(p.id, what);
+    if (ids.has(id)) bad(`${what}: está repetida.`);
+    ids.add(id);
+    return { id, numero: texto(p.numero, `${what}: número`, 40), descripcion: texto(p.descripcion, `${what}: descripción`, 300, true), unidad: texto(p.unidad, `${what}: unidad`, 40) };
+  });
+  const { resultado, costoCop } = await llamar(ctx, {
+    tarea: "programa",
+    version: VERSION_PROMPT_PARTIDAS_BIM,
+    sistema: SISTEMA_PARTIDAS_BIM,
+    usuario: mensajePartidasBim(grupos, partidas),
+    esquema: ESQUEMA_PARTIDAS_BIM,
+    maxTokens: maxTokensPartidasBim(grupos.length),
+    esfuerzo: ESFUERZO,
+    items: grupos.length,
+    leer: (t) => leerPartidasBim(t, grupos.length, partidas),
+    resumen: (r) => `Partidas del modelo BIM: ${r.filter((x) => x.partida).length} de ${grupos.length} tipos con partida propuesta`,
+  });
+  return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
 }
 
 /** What was applied of a sequence: for each activity, its package (or none: [] ) and some of its proposed predecessors. */

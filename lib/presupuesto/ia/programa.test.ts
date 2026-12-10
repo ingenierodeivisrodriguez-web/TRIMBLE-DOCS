@@ -71,6 +71,8 @@ describe("secuencia de la programación con IA: lo que se acepta", () => {
     assert.deepEqual(leerRuta(" a >  > b "), ["A", "B"]);
     assert.throws(() => leerPrograma("no", ACTS), /no se pudo leer/);
     const m = mensajePrograma("Edificio de 5 pisos", ACTS);
+    assert.doesNotMatch(m, /niveles_modelo/);
+    assert.match(mensajePrograma("", ACTS, ["Cimentación", "Piso 1"]), /<niveles_modelo>\n\["Cimentación","Piso 1"\]/);
     assert.match(m, /"codigo":"A1","actividad":"EXCAVACIÓN","unidad":"M3","cantidad":10,"dias":3/);
   });
 

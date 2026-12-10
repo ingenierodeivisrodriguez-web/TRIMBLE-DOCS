@@ -23,6 +23,16 @@ export interface ModeloLeido {
   filas: FilaResumenBim[];
   /** Partidas of each element (by IFCGUID). */
   partidasDe: Map<string, string[]>;
+  /** The budget's links of these elements (partida, IFCGUID, quantity). */
+  asociados: { ifcGuid: string; itemId: string; cantidad: number | null }[];
+}
+
+/** The same reading with more elements linked (once a person confirms the partidas the AI proposed). */
+export function conAsociados(m: ModeloLeido, nuevos: { ifcGuid: string; itemId: string; cantidad: number | null }[]): ModeloLeido {
+  const asociados = [...m.asociados, ...nuevos];
+  const partidasDe = new Map<string, string[]>();
+  for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
+  return { ...m, asociados, partidasDe, filas: resumenParaIA(m.elementos, m.niveles, m.nivelDe, asociados) };
 }
 
 /**
@@ -38,6 +48,7 @@ export default function VisorBim({
   partidaIds,
   nombrePartida,
   onLeido,
+  leidoExterno,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe">;
   projectId: string;
@@ -45,6 +56,8 @@ export default function VisorBim({
   partidaIds: string[];
   nombrePartida: (id: string) => string;
   onLeido?: (m: ModeloLeido | null) => void;
+  /** A newer reading from outside (after linking elements): the table and colours follow it. */
+  leidoExterno?: ModeloLeido | null;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -60,6 +73,10 @@ export default function VisorBim({
   const [colorPor, setColorPor] = useState<"nivel" | "partida" | null>(null);
   const [tocado, setTocado] = useState("");
   leidoRef.current = leido;
+
+  useEffect(() => {
+    if (leidoExterno && leidoExterno !== leidoRef.current) setLeido(leidoExterno);
+  }, [leidoExterno]);
 
   useEffect(() => {
     let vivo = true;
@@ -154,7 +171,7 @@ export default function VisorBim({
       const asociados = guids.size ? await api.elementosDe({ ifcGuids: [...guids] }) : [];
       const partidasDe = new Map<string, string[]>();
       for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
-      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe };
+      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe, asociados };
       setLeido(m);
       onLeido?.(m);
       await colorear("nivel", m);

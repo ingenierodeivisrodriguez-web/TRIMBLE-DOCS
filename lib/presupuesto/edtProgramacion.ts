@@ -212,7 +212,7 @@ export interface Ubicacion {
 }
 
 /** Shares that add up to exactly 100 (to 4 decimals): the rounding goes to the largest. */
-function porcentajes(pesos: number[]): number[] {
+export function porcentajes(pesos: number[]): number[] {
   const total = pesos.reduce((a, b) => a + b, 0);
   if (!(total > 0)) return pesos.map(() => 0);
   const out = pesos.map((x) => redondear((x / total) * 100, 4));
