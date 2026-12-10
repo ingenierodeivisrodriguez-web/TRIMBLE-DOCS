@@ -1470,37 +1470,26 @@ siguen sirviendo. En la ventana:
   como borrador en la evaluación del asistente (tarea «Secuencia
   (programación)»). Se envían nombre, unidad, cantidad, duración y paquete de
   cada actividad, sin precios.
-- **🧪 Probar el visor de Trimble limpio (Revit e IFC)** (en la misma ventana; fase 0 de la
-  secuencia con modelos BIM): incrusta el visor oficial de Trimble
-  (`https://web.connect.trimble.com/?isEmbedded=true`, con la sesión del
-  usuario por la API de Workspace: `embed.setTokens` e `embed.init3DViewer`)
-  abriendo el modelo con más elementos asociados a las partidas, y comprueba
-  paso a paso qué permite: conectar, entregar la sesión, abrir el proyecto,
-  ver los modelos, leer los elementos, sus propiedades (clase e IFCGUID) y su
-  nivel, pintarlos y tomar una foto. **Copiar resultado** da el resumen para
-  pegarlo (nunca la sesión). Trimble permite incrustar su visor en páginas
-  https (`frame-ancestors 'self' https:`). No cambia nada del modelo ni del
-  presupuesto. Al abrir oculta la barra de herramientas y los paneles de
-  Trimble (`ui.setUI` con MainToolbar, SidePanel y DetailsPanel en "hidden";
-  **Ocultar barras otra vez** si reaparecen) y los modelos se cargan desde la
-  lista de la app (`viewer.toggleModel`), así se ven **modelos de Revit** (que
-  Trimble ya convierte) sin la interfaz de Trimble. Las fases siguientes
-  (elegir modelos, que la IA lea el modelo y la simulación 4D) se construyen
-  sobre lo que esta prueba confirme.
-- **🧪 Probar el visor propio (IFC, sin barras ni paneles)**: la alternativa
-  limpia, porque el visor de Trimble trae toda su interfaz. Lista los modelos
-  con elementos asociados a partidas (`GET /api/presupuesto/modelos-bim`;
-  solo los IFC se pueden leer, un Revit se exporta a IFC), descarga el IFC con
-  la sesión del usuario a través del servidor (`GET /api/presupuesto/ifc`,
-  como Realidad aumentada; nada se guarda) y lo lee en el navegador con el
-  lector IFC de Realidad aumentada (web-ifc): cada elemento con su IFCGUID, su
-  tipo y su nivel. Lo muestra solo, sin barras: se gira con el mouse, se acerca
-  con la rueda y al tocar un elemento dice qué es, su nivel y sus partidas.
-  Comprueba los niveles **de abajo hacia arriba** (por la altura de sus
-  elementos, no por el nombre), los tipos de elementos, los IFCGUID, el cruce
-  con las partidas del alcance, el color por nivel y por partida (azul
-  asociado, gris sin partida) y la foto del visor. **Copiar resultado** da el
-  resumen para pegarlo.
+- **🏗️ Modelos BIM: visor y lo que la IA va a recibir** (en la misma ventana;
+  fase 1 de la secuencia con modelos BIM): el visor oficial de Trimble
+  incrustado (`https://web.connect.trimble.com/?isEmbedded=true`, con la sesión
+  del usuario: `embed.setTokens` e `embed.init3DViewer`) **sin su barra de
+  herramientas ni sus paneles** (`ui.setUI` MainToolbar, SidePanel y
+  DetailsPanel en "hidden"), así abre modelos de **Revit** e IFC (Trimble ya los
+  convierte). Los modelos se eligen de la lista de la app: los que tienen
+  elementos asociados a partidas (`GET /api/presupuesto/modelos-bim`), y
+  **Cargar y leer** los carga (`viewer.toggleModel`) y lee cada elemento: tipo,
+  IFCGUID, su caja (altura) y su **nivel**, tomado de sus propiedades («Nivel»,
+  «Level», «Nivel de referencia», «Restricción de base»…) o, si el modelo no los
+  trae, agrupando los elementos por la altura donde empiezan (un nivel nuevo
+  donde hay un salto de más de 0,80 m). Los niveles quedan de abajo hacia arriba.
+  Cruza los elementos con las partidas del alcance por su IFCGUID y muestra la
+  tabla **«Lo que la IA va a recibir»**: por nivel, cada partida con sus
+  elementos y su cantidad, y los elementos sin partida por tipo (la IA
+  propondrá su partida en la fase 2 y la persona la confirma). Colorea el modelo
+  por nivel o por partida (gris: sin partida) y al tocar un elemento dice qué
+  es, su nivel y sus partidas. Nada se guarda en el modelo. Probado en Trimble
+  Connect real con un modelo de Revit (10-12-2026).
 
 **📐 Línea de balance** (fase 4): las ubicaciones hacia arriba (el primer piso
 abajo) y el tiempo hacia la derecha; cada tipo de trabajo (la partida que hacen

@@ -1,67 +1,135 @@
-// What the budget's own 3D viewer reads from the IFC models (with Realidad
-// aumentada's IFC reader): the levels in height order, the element types and
-// which elements are linked to partidas. The base of the summary the AI will
-// get to propose the sequence (never prices).
-import { SIN_NIVEL, type ArchivoLeido } from "../ra/modelo";
-import type { PasoPrueba } from "./visorIncrustado";
+// What the AI sequence reads from the BIM models shown in Trimble's embedded
+// viewer (Revit or IFC): each element's type, IFCGUID and level, and which
+// partidas it belongs to. The level comes from the element's own properties
+// (Revit's "Level", "Reference Level"...) or, when the model has none, from its
+// height: elements are grouped by where they start. Never prices.
+import { plegar } from "./format";
 
-export interface NivelModelo {
-  nivel: string;
-  elementos: number;
-  /** Lowest point of its elements (metres, height), to order the levels bottom to top. */
-  cota: number;
+export interface ElementoBim {
+  modelId: string;
+  /** Runtime id in the viewer (to colour or select it). */
+  id: number;
+  guid: string | null;
+  clase: string;
+  nombre: string;
+  /** Level from its properties (null: none) — see `asignarNiveles`. */
+  nivelPropio: string | null;
+  /** Lowest point (metres), from its bounding box; null when unknown. */
+  zmin: number | null;
 }
 
-/** The levels of the files, bottom to top (elements without a level at the end). */
-export function nivelesPorAltura(archivos: ArchivoLeido[]): NivelModelo[] {
-  const porNivel = new Map<string, NivelModelo>();
-  for (const a of archivos) {
-    for (const e of a.elementos) {
-      const n = porNivel.get(e.nivel) ?? { nivel: e.nivel, elementos: 0, cota: Infinity };
-      n.elementos++;
-      for (const p of e.piezas) for (let i = 1; i < p.posiciones.length; i += 3) n.cota = Math.min(n.cota, a.origen[1] + p.posiciones[i]);
-      porNivel.set(e.nivel, n);
-    }
-  }
-  return [...porNivel.values()]
-    .map((n) => ({ ...n, cota: Number.isFinite(n.cota) ? Math.round(n.cota * 100) / 100 : 0 }))
-    .sort((x, y) => Number(x.nivel === SIN_NIVEL) - Number(y.nivel === SIN_NIVEL) || x.cota - y.cota || x.nivel.localeCompare(y.nivel, "es", { numeric: true }));
-}
-
-export interface Cruce {
-  /** Elements of the model linked to at least one partida. */
-  coinciden: number;
-  /** Partidas with elements in the model. */
-  partidas: number;
-  /** The partidas of each linked element (by IFCGUID). */
-  porGuid: Map<string, string[]>;
-}
-
-/** Which elements of the model are linked to partidas of the budget (by IFCGUID). */
-export function cruceConPresupuesto(guids: string[], asociados: { ifcGuid: string; itemId: string }[]): Cruce {
-  const enModelo = new Set(guids);
-  const porGuid = new Map<string, string[]>();
-  for (const a of asociados) {
-    if (!enModelo.has(a.ifcGuid)) continue;
-    const lista = porGuid.get(a.ifcGuid) ?? [];
-    if (!lista.includes(a.itemId)) lista.push(a.itemId);
-    porGuid.set(a.ifcGuid, lista);
-  }
-  return { coinciden: porGuid.size, partidas: new Set([...porGuid.values()].flat()).size, porGuid };
-}
-
-const PASOS: [string, string][] = [
-  ["modelos", "Listar los modelos del presupuesto"],
-  ["descarga", "Descargar el IFC"],
-  ["lectura", "Leer el IFC en el navegador"],
-  ["niveles", "Niveles del modelo (de abajo hacia arriba)"],
-  ["clases", "Tipos de elementos"],
-  ["guid", "IFCGUID de los elementos"],
-  ["cruce", "Cruce con las partidas del presupuesto"],
-  ["color", "Pintar por nivel"],
-  ["foto", "Tomar una foto del visor"],
+/** Property names that say which level an element is on, most explicit first. */
+const NOMBRES_NIVEL = [
+  "nivel",
+  "level",
+  "nivel de referencia",
+  "reference level",
+  "nivel base",
+  "base level",
+  "restriccion de base",
+  "base constraint",
+  "nivel de planificacion",
+  "schedule level",
+  "building storey",
+  "storey",
+  "piso",
 ];
 
-export function pasosVisorPropio(): PasoPrueba[] {
-  return PASOS.map(([clave, nombre]) => ({ clave, nombre, estado: "pendiente", detalle: "" }));
+/** The level written in an element's properties, if any. */
+export function nivelDePropiedades(sets: { properties?: { name: string; value: unknown }[] }[]): string | null {
+  let mejor: { rango: number; valor: string } | null = null;
+  for (const s of sets) {
+    for (const p of s.properties ?? []) {
+      if (!p || typeof p.name !== "string") continue;
+      const rango = NOMBRES_NIVEL.indexOf(plegar(p.name).replace(/[_.]/g, " ").replace(/\s+/g, " ").trim());
+      const valor = typeof p.value === "string" ? p.value.trim() : typeof p.value === "number" ? String(p.value) : "";
+      if (rango >= 0 && valor && (!mejor || rango < mejor.rango)) mejor = { rango, valor };
+    }
+  }
+  return mejor?.valor ?? null;
+}
+
+export const SIN_NIVEL_BIM = "Sin nivel";
+
+/**
+ * Each element's level, and the levels bottom to top. With levels in the
+ * properties those are used (ordered by the height of their elements);
+ * otherwise elements are grouped by where they start: sorted by height, a new
+ * level begins where there is a gap of more than `salto` metres between one
+ * element and the next.
+ */
+export function asignarNiveles(elementos: ElementoBim[], salto = 0.8): { niveles: string[]; nivelDe: Map<ElementoBim, string>; origen: "propiedades" | "altura" } {
+  const nivelDe = new Map<ElementoBim, string>();
+  const conPropio = elementos.filter((e) => e.nivelPropio).length;
+  if (conPropio >= elementos.length / 2 && conPropio > 0) {
+    const cota = new Map<string, number>();
+    for (const e of elementos) {
+      const n = e.nivelPropio ?? SIN_NIVEL_BIM;
+      nivelDe.set(e, n);
+      if (e.zmin !== null) cota.set(n, Math.min(cota.get(n) ?? Infinity, e.zmin));
+    }
+    const niveles = [...new Set(nivelDe.values())].sort(
+      (a, b) => Number(a === SIN_NIVEL_BIM) - Number(b === SIN_NIVEL_BIM) || (cota.get(a) ?? Infinity) - (cota.get(b) ?? Infinity) || a.localeCompare(b, "es", { numeric: true })
+    );
+    return { niveles, nivelDe, origen: "propiedades" };
+  }
+  const conAltura = elementos.filter((e) => e.zmin !== null).sort((a, b) => a.zmin! - b.zmin!);
+  const niveles: string[] = [];
+  let anterior = -Infinity;
+  for (const e of conAltura) {
+    if (e.zmin! - anterior > salto) niveles.push(`NIVEL ${niveles.length + 1} (cota ${e.zmin!.toFixed(2)})`);
+    anterior = e.zmin!;
+    nivelDe.set(e, niveles[niveles.length - 1]);
+  }
+  for (const e of elementos) if (!nivelDe.has(e)) nivelDe.set(e, SIN_NIVEL_BIM);
+  if ([...nivelDe.values()].includes(SIN_NIVEL_BIM)) niveles.push(SIN_NIVEL_BIM);
+  return { niveles, nivelDe, origen: "altura" };
+}
+
+export interface FilaResumenBim {
+  nivel: string;
+  /** Partida id, or null for elements without a partida (then `clase` groups them). */
+  partida: string | null;
+  clase: string;
+  elementos: number;
+  /** Sum of the linked elements' quantities for that partida (null: not measured). */
+  cantidad: number | null;
+}
+
+/**
+ * What the AI will get: per level (bottom to top), the partidas with how many
+ * elements and how much quantity they have there, and the elements without a
+ * partida grouped by type.
+ */
+export function resumenParaIA(
+  elementos: ElementoBim[],
+  niveles: string[],
+  nivelDe: Map<ElementoBim, string>,
+  asociados: { ifcGuid: string; itemId: string; cantidad: number | null }[]
+): FilaResumenBim[] {
+  const porGuid = new Map<string, { itemId: string; cantidad: number | null }[]>();
+  for (const a of asociados) porGuid.set(a.ifcGuid, [...(porGuid.get(a.ifcGuid) ?? []), a]);
+  const filas = new Map<string, FilaResumenBim>();
+  for (const e of elementos) {
+    const nivel = nivelDe.get(e) ?? SIN_NIVEL_BIM;
+    const partidas = (e.guid && porGuid.get(e.guid)) || [];
+    if (!partidas.length) {
+      const k = `${nivel}|-|${e.clase}`;
+      const f = filas.get(k) ?? { nivel, partida: null, clase: e.clase, elementos: 0, cantidad: null };
+      f.elementos++;
+      filas.set(k, f);
+      continue;
+    }
+    for (const p of partidas) {
+      const k = `${nivel}|${p.itemId}`;
+      const f = filas.get(k) ?? { nivel, partida: p.itemId, clase: e.clase, elementos: 0, cantidad: null };
+      f.elementos++;
+      if (p.cantidad !== null) f.cantidad = Math.round(((f.cantidad ?? 0) + p.cantidad) * 10000) / 10000;
+      filas.set(k, f);
+    }
+  }
+  const orden = new Map(niveles.map((n, i) => [n, i]));
+  return [...filas.values()].sort(
+    (a, b) => (orden.get(a.nivel) ?? 999) - (orden.get(b.nivel) ?? 999) || Number(a.partida === null) - Number(b.partida === null) || b.elementos - a.elementos
+  );
 }

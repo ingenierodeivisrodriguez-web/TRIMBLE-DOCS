@@ -64,8 +64,6 @@ export interface PresupuestoApi {
   tokenTrimble?(fresh?: boolean): Promise<string>;
   /** The model files with elements linked to the budget (for the 3D viewer of the AI sequence). */
   modelosBim?(): Promise<ModeloBim[]>;
-  /** An IFC file's bytes, streamed through the server with the user's session, reporting progress. */
-  descargarIfc?(m: Pick<ModeloBim, "fileId" | "versionId">, alAvanzar?: (cargados: number, total: number | null) => void): Promise<Uint8Array>;
   getEstado(): Promise<EstadoResponse>;
   updateConfig(patch: { baseProjectId?: string | null; editores?: Responsable[]; memoriaColumnas?: ColumnaMemoria[] }): Promise<EstadoResponse>;
   /** Attributes of the Propiedades app, to choose as columns of the memoria de cantidades. */
@@ -135,29 +133,6 @@ export interface PresupuestoApi {
   guardarMedicion(medicion: Medicion): Promise<void>;
 }
 
-/** A response body read in chunks, reporting progress (large IFC files). */
-async function leerConProgreso(res: Response, alAvanzar?: (cargados: number, total: number | null) => void): Promise<Uint8Array> {
-  const total = Number(res.headers.get("content-length")) || null;
-  if (!res.body) return new Uint8Array(await res.arrayBuffer());
-  const reader = res.body.getReader();
-  const partes: Uint8Array[] = [];
-  let cargados = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    partes.push(value);
-    cargados += value.length;
-    alAvanzar?.(cargados, total);
-  }
-  const out = new Uint8Array(cargados);
-  let p = 0;
-  for (const parte of partes) {
-    out.set(parte, p);
-    p += parte.length;
-  }
-  return out;
-}
-
 export function presupuestoApi(projectId: string, auth: TokenSource): PresupuestoApi {
   const request = createRequester("/api/presupuesto", projectId, auth);
   const send = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -173,15 +148,6 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
 
   return {
     modelosBim: () => request<{ modelos: ModeloBim[] }>("/modelos-bim").then((r) => r.modelos),
-    async descargarIfc(m, alAvanzar) {
-      const q = new URLSearchParams({ projectId, fileId: m.fileId, ...(m.versionId ? { versionId: m.versionId } : {}) });
-      const res = await fetch(`/api/presupuesto/ifc?${q}`, { headers: { Authorization: `Bearer ${auth.get()}` } });
-      if (!res.ok) {
-        const cuerpo = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(cuerpo?.error ?? `No se pudo descargar el modelo (HTTP ${res.status}).`);
-      }
-      return leerConProgreso(res, alAvanzar);
-    },
     async tokenTrimble(fresh) {
       const nuevo = fresh && auth.refresh ? await auth.refresh().catch(() => "") : "";
       return nuevo || auth.get();

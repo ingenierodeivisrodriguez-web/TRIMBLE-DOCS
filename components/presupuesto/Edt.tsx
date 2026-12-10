@@ -21,7 +21,6 @@ import {
   subirNivel,
   Ubicacion,
 } from "../../lib/presupuesto/edtProgramacion";
-import { modeloMasUsado } from "../../lib/presupuesto/visorIncrustado";
 import { coincide, fmt } from "../../lib/presupuesto/format";
 import { estimarCostoCop, fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { SISTEMA_PROGRAMA } from "../../lib/presupuesto/ia/programa";
@@ -30,8 +29,7 @@ import { MAX_ACTIVIDADES_PROGRAMA_IA } from "../../lib/presupuesto/ia/tipos";
 import { reglaDel100, textoDependencia, type Programado } from "../../lib/presupuesto/programacion";
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
-import PruebaVisorIncrustado from "./PruebaVisorIncrustado";
-import PruebaVisorPropio from "./PruebaVisorPropio";
+import VisorBim, { type ModeloLeido } from "./VisorBim";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
 
@@ -1015,21 +1013,14 @@ function ProgramaIADialog({
   const [reemplazar, setReemplazar] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
-  // Phase 0 of the BIM-aware sequence: Trimble's viewer embedded here (undefined: closed; null: no model to suggest).
-  const [visor, setVisor] = useState<{ modelo: string | null } | undefined>(undefined);
-  // Phase 0, second try: the budget's own clean viewer (IFC read in the browser).
-  const [visorPropio, setVisorPropio] = useState(false);
+  // BIM models (phase 1): Trimble's clean viewer and what the AI will get from them.
+  const [verModelos, setVerModelos] = useState(false);
+  const [, setModeloLeido] = useState<ModeloLeido | null>(null);
 
   useEffect(() => {
     api.getEstadoIA().then(setEstado, (err) => setNota({ kind: "error", texto: message(err) }));
   }, [api]);
 
-  /** Opens the viewer with the model most of these partidas' elements are in. */
-  async function abrirVisor() {
-    const ids = partidasAlcance.slice(0, 200);
-    const elementos = ids.length ? await api.elementosDe({ itemIds: ids }).catch(() => []) : [];
-    setVisor({ modelo: modeloMasUsado(elementos) });
-  }
 
   const filas = res.filas.filter((f) => f.tipo === "partida" && (!alcance || f.ancestros.includes(alcance)));
   const nombres = new Map(res.filas.map((f) => [f.id, `${f.numero} ${f.descripcion}`]));
@@ -1146,24 +1137,14 @@ function ProgramaIADialog({
             {ocupado && !borrador ? "Proponiendo..." : "Proponer"}
           </button>
         </div>
-        {api.tokenTrimble && (
+        {api.tokenTrimble && api.modelosBim && (
           <div>
-            <button type="button" style={botonSec} onClick={() => (visor ? setVisor(undefined) : void abrirVisor())} title="Fase 0: comprobar que el visor de Trimble funciona dentro de esta ventana">
-              {visor ? "Cerrar la prueba del visor de Trimble" : "🧪 Probar el visor de Trimble limpio (Revit e IFC)"}
+            <button type="button" style={botonSec} onClick={() => setVerModelos((v) => !v)} title="Ver los modelos BIM (Revit o IFC) y lo que la IA va a recibir de ellos">
+              {verModelos ? "Ocultar los modelos BIM" : "🏗️ Modelos BIM: visor y lo que la IA va a recibir"}
             </button>
           </div>
         )}
-        {visor && api.tokenTrimble && (
-          <PruebaVisorIncrustado projectId={projectId} obtenerToken={(fresh) => api.tokenTrimble!(fresh)} modeloSugerido={visor.modelo} cargarModelos={api.modelosBim} />
-        )}
-        {api.modelosBim && (
-          <div>
-            <button type="button" style={botonSec} onClick={() => setVisorPropio((v) => !v)} title="Fase 0: el visor propio, limpio, que lee el IFC en el navegador">
-              {visorPropio ? "Cerrar la prueba del visor propio" : "🧪 Probar el visor propio (IFC, sin barras ni paneles)"}
-            </button>
-          </div>
-        )}
-        {visorPropio && <PruebaVisorPropio api={api} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPartida.get(id) ?? id} />}
+        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPartida.get(id) ?? id} onLeido={setModeloLeido} />}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>

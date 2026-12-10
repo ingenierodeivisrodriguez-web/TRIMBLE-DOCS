@@ -1,56 +1,56 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { SIN_NIVEL, type ArchivoLeido, type ElementoLeido } from "../ra/modelo";
-import { cruceConPresupuesto, nivelesPorAltura, pasosVisorPropio } from "./modeloBim";
-import { resumenPrueba } from "./visorIncrustado";
+import { asignarNiveles, ElementoBim, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "./modeloBim";
 
-/** An element with one triangle whose lowest point is at height `y` (relative to the file's origin). */
-const el = (guid: string, nivel: string, y: number): ElementoLeido => ({
+const el = (id: number, clase: string, zmin: number | null, nivelPropio: string | null = null, guid: string | null = `g${id}`): ElementoBim => ({
+  modelId: "m",
+  id,
   guid,
-  clase: "IfcColumn",
-  nombre: guid,
-  nivel,
-  archivo: 0,
-  piezas: [{ color: [1, 1, 1, 1], posiciones: new Float32Array([0, y, 0, 1, y + 3, 0, 0, y + 3, 1]), normales: new Float32Array(9), indices: new Uint32Array([0, 1, 2]) }],
-  triangulos: 1,
+  clase,
+  nombre: `${clase} ${id}`,
+  nivelPropio,
+  zmin,
 });
 
-describe("lo que el visor propio lee del modelo", () => {
-  it("ordena los niveles de abajo hacia arriba por la altura de sus elementos, sin importar el nombre", () => {
-    const a: ArchivoLeido = {
-      origen: [0, 100, 0],
-      elementos: [el("c3", "PISO 3", 6), el("c1", "PISO 1", 0), el("c1b", "PISO 1", 0.2), el("x", SIN_NIVEL, -5), el("c10", "CUBIERTA", 9), el("c2", "PISO 2", 3)],
-    };
+describe("modelos BIM para la IA de la programación", () => {
+  it("lee el nivel de las propiedades de Revit, la más explícita primero", () => {
+    assert.equal(nivelDePropiedades([{ properties: [{ name: "Base Constraint", value: "Nivel 1" }, { name: "Reference_Level", value: "PISO 2" }] }]), "PISO 2");
+    assert.equal(nivelDePropiedades([{ properties: [{ name: "Restricción de base", value: "Nivel 1" }] }]), "Nivel 1");
+    assert.equal(nivelDePropiedades([{ properties: [{ name: "Volumen", value: 3 }] }]), null);
+  });
+
+  it("con niveles en las propiedades, los ordena de abajo hacia arriba por altura", () => {
+    const e = [el(1, "IfcColumn", 3.1, "PISO 2"), el(2, "IfcColumn", 0, "PISO 1"), el(3, "IfcSlab", 6, "CUBIERTA"), el(4, "IfcWall", null, null)];
+    const r = asignarNiveles(e);
+    assert.equal(r.origen, "propiedades");
+    assert.deepEqual(r.niveles, ["PISO 1", "PISO 2", "CUBIERTA", SIN_NIVEL_BIM]);
+  });
+
+  it("sin niveles en el modelo, agrupa por la altura donde empieza cada elemento", () => {
+    // Footings at -1.0, columns and slab of floor 1 from 0 to 0.3, floor 2 at 3.0 and 3.05.
+    const e = [el(1, "IfcFooting", -1), el(2, "IfcColumn", 0), el(3, "IfcSlab", 0.3), el(4, "IfcColumn", 3), el(5, "IfcBeam", 3.05), el(6, "IfcWall", null)];
+    const r = asignarNiveles(e);
+    assert.equal(r.origen, "altura");
+    assert.deepEqual(r.niveles, ["NIVEL 1 (cota -1.00)", "NIVEL 2 (cota 0.00)", "NIVEL 3 (cota 3.00)", SIN_NIVEL_BIM]);
+    assert.equal(r.nivelDe.get(e[2]), "NIVEL 2 (cota 0.00)");
+    assert.equal(r.nivelDe.get(e[4]), "NIVEL 3 (cota 3.00)");
+  });
+
+  it("el resumen para la IA da, por nivel, las partidas con sus elementos y cantidades, y lo que no tiene partida por tipo", () => {
+    const e = [el(1, "IfcColumn", 0, "PISO 1"), el(2, "IfcColumn", 0, "PISO 1"), el(3, "IfcSlab", 2.8, "PISO 1"), el(4, "IfcColumn", 3, "PISO 2")];
+    const { niveles, nivelDe } = asignarNiveles(e);
+    const filas = resumenParaIA(e, niveles, nivelDe, [
+      { ifcGuid: "g1", itemId: "concreto", cantidad: 0.5 },
+      { ifcGuid: "g2", itemId: "concreto", cantidad: 0.5 },
+      { ifcGuid: "g4", itemId: "concreto", cantidad: 0.45 },
+    ]);
     assert.deepEqual(
-      nivelesPorAltura([a]).map((n) => [n.nivel, n.elementos, n.cota]),
+      filas.map((f) => [f.nivel, f.partida, f.clase, f.elementos, f.cantidad]),
       [
-        ["PISO 1", 2, 100],
-        ["PISO 2", 1, 103],
-        ["PISO 3", 1, 106],
-        ["CUBIERTA", 1, 109],
-        [SIN_NIVEL, 1, 95], // always last
+        ["PISO 1", "concreto", "IfcColumn", 2, 1],
+        ["PISO 1", null, "IfcSlab", 1, null],
+        ["PISO 2", "concreto", "IfcColumn", 1, 0.45],
       ]
     );
-  });
-
-  it("cruza los elementos del modelo con las partidas por su IFCGUID", () => {
-    const c = cruceConPresupuesto(
-      ["g1", "g2", "g3"],
-      [
-        { ifcGuid: "g1", itemId: "concreto" },
-        { ifcGuid: "g1", itemId: "formaleta" },
-        { ifcGuid: "g2", itemId: "concreto" },
-        { ifcGuid: "otro", itemId: "acero" }, // in another model
-      ]
-    );
-    assert.deepEqual([c.coinciden, c.partidas], [2, 2]);
-    assert.deepEqual(c.porGuid.get("g1"), ["concreto", "formaleta"]);
-  });
-
-  it("el resumen de la prueba lleva el título del visor propio", () => {
-    const texto = resumenPrueba(pasosVisorPropio(), [], new Date(2026, 11, 10, 8, 0), "Prueba del visor 3D propio (IFC)");
-    assert.match(texto, /^Prueba del visor 3D propio \(IFC\) — 10-12-2026 08:00/);
-    assert.match(texto, /· Cruce con las partidas del presupuesto/);
-    assert.doesNotMatch(texto, /Eventos del visor/); // no events in our own viewer
   });
 });

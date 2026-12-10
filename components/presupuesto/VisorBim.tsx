@@ -1,0 +1,312 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import * as WorkspaceAPI from "trimble-connect-workspace-api";
+import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
+import type { PresupuestoApi } from "../../lib/presupuesto/client";
+import { fmt } from "../../lib/presupuesto/format";
+import { asignarNiveles, ElementoBim, FilaResumenBim, nivelDePropiedades, resumenParaIA, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
+import type { ModeloBim } from "../../lib/presupuesto/types";
+import { conLimite, modeloMasUsado, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
+import { baseInput, C, message, Notice } from "./ui";
+
+/** Fixed categorical order (the colour follows the level or the partida, never its position on screen). */
+const COLORES = ["#2f6fd6", "#e8833a", "#3a9d5d", "#c94f4f", "#8b5fbf", "#c9a227", "#3aa6b9", "#d6649f"];
+const GRIS = "#c9cdd3";
+const LOTE = 250;
+
+export interface ModeloLeido {
+  elementos: ElementoBim[];
+  niveles: string[];
+  nivelDe: Map<ElementoBim, string>;
+  origen: "propiedades" | "altura";
+  filas: FilaResumenBim[];
+  /** Partidas of each element (by IFCGUID). */
+  partidasDe: Map<string, string[]>;
+}
+
+/**
+ * Phase 1 of the BIM sequence: Trimble's own viewer embedded without its
+ * toolbar and panels, the models with elements linked to the budget (Revit or
+ * IFC) loaded from a list, and what the app reads from them: each element's
+ * type, IFCGUID, level (from its properties, or by height) and partidas. The
+ * table "Lo que la IA va a recibir" is what phase 2 sends (never prices).
+ */
+export default function VisorBim({
+  api,
+  projectId,
+  partidaIds,
+  nombrePartida,
+  onLeido,
+}: {
+  api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe">;
+  projectId: string;
+  /** The partidas of the activities in scope. */
+  partidaIds: string[];
+  nombrePartida: (id: string) => string;
+  onLeido?: (m: ModeloLeido | null) => void;
+}) {
+  const marco = useRef<HTMLIFrameElement>(null);
+  const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
+  const conectando = useRef(false);
+  const leidoRef = useRef<ModeloLeido | null>(null);
+  const [estado, setEstado] = useState("Abriendo el visor de Trimble...");
+  const [error, setError] = useState("");
+  const [listo, setListo] = useState(false);
+  const [modelos, setModelos] = useState<ModeloBim[]>([]);
+  const [elegidos, setElegidos] = useState<Set<string>>(new Set());
+  const [ocupado, setOcupado] = useState(false);
+  const [leido, setLeido] = useState<ModeloLeido | null>(null);
+  const [colorPor, setColorPor] = useState<"nivel" | "partida" | null>(null);
+  const [tocado, setTocado] = useState("");
+  leidoRef.current = leido;
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const [ms, asociados] = await Promise.all([
+        api.modelosBim?.().catch(() => [] as ModeloBim[]) ?? [],
+        partidaIds.length ? api.elementosDe({ itemIds: partidaIds.slice(0, 200) }).catch(() => []) : [],
+      ]);
+      if (!vivo) return;
+      setModelos(ms);
+      const sugerido = modeloMasUsado(asociados) ?? ms[0]?.fileId;
+      if (sugerido) setElegidos(new Set([sugerido]));
+    })();
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
+  async function ocultarBarras() {
+    for (const name of UI_OCULTA) await conLimite(ws.current!.ui.setUI({ name, state: "hidden" }), 10_000, "sin respuesta").catch(() => undefined);
+  }
+
+  /** When the embedded page loads: connect, hand over the session, open the project and hide Trimble's toolbar and panels. */
+  async function conectar() {
+    const el = marco.current;
+    if (!el || conectando.current || ws.current || !api.tokenTrimble) return;
+    conectando.current = true;
+    try {
+      ws.current = await WorkspaceAPI.connect(
+        el,
+        (evento: string) => {
+          if (/session\.?invalid/i.test(evento)) void api.tokenTrimble?.(true).then((t) => (t ? ws.current?.embed.setTokens({ accessToken: t }) : undefined));
+          if (evento === "viewer.onSelectionChanged") void alSeleccionar();
+        },
+        30000
+      );
+      const token = await api.tokenTrimble();
+      if (!token) throw new Error("No hay una sesión de Trimble disponible: recarga Trimble Connect (F5).");
+      if (!(await conLimite(ws.current.embed.setTokens({ accessToken: token }), 45_000, "El visor no respondió al entregarle la sesión."))) throw new Error("El visor no aceptó la sesión.");
+      if (!(await conLimite(ws.current.embed.init3DViewer({ projectId }), 45_000, "El visor no respondió al abrir el proyecto."))) throw new Error("El visor no abrió el proyecto.");
+      await ocultarBarras();
+      setListo(true);
+      setEstado("Elige los modelos y pulsa «Cargar y leer».");
+    } catch (err) {
+      setError(message(err));
+      setEstado("");
+    } finally {
+      conectando.current = false;
+    }
+  }
+
+  /** Loads the chosen models, reads every element and crosses them with the partidas. */
+  async function cargarYLeer() {
+    const v = ws.current?.viewer;
+    if (!v || !elegidos.size) return;
+    setOcupado(true);
+    setError("");
+    setTocado("");
+    try {
+      setEstado("Cargando los modelos en el visor...");
+      await conLimite(v.toggleModel([...elegidos], true, true), 180_000, "El visor no cargó los modelos en 3 minutos.");
+      await ocultarBarras();
+      setEstado("Leyendo los elementos...");
+      const grupos = ((await v.getObjects()) ?? []).filter((g) => elegidos.has(g.modelId));
+      const elementos: ElementoBim[] = [];
+      let hechos = 0;
+      const total = grupos.reduce((s, g) => s + (g.objects?.length ?? 0), 0);
+      for (const g of grupos) {
+        const ids = (g.objects ?? []).map((o) => o.id).filter((n): n is number => typeof n === "number");
+        for (let i = 0; i < ids.length; i += LOTE) {
+          const lote = ids.slice(i, i + LOTE);
+          const [props, cajas] = await Promise.all([v.getObjectProperties(g.modelId, lote), v.getObjectBoundingBoxes(g.modelId, lote).catch(() => [])]);
+          const zDe = new Map((cajas ?? []).map((c) => [c.id, c.boundingBox?.min?.z]));
+          for (const p of props ?? []) {
+            const sets = (p.properties ?? []) as PropertySetLike[];
+            const guid = resolveIfcGuid(null, sets).guid ?? normalizeGuid((p as { externalId?: unknown }).externalId);
+            const z = zDe.get(p.id);
+            // Containers (project, building, level...) have no geometry: they are left out.
+            if (typeof z !== "number" && !p.class) continue;
+            elementos.push({ modelId: g.modelId, id: p.id, guid, clase: p.class ?? "", nombre: p.product?.name ?? "", nivelPropio: nivelDePropiedades(sets), zmin: typeof z === "number" ? z : null });
+          }
+          hechos += lote.length;
+          setEstado(`Leyendo los elementos... ${hechos.toLocaleString("es-CO")} de ${total.toLocaleString("es-CO")}`);
+        }
+      }
+      const fisicos = elementos.filter((e) => e.zmin !== null);
+      const { niveles, nivelDe, origen } = asignarNiveles(fisicos);
+      const guids = new Set(fisicos.map((e) => e.guid).filter((g): g is string => !!g));
+      const asociados = (partidaIds.length ? await api.elementosDe({ itemIds: partidaIds.slice(0, 500) }) : []).filter((a) => guids.has(a.ifcGuid));
+      const partidasDe = new Map<string, string[]>();
+      for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
+      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe };
+      setLeido(m);
+      onLeido?.(m);
+      await colorear("nivel", m);
+      setEstado(`${fisicos.length.toLocaleString("es-CO")} elementos en ${niveles.filter((n) => n !== SIN_NIVEL_BIM).length} niveles (${origen === "propiedades" ? "de las propiedades del modelo" : "agrupados por altura"}).`);
+    } catch (err) {
+      setError(message(err));
+      setEstado("");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** Paints the model by level or by partida (grey: no partida), or gives it back its colours. */
+  async function colorear(por: "nivel" | "partida" | null, m = leido) {
+    const v = ws.current?.viewer;
+    if (!v || !m) return;
+    await v.setObjectState(undefined, { color: "reset" }).catch(() => undefined);
+    setColorPor(por);
+    if (!por) return;
+    const grupos = new Map<string, ElementoBim[]>();
+    const clave = (e: ElementoBim) => (por === "nivel" ? m.nivelDe.get(e) ?? SIN_NIVEL_BIM : (e.guid && m.partidasDe.get(e.guid)?.[0]) || "");
+    for (const e of m.elementos) grupos.set(clave(e), [...(grupos.get(clave(e)) ?? []), e]);
+    const orden = por === "nivel" ? m.niveles : [...grupos.keys()].filter(Boolean).sort();
+    for (const [k, lista] of grupos) {
+      const i = orden.indexOf(k);
+      const color = !k || k === SIN_NIVEL_BIM ? GRIS : COLORES[i % COLORES.length];
+      const porModelo = new Map<string, number[]>();
+      for (const e of lista) porModelo.set(e.modelId, [...(porModelo.get(e.modelId) ?? []), e.id]);
+      await v.setObjectState({ modelObjectIds: [...porModelo].map(([modelId, objectRuntimeIds]) => ({ modelId, objectRuntimeIds })) }, { color }).catch(() => undefined);
+    }
+  }
+
+  /** A click on an element in the viewer: what it is, its level and its partidas. */
+  async function alSeleccionar() {
+    const m = leidoRef.current;
+    const sel = ((await ws.current?.viewer.getSelection().catch(() => [])) ?? []) as { modelId: string; objectRuntimeIds?: number[] }[];
+    const primero = sel.find((s) => s.objectRuntimeIds?.length);
+    if (!m || !primero) return setTocado("");
+    const e = m.elementos.find((x) => x.modelId === primero.modelId && x.id === primero.objectRuntimeIds![0]);
+    if (!e) return setTocado("");
+    const partidas = (e.guid && m.partidasDe.get(e.guid)) || [];
+    setTocado(`${e.clase || "Elemento"} · ${e.nombre || "(sin nombre)"} · ${m.nivelDe.get(e)} · ${partidas.length ? partidas.map(nombrePartida).join("; ") : "sin partida asociada"}`);
+  }
+
+  const leyenda = leido && colorPor ? (colorPor === "nivel" ? leido.niveles : [...new Set(leido.filas.map((f) => f.partida).filter((p): p is string => !!p))].sort()) : [];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.border}`, padding: 10, background: "#fff" }}>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+        <strong>Modelos:</strong>
+        {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>Ningún modelo tiene elementos asociados a partidas todavía (asócialos en el panel Presupuesto del visor 3D).</span>}
+        {modelos.map((m) => (
+          <label key={m.fileId} style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <input
+              type="checkbox"
+              disabled={ocupado}
+              checked={elegidos.has(m.fileId)}
+              onChange={(e) =>
+                setElegidos((s) => {
+                  const x = new Set(s);
+                  if (e.target.checked) x.add(m.fileId);
+                  else x.delete(m.fileId);
+                  return x;
+                })
+              }
+            />
+            {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>({m.elementos} asociados)</span>
+          </label>
+        ))}
+        <button type="button" style={boton} disabled={!listo || ocupado || !elegidos.size} onClick={() => void cargarYLeer()}>
+          {ocupado ? "Leyendo..." : "Cargar y leer"}
+        </button>
+        {listo && (
+          <button type="button" style={boton} onClick={() => void ocultarBarras()} title="Si Trimble volvió a mostrar sus barras o paneles">
+            Ocultar barras
+          </button>
+        )}
+      </div>
+      {error && <Notice kind="error">{error}</Notice>}
+      {estado && <span style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>{estado}</span>}
+      <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title="Visor 3D" style={{ width: "100%", height: 460, border: `1px solid ${C.border}`, background: "#eef1f5" }} allow="fullscreen" />
+      {tocado && <div style={{ fontSize: 12.5 }}>👆 {tocado}</div>}
+      {leido && (
+        <>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" style={{ ...boton, ...(colorPor === "nivel" ? activo : {}) }} onClick={() => void colorear("nivel")}>
+              Colorear por nivel
+            </button>
+            <button type="button" style={{ ...boton, ...(colorPor === "partida" ? activo : {}) }} onClick={() => void colorear("partida")} title="Gris: sin partida asociada">
+              Colorear por partida
+            </button>
+            <button type="button" style={boton} onClick={() => void colorear(null)}>
+              Quitar colores
+            </button>
+          </div>
+          {leyenda.length > 0 && (
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
+              {leyenda.map((k, i) => (
+                <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 10, height: 10, background: k === SIN_NIVEL_BIM ? GRIS : COLORES[i % COLORES.length] }} />
+                  {colorPor === "nivel" ? k : nombrePartida(k)}
+                </span>
+              ))}
+              {colorPor === "partida" && (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 10, height: 10, background: GRIS }} /> Sin partida
+                </span>
+              )}
+            </div>
+          )}
+          <TablaResumen leido={leido} nombrePartida={nombrePartida} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** "Lo que la IA va a recibir": per level, bottom to top, the partidas and the elements without one. */
+function TablaResumen({ leido, nombrePartida }: { leido: ModeloLeido; nombrePartida: (id: string) => string }) {
+  const sinPartida = leido.filas.filter((f) => !f.partida).reduce((s, f) => s + f.elementos, 0);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <strong style={{ fontSize: 13.5 }}>Lo que la IA va a recibir</strong>
+      <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>
+        Niveles de abajo hacia arriba ({leido.origen === "propiedades" ? "según las propiedades del modelo" : "agrupados por la altura donde empieza cada elemento"}), las partidas con sus elementos y cantidades en cada
+        uno{sinPartida ? `, y ${sinPartida} elemento(s) sin partida por tipo (la IA propondrá su partida y tú la confirmas)` : ""}. Sin precios.
+      </span>
+      <div style={{ maxHeight: 300, overflow: "auto", border: `1px solid ${C.border}` }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 12.5 }}>
+          <thead>
+            <tr style={{ position: "sticky", top: 0, background: "#f3f4f6" }}>
+              <th style={th}>Nivel</th>
+              <th style={th}>Partida (o tipo de elemento sin partida)</th>
+              <th style={{ ...th, width: 90 }}>Elementos</th>
+              <th style={{ ...th, width: 110 }}>Cantidad</th>
+            </tr>
+          </thead>
+          <tbody>
+            {leido.filas.map((f, i) => (
+              <tr key={i} style={{ color: f.partida ? undefined : "#7a5300" }}>
+                <td style={td}>{f.nivel}</td>
+                <td style={td}>{f.partida ? nombrePartida(f.partida) : `${f.clase || "Elemento"} (sin partida)`}</td>
+                <td style={{ ...td, textAlign: "right" }}>{f.elementos}</td>
+                <td style={{ ...td, textAlign: "right" }}>{f.cantidad === null ? "—" : fmt(f.cantidad, 2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const boton = { ...baseInput, cursor: "pointer", fontSize: 13 };
+const activo = { background: "#e8f0fe", borderColor: "#0b57d0" };
+const th = { padding: "5px 6px", textAlign: "left" as const, borderBottom: `1px solid ${C.border}` };
+const td = { padding: "4px 6px", borderBottom: `1px solid ${C.grid}` };
