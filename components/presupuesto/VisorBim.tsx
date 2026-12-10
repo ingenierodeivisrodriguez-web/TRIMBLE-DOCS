@@ -5,6 +5,7 @@ import * as WorkspaceAPI from "trimble-connect-workspace-api";
 import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
+import { claveElemento, type Estado4D } from "../../lib/presupuesto/simulacion4d";
 import { asignarNiveles, ElementoBim, elementosDeFila, esElementoFisico, FilaResumenBim, filasDeElementos, nivelDePropiedades, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
@@ -51,6 +52,7 @@ export default function VisorBim({
   leidoExterno,
   seleccionExterna,
   onSeleccion,
+  simulacion4d,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe">;
   projectId: string;
@@ -64,6 +66,8 @@ export default function VisorBim({
   seleccionExterna?: { guids: string[] } | null;
   /** The IFCGUIDs selected in the viewer (by a click there or from a table). */
   onSeleccion?: (guids: string[]) => void;
+  /** 4D simulation (phase 3): each element's state on the chosen day; null: off. */
+  simulacion4d?: Simulacion4D | null;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -83,6 +87,51 @@ export default function VisorBim({
   /** The row clicked: when the viewer reports the selection it made, only that row stays lit. */
   const filaClic = useRef<number | null>(null);
   leidoRef.current = leido;
+  const colorPorRef = useRef(colorPor);
+  colorPorRef.current = colorPor;
+
+  // 4D: only the elements whose look changes are repainted, one request at a time (the latest day wins).
+  const aplicado = useRef(new Map<string, Visual4D>());
+  const siguiente = useRef<Simulacion4D | null | undefined>(undefined);
+  const pintando = useRef(false);
+  useEffect(() => {
+    siguiente.current = simulacion4d ?? null;
+    void pintar4D();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simulacion4d]);
+
+  async function pintar4D() {
+    if (pintando.current) return;
+    pintando.current = true;
+    try {
+      while (siguiente.current !== undefined) {
+        const s = siguiente.current;
+        siguiente.current = undefined;
+        const v = ws.current?.viewer;
+        const m = leidoRef.current;
+        if (!v || !m) continue;
+        if (!s) {
+          if (!aplicado.current.size) continue;
+          aplicado.current = new Map();
+          await v.setObjectState(undefined, { visible: "reset", color: "reset" }).catch(() => undefined);
+          if (colorPorRef.current) await colorear(colorPorRef.current, m);
+          continue;
+        }
+        const cambios = new Map<Visual4D, ElementoBim[]>();
+        for (const e of m.elementos) {
+          const k = claveElemento(e);
+          const st = s.estados.get(k);
+          const vis: Visual4D = !st ? "sinProgramar" : st === "pendiente" ? (s.pendiente === "oculto" ? "oculto" : "fantasma") : st;
+          if (aplicado.current.get(k) === vis) continue;
+          aplicado.current.set(k, vis);
+          cambios.set(vis, [...(cambios.get(vis) ?? []), e]);
+        }
+        for (const [vis, lista] of cambios) await v.setObjectState(selectorDe(lista), ESTILO_4D[vis]).catch(() => undefined);
+      }
+    } finally {
+      pintando.current = false;
+    }
+  }
 
   useEffect(() => {
     const m = leidoRef.current;
@@ -311,6 +360,15 @@ export default function VisorBim({
       {tocado && <div style={{ fontSize: 12.5 }}>👆 {tocado}</div>}
       {leido && (
         <>
+          {simulacion4d ? (
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
+              <strong>Simulación 4D:</strong>
+              <Muestra color="#d8dde6" borde texto="Construido (sus colores)" />
+              <Muestra color={NARANJA} texto="En ejecución" />
+              <Muestra color="rgba(150,160,175,0.3)" texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
+              <Muestra color="rgba(190,190,190,0.45)" texto="Sin actividad en la programación" />
+            </div>
+          ) : (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" style={{ ...boton, ...(colorPor === "nivel" ? activo : {}) }} onClick={() => void colorear("nivel")}>
               Colorear por nivel
@@ -322,7 +380,8 @@ export default function VisorBim({
               Quitar colores
             </button>
           </div>
-          {leyenda.length > 0 && (
+          )}
+          {!simulacion4d && leyenda.length > 0 && (
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
               {leyenda.map((k, i) => (
                 <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -341,6 +400,32 @@ export default function VisorBim({
         </>
       )}
     </div>
+  );
+}
+
+export interface Simulacion4D {
+  /** By element key (model|runtime id); elements missing have no scheduled activity. */
+  estados: Map<string, Estado4D>;
+  /** What is still to be built: hidden, or a transparent ghost. */
+  pendiente: "oculto" | "transparente";
+}
+
+type Visual4D = "hecho" | "curso" | "oculto" | "fantasma" | "sinProgramar";
+const NARANJA = "#F28C28";
+const ESTILO_4D: Record<Visual4D, { visible?: boolean; color?: string | { r: number; g: number; b: number; a: number } }> = {
+  hecho: { visible: true, color: "reset" },
+  curso: { visible: true, color: NARANJA },
+  oculto: { visible: false },
+  fantasma: { visible: true, color: { r: 150, g: 160, b: 175, a: 45 } },
+  sinProgramar: { visible: true, color: { r: 190, g: 190, b: 190, a: 70 } },
+};
+
+function Muestra({ color, texto, borde }: { color: string; texto: string; borde?: boolean }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+      <span style={{ width: 10, height: 10, background: color, border: borde ? "1px solid #8a94a6" : undefined }} />
+      {texto}
+    </span>
   );
 }
 

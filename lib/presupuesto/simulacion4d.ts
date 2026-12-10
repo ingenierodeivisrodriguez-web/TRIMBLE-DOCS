@@ -1,0 +1,74 @@
+// The 4D simulation of the BIM sequence: each model element takes the dates of
+// the schedule activity that builds it (its partida, on its level when the
+// partida is split by level), and on a given day it is built, being built or
+// still to come. Pure logic: the viewer only paints what this says.
+import { plegar } from "./format";
+import { SIN_NIVEL_BIM, type ElementoBim } from "./modeloBim";
+
+export type Estado4D = "hecho" | "curso" | "pendiente";
+
+/** An activity of the schedule as the simulation sees it. */
+export interface Actividad4D {
+  id: string;
+  /** Partidas it does. */
+  partidas: string[];
+  /** Names of its work packages, outermost first (a level's name among them when split by level). */
+  paquetes: string[];
+  inicio: string;
+  fin: string;
+}
+
+const clave = (t: string) => plegar(t).replace(/\s+/g, " ").trim().toUpperCase();
+
+/** "modelId|runtimeId": an element's key in the simulation. */
+export const claveElemento = (e: Pick<ElementoBim, "modelId" | "id">) => `${e.modelId}|${e.id}`;
+
+/**
+ * The dates of each element: for each of its partidas, the activity of that
+ * partida in a package named like its level, or every activity of the partida
+ * when none is (from the first start to the last finish). Elements of no
+ * scheduled activity are left out.
+ */
+export function fechasDeElementos(
+  elementos: ElementoBim[],
+  nivelDe: Map<ElementoBim, string>,
+  partidasDe: Map<string, string[]>,
+  actividades: Actividad4D[]
+): Map<string, { inicio: string; fin: string; actividades: string[] }> {
+  const porPartida = new Map<string, Actividad4D[]>();
+  for (const a of actividades) for (const p of a.partidas) porPartida.set(p, [...(porPartida.get(p) ?? []), a]);
+  const out = new Map<string, { inicio: string; fin: string; actividades: string[] }>();
+  for (const e of elementos) {
+    const nivel = nivelDe.get(e) ?? SIN_NIVEL_BIM;
+    const elegidas: Actividad4D[] = [];
+    for (const p of (e.guid && partidasDe.get(e.guid)) || []) {
+      const todas = porPartida.get(p) ?? [];
+      const delNivel = nivel === SIN_NIVEL_BIM ? [] : todas.filter((a) => a.paquetes.some((x) => clave(x) === clave(nivel)));
+      elegidas.push(...(delNivel.length ? delNivel : todas));
+    }
+    if (!elegidas.length) continue;
+    out.set(claveElemento(e), {
+      inicio: elegidas.reduce((m, a) => (a.inicio < m ? a.inicio : m), elegidas[0].inicio),
+      fin: elegidas.reduce((m, a) => (a.fin > m ? a.fin : m), elegidas[0].fin),
+      actividades: [...new Set(elegidas.map((a) => a.id))],
+    });
+  }
+  return out;
+}
+
+/** On a day (YYYY-MM-DD): before its start, to come; from start to finish (both included), being built; after, built. */
+export function estadoEn(fecha: string, r: { inicio: string; fin: string }): Estado4D {
+  return fecha < r.inicio ? "pendiente" : fecha > r.fin ? "hecho" : "curso";
+}
+
+/** Every element's state on a day, and how many in each. */
+export function estadosEn(fecha: string, fechas: Map<string, { inicio: string; fin: string }>): { estados: Map<string, Estado4D>; cuenta: Record<Estado4D, number> } {
+  const estados = new Map<string, Estado4D>();
+  const cuenta: Record<Estado4D, number> = { hecho: 0, curso: 0, pendiente: 0 };
+  for (const [k, r] of fechas) {
+    const s = estadoEn(fecha, r);
+    estados.set(k, s);
+    cuenta[s]++;
+  }
+  return { estados, cuenta };
+}

@@ -1515,6 +1515,16 @@ siguen sirviendo. En la ventana:
   3. **Proponer** envía además los niveles del modelo de abajo hacia arriba
      (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
      respeta el orden de los pisos en las predecesoras.
+  4. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
+     las fechas de la actividad de su partida en un paquete con el nombre de su
+     nivel (o, si la partida no está partida por nivel, de su primera a su última
+     actividad; `lib/presupuesto/simulacion4d.ts`). Con la barra de fechas o
+     **▶ Reproducir** el visor muestra lo construido con sus colores, lo que está
+     en ejecución en naranja y lo que falta transparente u oculto (a elegir); lo
+     que no tiene actividad queda gris claro. Dice cuántos elementos van en cada
+     estado y qué actividades están en ejecución ese día (DD-MM-AAAA). Sigue la
+     programación que está en pantalla, sin guardar nada; «Salir de la
+     simulación» devuelve el modelo a como estaba.
 
 **📐 Línea de balance** (fase 4): las ubicaciones hacia arriba (el primer piso
 abajo) y el tiempo hacia la derecha; cada tipo de trabajo (la partida que hacen

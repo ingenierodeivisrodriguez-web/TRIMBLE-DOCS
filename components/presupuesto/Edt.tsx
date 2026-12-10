@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, ReactNode, useEffect, useMemo, useState } from "react";
+import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import type { SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import {
@@ -30,7 +30,7 @@ import { reglaDel100, textoDependencia, type Programado } from "../../lib/presup
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
 import SecuenciaBim from "./SecuenciaBim";
-import VisorBim, { type ModeloLeido } from "./VisorBim";
+import VisorBim, { type ModeloLeido, type Simulacion4D } from "./VisorBim";
 import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
@@ -1034,6 +1034,9 @@ function ProgramaIADialog({
   const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
   const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
   const [enVisor, setEnVisor] = useState<string[]>([]);
+  const [sim4d, setSim4d] = useState<Simulacion4D | null>(null);
+  // Stable while the EDT does not change (the 4D simulation recomputes from it).
+  const nombreNodo = useCallback((id: string) => (prog.edt ?? []).find((n) => n.id === id)?.nombre, [prog.edt]);
   const nombresPresupuesto = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, `${p.numero} ${p.descripcion}`])), [partidasPresupuesto]);
 
   useEffect(() => {
@@ -1164,7 +1167,7 @@ function ProgramaIADialog({
             </button>
           </div>
         )}
-        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} />}
+        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} />}
         {verModelos && modeloLeido && (
           <SecuenciaBim
             api={api}
@@ -1179,6 +1182,9 @@ function ProgramaIADialog({
             onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
             onSeleccionar={(guids) => setSeleccionBim({ guids })}
             seleccionVisor={enVisor}
+            res={res}
+            nombreNodo={nombreNodo}
+            onSimular={setSim4d}
           />
         )}
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}

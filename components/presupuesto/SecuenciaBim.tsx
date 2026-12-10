@@ -1,6 +1,9 @@
 "use client";
 
-import { CSSProperties, useState } from "react";
+import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { diasEntre, fechaCorta, sumarDias } from "../../lib/presupuesto/calendario";
+import type { Programado } from "../../lib/presupuesto/programacion";
+import { estadosEn, fechasDeElementos, type Actividad4D } from "../../lib/presupuesto/simulacion4d";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { dividirPorUbicacion } from "../../lib/presupuesto/edtProgramacion";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
@@ -10,7 +13,7 @@ import { gruposSinPartida, repartoPorNiveles, SIN_NIVEL_BIM } from "../../lib/pr
 import { MAX_ELEMENTS_PER_REQUEST, type Programacion } from "../../lib/presupuesto/types";
 import { conReintento } from "./AsistenteIAFases";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
-import { conAsociados, type ModeloLeido } from "./VisorBim";
+import { conAsociados, type ModeloLeido, type Simulacion4D } from "./VisorBim";
 
 export interface PartidaDelPresupuesto {
   id: string;
@@ -40,6 +43,9 @@ export default function SecuenciaBim({
   onCupo,
   onSeleccionar,
   seleccionVisor,
+  res,
+  nombreNodo,
+  onSimular,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -57,6 +63,11 @@ export default function SecuenciaBim({
   onSeleccionar: (guids: string[]) => void;
   /** IFCGUIDs selected now in the viewer (to light the proposals they are in). */
   seleccionVisor: string[];
+  /** The schedule as it is on screen (the simulation follows it). */
+  res: Programado;
+  /** An EDT node's name (to match activities split by level). */
+  nombreNodo: (id: string) => string | undefined;
+  onSimular: (s: Simulacion4D | null) => void;
 }) {
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
   const [elegida, setElegida] = useState<Record<number, string>>({});
@@ -291,7 +302,157 @@ export default function SecuenciaBim({
       <div style={{ color: "var(--tc-gray-500)" }}>
         3. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
+      <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
+    </div>
+  );
+}
+
+/**
+ * Phase 3: the 4D simulation. A day slider (and play) over the schedule; each
+ * element gets its activity's dates and the viewer shows what is built, what is
+ * being built (orange) and what is still to come (hidden or transparent).
+ */
+function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido; res: Programado; nombreNodo: (id: string) => string | undefined; onSimular: (s: Simulacion4D | null) => void }) {
+  const [activa, setActiva] = useState(false);
+  const [fecha, setFecha] = useState("");
+  const [reproduciendo, setReproduciendo] = useState(false);
+  const [pendiente, setPendiente] = useState<"oculto" | "transparente">("transparente");
+  const reloj = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const actividades = useMemo<(Actividad4D & { nombre: string })[]>(
+    () =>
+      res.filas
+        .filter((f) => f.tipo === "partida")
+        .map((f) => ({
+          id: f.id,
+          nombre: f.descripcion,
+          partidas: f.asignaciones.length ? f.asignaciones.map((a) => a.partida) : [f.id],
+          paquetes: f.ancestros.map((id) => nombreNodo(id) ?? res.porId.get(id)?.descripcion ?? "").filter(Boolean),
+          inicio: f.inicio,
+          fin: f.fin,
+        })),
+    [res, nombreNodo]
+  );
+  const fechas = useMemo(() => fechasDeElementos(leido.elementos, leido.nivelDe, leido.partidasDe, actividades), [leido, actividades]);
+  const rango = useMemo(() => {
+    let ini = "";
+    let fin = "";
+    for (const r of fechas.values()) {
+      if (!ini || r.inicio < ini) ini = r.inicio;
+      if (!fin || r.fin > fin) fin = r.fin;
+    }
+    return ini ? { ini, fin: sumarDias(fin, 1), dias: diasEntre(ini, fin) + 1 } : null;
+  }, [fechas]);
+  const { estados, cuenta } = useMemo(() => (fecha ? estadosEn(fecha, fechas) : { estados: new Map(), cuenta: { hecho: 0, curso: 0, pendiente: 0 } }), [fecha, fechas]);
+  const enCurso = useMemo(() => {
+    if (!fecha) return [];
+    const usadas = new Set([...fechas.values()].flatMap((r) => r.actividades));
+    return actividades.filter((a) => usadas.has(a.id) && a.inicio <= fecha && fecha <= a.fin);
+  }, [fecha, fechas, actividades]);
+
+  useEffect(() => {
+    onSimular(activa && fecha ? { estados, pendiente } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activa, estados, pendiente]);
+  useEffect(() => () => onSimular(null), [onSimular]);
+
+  function parar() {
+    if (reloj.current) clearInterval(reloj.current);
+    reloj.current = null;
+    setReproduciendo(false);
+  }
+  useEffect(() => parar, []);
+
+  function reproducir() {
+    if (!rango) return;
+    if (reproduciendo) return parar();
+    const paso = Math.max(1, Math.ceil(rango.dias / 120));
+    setReproduciendo(true);
+    setFecha((f) => (!f || f >= rango.fin ? rango.ini : f));
+    reloj.current = setInterval(() => {
+      setFecha((f) => {
+        const n = sumarDias(f || rango.ini, paso);
+        if (n >= rango.fin) {
+          parar();
+          return rango.fin;
+        }
+        return n;
+      });
+    }, 300);
+  }
+
+  return (
+    <div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>4. Simulación 4D</div>
+      {!rango ? (
+        <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo pertenece a una actividad de la programación todavía (asocia las partidas y crea las actividades).</span>
+      ) : !activa ? (
+        <>
+          <span style={{ color: "var(--tc-gray-500)" }}>
+            {fechas.size} de {leido.elementos.length} elemento(s) tienen fechas en la programación ({fechaCorta(rango.ini)} a {fechaCorta(sumarDias(rango.fin, -1))}). Cada elemento toma las fechas de
+            la actividad de su partida en su nivel.
+          </span>{" "}
+          <button
+            type="button"
+            style={botonSec}
+            onClick={() => {
+              setFecha(rango.ini);
+              setActiva(true);
+            }}
+          >
+            ▶ Ver la simulación 4D
+          </button>
+        </>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" style={botonSec} onClick={reproducir}>
+              {reproduciendo ? "⏸ Pausar" : "▶ Reproducir"}
+            </button>
+            <input
+              type="range"
+              aria-label="Fecha de la simulación"
+              min={0}
+              max={rango.dias}
+              value={fecha ? diasEntre(rango.ini, fecha) : 0}
+              onChange={(e) => {
+                parar();
+                setFecha(sumarDias(rango.ini, Number(e.target.value)));
+              }}
+              style={{ flex: "1 1 260px" }}
+            />
+            <strong style={{ minWidth: 90 }}>{fecha ? fechaCorta(fecha) : ""}</strong>
+            <label>
+              Por construir{" "}
+              <select value={pendiente} onChange={(e) => setPendiente(e.target.value as "oculto" | "transparente")} style={baseInput} aria-label="Lo que falta por construir">
+                <option value="transparente">transparente</option>
+                <option value="oculto">oculto</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              style={botonSec}
+              onClick={() => {
+                parar();
+                setActiva(false);
+              }}
+            >
+              Salir de la simulación
+            </button>
+          </div>
+          <span>
+            Construidos: <strong>{cuenta.hecho}</strong> · En ejecución: <strong style={{ color: "#b35c00" }}>{cuenta.curso}</strong> · Por construir: <strong>{cuenta.pendiente}</strong>
+            {fecha >= rango.fin ? " · Obra terminada" : ""}
+          </span>
+          {enCurso.length > 0 && (
+            <span style={{ color: "var(--tc-gray-700)" }}>
+              En ejecución: {enCurso.slice(0, 6).map((a) => a.nombre).join(" · ")}
+              {enCurso.length > 6 ? ` y ${enCurso.length - 6} más` : ""}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
