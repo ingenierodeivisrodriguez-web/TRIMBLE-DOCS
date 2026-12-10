@@ -133,6 +133,15 @@ describe("aplicar la propuesta y la línea de balance", () => {
     assert.deepEqual(otra.prog.actividades!.find((x) => x.id === "p3")!.predecesoras, [{ id: "p2", tipo: "FC", desfase: 0 }]);
   });
 
+  it("no repite dentro del alcance su propio nombre (ESTRUCTURA > PISO 1 en ESTRUCTURA es PISO 1)", () => {
+    const { edt } = plan();
+    const conEst = { ...edt, edt: [...(edt.edt ?? []), { id: "est", padre: "t1", nombre: "Estructura", responsable: "", ubicacion: [] }] };
+    const r = aplicarPrograma(conEst, "est", [{ id: "p2", paquete: ["OBRA", "ESTRUCTURA", "PISO 1"], predecesoras: null }], false);
+    const piso = r.prog.edt!.find((n) => n.nombre === "PISO 1")!;
+    assert.equal(piso.padre, "est");
+    assert.equal(r.prog.edt!.filter((n) => n.nombre.toUpperCase() === "ESTRUCTURA").length, 1);
+  });
+
   it("la línea de balance: cada trabajo con sus fechas en cada piso", () => {
     const { doc, calculados, edt } = plan();
     const d = dividirPorUbicacion(edt, {

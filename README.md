@@ -1494,8 +1494,8 @@ siguen sirviendo. En la ventana:
   renglones donde están (y los trae a la vista). Lo mismo con las propuestas de
   la IA para los elementos sin partida: tocar una selecciona esos elementos. Nada se guarda en el modelo. Probado en Trimble
   Connect real con un modelo de Revit (10-12-2026).
-- **Con el modelo BIM** (debajo del visor, fase 2; aparece después de «Cargar y
-  leer»):
+- **Con el modelo BIM** (justo debajo del visor y sus botones de color, antes de
+  la tabla; fase 2; aparece después de «Cargar y leer»):
   1. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
      partida se agrupan por tipo (clase IFC, con hasta 3 nombres de familia y
      tipo de Revit y sus niveles) y la IA elige para cada tipo una partida del
@@ -1506,15 +1506,19 @@ siguen sirviendo. En la ventana:
      marcados** vincula esos elementos a su partida por IFCGUID (cantidad
      vacía: se mide después desde el panel del visor). Solo toca elementos que
      no tenían partida.
-  2. **Actividades por nivel → Crear actividades por nivel** (con un paquete
-     elegido como alcance, por ejemplo ESTRUCTURA): cada partida del alcance con
-     elementos en el modelo se parte en una actividad por nivel, en un paquete
+  2. **Actividades por nivel → Crear actividades por nivel**: cada partida del
+     presupuesto con elementos en el modelo (tenga o no actividad todavía) se
+     vuelve en una actividad por nivel, en un paquete
      por nivel (de abajo hacia arriba), con el % de sus elementos en ese nivel
      por su cantidad, o por número de elementos si no mide (nunca de la IA).
      Cada partida queda después de sí misma en el nivel de abajo (FC, 0 días).
+     Los paquetes por nivel van dentro del alcance elegido, o arriba si no hay
+     alcance; las actividades sin costo quedan como están.
   3. **Proponer** envía además los niveles del modelo de abajo hacia arriba
      (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
-     respeta el orden de los pisos en las predecesoras.
+     respeta el orden de los pisos en las predecesoras. Al aplicar, la ruta que
+     propone no repite el nombre del alcance ni el de sus padres (en ESTRUCTURA,
+     «ESTRUCTURA > PISO 1» queda solo PISO 1).
   4. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
      las fechas de la actividad de su partida en un paquete con el nombre de su
      nivel (o, si la partida no está partida por nivel, de su primera a su última

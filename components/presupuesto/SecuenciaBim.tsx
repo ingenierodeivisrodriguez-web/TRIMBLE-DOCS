@@ -80,8 +80,12 @@ export default function SecuenciaBim({
   const grupos = gruposSinPartida(leido.elementos, leido.niveles, leido.nivelDe, leido.partidasDe);
   const porId = new Map(partidasPresupuesto.map((p) => [p.id, p]));
   const nombre = (id: string) => (porId.get(id) ? `${porId.get(id)!.numero} ${porId.get(id)!.descripcion}` : id);
-  const reparto = repartoPorNiveles(leido.elementos, leido.niveles, leido.nivelDe, leido.asociados, partidasAlcance);
-  const partidasConModelo = partidasAlcance.filter((p) => !reparto.sinElementos.includes(p));
+  // The partidas the model's elements belong to, in budget order (they may not have activities yet).
+  const delModelo = new Set(leido.asociados.map((a) => a.itemId));
+  const partidasModelo = partidasPresupuesto.map((p) => p.id).filter((id) => delModelo.has(id));
+  const reparto = repartoPorNiveles(leido.elementos, leido.niveles, leido.nivelDe, leido.asociados, partidasModelo);
+  const partidasConModelo = partidasModelo.filter((p) => !reparto.sinElementos.includes(p));
+  const yaProgramadas = partidasConModelo.filter((p) => partidasAlcance.includes(p)).length;
   const nivelesReales = leido.niveles.filter((n) => n !== SIN_NIVEL_BIM);
   const enVisor = new Set(seleccionVisor);
 
@@ -139,7 +143,6 @@ export default function SecuenciaBim({
   }
 
   function partirPorNiveles() {
-    if (!alcance) return;
     const descripcion = new Map(partidasPresupuesto.map((p) => [p.id, p.descripcion]));
     const creadas = reparto.ubicaciones.reduce((s, u) => s + Object.keys(u.pcts).length, 0);
     setProg((x) =>
@@ -148,6 +151,7 @@ export default function SecuenciaBim({
         ubicaciones: reparto.ubicaciones,
         columna: null,
         padre: alcance,
+        // Activities without cost (no partida) stay where they are.
         nodoPorUbicacion: true,
         enCadaUbicacion: null,
         entreUbicaciones: { desfase: 0 },
@@ -155,7 +159,7 @@ export default function SecuenciaBim({
     );
     setNota({
       kind: "info",
-      texto: `Listo: ${creadas} actividad(es) por nivel dentro de ${nombreAlcance}, cada partida después de sí misma en el nivel de abajo. Ahora pulsa «Proponer» para que la IA ordene la secuencia; revisa el Gantt y guarda.`,
+      texto: `Listo: ${creadas} actividad(es) por nivel ${alcance ? `dentro de ${nombreAlcance}` : "en un paquete por nivel"}, cada partida después de sí misma en el nivel de abajo. Ahora pulsa «Proponer» para que la IA ordene la secuencia; revisa el Gantt y guarda.`,
     });
   }
 
@@ -281,16 +285,15 @@ export default function SecuenciaBim({
 
       <div>
         <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Actividades por nivel</div>
-        {!alcance ? (
-          <span style={{ color: "var(--tc-gray-500)" }}>Elige arriba un paquete como alcance (por ejemplo ESTRUCTURA) para crear dentro sus actividades por nivel.</span>
-        ) : !partidasConModelo.length ? (
-          <span style={{ color: "var(--tc-gray-500)" }}>Ninguna partida de {nombreAlcance} tiene elementos en este modelo.</span>
+        {!partidasConModelo.length ? (
+          <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo tiene partida todavía (asócialos en el paso 1 o en el panel del visor).</span>
         ) : (
           <>
             <span style={{ color: "var(--tc-gray-500)" }}>
-              {partidasConModelo.length} partida(s) de {nombreAlcance} tienen elementos en {reparto.ubicaciones.length} nivel(es) ({reparto.ubicaciones.map((u) => u.valor).join(", ")}). Cada una
-              se parte en una actividad por nivel con el % de sus elementos allí (por su cantidad, o por número de elementos si no mide), en un paquete por nivel.
-              {reparto.sinElementos.length ? ` ${reparto.sinElementos.length} partida(s) sin elementos en el modelo no cambian.` : ""}
+              {partidasConModelo.length} partida(s) del presupuesto tienen elementos en {reparto.ubicaciones.length} nivel(es) ({reparto.ubicaciones.map((u) => u.valor).join(", ")}). Cada una
+              se vuelve una actividad por nivel (por ejemplo «{porId.get(partidasConModelo[0])?.descripcion ?? ""} - {reparto.ubicaciones[0]?.valor}») con el % de sus elementos allí (por su cantidad, o
+              por número de elementos si no mide), en un paquete por nivel {alcance ? `dentro de ${nombreAlcance}` : "(elige arriba un alcance, por ejemplo ESTRUCTURA, para crearlos dentro de él)"}.
+              {yaProgramadas ? ` ${yaProgramadas} ya estaban en la programación: sus actividades actuales se reemplazan por las de cada nivel.` : ""}
             </span>{" "}
             <button type="button" style={botonSec} onClick={partirPorNiveles}>
               Crear actividades por nivel

@@ -277,8 +277,8 @@ export interface OpcionesDivision {
   ubicaciones: Ubicacion[];
   /** The column the places come from (the new nodes filter the model by it), or null if typed. */
   columna: string | null;
-  /** Where the places' nodes go. */
-  padre: string;
+  /** Where the places' nodes go (null: at the top; then each place gets its own node). */
+  padre: string | null;
   /** Each place gets its own node (else the activities go right into `padre`). */
   nodoPorUbicacion: boolean;
   /** In each place, each partida after the previous one (finish to start, with this lag in days). */
@@ -319,8 +319,8 @@ export function dividirPorUbicacion(prog: Programacion, o: OpcionesDivision): { 
   const primera = new Map<string, string>();
   const anterior = new Map<string, string>(); // partida -> its activity in the previous place
   for (const u of o.ubicaciones) {
-    let nodo = o.padre;
-    if (o.nodoPorUbicacion) {
+    let nodo = o.padre ?? "";
+    if (o.nodoPorUbicacion || !o.padre) {
       const existente = edt.find((n) => n.padre === o.padre && n.nombre.trim().toUpperCase() === u.valor.trim().toUpperCase());
       if (existente) nodo = existente.id;
       else {
@@ -388,9 +388,19 @@ export interface CambioPrograma {
 export function aplicarPrograma(prog: Programacion, alcance: string | null, cambios: CambioPrograma[], reemplazar: boolean): { prog: Programacion; movidas: number; enlaces: number; descartados: number } {
   const edt = [...(prog.edt ?? [])];
   const existentes = new Set((prog.actividades ?? []).map((x) => x.id));
+  // The scope's own name and its parents' don't repeat inside it ("ESTRUCTURA > PISO 1" in ESTRUCTURA is just PISO 1).
+  const propios = new Set<string>();
+  for (let id = alcance; id; ) {
+    const n = edt.find((x) => x.id === id);
+    if (!n) break;
+    propios.add(n.nombre.trim().toUpperCase());
+    id = n.padre;
+  }
   const nodoDe = (ruta: string[]): string | null => {
     let padre = alcance;
-    for (const nombre of ruta) {
+    let k = 0;
+    while (k < ruta.length - 1 && propios.has(ruta[k].trim().toUpperCase())) k++;
+    for (const nombre of ruta.slice(k)) {
       let n = edt.find((x) => x.padre === padre && x.nombre.trim().toUpperCase() === nombre.trim().toUpperCase());
       if (!n) {
         n = { id: nuevoId(), padre, nombre, responsable: "", ubicacion: [] };

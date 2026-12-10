@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import * as WorkspaceAPI from "trimble-connect-workspace-api";
 import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
@@ -53,6 +53,7 @@ export default function VisorBim({
   seleccionExterna,
   onSeleccion,
   simulacion4d,
+  debajo,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe">;
   projectId: string;
@@ -68,6 +69,8 @@ export default function VisorBim({
   onSeleccion?: (guids: string[]) => void;
   /** 4D simulation (phase 3): each element's state on the chosen day; null: off. */
   simulacion4d?: Simulacion4D | null;
+  /** Shown right under the viewer's buttons, before the table (the BIM steps and the 4D simulation). */
+  debajo?: ReactNode;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -396,6 +399,7 @@ export default function VisorBim({
               )}
             </div>
           )}
+          {debajo}
           <TablaResumen leido={leido} nombrePartida={nombrePartida} marcadas={filasSel} onClic={clicFila} />
         </>
       )}

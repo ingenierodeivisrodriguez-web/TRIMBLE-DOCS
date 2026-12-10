@@ -1167,26 +1167,30 @@ function ProgramaIADialog({
             </button>
           </div>
         )}
-        {verModelos && <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} />}
-        {verModelos && modeloLeido && (
-          <SecuenciaBim
-            api={api}
-            leido={modeloLeido}
-            onLeido={setModeloLeido}
-            partidasPresupuesto={partidasPresupuesto}
-            partidasAlcance={partidasAlcance}
-            alcance={alcance}
-            nombreAlcance={alcance ? rutaNodo(edt, alcance) : ""}
-            setProg={setProg}
-            bloqueo={!estado ? "Cargando el asistente..." : bloqueo}
-            onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
-            onSeleccionar={(guids) => setSeleccionBim({ guids })}
-            seleccionVisor={enVisor}
-            res={res}
-            nombreNodo={nombreNodo}
-            onSimular={setSim4d}
+        {verModelos && (
+          <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d}
+            debajo={modeloLeido ? (
+              <SecuenciaBim
+                api={api}
+                leido={modeloLeido}
+                onLeido={setModeloLeido}
+                partidasPresupuesto={partidasPresupuesto}
+                partidasAlcance={partidasAlcance}
+                alcance={alcance}
+                nombreAlcance={alcance ? rutaNodo(edt, alcance) : ""}
+                setProg={setProg}
+                bloqueo={!estado ? "Cargando el asistente..." : bloqueo}
+                onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
+                onSeleccionar={(guids) => setSeleccionBim({ guids })}
+                seleccionVisor={enVisor}
+                res={res}
+                nombreNodo={nombreNodo}
+                onSimular={setSim4d}
+              />
+            ) : null}
           />
         )}
+
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>
