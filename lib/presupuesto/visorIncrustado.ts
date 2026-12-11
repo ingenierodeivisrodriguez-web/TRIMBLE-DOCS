@@ -1,3 +1,4 @@
+import type { ModeloBim } from "./types";
 // Trimble Connect's own 3D viewer embedded in the budget page (Workspace API
 // "embed"), with its toolbar and panels hidden: it opens Revit and IFC models
 // (Trimble converts them) and lets the app read and colour their elements.
@@ -25,4 +26,23 @@ export function modeloMasUsado(elementos: { modelId: string }[]): string | null 
   let mejor: string | null = null;
   for (const [id, n] of cuenta) if (!mejor || n > cuenta.get(mejor)!) mejor = id;
   return mejor;
+}
+
+/**
+ * Every model of the project the viewer can open: the ones with elements
+ * linked to partidas first (as the server counted them), then the rest by name.
+ */
+export function unirModelos(asociados: ModeloBim[], delVisor: { id: string; name?: string; versionId?: string }[]): ModeloBim[] {
+  const out = [...asociados];
+  const vistos = new Set(asociados.map((m) => m.fileId));
+  const resto = delVisor
+    .filter((m) => m.id && !vistos.has(m.id))
+    .map((m) => ({ fileId: m.id, versionId: m.versionId ?? "", nombre: m.name || m.id, elementos: 0, esIfc: /\.ifc$/i.test(m.name ?? "") }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  for (const m of resto) {
+    if (vistos.has(m.fileId)) continue;
+    vistos.add(m.fileId);
+    out.push(m);
+  }
+  return out;
 }

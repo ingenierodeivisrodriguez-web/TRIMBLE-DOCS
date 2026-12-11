@@ -1476,8 +1476,10 @@ siguen sirviendo. En la ventana:
   del usuario: `embed.setTokens` e `embed.init3DViewer`) **sin su barra de
   herramientas ni sus paneles** (`ui.setUI` MainToolbar, SidePanel y
   DetailsPanel en "hidden"), así abre modelos de **Revit** e IFC (Trimble ya los
-  convierte). Los modelos se eligen de la lista de la app: los que tienen
-  elementos asociados a partidas (`GET /api/presupuesto/modelos-bim`), y
+  convierte). Los modelos se eligen de la lista de la app: primero los que tienen
+  elementos asociados a partidas (`GET /api/presupuesto/modelos-bim`) y luego
+  todos los demás modelos del proyecto que el visor puede abrir
+  (`viewer.getModels` cargados y sin cargar, «sin asociar»; `unirModelos`), y
   **Cargar y leer** los carga (`viewer.toggleModel`) y lee cada elemento: tipo,
   IFCGUID, su caja (altura) y su **nivel**, tomado de sus propiedades («Nivel»,
   «Level», «Nivel de referencia», «Restricción de base»…) o, si el modelo no los

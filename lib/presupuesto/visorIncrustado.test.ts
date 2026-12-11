@@ -13,3 +13,15 @@ describe("visor 3D de Trimble incrustado", () => {
     await assert.rejects(conLimite(new Promise(() => undefined), 20, "El visor no respondió."), /no respondió/);
   });
 });
+
+describe("modelos del proyecto para el visor de la programación", () => {
+  it("muestra primero los que tienen asociados y luego los demás del proyecto, sin repetir", async () => {
+    const { unirModelos } = await import("./visorIncrustado");
+    const r = unirModelos(
+      [{ fileId: "e1", versionId: "v1", nombre: "trespisosestructura.rvt", elementos: 95, esIfc: false }],
+      [{ id: "e1", name: "trespisosestructura.rvt" }, { id: "h1", name: "Hidrosanitario.ifc", versionId: "v9" }, { id: "a1", name: "Arquitectura.rvt" }, { id: "h1", name: "Hidrosanitario.ifc" }]
+    );
+    assert.deepEqual(r.map((m) => [m.nombre, m.elementos]), [["trespisosestructura.rvt", 95], ["Arquitectura.rvt", 0], ["Hidrosanitario.ifc", 0]]);
+    assert.equal(r[2].esIfc, true);
+  });
+});

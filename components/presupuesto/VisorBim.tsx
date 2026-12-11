@@ -10,7 +10,7 @@ import { buildDataset, type ModelDataset, type ObjectRecord, type RawObject } fr
 import type { AsociadoBim } from "../../lib/presupuesto/cantidadesBim";
 import { asignarNiveles, ElementoBim, elementosDeFila, esElementoFisico, FilaResumenBim, filasDeElementos, nivelDePropiedades, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import type { ModeloBim } from "../../lib/presupuesto/types";
-import { conLimite, modeloMasUsado, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
+import { conLimite, modeloMasUsado, UI_OCULTA, unirModelos, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { baseInput, C, message, Notice } from "./ui";
 
 /** Fixed categorical order (the colour follows the level or the partida, never its position on screen). */
@@ -88,6 +88,9 @@ export default function VisorBim({
   const [error, setError] = useState("");
   const [listo, setListo] = useState(false);
   const [modelos, setModelos] = useState<ModeloBim[]>([]);
+  // The project's models as the viewer lists them (whichever answer arrives last merges both).
+  const delVisorRef = useRef<{ id: string; name?: string; versionId?: string }[]>([]);
+  const conAsociadosRef = useRef<ModeloBim[]>([]);
   const [elegidos, setElegidos] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [leido, setLeido] = useState<ModeloLeido | null>(null);
@@ -165,7 +168,8 @@ export default function VisorBim({
         partidaIds.length ? api.elementosDe({ itemIds: partidaIds.slice(0, 200) }).catch(() => []) : [],
       ]);
       if (!vivo) return;
-      setModelos(ms);
+      conAsociadosRef.current = ms;
+      setModelos(unirModelos(ms, delVisorRef.current));
       const sugerido = modeloMasUsado(asociados) ?? ms[0]?.fileId;
       if (sugerido) setElegidos(new Set([sugerido]));
     })();
@@ -198,6 +202,15 @@ export default function VisorBim({
       if (!(await conLimite(ws.current.embed.setTokens({ accessToken: token }), 45_000, "El visor no respondió al entregarle la sesión."))) throw new Error("El visor no aceptó la sesión.");
       if (!(await conLimite(ws.current.embed.init3DViewer({ projectId }), 45_000, "El visor no respondió al abrir el proyecto."))) throw new Error("El visor no abrió el proyecto.");
       await ocultarBarras();
+      // Every model of the project, not only the ones with elements linked to partidas.
+      const v = ws.current.viewer;
+      const [cargados, sinCargar] = await Promise.all([
+        conLimite(v.getModels("loaded"), 20_000, "sin respuesta").catch(() => []),
+        conLimite(v.getModels("unloaded"), 20_000, "sin respuesta").catch(() => []),
+      ]);
+      const delVisor = [...(cargados ?? []), ...(sinCargar ?? [])] as { id: string; name?: string; versionId?: string }[];
+      delVisorRef.current = delVisor;
+      if (delVisor.length) setModelos(unirModelos(conAsociadosRef.current, delVisor));
       setListo(true);
       setEstado("Elige los modelos y pulsa «Cargar y leer».");
     } catch (err) {
@@ -356,7 +369,7 @@ export default function VisorBim({
     <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.border}`, padding: 10, background: "#fff" }}>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
         <strong>Modelos:</strong>
-        {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>Ningún modelo tiene elementos asociados a partidas todavía (asócialos en el panel Presupuesto del visor 3D).</span>}
+        {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>{listo ? "El proyecto no tiene modelos que el visor pueda abrir." : "Buscando los modelos del proyecto..."}</span>}
         {modelos.map((m) => (
           <label key={m.fileId} style={{ display: "flex", gap: 4, alignItems: "center" }}>
             <input
@@ -372,7 +385,7 @@ export default function VisorBim({
                 })
               }
             />
-            {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>({m.elementos} asociados)</span>
+            {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>{m.elementos ? `(${m.elementos} asociados)` : "(sin asociar)"}</span>
           </label>
         ))}
         <button type="button" style={boton} disabled={!listo || ocupado || !elegidos.size} onClick={() => void cargarYLeer()}>
