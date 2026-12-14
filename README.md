@@ -1500,7 +1500,9 @@ siguen sirviendo. En la ventana:
   la tabla; fase 2; aparece después de «Cargar y leer»):
   1. **Analizar el modelo: ubicación y EDT → Crear la EDT desde el modelo**
      (fase 3 de la reingeniería): ver más abajo.
-  2. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
+  2. **Partidas de las actividades → Aplicar partidas a las actividades**
+     (fase 4 de la reingeniería): ver más abajo.
+  3. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
      partida se agrupan por tipo (clase IFC, con hasta 3 nombres de familia y
      tipo de Revit y sus niveles) y la IA elige para cada tipo una partida del
      presupuesto, solo de la lista, o ninguna, con una frase de por qué
@@ -1510,7 +1512,7 @@ siguen sirviendo. En la ventana:
      marcados** vincula esos elementos a su partida por IFCGUID (cantidad
      vacía: se mide después desde el panel del visor). Solo toca elementos que
      no tenían partida.
-  3. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
+  4. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
      guardan las propiedades numéricas de cada elemento; para cada partida con
      elementos se muestra la propiedad que la mide (la que ya usa, o la que
      sugiere su unidad: m³ volumen, m² área, m longitud, und conteo; se puede
@@ -1520,7 +1522,7 @@ siguen sirviendo. En la ventana:
      así su metrado queda «3D» y el presupuesto lo recarga solo. Las partidas en
      metrado manual se señalan. La formaleta de columnas suele no venir en el
      modelo (el área de Revit es la de toda la superficie): revisarla.
-  4. **Actividades por nivel → Crear actividades por nivel**: cada partida del
+  5. **Actividades por nivel → Crear actividades por nivel**: cada partida del
      presupuesto con elementos en el modelo (tenga o no actividad todavía) se
      vuelve en una actividad por nivel, en un paquete
      por nivel (de abajo hacia arriba), con el % de sus elementos en ese nivel
@@ -1528,12 +1530,12 @@ siguen sirviendo. En la ventana:
      Cada partida queda después de sí misma en el nivel de abajo (FC, 0 días).
      Los paquetes por nivel van dentro del alcance elegido, o arriba si no hay
      alcance; las actividades sin costo quedan como están.
-  5. **Proponer** envía además los niveles del modelo de abajo hacia arriba
+  6. **Proponer** envía además los niveles del modelo de abajo hacia arriba
      (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
      respeta el orden de los pisos en las predecesoras. Al aplicar, la ruta que
      propone no repite el nombre del alcance ni el de sus padres (en ESTRUCTURA,
      «ESTRUCTURA > PISO 1» queda solo PISO 1).
-  6. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
+  7. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
      las fechas de la actividad de su partida en un paquete con el nombre de su
      nivel (o, si la partida no está partida por nivel, de su primera a su última
      actividad; `lib/presupuesto/simulacion4d.ts`). Con la barra de fechas o
@@ -1634,6 +1636,30 @@ guardadas); si eso falla, la programación queda guardada, se avisa y «Guardar�
 sigue activo para reintentar. El diccionario inicial es una plantilla fija por
 sistema (no de la IA) y la secuencia entre sistemas la sigue ordenando
 «Proponer».
+
+**Fase 4 (partidas de las actividades):** segundo paso de «Con el modelo
+BIM» (`components/presupuesto/PartidasActividades.tsx`,
+`lib/presupuesto/partidasActividad.ts`). Lee los elementos guardados de las
+actividades y las agrupa por nombre (todas las «Columnas» de todos los pisos
+juntas): cada tipo muestra sus elementos, cuántos no tienen partida («verlos»
+los selecciona) y las partidas que ya los miden. Con **«+ Agregar partida»** se
+le añaden partidas **del presupuesto**, **del catálogo** (se copia con su
+análisis de precios) o **nuevas** (descripción y unidad, sin análisis); las del
+catálogo y las nuevas van al **capítulo de destino** que se elige. Debajo, cada
+actividad muestra la parte de cada partida: cantidad de los elementos de la
+partida en esa actividad ÷ la de todos sus elementos (por número de elementos
+si se mide por conteo o aún no tiene cantidades). «se agrega» entra al
+aplicar; un % ya escrito que cambiaría se muestra «cambiar 30 % → 33,33 %» y
+solo cambia si se marca; una partida escrita en la actividad sin ninguno de sus
+elementos se señala para revisarla y no se quita. **«Aplicar partidas a las
+actividades»**: (1) crea las partidas del catálogo o nuevas en el capítulo y
+**guarda el presupuesto** (si el presupuesto tenía otros cambios sin guardar,
+pide guardarlo primero y no hace nada); (2) liga a cada partida los elementos
+del tipo que aún no mide, con la cantidad por su medición o la que sugiere su
+unidad, y le pone esa medición si no tenía; nunca reemplaza una cantidad ya
+ligada; (3) agrega las partidas y los % a las actividades. Después hay que
+guardar la programación. Los precios no se tocan: las partidas nuevas quedan
+sin análisis de precios para completarlo en el presupuesto.
 
 ### Línea base y control de avance (valor ganado)
 

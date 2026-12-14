@@ -1,0 +1,413 @@
+"use client";
+
+import { CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import type { PresupuestoApi } from "../../lib/presupuesto/client";
+import { fmt } from "../../lib/presupuesto/format";
+import { camposMedibles, etiquetaCampo, sugerirCampo } from "../../lib/presupuesto/medicion";
+import { medir } from "../../lib/presupuesto/actividadElementos";
+import { aplicarPartes, cambioDe, claveParte, partesDeActividades, tiposDeActividad, type EnlacePartida, type ParteActividad } from "../../lib/presupuesto/partidasActividad";
+import { CONTEO, type Actividad, type ElementoActividad, type Medicion, type Programacion } from "../../lib/presupuesto/types";
+import { useAccionesPresupuesto, type PartidaNueva } from "./AccionesPresupuesto";
+import type { PartidaDelPresupuesto } from "./SecuenciaBim";
+import { EVENTO_RESUMEN } from "./usePresupuesto";
+import { acceptButton, baseInput, C, message, Notice } from "./ui";
+import { conAsociados, type ModeloLeido } from "./VisorBim";
+
+/** A partida chosen for a kind of activity, before it is applied. */
+type Eleccion = { fuente: "presupuesto"; id: string } | { fuente: "catalogo"; id: string } | { fuente: "nueva"; descripcion: string; unidad: string };
+
+/** The key a chosen partida has until it exists in the budget. */
+const claveEleccion = (tipo: string, i: number, e: Eleccion) => (e.fuente === "presupuesto" ? e.id : `nueva:${tipo}:${i}`);
+
+/**
+ * "Partidas de las actividades": the activities with model elements, grouped
+ * by kind (Columnas, Vigas...). Each kind gets its partidas once (from the
+ * budget, the catalog, or new in a chapter); their elements are linked to them
+ * and each partida is split among the kind's activities by the quantity of its
+ * elements in each. A typed % that would change is shown and only changed if
+ * the person ticks it.
+ */
+export default function PartidasActividades({
+  api,
+  leido,
+  onLeido,
+  actividades,
+  setProg,
+  partidasPresupuesto,
+  rutaDe,
+  onSeleccionar,
+}: {
+  api: PresupuestoApi;
+  leido: ModeloLeido;
+  onLeido: (m: ModeloLeido) => void;
+  actividades: Actividad[];
+  setProg: (cambio: (p: Programacion) => Programacion) => void;
+  partidasPresupuesto: PartidaDelPresupuesto[];
+  /** Where an EDT node is ("Torre A › Piso 1 › Estructura"). */
+  rutaDe: (nodoId: string) => string;
+  onSeleccionar: (guids: string[]) => void;
+}) {
+  const acciones = useAccionesPresupuesto();
+  const [elementos, setElementos] = useState<ElementoActividad[] | null>(null);
+  const [mediciones, setMediciones] = useState<Medicion[]>([]);
+  const [elecciones, setElecciones] = useState<Record<string, Eleccion[]>>({});
+  const [destino, setDestino] = useState(0);
+  const [aceptadas, setAceptadas] = useState<Set<string>>(new Set());
+  const [ocupado, setOcupado] = useState(false);
+  const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
+
+  const ids = useMemo(() => actividades.map((a) => a.id), [actividades]);
+  const idsClave = ids.join(",");
+  const cargar = useCallback(async () => {
+    if (!api.elementosDeActividades) return setElementos([]);
+    try {
+      const [e, r] = await Promise.all([ids.length ? api.elementosDeActividades({ actividadIds: ids }) : Promise.resolve([]), api.getResumen()]);
+      setElementos(e);
+      setMediciones(r.mediciones);
+    } catch (err) {
+      setElementos([]);
+      setNota({ kind: "error", texto: message(err) });
+    }
+    // Reload only when the set of activities changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, idsClave]);
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  const porId = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, p])), [partidasPresupuesto]);
+  const catalogo = acciones?.catalogo ?? [];
+  const catPorId = useMemo(() => new Map(catalogo.map((p) => [p.id, p])), [catalogo]);
+  const campos = useMemo(() => camposMedibles(leido.datasets), [leido.datasets]);
+  const medicionDe = useMemo(() => new Map(mediciones.map((m) => [m.itemId, m])), [mediciones]);
+  const modeloDe = useMemo(() => new Map(leido.elementos.filter((e) => e.guid).map((e) => [e.guid!, e.modelId])), [leido.elementos]);
+  const tipos = useMemo(() => tiposDeActividad(actividades, elementos ?? []), [actividades, elementos]);
+  const actividadPorId = useMemo(() => new Map(actividades.map((a) => [a.id, a])), [actividades]);
+
+  /** How a partida's elements are measured: its saved measure, or the one its unit suggests. */
+  const medidaDe = (itemId: string, unidad: string): Pick<Medicion, "campo" | "formula"> => {
+    const m = medicionDe.get(itemId);
+    return m ? { campo: m.campo, formula: m.formula ?? null } : { campo: sugerirCampo(unidad, campos), formula: null };
+  };
+  const unidadDe = (tipo: string, i: number, e: Eleccion) =>
+    e.fuente === "presupuesto" ? porId.get(e.id)?.unidad ?? "" : e.fuente === "catalogo" ? catPorId.get(e.id)?.unidad ?? "" : e.unidad;
+  const nombreDe = (clave: string, tipo?: string) => {
+    if (porId.has(clave)) return `${porId.get(clave)!.numero} ${porId.get(clave)!.descripcion}`;
+    const [, t, i] = clave.split(":");
+    const e = elecciones[t ?? tipo ?? ""]?.[Number(i)];
+    if (!e) return clave;
+    return e.fuente === "catalogo" ? `${catPorId.get(e.id)?.descripcion ?? "Partida del catálogo"} (nueva)` : e.fuente === "nueva" ? `${e.descripcion} (nueva)` : clave;
+  };
+
+  /** The links that applying would add: each chosen partida gets the kind's elements it does not have yet. */
+  const pendientes = useMemo(() => {
+    const yaLigados = new Set(leido.asociados.map((a) => `${a.itemId}|${a.ifcGuid}`));
+    const out: (EnlacePartida & { clave: string; tipo: string; modelId: string })[] = [];
+    for (const t of tipos) {
+      (elecciones[t.nombre] ?? []).forEach((e, i) => {
+        const clave = claveEleccion(t.nombre, i, e);
+        const medida = medidaDe(clave, unidadDe(t.nombre, i, e));
+        for (const g of t.guids) {
+          if (yaLigados.has(`${clave}|${g}`)) continue;
+          const modelId = modeloDe.get(g);
+          if (!modelId) continue;
+          out.push({ clave, itemId: clave, tipo: t.nombre, ifcGuid: g, modelId, cantidad: medida.campo === CONTEO ? 1 : medir(leido.registros.get(g), medida.campo, medida.formula) });
+        }
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipos, elecciones, leido, medicionDe, campos]);
+
+  const porConteo = (itemId: string) => medicionDe.get(itemId)?.campo === CONTEO;
+  const conElementos = useMemo(() => actividades.filter((a) => tipos.some((t) => t.actividadIds.includes(a.id))), [actividades, tipos]);
+  const partes = useMemo(
+    () => partesDeActividades(conElementos, elementos ?? [], [...leido.asociados, ...pendientes], porConteo),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conElementos, elementos, leido.asociados, pendientes, medicionDe]
+  );
+  const nuevasPartidas = tipos.flatMap((t) => (elecciones[t.nombre] ?? []).filter((e) => e.fuente !== "presupuesto"));
+  const porAplicar = partes.filter((p) => cambioDe(p) === "nueva" || (cambioDe(p) === "cambia" && aceptadas.has(claveParte(p)))).length;
+
+  async function aplicar() {
+    if (!acciones && nuevasPartidas.length) return;
+    setOcupado(true);
+    setNota(null);
+    try {
+      // 1. Partidas from the catalog or new: into the chosen chapter (the budget is saved).
+      const real = new Map<string, string>();
+      const lista: { clave: string; nueva: PartidaNueva }[] = [];
+      for (const t of tipos) {
+        (elecciones[t.nombre] ?? []).forEach((e, i) => {
+          if (e.fuente === "catalogo") lista.push({ clave: claveEleccion(t.nombre, i, e), nueva: { catalogoId: e.id } });
+          else if (e.fuente === "nueva") lista.push({ clave: claveEleccion(t.nombre, i, e), nueva: { descripcion: e.descripcion.trim(), unidad: e.unidad.trim() } });
+        });
+      }
+      if (lista.length) {
+        const cap = acciones!.capitulos[destino];
+        if (!cap) throw new Error("Elige el capítulo donde van las partidas nuevas.");
+        const creadas = await acciones!.crearPartidas(cap, lista.map((x) => x.nueva));
+        lista.forEach((x, i) => real.set(x.clave, creadas[i]));
+      }
+      const idReal = (clave: string) => real.get(clave) ?? clave;
+
+      // 2. Link the elements to their partidas and give each new partida its measure.
+      const porPartida = new Map<string, typeof pendientes>();
+      for (const p of pendientes) porPartida.set(idReal(p.clave), [...(porPartida.get(idReal(p.clave)) ?? []), p]);
+      const nuevos: { ifcGuid: string; itemId: string; cantidad: number | null; modelId: string }[] = [];
+      for (const [itemId, lista2] of porPartida) {
+        await api.guardarElementos(itemId, lista2.map((p) => ({ ifcGuid: p.ifcGuid, modelId: p.modelId, cantidad: p.cantidad, memoria: null })), []);
+        nuevos.push(...lista2.map((p) => ({ ifcGuid: p.ifcGuid, itemId, cantidad: p.cantidad, modelId: p.modelId })));
+        if (!medicionDe.has(itemId)) {
+          const t = tipos.find((x) => x.nombre === lista2[0].tipo)!;
+          const i = (elecciones[t.nombre] ?? []).findIndex((e, k) => claveEleccion(t.nombre, k, e) === lista2[0].clave);
+          const unidad = unidadDe(t.nombre, i, elecciones[t.nombre][i]);
+          const campo = sugerirCampo(unidad, campos);
+          if (campo) await api.guardarMedicion({ itemId, campo, campoLabel: etiquetaCampo(campo, campos), unidad: campo === CONTEO ? "und" : campos.find((c) => c.key === campo)?.unit ?? unidad });
+        }
+      }
+
+      // 3. The activities' partidas and shares (changed ones only if ticked).
+      const finales = partes.map((p) => ({ ...p, partida: idReal(p.partida) }));
+      let r = { nuevas: 0, cambiadas: 0 };
+      setProg((x) => {
+        const a = aplicarPartes(x, finales, aceptadas);
+        r = { nuevas: a.nuevas, cambiadas: a.cambiadas };
+        return a.prog;
+      });
+      if (nuevos.length) onLeido(conAsociados(leido, nuevos));
+      window.dispatchEvent(new Event(EVENTO_RESUMEN));
+      setElecciones({});
+      setAceptadas(new Set());
+      await cargar();
+      setNota({
+        kind: "info",
+        texto: `Listo: ${lista.length ? `${lista.length} partida(s) nueva(s) en el presupuesto (guardado), ` : ""}${nuevos.length.toLocaleString("es-CO")} elemento(s) ligados a sus partidas, ${r.nuevas} partida(s) agregadas a actividades y ${r.cambiadas} porcentaje(s) cambiado(s) porque los marcaste. Guarda la programación. Las partidas nuevas no tienen análisis de precios: complétalo en el presupuesto.`,
+      });
+    } catch (err) {
+      setNota({ kind: "error", texto: message(err) });
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  if (elementos === null) return <Paso>Buscando los elementos de las actividades...</Paso>;
+  if (!tipos.length) {
+    return (
+      <Paso>
+        <span style={{ color: "var(--tc-gray-500)" }}>
+          Ninguna actividad tiene elementos del modelo todavía. Crea la EDT desde el modelo (paso 1) y guarda la programación; luego{" "}
+          <button type="button" style={enlace} onClick={cargar}>
+            vuelve a buscar
+          </button>
+          .
+        </span>
+      </Paso>
+    );
+  }
+
+  return (
+    <Paso>
+      <div style={{ color: "var(--tc-gray-500)", fontSize: 12.5, marginBottom: 6 }}>
+        Cada tipo de actividad recibe sus partidas una vez; cada partida se reparte entre sus actividades según la cantidad de sus elementos en cada una. Los precios no cambian aquí.{" "}
+        <button type="button" style={enlace} onClick={cargar} disabled={ocupado}>
+          Volver a buscar
+        </button>
+      </div>
+      {tipos.map((t) => {
+        const sinPartida = t.guids.filter((g) => !(leido.partidasDe.get(g) ?? []).length);
+        const existentes = new Map<string, number>();
+        for (const g of t.guids) for (const p of leido.partidasDe.get(g) ?? []) existentes.set(p, (existentes.get(p) ?? 0) + 1);
+        const elegidas = elecciones[t.nombre] ?? [];
+        const partesTipo = partes.filter((p) => t.actividadIds.includes(p.actividadId));
+        return (
+          <div key={t.nombre} style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+              <strong>{t.nombre}</strong>
+              <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>
+                {t.actividadIds.length} actividad(es) · {t.guids.length.toLocaleString("es-CO")} elemento(s)
+              </span>
+              {sinPartida.length > 0 && (
+                <span style={{ color: "#8a5a00", fontSize: 12.5 }}>
+                  {sinPartida.length.toLocaleString("es-CO")} sin partida ·{" "}
+                  <button type="button" style={enlace} onClick={() => onSeleccionar(sinPartida)}>
+                    verlos
+                  </button>
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+              {[...existentes.entries()].map(([id, n]) => (
+                <span key={id} style={chip} title="Ya medida con estos elementos">
+                  {nombreDe(id)} · {n} elem.
+                </span>
+              ))}
+              {elegidas.map((e, i) => (
+                <span key={i} style={{ ...chip, background: "#e8f1fb", borderColor: "var(--tc-blue-500)" }}>
+                  + {nombreDe(claveEleccion(t.nombre, i, e), t.nombre)}
+                  {e.fuente === "presupuesto" ? "" : ` · ${unidadDe(t.nombre, i, e)}`}{" "}
+                  <button type="button" aria-label="Quitar" style={{ ...enlace, color: "#8a1c14" }} onClick={() => setElecciones((x) => ({ ...x, [t.nombre]: elegidas.filter((_, k) => k !== i) }))}>
+                    ×
+                  </button>
+                </span>
+              ))}
+              {!existentes.size && !elegidas.length && <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>Sin partidas todavía.</span>}
+            </div>
+            <AgregarPartida
+              partidas={partidasPresupuesto}
+              catalogo={catalogo}
+              puedeCrear={!!acciones}
+              onAgregar={(e) => setElecciones((x) => ({ ...x, [t.nombre]: [...(x[t.nombre] ?? []), e] }))}
+            />
+            {partesTipo.length > 0 && (
+              <table style={{ borderCollapse: "collapse", width: "100%", marginTop: 6, fontSize: 12.5 }}>
+                <tbody>
+                  {partesTipo.map((p) => {
+                    const a = actividadPorId.get(p.actividadId);
+                    const c = cambioDe(p);
+                    return (
+                      <tr key={claveParte(p)} style={{ borderTop: `1px solid ${C.border}` }}>
+                        <td style={td}>{a ? rutaDe(a.nodo) : ""}</td>
+                        <td style={td}>{nombreDe(p.partida, t.nombre)}</td>
+                        <td style={{ ...td, textAlign: "right", whiteSpace: "nowrap" }}>{fmt(p.pct, 2)} %</td>
+                        <td style={td}>
+                          {c === "nueva" && <span style={{ color: "#1d6b2f" }}>se agrega</span>}
+                          {c === "igual" && <span style={{ color: "var(--tc-gray-500)" }}>{p.actual === null ? "" : "sin cambio"}</span>}
+                          {c === "sobra" && <span style={{ color: "#8a5a00" }}>tiene {fmt(p.actual ?? 0, 2)} % escrito y ninguno de sus elementos: revísala</span>}
+                          {c === "cambia" && (
+                            <label style={{ display: "flex", gap: 4, alignItems: "center", color: "#8a5a00" }}>
+                              <input
+                                type="checkbox"
+                                checked={aceptadas.has(claveParte(p))}
+                                onChange={(ev) =>
+                                  setAceptadas((s) => {
+                                    const x = new Set(s);
+                                    if (ev.target.checked) x.add(claveParte(p));
+                                    else x.delete(claveParte(p));
+                                    return x;
+                                  })
+                                }
+                              />
+                              cambiar {fmt(p.actual ?? 0, 2)} % → {fmt(p.pct, 2)} %
+                            </label>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        );
+      })}
+      {nuevasPartidas.length > 0 && acciones && (
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, marginBottom: 6 }}>
+          Capítulo de destino de las {nuevasPartidas.length} partida(s) nueva(s)
+          <select aria-label="Capítulo de destino" value={destino} onChange={(e) => setDestino(Number(e.target.value))} style={{ ...baseInput, maxWidth: 360 }}>
+            {acciones.capitulos.map((c, i) => (
+              <option key={i} value={i}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <button type="button" style={{ ...acceptButton, padding: "6px 12px", opacity: ocupado || (!porAplicar && !pendientes.length) ? 0.5 : 1 }} disabled={ocupado || (!porAplicar && !pendientes.length)} onClick={aplicar}>
+          {ocupado ? "Aplicando..." : "Aplicar partidas a las actividades"}
+        </button>
+        <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>
+          {pendientes.length ? `${pendientes.length.toLocaleString("es-CO")} elemento(s) por ligar · ` : ""}
+          {porAplicar} reparto(s) por aplicar
+          {nuevasPartidas.length ? ` · ${nuevasPartidas.length} partida(s) nueva(s): se guarda el presupuesto` : ""}
+        </span>
+      </div>
+      {nota && (
+        <Notice kind={nota.kind} style={{ marginTop: 6 }}>
+          {nota.texto}
+        </Notice>
+      )}
+    </Paso>
+  );
+}
+
+function Paso({ children }: { children: React.ReactNode }) {
+  return (
+    <div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Partidas de las actividades</div>
+      {children}
+    </div>
+  );
+}
+
+function AgregarPartida({
+  partidas,
+  catalogo,
+  puedeCrear,
+  onAgregar,
+}: {
+  partidas: PartidaDelPresupuesto[];
+  catalogo: { id: string; codigo: string; descripcion: string; unidad: string }[];
+  puedeCrear: boolean;
+  onAgregar: (e: Eleccion) => void;
+}) {
+  const [fuente, setFuente] = useState<Eleccion["fuente"]>("presupuesto");
+  const [id, setId] = useState("");
+  const [descripcion, setDescripcion] = useState("");
+  const [unidad, setUnidad] = useState("");
+  const listo = fuente === "nueva" ? !!descripcion.trim() && !!unidad.trim() : !!id;
+  return (
+    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
+      <select aria-label="De dónde sale la partida" value={fuente} onChange={(e) => (setFuente(e.target.value as Eleccion["fuente"]), setId(""))} style={baseInput}>
+        <option value="presupuesto">Del presupuesto</option>
+        {puedeCrear && <option value="catalogo">Del catálogo</option>}
+        {puedeCrear && <option value="nueva">Nueva</option>}
+      </select>
+      {fuente === "presupuesto" && (
+        <select aria-label="Partida del presupuesto" value={id} onChange={(e) => setId(e.target.value)} style={{ ...baseInput, maxWidth: 340 }}>
+          <option value="">Elige la partida…</option>
+          {partidas.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.numero} {p.descripcion} ({p.unidad})
+            </option>
+          ))}
+        </select>
+      )}
+      {fuente === "catalogo" && (
+        <select aria-label="Partida del catálogo" value={id} onChange={(e) => setId(e.target.value)} style={{ ...baseInput, maxWidth: 340 }}>
+          <option value="">Elige la partida del catálogo…</option>
+          {catalogo.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.codigo ? `${p.codigo} ` : ""}
+              {p.descripcion} ({p.unidad})
+            </option>
+          ))}
+        </select>
+      )}
+      {fuente === "nueva" && (
+        <>
+          <input aria-label="Descripción de la partida nueva" placeholder="Descripción" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} style={{ ...baseInput, width: 240 }} />
+          <input aria-label="Unidad de la partida nueva" placeholder="Unidad (M3, M2, ML, UND…)" value={unidad} onChange={(e) => setUnidad(e.target.value)} style={{ ...baseInput, width: 150 }} />
+        </>
+      )}
+      <button
+        type="button"
+        disabled={!listo}
+        style={{ ...baseInput, cursor: listo ? "pointer" : "default", opacity: listo ? 1 : 0.5 }}
+        onClick={() => {
+          onAgregar(fuente === "nueva" ? { fuente, descripcion, unidad } : { fuente, id });
+          setId("");
+          setDescripcion("");
+          setUnidad("");
+        }}
+      >
+        + Agregar partida
+      </button>
+    </div>
+  );
+}
+
+const td: CSSProperties = { padding: "3px 6px", verticalAlign: "top" };
+const chip: CSSProperties = { border: `1px solid ${C.border}`, borderRadius: 4, padding: "2px 6px", fontSize: 12.5, background: "#f7f8fa" };
+const enlace: CSSProperties = { border: "none", background: "none", color: "var(--tc-blue-500)", cursor: "pointer", padding: 0, fontSize: "inherit" };

@@ -9,6 +9,7 @@ import { fmt } from "../../lib/presupuesto/format";
 import { CONTEO, FORMULA, type FormulaMedicion, type Medicion } from "../../lib/presupuesto/types";
 import VentanaFormula from "./VentanaFormula";
 import AnalisisModelo from "./AnalisisModelo";
+import PartidasActividades from "./PartidasActividades";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { dividirPorUbicacion } from "../../lib/presupuesto/edtProgramacion";
@@ -16,7 +17,7 @@ import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { MAX_GRUPOS_BIM_IA, MAX_PARTIDAS_BIM_IA, type PropuestaPartidaBim } from "../../lib/presupuesto/ia/partidasBim";
 import type { EstadoCupo } from "../../lib/presupuesto/ia/tipos";
 import { gruposSinPartida, repartoPorNiveles, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
-import { MAX_ELEMENTS_PER_REQUEST, type Programacion } from "../../lib/presupuesto/types";
+import { MAX_ELEMENTS_PER_REQUEST, type Actividad, type Programacion } from "../../lib/presupuesto/types";
 import { conReintento } from "./AsistenteIAFases";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
 import { conAsociados, type ModeloLeido, type Simulacion4D } from "./VisorBim";
@@ -56,6 +57,8 @@ export default function SecuenciaBim({
   res,
   nombreNodo,
   onSimular,
+  actividades,
+  rutaDe,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -78,6 +81,10 @@ export default function SecuenciaBim({
   /** An EDT node's name (to match activities split by level). */
   nombreNodo: (id: string) => string | undefined;
   onSimular: (s: Simulacion4D | null) => void;
+  /** The schedule's activities (their partidas come from their model elements). */
+  actividades: Actividad[];
+  /** Where an EDT node is, for the activities' rows. */
+  rutaDe: (nodoId: string) => string;
 }) {
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
   const [elegida, setElegida] = useState<Record<number, string>>({});
@@ -179,8 +186,10 @@ export default function SecuenciaBim({
 
       <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} />
 
+      <PartidasActividades api={api} leido={leido} onLeido={onLeido} actividades={actividades} setProg={setProg} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} />
+
       <div>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Elementos sin partida</div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>3. Elementos sin partida</div>
         {grupos.length === 0 ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Todos los elementos del modelo tienen partida.</span>
         ) : (
@@ -298,7 +307,7 @@ export default function SecuenciaBim({
       <Cantidades api={api} leido={leido} onLeido={onLeido} partidasPresupuesto={partidasPresupuesto} />
 
       <div>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>4. Actividades por nivel</div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>5. Actividades por nivel</div>
         {!partidasConModelo.length ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo tiene partida todavía (asócialos en el paso 1 o en el panel del visor).</span>
         ) : (
@@ -317,7 +326,7 @@ export default function SecuenciaBim({
       </div>
 
       <div style={{ color: "var(--tc-gray-500)" }}>
-        5. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
+        6. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
       <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
@@ -402,7 +411,7 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
 
   return (
     <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>3. Cantidades desde el modelo</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>4. Cantidades desde el modelo</div>
       {!mediciones ? (
         <span style={{ color: "var(--tc-gray-500)" }}>Leyendo cómo se miden las partidas...</span>
       ) : !filas.length ? (
@@ -595,7 +604,7 @@ function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido;
 
   return (
     <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>6. Simulación 4D</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>7. Simulación 4D</div>
       {!rango ? (
         <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo pertenece a una actividad de la programación todavía (asocia las partidas y crea las actividades).</span>
       ) : !activa ? (

@@ -27,6 +27,8 @@ import ImportarDialog from "./ImportarDialog";
 import ListaInsumos from "./ListaInsumos";
 import PieDialog from "./PieDialog";
 import Programacion from "./Programacion";
+import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
+import { insertarEnCapitulo } from "../../lib/presupuesto/partidasActividad";
 import { ConfirmDialog, TextoDialog } from "./SimpleDialogs";
 import { C, message, Notice } from "./ui";
 import { usePresupuesto } from "./usePresupuesto";
@@ -191,6 +193,33 @@ export default function PresupuestoApp({
       return conSubpresupuesto(next, destino, (x) => ({ ...x, items: [...x.items, ...nuevos] }));
     });
     return n;
+  }
+
+  /** New partidas from the schedule (model analysis) in a chapter; the budget is saved at once. */
+  async function crearPartidasEnCapitulo(destino: CapituloDestino, partidas: PartidaNueva[]): Promise<string[]> {
+    if (s.dirty) throw new Error("El presupuesto tiene cambios sin guardar. Guárdalo primero (vuelve al presupuesto y pulsa Guardar) y repite este paso.");
+    const fuente = catalogo ? { insumos: catalogo.insumoMap, partidas: catalogo.partidaMap } : null;
+    const ids: string[] = [];
+    setDoc((d) => {
+      let next = d;
+      const nuevos: Item[] = [];
+      for (const p of partidas) {
+        const delCatalogo = "catalogoId" in p && fuente ? fuente.partidas.get(p.catalogoId) : undefined;
+        if ("catalogoId" in p && !delCatalogo) throw new Error("Esa partida ya no está en el catálogo.");
+        if (delCatalogo && fuente) {
+          const r = partidaDesdeCatalogo(delCatalogo, fuente, next);
+          next = { ...next, insumos: r.insumos, subpartidas: r.subpartidas };
+          nuevos.push(r.item);
+        } else if ("descripcion" in p) {
+          nuevos.push({ id: nuevoId(), tipo: "partida", nivel: 0, codigo: "", descripcion: p.descripcion, unidad: p.unidad, omniclass: "", rendimiento: 1, jornada: JORNADA, componentes: [], metrado: 0, origenId: null });
+        }
+      }
+      ids.push(...nuevos.map((n) => n.id));
+      return conSubpresupuesto(next, destino.spId, (x) => ({ ...x, items: insertarEnCapitulo(x.items, destino.tituloId, nuevos) }));
+    });
+    const ok = await s.save();
+    if (!ok) throw new Error("Las partidas quedaron en el presupuesto pero no se pudo guardarlo (otra persona lo guardó o se perdió la conexión). Vuelve al presupuesto, guárdalo y repite este paso.");
+    return ids;
   }
 
   /** Accepted AI resources go into the catalog, without a price; answers them as created. */
@@ -426,7 +455,18 @@ export default function PresupuestoApp({
   }
 
   if (vista === "programacion" && resolver) {
+    const acciones: AccionesPresupuesto | null = canEdit
+      ? {
+          capitulos: doc.subpresupuestos.flatMap((x) => [
+            ...x.items.filter((i) => i.tipo === "titulo").map((i) => ({ spId: x.id, tituloId: i.id, nombre: `${x.nombre} › ${"· ".repeat(i.nivel)}${i.descripcion}` })),
+            { spId: x.id, tituloId: null, nombre: `${x.nombre} › (al final, sin capítulo)` },
+          ]),
+          catalogo: catalogo?.partidas ?? [],
+          crearPartidas: crearPartidasEnCapitulo,
+        }
+      : null;
     return (
+      <AccionesPresupuestoContext.Provider value={acciones}>
       <Programacion
         p={programacion}
         av={avance}
@@ -441,6 +481,7 @@ export default function PresupuestoApp({
         presupuestoSinGuardar={s.dirty}
         onVolver={() => setVista("presupuesto")}
       />
+      </AccionesPresupuestoContext.Provider>
     );
   }
 

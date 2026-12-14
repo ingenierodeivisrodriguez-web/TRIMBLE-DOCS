@@ -1188,6 +1188,8 @@ function ProgramaIADialog({
                 res={res}
                 nombreNodo={nombreNodo}
                 onSimular={setSim4d}
+                actividades={prog.actividades ?? []}
+                rutaDe={(id) => rutaNodo(edt, id)}
               />
             ) : null}
           />
