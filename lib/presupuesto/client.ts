@@ -1,4 +1,5 @@
 import { createRequester, TokenSource } from "../propiedades/client";
+import type { RegistroHistorial } from "./historial";
 import type {
   ActividadProgramaIA,
   BorradorProgramaIA,
@@ -99,7 +100,10 @@ export interface PresupuestoApi {
   eliminarPartida(id: string): Promise<void>;
   guardarOmniclass(entradas: OmniclassEntry[]): Promise<number>;
   getDocumento(): Promise<DocumentoResponse>;
-  guardarDocumento(doc: PresupuestoDoc, version: number): Promise<{ version: number }>;
+  /** Saves the budget; `motivo` goes into the change history. `historial` false: the history couldn't be recorded. */
+  guardarDocumento(doc: PresupuestoDoc, version: number, motivo?: string): Promise<{ version: number; historial?: boolean }>;
+  /** A partida's change history and its resources' price changes, newest first. */
+  historialPartida?(itemId: string): Promise<RegistroHistorial[]>;
   getEstadoIA(): Promise<EstadoIAResponse>;
   guardarCupoIA(patch: { proyecto?: CupoIA; otro?: { proyecto: string; cupo: CupoIA }; global?: CupoGlobalIA }): Promise<EstadoIAResponse>;
   generarEdtIA(contexto: string, partidas: PartidaEdtIA[]): Promise<GenerarEdtResponse>;
@@ -225,7 +229,8 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
         request<{ guardados: number }>("/catalogo/omniclass", send("POST", { entradas: batch })).then((r) => r.guardados)
       ),
     getDocumento: () => request("/documento"),
-    guardarDocumento: (doc, version) => request("/documento", send("PUT", { doc, version })),
+    guardarDocumento: (doc, version, motivo) => request("/documento", send("PUT", { doc, version, ...(motivo ? { motivo } : {}) })),
+    historialPartida: (itemId) => request<{ registros: RegistroHistorial[] }>(`/historial?itemId=${encodeURIComponent(itemId)}`).then((r) => r.registros),
     getEstadoIA: () => request("/ia"),
     guardarCupoIA: (patch) => request("/ia/cupo", send("PUT", patch)),
     generarEdtIA: (contexto, partidas) => request("/ia/edt", send("POST", { contexto, partidas })),

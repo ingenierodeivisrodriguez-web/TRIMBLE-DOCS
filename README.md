@@ -1234,6 +1234,31 @@ Fase 4 (publicada): la pestaña **«Especificación IA»** con la propuesta de l
   funciones del asistente».
 - Solo consulta: se ve la especificación, sin pedir ni aceptar propuestas.
 
+Fase 5 (publicada): la pestaña **«Historial»** con los cambios de cada partida.
+- **Qué se registra.** Cada vez que se guarda el presupuesto, el servidor
+  compara la versión guardada con la nueva (`cambiosDocumento` en
+  `lib/presupuesto/historial.ts`) y anota, por partida:
+  - partidas creadas o eliminadas;
+  - descripción, unidad, metrado escrito, origen del metrado, rendimiento y
+    jornada (antes → después);
+  - insumos agregados o quitados, y cambios de cuadrilla o cantidad;
+  - cambios de la descripción del trabajo, de los criterios y del responsable;
+  - precios cambiados de los insumos del presupuesto (salen en el historial
+    de cada partida que los usa).
+  El metrado de una partida medida con el modelo no se anota, porque no es el
+  que usa. Vincular o desvincular elementos del modelo también queda anotado.
+- **Quién, cuándo y por qué.** Cada registro lleva la persona, la fecha
+  DD-MM-AAAA y la hora. «Guardar ▾ → Guardar con motivo…» deja escribir un
+  motivo que queda en todos los cambios de ese guardado.
+- **Nunca se borra.** La tabla `presupuesto_historial` solo admite agregar
+  filas: un disparador en la base de datos rechaza cualquier cambio o borrado.
+  El primer guardado de un presupuesto no anota nada (no hay con qué comparar)
+  y un guardado en conflicto tampoco.
+- **Si falta el SQL.** El presupuesto se guarda igual; arriba aparece un aviso
+  de que el historial no se registró y hay que volver a ejecutar
+  `supabase/presupuesto.sql`.
+- Lo ve cualquier miembro del proyecto, también en solo consulta.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

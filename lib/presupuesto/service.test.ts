@@ -26,6 +26,7 @@ import {
   activarFuenteRef,
   revisionModelos,
   marcarModeloRevisado,
+  getHistorial,
 } from "./service";
 import { programacionVacia } from "./programacion";
 import { memoryStore, PresupuestoStore } from "./store";
@@ -330,5 +331,40 @@ describe("versión nueva del modelo (fase 8)", () => {
     r = await revisionModelos(ctx(store, lector), { modelIds: ["m1"] });
     assert.deepEqual(r.revisiones.map((x) => [x.modelId, x.versionId, x.revisadoPor]), [["m1", "v1", "Ana"]]);
     await rejects(revisionModelos(ctx(store, admin), { modelIds: [] }), 400);
+  });
+});
+
+describe("historial de cambios (rediseño, fase 5)", () => {
+  it("cada guardado registra qué cambió en la partida y en sus precios, con el motivo", async () => {
+    const store = memoryStore();
+    const r0 = await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
+    assert.equal(r0.historial, true);
+    assert.deepEqual((await getHistorial(ctx(store, lector), "p1")).registros, []);
+    const doc = docConPartida();
+    const p = doc.subpresupuestos[0].items[1] as Extract<PresupuestoDoc["subpresupuestos"][number]["items"][number], { tipo: "partida" }>;
+    p.rendimiento = p.rendimiento + 1;
+    doc.insumos[UUID1] = { ...doc.insumos[UUID1], precio: 25 };
+    await guardarDocumento(ctx(store, admin), { doc, version: r0.version, motivo: "  Cotización nueva de cemento " });
+    const { registros } = await getHistorial(ctx(store, lector), "p1");
+    assert.deepEqual(registros.map((r) => r.accion).sort(), ["modifico", "precio"]);
+    assert.ok(registros.every((r) => r.motivo === "Cotización nueva de cemento" && r.creadoPor === "Ana"));
+    assert.match(registros.find((r) => r.accion === "precio")!.detalle[0], /CEMENTO: 22.20 → 25.00/);
+  });
+
+  it("vincular y quitar elementos del modelo queda en el historial de la partida", async () => {
+    const store = memoryStore();
+    await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
+    await guardarElementos(ctx(store, admin), { itemId: "p1", upsert: [{ ifcGuid: G1, modelId: "m1", cantidad: 2 }] });
+    await guardarElementos(ctx(store, admin), { itemId: "p1", remove: [G1] });
+    const { registros } = await getHistorial(ctx(store, admin), "p1");
+    assert.deepEqual(registros.map((r) => r.accion), ["desvinculo", "vinculo"]);
+    assert.match(registros[1].descripcion, /CONCRETO EN COLUMNAS/);
+  });
+
+  it("un guardado en conflicto no deja historial", async () => {
+    const store = memoryStore();
+    await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
+    await rejects(guardarDocumento(ctx(store, admin), { doc: documentoVacio(), version: 0 }), 409);
+    assert.deepEqual((await getHistorial(ctx(store, admin), "p1")).registros, []);
   });
 });

@@ -65,6 +65,10 @@ export function usePresupuesto(api: PresupuestoApi) {
   const [resumen, setResumen] = useState<ResumenElementos | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  // The last save could not record the change history (the SQL file has not been run yet).
+  const [sinHistorial, setSinHistorial] = useState(false);
+  // Grows with each save, so the history tab reads it again.
+  const [historialVersion, setHistorialVersion] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState<{ text: string; conflict: boolean } | null>(null);
   const [catalogoError, setCatalogoError] = useState("");
@@ -133,14 +137,16 @@ export function usePresupuesto(api: PresupuestoApi) {
     setDirty(true);
   }, []);
 
-  const save = useCallback(async (): Promise<boolean> => {
+  const save = useCallback(async (motivo?: string): Promise<boolean> => {
     const current = docRef.current;
     if (!current) return false;
     setSaving(true);
     setSaveError(null);
     try {
       const limpio = limpiarDocumento(current);
-      const r = await api.guardarDocumento(limpio, meta.version);
+      const r = await api.guardarDocumento(limpio, meta.version, motivo);
+      setSinHistorial(r.historial === false);
+      setHistorialVersion((n) => n + 1);
       // Edits made while saving stay pending.
       if (docRef.current === current) {
         setDocState(limpio);
@@ -236,6 +242,8 @@ export function usePresupuesto(api: PresupuestoApi) {
     clearSaveError: () => setSaveError(null),
     resumen,
     reloadResumen,
+    sinHistorial,
+    historialVersion,
     metradoModelo,
     elementosPorItem,
   };

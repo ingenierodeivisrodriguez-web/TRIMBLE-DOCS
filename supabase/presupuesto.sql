@@ -175,6 +175,38 @@ create table if not exists public.presupuesto_modelos_revisados (
   primary key (project_id, model_id, version_id)
 );
 
+-- Historial de cambios por partida (rediseño, fase 5): qué cambió cada guardado en el
+-- análisis, el metrado o la especificación de una partida, los elementos del modelo que
+-- se vincularon o quitaron, y los precios. Solo se agregan filas: nunca se cambian ni se
+-- borran (el disparador de abajo lo impide).
+create table if not exists public.presupuesto_historial (
+  id          bigint      generated always as identity primary key,
+  project_id  text        not null,
+  item_id     text        check (item_id is null or char_length(item_id) between 1 and 100),
+  insumo_id   text        check (insumo_id is null or char_length(insumo_id) between 1 and 100),
+  accion      text        not null check (accion in ('creo', 'modifico', 'elimino', 'vinculo', 'desvinculo', 'precio')),
+  descripcion text        not null check (char_length(descripcion) between 1 and 300),
+  detalle     jsonb       not null default '[]'::jsonb check (jsonb_typeof(detalle) = 'array'),
+  motivo      text        check (motivo is null or char_length(motivo) <= 300),
+  version     integer,
+  creado_at   timestamptz not null default now(),
+  creado_by   text,
+  check (item_id is not null or insumo_id is not null)
+);
+create index if not exists presupuesto_historial_item on public.presupuesto_historial (project_id, item_id, creado_at desc);
+create index if not exists presupuesto_historial_insumo on public.presupuesto_historial (project_id, insumo_id, creado_at desc) where insumo_id is not null;
+
+create or replace function public.presupuesto_historial_inmutable() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'El historial del presupuesto no se modifica ni se borra.';
+end;
+$$;
+drop trigger if exists presupuesto_historial_inmutable on public.presupuesto_historial;
+create trigger presupuesto_historial_inmutable
+  before update or delete on public.presupuesto_historial
+  for each row execute function public.presupuesto_historial_inmutable();
+
 -- Rendimientos de referencia que carga el dueño desde Excel (su empresa u otra fuente que
 -- pueda usar), por proyecto base y fuente. clave = código, o descripción y unidad. Una
 -- fuente no se borra: se desactiva (activo = false).
@@ -574,6 +606,8 @@ alter table public.presupuesto_avance enable row level security;
 alter table public.presupuesto_actividad_elementos enable row level security;
 alter table public.presupuesto_rendimientos_ref enable row level security;
 alter table public.presupuesto_modelos_revisados enable row level security;
+alter table public.presupuesto_historial enable row level security;
+revoke update, delete, truncate on public.presupuesto_historial from public;
 revoke all on function public.presupuesto_guardar_insumos(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar_partidas(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar(text, jsonb, integer, text) from public;
@@ -604,6 +638,8 @@ begin
     grant select, insert, update, delete on public.presupuesto_actividad_elementos to service_role;
     grant select, insert, update on public.presupuesto_rendimientos_ref to service_role;
     grant select, insert, update on public.presupuesto_modelos_revisados to service_role;
+    revoke update, delete, truncate on public.presupuesto_historial from service_role;
+    grant select, insert on public.presupuesto_historial to service_role;
   end if;
 end;
 $$;

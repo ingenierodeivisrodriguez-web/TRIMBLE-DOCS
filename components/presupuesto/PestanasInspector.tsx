@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
-import { fmt } from "../../lib/presupuesto/format";
+import { fecha, fmt } from "../../lib/presupuesto/format";
+import type { RegistroHistorial } from "../../lib/presupuesto/historial";
 import { pendienteDe, reemplaza } from "../../lib/presupuesto/ia/especificacionPanel";
 import type { BorradorIA, EstadoIAResponse, PartidaEdtIA } from "../../lib/presupuesto/ia/tipos";
 import type { MetradoModelo } from "../../lib/presupuesto/calc";
@@ -266,5 +267,74 @@ export function PestanaEspecificacion({
         </p>
       )}
     </>
+  );
+}
+
+const ACCIONES: Record<RegistroHistorial["accion"], string> = {
+  creo: "Creó la partida",
+  modifico: "Modificó",
+  elimino: "Eliminó la partida",
+  vinculo: "Vinculó elementos",
+  desvinculo: "Desvinculó elementos",
+  precio: "Cambió un precio",
+};
+
+/** A partida's change history (append-only): who changed what and when, newest first. */
+export function PestanaHistorial({
+  api,
+  itemId,
+  recarga,
+  sinGuardar,
+}: {
+  api: Pick<PresupuestoApi, "historialPartida">;
+  itemId: string;
+  /** Changes after each save, so the list is read again. */
+  recarga: number;
+  /** The budget has unsaved changes: they aren't in the history yet. */
+  sinGuardar: boolean;
+}) {
+  const [estado, setEstado] = useState<{ itemId: string; registros: RegistroHistorial[] } | { itemId: string; error: string } | null>(null);
+  useEffect(() => {
+    if (!api.historialPartida) return;
+    let vivo = true;
+    api
+      .historialPartida(itemId)
+      .then((registros) => vivo && setEstado({ itemId, registros }))
+      .catch((err) => vivo && setEstado({ itemId, error: message(err) }));
+    return () => {
+      vivo = false;
+    };
+  }, [api, itemId, recarga]);
+
+  const actual = estado?.itemId === itemId ? estado : null;
+  return (
+    <div className={m.histLista}>
+      {sinGuardar && <p className={m.inspNota}>Los cambios sin guardar aparecen aquí cuando se guarda el presupuesto.</p>}
+      {!actual ? (
+        <p className={m.inspNota}>Cargando el historial…</p>
+      ) : "error" in actual ? (
+        <p className={m.error}>No se pudo leer el historial: {actual.error}</p>
+      ) : actual.registros.length === 0 ? (
+        <p className={m.inspNota}>Esta partida no tiene cambios registrados desde que existe el historial. Cada guardado que cambie su análisis, su metrado, su especificación, sus elementos del modelo o los precios de sus insumos quedará aquí.</p>
+      ) : (
+        <ol className={m.histItems}>
+          {actual.registros.map((r) => (
+            <li key={r.id} className={m.histItem} data-accion={r.accion}>
+              <div className={m.histCab}>
+                <strong>{ACCIONES[r.accion]}</strong>
+                <span className={m.histFecha}>{fecha(r.creadoAt)}</span>
+              </div>
+              <div className={m.histQuien}>{r.creadoPor ?? "—"}{r.accion === "precio" ? ` · ${r.descripcion}` : ""}</div>
+              <ul className={m.histDetalle}>
+                {r.detalle.map((d, i) => (
+                  <li key={i}>{d}</li>
+                ))}
+              </ul>
+              {r.motivo && <div className={m.histMotivo}>Motivo: {r.motivo}</div>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }

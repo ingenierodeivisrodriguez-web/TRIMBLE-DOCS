@@ -31,7 +31,7 @@ import { fuenteVigente } from "../../lib/presupuesto/rendimientosRef";
 import Programacion, { type VentanaProgramacion } from "./Programacion";
 import MenuDesplegable from "./MenuDesplegable";
 import Inspector, { type PestanaInspector } from "./Inspector";
-import { PestanaBim, PestanaEspecificacion } from "./PestanasInspector";
+import { PestanaBim, PestanaEspecificacion, PestanaHistorial } from "./PestanasInspector";
 import MiniVisor from "./MiniVisor";
 import { partidasParaEdt } from "../../lib/presupuesto/ia/edt";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
@@ -61,6 +61,7 @@ type Dialogo =
   | { tipo: "config" }
   | { tipo: "importar" }
   | { tipo: "ia" }
+  | { tipo: "motivo" }
   | { tipo: "al-catalogo" }
   | { tipo: "rendimientos" }
   | { tipo: "descartar" };
@@ -626,9 +627,24 @@ export default function PresupuestoApp({
             ✦ Asistente IA
           </button>
           {canEdit && (
-            <button type="button" className={m.primario} onClick={() => s.save()} disabled={!s.dirty || s.saving} title={s.dirty ? "Guardar (Ctrl+S)" : "No hay cambios por guardar"}>
-              {s.saving ? "Guardando..." : "Guardar"}
-            </button>
+            <span className={m.grupoGuardar}>
+              <button type="button" className={m.primario} onClick={() => s.save()} disabled={!s.dirty || s.saving} title={s.dirty ? "Guardar (Ctrl+S)" : "No hay cambios por guardar"}>
+                {s.saving ? "Guardando..." : "Guardar"}
+              </button>
+              <MenuDesplegable
+                etiqueta=""
+                className={m.primarioFlecha}
+                title="Más formas de guardar"
+                opciones={[
+                  {
+                    texto: "Guardar con motivo…",
+                    detalle: "El motivo queda en el historial de cada partida que cambió",
+                    onClick: () => setDialogo({ tipo: "motivo" }),
+                    disabled: !s.dirty || s.saving,
+                  },
+                ]}
+              />
+            </span>
           )}
           {canEdit && (
             <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "importar" })} disabled={!catalogo} title="Cargar insumos y partidas desde una plantilla de Excel">
@@ -649,7 +665,7 @@ export default function PresupuestoApp({
       </div>
 
       {/* Notices */}
-      {(s.saveError || aviso || s.catalogoError || programacion.dirty) && (
+      {(s.saveError || aviso || s.catalogoError || programacion.dirty || (canEdit && s.sinHistorial)) && (
         <div className={m.avisos} role="status">
           {s.saveError && (
             <span className={m.error}>
@@ -659,6 +675,11 @@ export default function PresupuestoApp({
                   Recargar el presupuesto guardado
                 </button>
               )}
+            </span>
+          )}
+          {canEdit && s.sinHistorial && (
+            <span className={m.error}>
+              El presupuesto se guardó, pero el historial de cambios no se registró: hay que volver a ejecutar supabase/presupuesto.sql en Supabase.
             </span>
           )}
           {aviso && (
@@ -967,13 +988,7 @@ export default function PresupuestoApp({
                 onAsistente={() => setDialogo({ tipo: "ia" })}
               />
             ) : (
-              <div className={m.inspNota}>
-                {s.meta.updatedAt
-                  ? `El presupuesto se guardó por última vez el ${fecha(s.meta.updatedAt)}${s.meta.updatedBy ? ` por ${s.meta.updatedBy}` : ""}.`
-                  : "El presupuesto todavía no se ha guardado."}
-                <br />
-                Aquí se verá el registro de cambios de esta partida (quién cambió su análisis, su metrado o sus elementos del modelo, y cuándo).
-              </div>
+              <PestanaHistorial api={api} itemId={partidaSel.id} recarga={s.historialVersion} sinGuardar={s.dirty} />
             )}
           </Inspector>
         ))}
@@ -1222,6 +1237,18 @@ export default function PresupuestoApp({
             irAPartida={irAPartida}
             onClose={close}
           />;
+      case "motivo":
+        return (
+          <TextoDialog
+            title="Guardar con motivo"
+            label="Motivo del cambio (queda en el historial de las partidas que cambiaron)"
+            onClose={close}
+            onAccept={(t) => {
+              close();
+              void s.save(t);
+            }}
+          />
+        );
       case "descartar":
         return (
           <ConfirmDialog

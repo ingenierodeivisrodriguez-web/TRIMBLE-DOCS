@@ -23,6 +23,7 @@ import type {
 } from "./types";
 import type { FilaRef, FilaRefGuardada } from "./rendimientosRef";
 import type { RevisionModelo } from "./versionModelo";
+import type { EntradaHistorial, RegistroHistorial } from "./historial";
 
 /**
  * Persistence of "Presupuesto". Two implementations with the same rules:
@@ -114,6 +115,10 @@ export interface PresupuestoStore {
 
   /** The model elements each activity builds (by activity or by IFCGUID). */
   getElementosActividad(projectId: string, filter: { actividadIds?: string[]; ifcGuids?: string[]; modelIds?: string[] }): Promise<ElementoActividad[]>;
+  /** Adds entries to the change history (it is append-only). */
+  addHistorial(projectId: string, entradas: EntradaHistorial[], meta: { motivo: string | null; version: number | null; user: string }): Promise<void>;
+  /** A partida's history and the price changes of its resources, newest first. */
+  listHistorial(projectId: string, filtro: { itemId: string; insumoIds: string[]; limite: number }): Promise<RegistroHistorial[]>;
   /** Every reviewed version of the project's models (phase 8). */
   listModelosRevisados(projectId: string): Promise<RevisionModelo[]>;
   /** Marks a model's version as reviewed now (again, if it already was). */
@@ -924,6 +929,49 @@ function supabaseStore(): PresupuestoStore | null {
       }
     },
 
+    async addHistorial(projectId, entradas, meta) {
+      const filas = entradas.map((e) => ({
+        project_id: projectId,
+        item_id: e.itemId,
+        insumo_id: e.insumoId,
+        accion: e.accion,
+        descripcion: e.descripcion,
+        detalle: e.detalle,
+        motivo: meta.motivo,
+        version: meta.version,
+        creado_by: meta.user,
+      }));
+      for (let i = 0; i < filas.length; i += 500) {
+        await nuevaTabla(() =>
+          call("/presupuesto_historial", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(filas.slice(i, i + 500)) })
+        );
+      }
+    },
+
+    async listHistorial(projectId, filtro) {
+      return nuevaTabla(async () => {
+        type Row = { id: number; item_id: string | null; insumo_id: string | null; accion: RegistroHistorial["accion"]; descripcion: string; detalle: string[]; motivo: string | null; version: number | null; creado_at: string; creado_by: string | null };
+        const quien = filtro.insumoIds.length
+          ? `&or=(item_id.${eq(filtro.itemId)},insumo_id.${inList(filtro.insumoIds.slice(0, 100))})`
+          : `&item_id=${eq(filtro.itemId)}`;
+        const rows = await json<Row[]>(
+          `/presupuesto_historial?project_id=${eq(projectId)}${quien}&select=id,item_id,insumo_id,accion,descripcion,detalle,motivo,version,creado_at,creado_by&order=creado_at.desc,id.desc&limit=${filtro.limite}`
+        );
+        return rows.map((r) => ({
+          id: r.id,
+          itemId: r.item_id,
+          insumoId: r.insumo_id,
+          accion: r.accion,
+          descripcion: r.descripcion,
+          detalle: Array.isArray(r.detalle) ? r.detalle : [],
+          motivo: r.motivo,
+          version: r.version,
+          creadoAt: r.creado_at,
+          creadoPor: r.creado_by,
+        }));
+      });
+    },
+
     async listModelosRevisados(projectId) {
       return nuevaTabla(async () => {
         const rows = await all<{ model_id: string; version_id: string; revisado_at: string; revisado_by: string | null }>(
@@ -1130,6 +1178,7 @@ export function memoryStore(): PresupuestoStore {
   const omniclass = new Map<string, OmniclassEntry & { baseId: string }>();
   const rendimientosRef = new Map<string, FilaRefGuardada & { baseId: string }>();
   const revisados: (RevisionModelo & { projectId: string })[] = [];
+  const historial: (RegistroHistorial & { projectId: string })[] = [];
   const documentos = new Map<string, StoredDocumento>();
   const programaciones = new Map<string, StoredDocumento>();
   const avances = new Map<string, StoredDocumento>();
@@ -1355,6 +1404,19 @@ export function memoryStore(): PresupuestoStore {
       const ids = new Set(((data as { actividades?: { id: string }[] }).actividades ?? []).map((a) => a.id));
       for (const [k, e] of elementosActividad) if (e.projectId === projectId && !ids.has(e.actividadId)) elementosActividad.delete(k);
       return version + 1;
+    },
+    async addHistorial(projectId, entradas, meta) {
+      for (const e of entradas) {
+        historial.push({ ...e, detalle: [...e.detalle], id: historial.length + 1, projectId, motivo: meta.motivo, version: meta.version, creadoAt: new Date().toISOString(), creadoPor: meta.user });
+      }
+    },
+    async listHistorial(projectId, filtro) {
+      const insumos = new Set(filtro.insumoIds);
+      return historial
+        .filter((h) => h.projectId === projectId && (h.itemId === filtro.itemId || (h.insumoId !== null && insumos.has(h.insumoId))))
+        .sort((a, b) => b.id - a.id)
+        .slice(0, filtro.limite)
+        .map(({ projectId: _p, ...h }) => ({ ...h, detalle: [...h.detalle] }));
     },
     async listModelosRevisados(projectId) {
       return revisados.filter((r) => r.projectId === projectId).map(({ projectId: _p, ...r }) => r);

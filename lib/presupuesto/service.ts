@@ -6,6 +6,7 @@ import type { Responsable } from "../propiedades/types";
 import type { PropertiesStore } from "../propiedades/store";
 import { formatValue } from "../propiedades/values";
 import { documentoVacio } from "./doc";
+import { numerar } from "./tree";
 import type { ClienteIA } from "./ia/claude";
 import { revisarFormulaMedicion } from "./actividadElementos";
 import { FormulaError } from "./formula";
@@ -37,6 +38,7 @@ import {
 import { idsDePartidas, UUID_RE, validarCamposModelo, validarProgramacion, validarColumnasMemoria, validarDocumento, validarInsumo, validarPartida } from "./validate";
 import { claveRef, MAX_FUENTE_REF, type FilaRef, type FilaRefGuardada } from "./rendimientosRef";
 import type { RevisionModelo } from "./versionModelo";
+import { cambioElementos, cambiosDocumento, insumosDePartida, motivoLimpio, type EntradaHistorial, type RegistroHistorial } from "./historial";
 
 /** What the service needs from Trimble Connect besides the caller of the current project. */
 export interface Deps {
@@ -374,12 +376,15 @@ export async function getDocumento(ctx: Ctx): Promise<DocumentoResponse> {
   return { doc: stored.data as PresupuestoDoc, version: stored.version, updatedAt: stored.updatedAt, updatedBy: stored.updatedBy };
 }
 
-export async function guardarDocumento(ctx: Ctx, body: unknown): Promise<{ version: number }> {
+export async function guardarDocumento(ctx: Ctx, body: unknown): Promise<{ version: number; historial: boolean }> {
   await requireEdit(ctx);
-  const o = (body ?? {}) as { doc?: unknown; version?: unknown };
+  const o = (body ?? {}) as { doc?: unknown; version?: unknown; motivo?: unknown };
   if (!Number.isInteger(o.version) || (o.version as number) < 0) bad("Falta la versión del presupuesto.");
   const doc = validarDocumento(o.doc);
   if (JSON.stringify(doc).length > MAX_DOC_BYTES) bad("El presupuesto es demasiado grande para guardarlo de una vez.");
+  // The version being replaced, to record what this save changes (only if it is still the one saved).
+  const previo = await ctx.store.getDocumento(ctx.projectId);
+  const anterior = previo && previo.version === o.version ? (previo.data as PresupuestoDoc) : null;
   const result = await ctx.store.saveDocumento(ctx.projectId, doc, o.version as number, ctx.caller.name);
   if (result === "conflict") {
     throw new ServiceError(
@@ -388,7 +393,38 @@ export async function guardarDocumento(ctx: Ctx, body: unknown): Promise<{ versi
       "version-conflict"
     );
   }
-  return { version: result };
+  const historial = await registrarHistorial(ctx, cambiosDocumento(anterior, doc), motivoLimpio(o.motivo), result);
+  return { version: result, historial };
+}
+
+/**
+ * Adds entries to the change history. The budget is already saved when this
+ * runs, so a failure (e.g. the table isn't created yet) doesn't undo it: it
+ * answers false and the screen says the history wasn't recorded.
+ */
+async function registrarHistorial(ctx: Ctx, entradas: EntradaHistorial[], motivo: string | null, version: number | null): Promise<boolean> {
+  if (!entradas.length) return true;
+  try {
+    await ctx.store.addHistorial(ctx.projectId, entradas, { motivo, version, user: ctx.caller.name });
+    return true;
+  } catch (err) {
+    console.error("presupuesto: no se registró el historial", err);
+    return false;
+  }
+}
+
+const MAX_HISTORIAL = 200;
+
+/** A partida's change history and the price changes of its resources, newest first (any member of the project). */
+export async function getHistorial(ctx: Ctx, itemId: unknown): Promise<{ registros: RegistroHistorial[] }> {
+  if (typeof itemId !== "string" || !ITEM_ID(itemId)) bad("Falta la partida.");
+  const stored = await ctx.store.getDocumento(ctx.projectId);
+  let insumoIds: string[] = [];
+  for (const sp of (stored?.data as PresupuestoDoc | undefined)?.subpresupuestos ?? []) {
+    const p = sp.items.find((i) => i.id === itemId);
+    if (p?.tipo === "partida") insumoIds = insumosDePartida(p);
+  }
+  return { registros: await ctx.store.listHistorial(ctx.projectId, { itemId, insumoIds, limite: MAX_HISTORIAL }) };
 }
 
 // ---------------------------------------------------------------- schedule
@@ -560,10 +596,11 @@ async function requirePartidaGuardada(ctx: Ctx, itemId: unknown): Promise<string
   return itemId;
 }
 
-export async function guardarElementos(ctx: Ctx, body: unknown): Promise<{ ok: true }> {
+export async function guardarElementos(ctx: Ctx, body: unknown): Promise<{ ok: true; historial: boolean }> {
   await requireEdit(ctx);
   const o = (body ?? {}) as { itemId?: unknown; upsert?: unknown; remove?: unknown };
   const itemId = await requirePartidaGuardada(ctx, o.itemId);
+  const nombre = await nombrePartidaGuardada(ctx, itemId);
   const upsertRaw = o.upsert ?? [];
   if (!Array.isArray(upsertRaw)) bad("Elementos: se esperaba una lista.");
   if (upsertRaw.length > MAX_ELEMENTS_PER_REQUEST) bad(`Máximo ${MAX_ELEMENTS_PER_REQUEST} elementos por envío.`);
@@ -577,7 +614,19 @@ export async function guardarElementos(ctx: Ctx, body: unknown): Promise<{ ok: t
   });
   const remove = stringList(o.remove, "Quitar", isIfcGuid);
   await ctx.store.saveElementos(ctx.projectId, itemId, upsert, remove, ctx.caller.name);
-  return { ok: true };
+  const historial = await registrarHistorial(ctx, cambioElementos(itemId, nombre, upsert.length, remove.length), null, null);
+  return { ok: true, historial };
+}
+
+/** "2.1 SUMINISTRO DE CONCRETO" as the saved budget numbers it (for the history). */
+async function nombrePartidaGuardada(ctx: Ctx, itemId: string): Promise<string> {
+  const stored = await ctx.store.getDocumento(ctx.projectId);
+  for (const sp of (stored?.data as PresupuestoDoc | undefined)?.subpresupuestos ?? []) {
+    const numeros = numerar(sp.items);
+    const i = sp.items.findIndex((x) => x.id === itemId);
+    if (i >= 0) return `${numeros[i]} ${sp.items[i].descripcion}`.slice(0, 300);
+  }
+  return itemId;
 }
 
 /** The elements of some activities, or the activities of some elements (any member of the project). */
