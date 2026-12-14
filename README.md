@@ -1299,6 +1299,24 @@ Fase 7 (publicada): chip **«Revisadas: X de Y»** en la barra de estado.
   presupuesto; las versiones nuevas del modelo se revisan aparte (ver
   «versión nueva del modelo» en la programación).
 
+Fase 8 (publicada): **plantillas del pie: AIU y redondeo**. Con ella termina
+el rediseño.
+- **Dónde.** «Catálogos y Ajustes → Pie del presupuesto → Plantillas: AIU y
+  redondeo…».
+- **AIU (Colombia).** Administración, imprevistos y utilidad como porcentaje
+  del costo directo (la administración también puede salir de la hoja de
+  gastos generales: CD × FGG), subtotal, **IVA solo sobre la utilidad** y
+  total (`pieAiu` en `lib/presupuesto/piePlantillas.ts`). Valores de partida:
+  10 %, 5 %, 5 % e IVA 19 %.
+- **Redondeo.** Con centavos, pesos enteros, a la centena o al mil. Usa la
+  función nueva de las fórmulas `REDONDEAR(valor; decimales)` (decimales
+  negativos redondean a decenas, centenas, miles). «Solo redondear el pie
+  actual» la aplica a las filas que ya existen sin cambiar nada más.
+- **Nada cambia solo.** La ventana muestra las filas nuevas con sus valores
+  y el total de hoy frente al nuevo con la diferencia; el pie se reemplaza
+  solo al pulsar «Aplicar» (en este subpresupuesto o en todos), y luego hay
+  que guardar. Los presupuestos que ya existen conservan su pie.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

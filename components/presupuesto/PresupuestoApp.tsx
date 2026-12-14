@@ -1262,7 +1262,7 @@ export default function PresupuestoApp({
       case "gastos":
         return <GastosGenerales doc={doc} setDoc={setDoc} cdTotal={cdTotal} canEdit={canEdit} onSave={() => s.save()} saving={s.saving} proyecto={projectName} onClose={close} />;
       case "pie":
-        return <PieDialog doc={doc} setDoc={setDoc} spId={sp.id} cd={calc!.cd} fgg={fgg} canEdit={canEdit} onClose={close} />;
+        return <PieDialog doc={doc} setDoc={setDoc} spId={sp.id} cd={calc!.cd} fgg={fgg} canEdit={canEdit} onClose={close} cdPorSp={new Map([...calculados].map(([id, c]) => [id, c.cd]))} />;
       case "config":
         return (
           <ConfigDialog

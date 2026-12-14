@@ -1,6 +1,7 @@
 // Formulas of the budget footer ("CD * 0.10", "CD + PGG + UTI", "ST * 18%"):
-// numbers, variables, + - * / and parentheses. Evaluated by a small parser,
-// never by eval.
+// numbers, variables, + - * / and parentheses, and REDONDEAR(value; decimals)
+// (decimals may be negative: -3 rounds to thousands). Evaluated by a small
+// parser, never by eval.
 
 export class FormulaError extends Error {}
 
@@ -78,12 +79,29 @@ export function evaluarFormula(text: string, variables: ReadonlyMap<string, numb
     const name = NAME.exec(s.slice(pos));
     if (name) {
       pos += name[0].length;
+      if (peek() === "(") return funcion(name[0]);
       const value = variables.get(name[0].toUpperCase());
       if (value === undefined) throw new FormulaError(`La variable ${name[0]} no existe en las filas de arriba.`);
       if (Number.isNaN(value)) throw new FormulaError(`La variable ${name[0]} tiene un error.`);
       return value;
     }
     throw new FormulaError(`Carácter no válido: "${c}".`);
+  }
+
+  function funcion(nombre: string): number {
+    if (nombre.toUpperCase() !== "REDONDEAR") throw new FormulaError(`La función ${nombre} no existe; la única es REDONDEAR(valor; decimales).`);
+    pos++; // (
+    const valor = expr();
+    let decimales = 0;
+    const sep = peek();
+    if (sep === ";" || sep === ",") {
+      pos++;
+      decimales = expr();
+    }
+    if (peek() !== ")") throw new FormulaError("REDONDEAR se escribe REDONDEAR(valor; decimales).");
+    pos++;
+    if (!Number.isInteger(decimales) || decimales < -9 || decimales > 6) throw new FormulaError("Los decimales de REDONDEAR van de -9 a 6 (-3 redondea a miles).");
+    return redondeo(valor, decimales);
   }
 
   if (!s.trim()) throw new FormulaError("Escribe una fórmula.");
@@ -96,3 +114,15 @@ export function evaluarFormula(text: string, variables: ReadonlyMap<string, numb
 export const VARIABLE_RE = /^[A-Za-z_][A-Za-z0-9_]{0,19}$/;
 /** Variables every footer has: the direct cost and the general expenses factor. */
 export const VARIABLES_FIJAS = ["CD", "FGG"];
+
+/** Rounds half away from zero; negative decimals round to tens, hundreds, thousands... */
+export function redondeo(valor: number, decimales: number): number {
+  const signo = valor < 0 ? -1 : 1;
+  const abs = Math.abs(valor);
+  if (decimales >= 0) {
+    const f = 10 ** decimales;
+    return (signo * Math.round(abs * f + 1e-9)) / f;
+  }
+  const f = 10 ** -decimales;
+  return signo * Math.round(abs / f + 1e-9) * f;
+}

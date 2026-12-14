@@ -5,6 +5,7 @@ import { calcularPie } from "../../lib/presupuesto/calc";
 import { fmt } from "../../lib/presupuesto/format";
 import { FilaPie, PresupuestoDoc } from "../../lib/presupuesto/types";
 import { ConfirmDialog } from "./SimpleDialogs";
+import PlantillaPie from "./PlantillaPie";
 import { C, linkButton, Modal, TextCommit } from "./ui";
 
 /**
@@ -19,6 +20,7 @@ export default function PieDialog({
   fgg,
   canEdit,
   onClose,
+  cdPorSp,
 }: {
   doc: PresupuestoDoc;
   setDoc: (change: (doc: PresupuestoDoc) => PresupuestoDoc) => void;
@@ -27,10 +29,13 @@ export default function PieDialog({
   fgg: number;
   canEdit: boolean;
   onClose: () => void;
+  /** Direct cost of every subbudget (for the templates' preview). */
+  cdPorSp: Map<string, number>;
 }) {
   const sp = doc.subpresupuestos.find((s) => s.id === spId);
   const [selected, setSelected] = useState<number | null>(null);
   const [aplicarTodos, setAplicarTodos] = useState(false);
+  const [plantilla, setPlantilla] = useState(false);
   const pie = useMemo(() => sp?.pie ?? [], [sp]);
   const filas = useMemo(() => calcularPie(pie, { cd, fgg }), [pie, cd, fgg]);
   if (!sp) return null;
@@ -69,6 +74,9 @@ export default function PieDialog({
               </button>
               <button type="button" style={linkButton} onClick={() => setAplicarTodos(true)} disabled={doc.subpresupuestos.length < 2}>
                 Aplicar a todos los sub presupuestos
+              </button>
+              <button type="button" style={linkButton} onClick={() => setPlantilla(true)} title="AIU con IVA sobre la utilidad, o redondear los valores del pie">
+                Plantillas: AIU y redondeo…
               </button>
             </>
           )}
@@ -138,8 +146,21 @@ export default function PieDialog({
       <div style={{ padding: "10px 14px", fontSize: 13, color: "var(--tc-gray-500)", lineHeight: 1.6 }}>
         Las fórmulas usan <strong>CD</strong> (costo directo de este subpresupuesto), <strong>FGG</strong> (gastos generales ÷ costo directo de todo el
         presupuesto; hoy {(fgg * 100).toFixed(4)}%) y las variables de las filas de arriba, con + − × ÷ y paréntesis: p. ej. <code>CD * 0.10</code>,{" "}
-        <code>CD + PGG + UTI</code>, <code>ST * 18%</code>.
+        <code>CD + PGG + UTI</code>, <code>ST * 18%</code>. <code>REDONDEAR(valor; decimales)</code> redondea: 0 a pesos enteros, -3 al mil.
       </div>
+      {plantilla && (
+        <PlantillaPie
+          subpresupuestos={doc.subpresupuestos}
+          spId={spId}
+          cdPorSp={cdPorSp}
+          fgg={fgg}
+          onClose={() => setPlantilla(false)}
+          onAplicar={(pies) => {
+            setDoc((d) => ({ ...d, subpresupuestos: d.subpresupuestos.map((s) => (pies.has(s.id) ? { ...s, pie: pies.get(s.id)!.map((f) => ({ ...f })) } : s)) }));
+            setPlantilla(false);
+          }}
+        />
+      )}
       {aplicarTodos && (
         <ConfirmDialog
           title="Aplicar a todos los subpresupuestos"
