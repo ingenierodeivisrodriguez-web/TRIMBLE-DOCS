@@ -1502,7 +1502,8 @@ siguen sirviendo. En la ventana:
      (fase 3 de la reingeniería): ver más abajo.
   2. **Partidas de las actividades → Aplicar partidas a las actividades**
      (fase 4 de la reingeniería): ver más abajo.
-  3. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
+  3. **Ficha de la actividad** (fase 5 de la reingeniería): ver más abajo.
+  4. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
      partida se agrupan por tipo (clase IFC, con hasta 3 nombres de familia y
      tipo de Revit y sus niveles) y la IA elige para cada tipo una partida del
      presupuesto, solo de la lista, o ninguna, con una frase de por qué
@@ -1512,7 +1513,7 @@ siguen sirviendo. En la ventana:
      marcados** vincula esos elementos a su partida por IFCGUID (cantidad
      vacía: se mide después desde el panel del visor). Solo toca elementos que
      no tenían partida.
-  4. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
+  5. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
      guardan las propiedades numéricas de cada elemento; para cada partida con
      elementos se muestra la propiedad que la mide (la que ya usa, o la que
      sugiere su unidad: m³ volumen, m² área, m longitud, und conteo; se puede
@@ -1522,7 +1523,7 @@ siguen sirviendo. En la ventana:
      así su metrado queda «3D» y el presupuesto lo recarga solo. Las partidas en
      metrado manual se señalan. La formaleta de columnas suele no venir en el
      modelo (el área de Revit es la de toda la superficie): revisarla.
-  5. **Actividades por nivel → Crear actividades por nivel**: cada partida del
+  6. **Actividades por nivel → Crear actividades por nivel**: cada partida del
      presupuesto con elementos en el modelo (tenga o no actividad todavía) se
      vuelve en una actividad por nivel, en un paquete
      por nivel (de abajo hacia arriba), con el % de sus elementos en ese nivel
@@ -1530,12 +1531,12 @@ siguen sirviendo. En la ventana:
      Cada partida queda después de sí misma en el nivel de abajo (FC, 0 días).
      Los paquetes por nivel van dentro del alcance elegido, o arriba si no hay
      alcance; las actividades sin costo quedan como están.
-  6. **Proponer** envía además los niveles del modelo de abajo hacia arriba
+  7. **Proponer** envía además los niveles del modelo de abajo hacia arriba
      (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
      respeta el orden de los pisos en las predecesoras. Al aplicar, la ruta que
      propone no repite el nombre del alcance ni el de sus padres (en ESTRUCTURA,
      «ESTRUCTURA > PISO 1» queda solo PISO 1).
-  7. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
+  8. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
      las fechas de la actividad de su partida en un paquete con el nombre de su
      nivel (o, si la partida no está partida por nivel, de su primera a su última
      actividad; `lib/presupuesto/simulacion4d.ts`). Con la barra de fechas o
@@ -1590,7 +1591,7 @@ del presupuesto solo sobre las actividades que la persona elija.
   avisa (`lib/presupuesto/actividadElementos.ts`).
 - `partesPorElementos`: la parte de cada partida en cada actividad con
   elementos (por cantidad, o por número de elementos si la partida cuenta).
-  Todavía no la usa ninguna pantalla (fase 5).
+  La usa la ficha de la actividad (fase 5) a través de `partesDeActividades`.
 
 Hay que volver a ejecutar `supabase/presupuesto.sql`; antes de hacerlo todo
 sigue funcionando y solo las funciones nuevas piden actualizar las tablas.
@@ -1660,6 +1661,36 @@ unidad, y le pone esa medición si no tenía; nunca reemplaza una cantidad ya
 ligada; (3) agrega las partidas y los % a las actividades. Después hay que
 guardar la programación. Los precios no se tocan: las partidas nuevas quedan
 sin análisis de precios para completarlo en el presupuesto.
+
+**Fase 5 (ficha de la actividad):** tercer paso de «Con el modelo BIM»
+(`components/presupuesto/FichaActividadBim.tsx`,
+`lib/presupuesto/fichaActividad.ts`). También se abre desde el detalle de una
+actividad en la EDT con **«🏗️ Ficha con el visor»** (abre el asistente con
+los modelos y esa actividad). Se elige la actividad en la lista, o se
+seleccionan elementos en el visor y se toca la actividad donde están. Muestra:
+
+- Sus **elementos del modelo**: «Ver en el visor» los selecciona; «Añadir lo
+  seleccionado» y «Quitar lo seleccionado» guardan en Supabase los elementos
+  seleccionados en el visor (la actividad debe estar en la programación
+  guardada). Los % no cambian solos.
+- Por partida: cantidad, **% ahora**, **% por elementos** (cantidad de sus
+  elementos en la actividad ÷ la de todos los de la partida; «a mano» si la
+  actividad no tiene elementos), rendimiento y **días** = cantidad ÷
+  (rendimiento × cuadrillas). Si el % difiere, **«Repartir esta partida por sus
+  elementos»** lo pone en todas las actividades que tienen elementos de la
+  partida (así la regla del 100 % no se rompe); las partidas que sus elementos
+  tienen y la actividad no, se agregan con «Agregar y repartir». Una partida
+  sin ninguno de sus elementos se señala y no se quita.
+- **Duración por la partida más lenta**: las partidas de la actividad se hacen
+  a la vez con sus cuadrillas, así que manda la que más días toma (resaltada).
+  La estimación de siempre (suma de las partidas una tras otra) no cambia en
+  ningún proyecto; «Usar N días» escribe esa duración en la actividad.
+- Costo, cuadrillas, predecesoras y el **diccionario** del paquete más cercano.
+
+**Dividir por ubicación cuida los elementos:** dividir partidas por ubicación
+(en la EDT o «Crear actividades por nivel») reemplaza las actividades que solo
+tenían esas partidas por otras nuevas; si alguna de ellas ya tiene elementos
+del modelo, no se divide y se dice cuáles, para no perder sus elementos.
 
 ### Línea base y control de avance (valor ganado)
 

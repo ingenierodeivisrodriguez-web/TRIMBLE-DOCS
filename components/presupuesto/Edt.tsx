@@ -21,6 +21,7 @@ import {
   subirNivel,
   Ubicacion,
 } from "../../lib/presupuesto/edtProgramacion";
+import { actividadesQueSeReemplazan } from "../../lib/presupuesto/fichaActividad";
 import { coincide, fmt } from "../../lib/presupuesto/format";
 import { estimarCostoCop, fmtCop } from "../../lib/presupuesto/ia/cupo";
 import { SISTEMA_PROGRAMA } from "../../lib/presupuesto/ia/programa";
@@ -102,6 +103,8 @@ export function EdtDialog({
   const [buscar, setBuscar] = useState("");
   const [panel, setPanel] = useState<"detalle" | "regla">("detalle");
   const [ventana, setVentana] = useState<"dividir" | "ia" | null>(null);
+  /** The activity whose sheet opens with the viewer (null: the assistant opens as usual). */
+  const [fichaDe, setFichaDe] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<{ texto: string; accion: () => void } | null>(null);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   const partidas = useMemo(() => partidasDelPresupuesto(doc, calculados), [doc, calculados]);
@@ -190,7 +193,10 @@ export function EdtDialog({
           <button type="button" style={botonSec} disabled={!canEdit} onClick={() => setVentana("dividir")} title="Partir partidas en actividades por piso, zona o torre">
             Dividir por ubicación…
           </button>
-          <button type="button" style={botonSec} disabled={!canEdit} onClick={() => setVentana("ia")} title="El asistente propone paquetes de trabajo y la secuencia constructiva">
+          <button type="button" style={botonSec} disabled={!canEdit} onClick={() => {
+              setFichaDe(null);
+              setVentana("ia");
+            }} title="El asistente propone paquetes de trabajo y la secuencia constructiva">
             🤖 Proponer paquetes y secuencia…
           </button>
           <button
@@ -335,6 +341,14 @@ export function EdtDialog({
               asignadoDe={asignadoDe}
               fila={res.porId.get(actividad.id)}
               canEdit={canEdit}
+              onFicha={
+                api.tokenTrimble && api.modelosBim
+                  ? () => {
+                      setFichaDe(actividad.id);
+                      setVentana("ia");
+                    }
+                  : undefined
+              }
               onCambiar={(c) => cambiarActividad(actividad.id, c)}
               onEliminar={() =>
                 setConfirmar({
@@ -379,6 +393,7 @@ export function EdtDialog({
           api={api}
           projectId={projectId}
           alcanceInicial={nodo?.id ?? null}
+          actividadInicial={fichaDe}
           partidasPresupuesto={partidas}
           onClose={() => setVentana(null)}
         />
@@ -546,6 +561,7 @@ function DetalleActividad({
   asignadoDe,
   fila,
   canEdit,
+  onFicha,
   onCambiar,
   onEliminar,
 }: {
@@ -555,6 +571,8 @@ function DetalleActividad({
   asignadoDe: Map<string, number>;
   fila: Programado["filas"][number] | undefined;
   canEdit: boolean;
+  /** Opens the activity sheet with the model viewer (undefined: no models). */
+  onFicha?: () => void;
   onCambiar: (c: (a: Actividad) => Actividad) => void;
   onEliminar: () => void;
 }) {
@@ -657,6 +675,11 @@ function DetalleActividad({
       )}
       {canEdit && (
         <div style={{ display: "flex" }}>
+          {onFicha && (
+            <button type="button" style={botonSec} onClick={onFicha} title="Sus elementos del modelo (verlos, añadir o quitar), la parte de cada partida que sale de ellos y la duración por la partida más lenta">
+              🏗️ Ficha con el visor
+            </button>
+          )}
           <button type="button" style={{ ...botonSec, color: "#8a1c14", marginLeft: "auto" }} onClick={onEliminar}>
             Eliminar actividad
           </button>
@@ -819,7 +842,22 @@ function DividirDialog({
       return x;
     });
 
-  function aplicar() {
+  async function aplicar() {
+    // Replaced activities get new ids: if they have model elements, those would be lost.
+    const reemplazan = actividadesQueSeReemplazan(prog.actividades ?? [], elegidas);
+    if (reemplazan.length && api.elementosDeActividades) {
+      try {
+        const con = new Set((await api.elementosDeActividades({ actividadIds: reemplazan })).map((e) => e.actividadId));
+        if (con.size) {
+          const nombres = (prog.actividades ?? []).filter((a) => con.has(a.id)).map((a) => a.nombre);
+          setError(`No se divide: ${con.size} actividad(es) que se reemplazarían tienen elementos del modelo (${nombres.slice(0, 5).join(", ")}${nombres.length > 5 ? "…" : ""}) y los perderían. Quita esas partidas de la lista, o quítales los elementos en su ficha con el visor.`);
+          return;
+        }
+      } catch (err) {
+        setError(message(err));
+        return;
+      }
+    }
     let r: ReturnType<typeof dividirPorUbicacion> | null = null;
     setProg((x) => {
       r = dividirPorUbicacion(x, {
@@ -846,7 +884,7 @@ function DividirDialog({
       footer={
         <>
           <span style={{ marginRight: "auto", fontSize: 13, color: "var(--tc-gray-700)" }}>
-            {creadas ? `Se crean ${creadas} actividad(es) y se reemplazan ${reemplazadas}.` : "Elige partidas y ubicaciones."}
+            {error ? <span style={{ color: "#8a1c14" }}>{error}</span> : creadas ? `Se crean ${creadas} actividad(es) y se reemplazan ${reemplazadas}.` : "Elige partidas y ubicaciones."}
           </span>
           <button type="button" style={{ ...acceptButton, ...(!creadas || !padre ? apagado : {}) }} disabled={!creadas || !padre} onClick={aplicar}>
             Dividir
@@ -1002,6 +1040,7 @@ function ProgramaIADialog({
   api,
   projectId,
   alcanceInicial,
+  actividadInicial,
   partidasPresupuesto,
   onClose,
 }: {
@@ -1011,6 +1050,8 @@ function ProgramaIADialog({
   api: PresupuestoApi;
   projectId: string;
   alcanceInicial: string | null;
+  /** Opens with the model viewer and this activity's sheet. */
+  actividadInicial?: string | null;
   /** Every partida of the budget (the model's elements may belong to any). */
   partidasPresupuesto: PartidaInfo[];
   onClose: () => void;
@@ -1032,7 +1073,7 @@ function ProgramaIADialog({
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   // BIM models (phase 1): Trimble's clean viewer and what the AI will get from them.
-  const [verModelos, setVerModelos] = useState(false);
+  const [verModelos, setVerModelos] = useState(!!actividadInicial);
   const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
   const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
   const [enVisor, setEnVisor] = useState<string[]>([]);
@@ -1190,6 +1231,10 @@ function ProgramaIADialog({
                 onSimular={setSim4d}
                 actividades={prog.actividades ?? []}
                 rutaDe={(id) => rutaNodo(edt, id)}
+                edt={edt}
+                jornada={prog.calendario.jornada}
+                redondeo={prog.redondeo}
+                actividadInicial={actividadInicial}
               />
             ) : null}
           />
