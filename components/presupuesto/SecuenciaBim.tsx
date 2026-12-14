@@ -8,6 +8,7 @@ import { cantidadesDelModelo, type CantidadPartida } from "../../lib/presupuesto
 import { fmt } from "../../lib/presupuesto/format";
 import { CONTEO, FORMULA, type FormulaMedicion, type Medicion } from "../../lib/presupuesto/types";
 import VentanaFormula from "./VentanaFormula";
+import AnalisisModelo from "./AnalisisModelo";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { dividirPorUbicacion } from "../../lib/presupuesto/edtProgramacion";
@@ -176,8 +177,10 @@ export default function SecuenciaBim({
     <div style={{ border: `1px solid ${C.border}`, borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
       <strong>Con el modelo BIM</strong>
 
+      <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} />
+
       <div>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>1. Elementos sin partida</div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Elementos sin partida</div>
         {grupos.length === 0 ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Todos los elementos del modelo tienen partida.</span>
         ) : (
@@ -295,7 +298,7 @@ export default function SecuenciaBim({
       <Cantidades api={api} leido={leido} onLeido={onLeido} partidasPresupuesto={partidasPresupuesto} />
 
       <div>
-        <div style={{ fontWeight: 600, marginBottom: 4 }}>3. Actividades por nivel</div>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>4. Actividades por nivel</div>
         {!partidasConModelo.length ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo tiene partida todavía (asócialos en el paso 1 o en el panel del visor).</span>
         ) : (
@@ -314,7 +317,7 @@ export default function SecuenciaBim({
       </div>
 
       <div style={{ color: "var(--tc-gray-500)" }}>
-        4. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
+        5. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
       <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
@@ -399,7 +402,7 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
 
   return (
     <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Cantidades desde el modelo</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>3. Cantidades desde el modelo</div>
       {!mediciones ? (
         <span style={{ color: "var(--tc-gray-500)" }}>Leyendo cómo se miden las partidas...</span>
       ) : !filas.length ? (
@@ -592,7 +595,7 @@ function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido;
 
   return (
     <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>5. Simulación 4D</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>6. Simulación 4D</div>
       {!rango ? (
         <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo pertenece a una actividad de la programación todavía (asocia las partidas y crea las actividades).</span>
       ) : !activa ? (

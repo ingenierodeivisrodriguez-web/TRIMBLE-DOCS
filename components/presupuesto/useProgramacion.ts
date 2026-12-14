@@ -8,6 +8,10 @@ import { programacionVacia } from "../../lib/presupuesto/programacion";
 import type { Programacion } from "../../lib/presupuesto/types";
 import { message } from "./ui";
 
+/** Sent by the model analysis: the elements of new activities, linked when the schedule is saved. */
+export const EVENTO_ELEMENTOS_ACTIVIDAD = "presupuesto:elementos-de-actividades";
+export type ElementosPendientes = Record<string, { ifcGuid: string; modelId: string }[]>;
+
 /**
  * The budget's schedule: loaded the first time it is opened, edited in memory
  * and saved apart from the budget (with its own version).
@@ -22,6 +26,17 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
   const ref = useRef<Programacion | null>(null);
   ref.current = prog;
   const cargando = useRef(false);
+  /** Elements of activities not saved yet (the server only links saved activities). */
+  const pendientes = useRef<ElementosPendientes>({});
+
+  useEffect(() => {
+    const onPendientes = (e: Event) => {
+      const detalle = (e as CustomEvent<ElementosPendientes>).detail;
+      if (detalle) pendientes.current = { ...pendientes.current, ...detalle };
+    };
+    window.addEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
+    return () => window.removeEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
+  }, []);
 
   const cargar = useCallback(async () => {
     cargando.current = true;
@@ -64,6 +79,26 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
       const r = await api.guardarProgramacion(actual, meta.version);
       if (ref.current === actual) setDirty(false);
       setMeta({ version: r.version, updatedAt: new Date().toISOString(), updatedBy: usuario });
+      // Now the new activities exist on the server: link their model elements.
+      const guardadas = new Set((actual.actividades ?? []).map((a) => a.id));
+      for (const [actividadId, elementos] of Object.entries(pendientes.current)) {
+        if (!guardadas.has(actividadId)) {
+          // Removed before saving: nothing to link.
+          const { [actividadId]: _quitada, ...resto } = pendientes.current;
+          pendientes.current = resto;
+          continue;
+        }
+        try {
+          if (elementos.length && api.guardarElementosActividad) await api.guardarElementosActividad(actividadId, elementos, []);
+          const { [actividadId]: _hecha, ...resto } = pendientes.current;
+          pendientes.current = resto;
+        } catch (err) {
+          // Still something to save: the button stays on to retry.
+          setDirty(true);
+          setSaveError({ text: `La programación se guardó, pero faltan elementos del modelo por ligar a sus actividades (${message(err)}). Vuelve a guardar para reintentar.`, conflict: false });
+          return false;
+        }
+      }
       return true;
     } catch (err) {
       setSaveError({ text: message(err), conflict: err instanceof ApiError && err.code === "version-conflict" });

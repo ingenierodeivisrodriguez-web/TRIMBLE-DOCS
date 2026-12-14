@@ -1498,7 +1498,9 @@ siguen sirviendo. En la ventana:
   Connect real con un modelo de Revit (10-12-2026).
 - **Con el modelo BIM** (justo debajo del visor y sus botones de color, antes de
   la tabla; fase 2; aparece después de «Cargar y leer»):
-  1. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
+  1. **Analizar el modelo: ubicación y EDT → Crear la EDT desde el modelo**
+     (fase 3 de la reingeniería): ver más abajo.
+  2. **Elementos sin partida → 🤖 La IA propone su partida**: los elementos sin
      partida se agrupan por tipo (clase IFC, con hasta 3 nombres de familia y
      tipo de Revit y sus niveles) y la IA elige para cada tipo una partida del
      presupuesto, solo de la lista, o ninguna, con una frase de por qué
@@ -1508,7 +1510,7 @@ siguen sirviendo. En la ventana:
      marcados** vincula esos elementos a su partida por IFCGUID (cantidad
      vacía: se mide después desde el panel del visor). Solo toca elementos que
      no tenían partida.
-  2. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
+  3. **Cantidades desde el modelo → Actualizar metrados**: al leer el modelo se
      guardan las propiedades numéricas de cada elemento; para cada partida con
      elementos se muestra la propiedad que la mide (la que ya usa, o la que
      sugiere su unidad: m³ volumen, m² área, m longitud, und conteo; se puede
@@ -1518,7 +1520,7 @@ siguen sirviendo. En la ventana:
      así su metrado queda «3D» y el presupuesto lo recarga solo. Las partidas en
      metrado manual se señalan. La formaleta de columnas suele no venir en el
      modelo (el área de Revit es la de toda la superficie): revisarla.
-  3. **Actividades por nivel → Crear actividades por nivel**: cada partida del
+  4. **Actividades por nivel → Crear actividades por nivel**: cada partida del
      presupuesto con elementos en el modelo (tenga o no actividad todavía) se
      vuelve en una actividad por nivel, en un paquete
      por nivel (de abajo hacia arriba), con el % de sus elementos en ese nivel
@@ -1526,12 +1528,12 @@ siguen sirviendo. En la ventana:
      Cada partida queda después de sí misma en el nivel de abajo (FC, 0 días).
      Los paquetes por nivel van dentro del alcance elegido, o arriba si no hay
      alcance; las actividades sin costo quedan como están.
-  4. **Proponer** envía además los niveles del modelo de abajo hacia arriba
+  5. **Proponer** envía además los niveles del modelo de abajo hacia arriba
      (prompt `programa-co-2`): la IA los usa como paquetes de ubicación y
      respeta el orden de los pisos en las predecesoras. Al aplicar, la ruta que
      propone no repite el nombre del alcance ni el de sus padres (en ESTRUCTURA,
      «ESTRUCTURA > PISO 1» queda solo PISO 1).
-  5. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
+  6. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
      las fechas de la actividad de su partida en un paquete con el nombre de su
      nivel (o, si la partida no está partida por nivel, de su primera a su última
      actividad; `lib/presupuesto/simulacion4d.ts`). Con la barra de fechas o
@@ -1605,6 +1607,33 @@ elementos, pide confirmar antes de volver a medirlos todos; en la secuencia,
 la partida queda marcada y se guarda con «Actualizar metrados». La fórmula se
 guarda con la medición de la partida y se ve como «Fórmula A - B * 2 (A =
 Área, B = Área de sección)»; «Editar fórmula» la vuelve a abrir.
+
+**Fase 3 (analizar el modelo: ubicación y EDT):** primer paso de «Con el
+modelo BIM» (`components/presupuesto/AnalisisModelo.tsx`,
+`lib/presupuesto/ubicacionBim.ts`). La **etapa** y la **torre** salen de una
+propiedad de texto del modelo con pocos valores (la que se llame torre,
+bloque, etapa o fase se elige sola), de un nombre escrito para todo el modelo,
+o no se usan. El **nivel** es el que ya lee el visor y el **sistema** sale de
+la clase IFC (cimentación, estructura, mampostería, cubierta, instalaciones,
+carpintería, acabados, dotación, otros; un muro con «concreto» o
+«estructural» en el nombre es estructura). Los elementos sin torre, sin etapa
+o sin nivel no se ubican por adivinar: un aviso por cada caso, con «Verlos en
+el modelo», obliga a decidir si se ponen en una torre/nivel que se escribe o
+elige, o si quedan fuera de la EDT; mientras falte decidir, el botón no deja
+crear. El **árbol propuesto** (etapa › torre › nivel › sistema › actividad)
+muestra cuántos elementos tiene cada rama; tocar una actividad selecciona sus
+elementos. **«Crear la EDT desde el modelo»** agrega, dentro del alcance
+elegido o en la raíz, un nodo por etapa, torre, nivel y sistema (con su tipo;
+el sistema con un diccionario inicial de trabajo y criterios de aceptación que
+se edita) y una actividad por tipo de elemento (columnas, vigas, losas,
+muros…), cada una después de la misma actividad del nivel de abajo de su
+torre; lo que ya tenía la EDT no cambia y un segundo clic no la repite. Las
+actividades nacen sin partidas (fase 4). Sus elementos se ligan por IFCGUID
+**al guardar la programación** (el servidor solo acepta actividades
+guardadas); si eso falla, la programación queda guardada, se avisa y «Guardar»
+sigue activo para reintentar. El diccionario inicial es una plantilla fija por
+sistema (no de la IA) y la secuencia entre sistemas la sigue ordenando
+«Proponer».
 
 ### Línea base y control de avance (valor ganado)
 
