@@ -1559,6 +1559,30 @@ pantalla, aunque el presupuesto tenga cambios sin guardar. La programación se
 guarda aparte (botón **Guardar** o Ctrl+S, con su propia versión); al volver
 al presupuesto los cambios sin guardar se conservan y la barra lo avisa.
 
+**Rediseño (Trimble Modus), fase 1 (publicada).** La pantalla usa el mismo
+diseño que el presupuesto:
+- **Pestañas arriba**, las mismas del presupuesto: Presupuesto · Programación
+  (Gantt) · Calendarios y Recursos ▾ (calendario laboral, valorizado y de
+  insumos) · Control y Valor Ganado ▾ (línea base, avance, valor ganado, curva
+  S). **⚙ Catálogos y Ajustes** tiene jornada y festivos, duraciones desde
+  rendimientos, línea de balance y exportar a Excel.
+- **Barra de estado:** guardada o con cambios sin guardar, la fecha de fin con
+  sus días hábiles, la línea base con el último corte, y el aviso **«Regla del
+  100 %»** (con EDT): en ámbar con las partidas sin asignar o asignadas de más
+  y **Revisar**, que abre la Estructura (EDT) en la regla; en verde cuando está
+  completa. A la derecha **+ Paquete EDT** (abre la Estructura), **✦ Asistente
+  IA** (abre «Proponer paquetes y secuencia») y **Guardar**, que solo se
+  enciende con cambios. Quien solo consulta no ve esos tres botones.
+- **Tarjeta «EDT (WBS) y Gantt»:** inicio y fecha fin del proyecto, escala
+  **Días / Semanas / Meses** (más − y + para acercar), **Ruta crítica**,
+  **Línea base** y **Más columnas**: por defecto se ven #, Ítem, Partida,
+  Duración e Inicio; Fin, Predecesoras, Cuadrillas, Rendimiento, Metrado y
+  Holgura aparecen con «Más columnas» (la elección se recuerda por proyecto).
+- **Diagrama:** línea roja punteada **«Hoy: DD-MM-AAAA»**, los domingos y días
+  no laborables en gris y los **festivos en rosado**, la fila elegida resaltada
+  en azul claro, y una **leyenda** al pie.
+Los cálculos (duraciones, enlaces, ruta crítica, calendario) no cambiaron.
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en

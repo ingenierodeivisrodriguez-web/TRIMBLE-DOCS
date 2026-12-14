@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, CSSProperties, ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diasEntre, fechaCorta, MESES_CORTOS, sumarDias } from "../../lib/presupuesto/calendario";
 import { fmt } from "../../lib/presupuesto/format";
 import { FilaGantt, Programado, textoPredecesoras } from "../../lib/presupuesto/programacion";
@@ -24,21 +24,26 @@ const COLUMNAS: { key: string; titulo: string; ancho: number; align?: "left" | "
   { key: "metrado", titulo: "Metrado", ancho: 100, align: "right" },
   { key: "holgura", titulo: "Holgura", ancho: 72, align: "right", title: "Días que puede retrasarse sin mover el fin del proyecto" },
 ];
-const ANCHO_TABLA = COLUMNAS.reduce((s, c) => s + c.ancho, 0);
+/** Columns always shown; the others appear with «Más columnas». */
+export const COLUMNAS_BASICAS = ["fila", "item", "partida", "duracion", "inicio"];
+export const COLUMNAS_EXTRA = COLUMNAS.filter((c) => !COLUMNAS_BASICAS.includes(c.key)).map((c) => ({ key: c.key, titulo: c.titulo }));
+/** The columns shown, for the cells (a hidden one renders nothing). */
+const ColumnasVisibles = createContext<Set<string> | null>(null);
 
 const COLOR = {
-  barra: "#6f8ff0",
-  barraBorde: "#4a6fdc",
+  barra: "#3d8ccc",
+  barraBorde: "#0063a3",
   critica: "#d93025",
   criticaBorde: "#a52714",
-  resumen: "#3c4043",
+  resumen: "#5b6470",
   enlace: "#7b8794",
-  noLaborable: "#eef1f5",
+  noLaborable: "#f1f1f6",
+  festivo: "#fdeeee",
   parcial: "#f6f8fb",
-  hoy: "#e8710a",
+  hoy: "#da212c",
   finObjetivo: "#8e24aa",
   base: "#9aa0a6",
-  avance: "#1f3fa8",
+  avance: "#004f82",
   avanceCritica: "#8b1a10",
 };
 
@@ -71,6 +76,8 @@ export interface GanttProps {
   lineaBase?: Map<string, { inicio: string; fin: string }> | null;
   /** Each partida's % done in the latest progress report, drawn inside its bar. */
   avancePct?: Map<string, number> | null;
+  /** Keys of the extra columns to show (see COLUMNAS_EXTRA); the basic ones always show. */
+  columnasExtra?: Set<string>;
 }
 
 /** A link being drawn by dragging from a bar (positions in the chart's body). */
@@ -90,7 +97,12 @@ export default function Gantt(props: GanttProps) {
   const { res, filas, selectedId, onSelect, collapsed, onToggle, critica, pxDia, finObjetivo, editable, lineaBase, avancePct } = props;
   const izq = useRef<HTMLDivElement>(null);
   const der = useRef<HTMLDivElement>(null);
-  const [anchoIzq, setAnchoIzq] = useState(640);
+  const columnasVisibles = useMemo(() => new Set([...COLUMNAS_BASICAS, ...(props.columnasExtra ?? [])]), [props.columnasExtra]);
+  const ANCHO_TABLA = COLUMNAS.filter((c) => columnasVisibles.has(c.key)).reduce((s, c) => s + c.ancho, 0);
+  // null: as wide as the table, up to 720 px (until the divider is dragged).
+  const [anchoArrastrado, setAnchoIzq] = useState<number | null>(null);
+  // With every column the table would hide the chart: it opens at most 720 px wide (the divider widens it).
+  const anchoIzq = Math.min(anchoArrastrado ?? Math.min(ANCHO_TABLA + 2, 720), ANCHO_TABLA + 2);
   const [vista, setVista] = useState({ top: 0, alto: 600 });
   const [errores, setErrores] = useState<Map<string, string>>(new Map());
   const cuerpo = useRef<HTMLDivElement>(null);
@@ -130,7 +142,8 @@ export default function Gantt(props: GanttProps) {
   const escala = useMemo(() => {
     const meses: { left: number; width: number; label: string }[] = [];
     const marcas: { left: number; width: number; label: string; rojo: boolean }[] = [];
-    const noLaborables: { left: number; parcial: boolean }[] = [];
+    const noLaborables: { left: number; parcial: boolean; festivo: boolean }[] = [];
+    const festivos = new Set(res.cal.cfg.especiales.filter((d) => d.horas === 0).map((d) => d.fecha));
     for (let i = 0; i < dias; i++) {
       const f = sumarDias(desde, i);
       const ultimoMes = meses[meses.length - 1];
@@ -138,8 +151,8 @@ export default function Gantt(props: GanttProps) {
       if (!ultimoMes || ultimoMes.label !== etiqueta) meses.push({ left: i * pxDia, width: pxDia, label: etiqueta });
       else ultimoMes.width += pxDia;
       const horas = res.cal.horasDel(f);
-      if (horas === 0) noLaborables.push({ left: i * pxDia, parcial: false });
-      else if (horas < res.cal.cfg.jornada) noLaborables.push({ left: i * pxDia, parcial: true });
+      if (horas === 0) noLaborables.push({ left: i * pxDia, parcial: false, festivo: festivos.has(f) });
+      else if (horas < res.cal.cfg.jornada) noLaborables.push({ left: i * pxDia, parcial: true, festivo: false });
       if (pxDia >= 16) marcas.push({ left: i * pxDia, width: pxDia, label: String(+f.slice(8, 10)), rojo: horas === 0 });
       else if (pxDia >= 4 && (new Date(`${f}T00:00:00Z`).getUTCDay() === 1 || i === 0)) marcas.push({ left: i * pxDia, width: pxDia * 7, label: fechaCorta(f).slice(0, 5), rojo: false });
     }
@@ -236,7 +249,8 @@ export default function Gantt(props: GanttProps) {
   const visibles = filas.slice(start, end);
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", borderTop: `1px solid ${C.border}` }}>
+    <ColumnasVisibles.Provider value={columnasVisibles}>
+    <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
       {/* ---- the table */}
       <div
         ref={izq}
@@ -251,8 +265,8 @@ export default function Gantt(props: GanttProps) {
         }}
       >
         <div style={{ width: ANCHO_TABLA, position: "relative" }}>
-          <div style={{ position: "sticky", top: 0, zIndex: 3, display: "flex", height: HEAD_H, background: "#f3f4f6", borderBottom: `1px solid ${C.border}` }}>
-            {COLUMNAS.map((c) => (
+          <div style={{ position: "sticky", top: 0, zIndex: 3, display: "flex", height: HEAD_H, background: "#fff", borderBottom: "1px solid #cbcdd6" }}>
+            {COLUMNAS.filter((c) => columnasVisibles.has(c.key)).map((c) => (
               <div key={c.key} title={c.title} style={{ ...celdaCabecera, width: c.ancho }}>
                 {c.key === "partida" && props.modo === "edt" ? "EDT / actividad" : c.key === "metrado" && props.modo === "edt" ? "Cantidad" : c.titulo}
               </div>
@@ -279,7 +293,8 @@ export default function Gantt(props: GanttProps) {
                     width: ANCHO_TABLA,
                     height: ROW_H,
                     display: "flex",
-                    background: sel ? C.rowSelected : esPartida ? "#fff" : C.rowTitle,
+                    background: sel ? "#ebf5fc" : esPartida ? "#fff" : "#f3f3f7",
+                    boxShadow: sel ? "inset 3px 0 0 #0063a3" : undefined,
                     borderBottom: `1px solid ${C.grid}`,
                     fontWeight: esPartida ? 400 : 700,
                     fontSize: 13,
@@ -377,13 +392,13 @@ export default function Gantt(props: GanttProps) {
         aria-orientation="vertical"
         aria-label="Ancho de la tabla"
         onPointerDown={arrastrarDivisor}
-        style={{ width: 6, flexShrink: 0, cursor: "col-resize", background: "#d5dbe3", borderLeft: "1px solid #c3cad4", borderRight: "1px solid #c3cad4" }}
+        style={{ width: 5, flexShrink: 0, cursor: "col-resize", background: "#e0e1e9", borderLeft: "1px solid #cbcdd6", borderRight: "1px solid #cbcdd6" }}
       />
 
       {/* ---- the chart */}
       <div ref={der} onScroll={alDesplazar} style={{ flex: 1, minWidth: 0, overflow: "auto", position: "relative" }}>
         <div style={{ width: ancho, position: "relative" }}>
-          <div style={{ position: "sticky", top: 0, zIndex: 3, height: HEAD_H, background: "#f3f4f6", borderBottom: `1px solid ${C.border}` }}>
+          <div style={{ position: "sticky", top: 0, zIndex: 3, height: HEAD_H, background: "#fff", borderBottom: "1px solid #cbcdd6" }}>
             {escala.meses.map((m) => (
               <div key={m.label} style={{ position: "absolute", left: m.left, width: m.width, top: 0, height: 24, borderRight: `1px solid ${C.border}`, ...cabeceraTexto, fontWeight: 700 }}>
                 {m.width >= 54 ? m.label : m.label.slice(0, 3)}
@@ -394,6 +409,11 @@ export default function Gantt(props: GanttProps) {
                 {m.label}
               </div>
             ))}
+            {diasEntre(desde, hoy) >= 0 && diasEntre(desde, hoy) < dias && (
+              <div style={{ position: "absolute", left: diaX(hoy), top: 24, height: HEAD_H - 24, borderLeft: `1.5px dashed ${COLOR.hoy}`, zIndex: 1 }}>
+                <span style={{ position: "absolute", left: 3, top: 4, background: COLOR.hoy, color: "#fff", fontSize: 10.5, fontWeight: 600, padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>Hoy: {fechaCorta(hoy)}</span>
+              </div>
+            )}
             {finObjetivo && (
               <div style={{ position: "absolute", left: diaX(finObjetivo) + pxDia - 1, top: 24, height: HEAD_H - 24, borderLeft: `2px dashed ${COLOR.finObjetivo}` }} title={`Fecha fin: ${fechaCorta(finObjetivo)}`} />
             )}
@@ -416,16 +436,16 @@ export default function Gantt(props: GanttProps) {
             {/* non-working days */}
             <svg width={ancho} height={altoCuerpo} style={{ position: "absolute", top: 0, left: 0 }} aria-hidden>
               {escala.noLaborables.map((d) => (
-                <rect key={d.left} x={d.left} y={0} width={pxDia} height={altoCuerpo} fill={d.parcial ? COLOR.parcial : COLOR.noLaborable} />
+                <rect key={d.left} x={d.left} y={0} width={pxDia} height={altoCuerpo} fill={d.festivo ? COLOR.festivo : d.parcial ? COLOR.parcial : COLOR.noLaborable} />
               ))}
             </svg>
             {/* the selected row */}
             {selectedId && indice.has(selectedId) && (
-              <div style={{ position: "absolute", left: 0, width: ancho, top: indice.get(selectedId)! * ROW_H, height: ROW_H, background: "rgba(120,160,230,0.18)" }} />
+              <div style={{ position: "absolute", left: 0, width: ancho, top: indice.get(selectedId)! * ROW_H, height: ROW_H, background: "rgba(0,99,163,0.08)" }} />
             )}
             {/* today and the due date */}
             {diasEntre(desde, hoy) >= 0 && diasEntre(desde, hoy) < dias && (
-              <div title={`Hoy: ${fechaCorta(hoy)}`} style={{ position: "absolute", top: 0, height: altoCuerpo, left: diaX(hoy), borderLeft: `1px solid ${COLOR.hoy}` }} />
+              <div title={`Hoy: ${fechaCorta(hoy)}`} style={{ position: "absolute", top: 0, height: altoCuerpo, left: diaX(hoy), borderLeft: `1.5px dashed ${COLOR.hoy}`, zIndex: 1, pointerEvents: "none" }} />
             )}
             {finObjetivo && (
               <div title={`Fecha fin: ${fechaCorta(finObjetivo)}`} style={{ position: "absolute", top: 0, height: altoCuerpo, left: diaX(finObjetivo) + pxDia - 1, borderLeft: `2px dashed ${COLOR.finObjetivo}` }} />
@@ -598,11 +618,14 @@ export default function Gantt(props: GanttProps) {
         </div>
       </div>
     </div>
+    </ColumnasVisibles.Provider>
   );
 }
 
 function Celda({ c, children, style, title }: { c: number; children?: ReactNode; style?: CSSProperties; title?: string }) {
   const col = COLUMNAS[c];
+  const visibles = useContext(ColumnasVisibles);
+  if (visibles && !visibles.has(col.key)) return null;
   return (
     <div
       title={title}
@@ -665,7 +688,7 @@ const celdaCabecera: CSSProperties = {
   justifyContent: "center",
   fontWeight: 600,
   fontSize: 13,
-  borderRight: `1px solid ${C.border}`,
+  borderRight: "1px solid #e0e1e9",
   boxSizing: "border-box",
   textAlign: "center",
   padding: "0 4px",

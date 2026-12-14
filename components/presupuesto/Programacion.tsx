@@ -1,11 +1,11 @@
 "use client";
 
-import { CSSProperties, ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import type { Resolver, SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import { fechaCorta } from "../../lib/presupuesto/calendario";
 import { exportarExcel, nombreSeguro } from "../../lib/presupuesto/excel";
 import { fecha, fmt } from "../../lib/presupuesto/format";
-import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, tareasDe } from "../../lib/presupuesto/programacion";
+import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe } from "../../lib/presupuesto/programacion";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
 import { indicadores, Medidor } from "../../lib/presupuesto/avance";
@@ -13,10 +13,12 @@ import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
 import { EdtDialog } from "./Edt";
 import { LineaBalanceDialog } from "./LineaBalance";
-import Gantt from "./Gantt";
+import Gantt, { COLUMNAS_EXTRA } from "./Gantt";
+import MenuDesplegable from "./MenuDesplegable";
+import m from "./modus.module.css";
 import { CalendarioDialog, CurvaSDialog, DependenciaDialog, EstimarDialog, FechaCampo, InsumosPeriodoDialog, TareaDialog, ValorizadoDialog } from "./ProgramacionDialogs";
 import { ConfirmDialog } from "./SimpleDialogs";
-import { C, message, Notice } from "./ui";
+import { message, Notice } from "./ui";
 import type { useAvance } from "./useAvance";
 import type { useProgramacion } from "./useProgramacion";
 
@@ -24,7 +26,8 @@ import type { useProgramacion } from "./useProgramacion";
 export type VentanaProgramacion = "calendario" | "valorizado" | "insumos" | "curva" | "lineaBase" | "avance" | "valorGanado";
 
 type Dialogo =
-  | { tipo: "calendario" | "estimar" | "curva" | "valorizado" | "insumos" | "recargar" | "lineaBase" | "avance" | "valorGanado" | "edt" | "balance" }
+  | { tipo: "calendario" | "estimar" | "curva" | "valorizado" | "insumos" | "recargar" | "lineaBase" | "avance" | "valorGanado" | "balance" }
+  | { tipo: "edt"; abrirEn?: "regla" | "ia" }
   | { tipo: "tarea"; id: string }
   | { tipo: "enlace"; de: string; a: string };
 
@@ -74,6 +77,24 @@ export default function Programacion({
   const [aviso, setAviso] = useState("");
   const [exportando, setExportando] = useState(false);
   const [verBase, setVerBase] = useState(true);
+  // «Más columnas»: end, predecessors, crews, rendimiento, metrado and float (remembered per project).
+  const masKey = `programacion.masColumnas.${projectId}`;
+  const [masColumnas, setMasColumnasState] = useState(() => {
+    try {
+      return localStorage.getItem(masKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setMasColumnas = (v: boolean) => {
+    setMasColumnasState(v);
+    try {
+      localStorage.setItem(masKey, v ? "1" : "0");
+    } catch {
+      // storage unavailable
+    }
+  };
+  const columnasExtra = useMemo(() => new Set(masColumnas ? COLUMNAS_EXTRA.map((c) => c.key) : []), [masColumnas]);
 
   const calculo = useMemo(() => {
     if (!prog) return null;
@@ -86,6 +107,11 @@ export default function Programacion({
   const res = calculo?.res ?? null;
   const visibles = useMemo(() => (res ? res.filas.filter((f) => !f.ancestros.some((a) => collapsed.has(a))) : []), [res, collapsed]);
   const partidas = res ? res.filas.filter((f) => f.tipo === "partida").length : 0;
+  // The 100 % rule applies when the schedule has its own activities (EDT).
+  const regla = useMemo(() => (prog?.actividades ? reglaDel100(doc, calculados, prog) : null), [doc, calculados, prog]);
+  const pendientesRegla = regla ? regla.faltan.length + regla.sobran.length : 0;
+  const avisos = (res?.avisos ?? []).filter((a) => !a.startsWith("Regla del 100 %"));
+  const escala = pxDia >= 16 ? "dias" : pxDia >= 5 ? "semanas" : "meses";
 
   // The baseline under the bars and the latest progress report inside them.
   const cortes = av.avance?.cortes ?? [];
@@ -153,141 +179,207 @@ export default function Programacion({
   }
 
   const dis = !canEdit;
+  const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res));
 
   return (
-    <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "#fff", fontSize: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", background: C.header, color: "#fff", flexWrap: "wrap" }}>
-        <HeadButton onClick={onVolver} strong>
-          ← Presupuesto
-        </HeadButton>
-        <strong style={{ fontSize: 16, margin: "0 8px" }}>Programación</strong>
-        <span style={{ fontSize: 13, opacity: 0.85, marginRight: "auto" }}>
-          {projectName}
-          {!canEdit && " · solo consulta"}
-        </span>
-        <HeadButton onClick={() => setDialogo({ tipo: "edt" })} disabled={!res} strong={res?.modo === "edt"}>
-          🗂 Estructura (EDT)
-        </HeadButton>
-        {res?.modo === "edt" && (
-          <HeadButton onClick={() => setDialogo({ tipo: "balance" })} disabled={!res}>
-            📐 Línea de balance
-          </HeadButton>
-        )}
-        <HeadButton onClick={() => setDialogo({ tipo: "calendario" })} disabled={!prog}>
-          Calendario laboral
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "valorizado" })} disabled={!res}>
-          Calendario valorizado
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "insumos" })} disabled={!res}>
-          Calendario de insumos
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "curva" })} disabled={!res}>
-          📈 Curva S
-        </HeadButton>
-        <span style={{ width: 1, height: 22, background: "rgba(255,255,255,0.4)", margin: "0 2px" }} />
-        <HeadButton onClick={() => setDialogo({ tipo: "lineaBase" })} disabled={!res || !!av.loadError}>
-          Línea base
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "avance" })} disabled={!res || !av.avance}>
-          Avance{av.dirty ? " •" : ""}
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "valorGanado" })} disabled={!av.avance}>
-          📊 Valor ganado
-        </HeadButton>
-      </div>
+    <div className={m.raiz}>
+      {/* Module tabs, the same as on the budget screen */}
+      <nav className={m.modulos} aria-label="Módulos del presupuesto">
+        <button type="button" className={m.modulo} onClick={onVolver}>
+          Presupuesto
+        </button>
+        <button type="button" className={m.moduloActivo} aria-current="page">
+          Programación (Gantt)
+        </button>
+        <MenuDesplegable
+          etiqueta="Calendarios y Recursos"
+          className={m.modulo}
+          alinear="izq"
+          opciones={[
+            { texto: "Calendario laboral", detalle: "Días y horas de trabajo, festivos", onClick: () => setDialogo({ tipo: "calendario" }), disabled: !prog },
+            { texto: "Calendario valorizado", detalle: "Costo de la obra por periodo", onClick: () => setDialogo({ tipo: "valorizado" }), disabled: !res },
+            { texto: "Calendario de insumos", detalle: "Cantidades de insumos por periodo", onClick: () => setDialogo({ tipo: "insumos" }), disabled: !res },
+          ]}
+        />
+        <MenuDesplegable
+          etiqueta="Control y Valor Ganado (EVM)"
+          className={m.modulo}
+          alinear="izq"
+          opciones={[
+            { texto: "Línea base", detalle: "Congelar el plan para medir contra él", onClick: () => setDialogo({ tipo: "lineaBase" }), disabled: !res || !!av.loadError },
+            { texto: `Avance${av.dirty ? " •" : ""}`, detalle: "Cortes de avance de obra", onClick: () => setDialogo({ tipo: "avance" }), disabled: !res || !av.avance },
+            { texto: "Valor ganado", detalle: "CPI, SPI y proyección", onClick: () => setDialogo({ tipo: "valorGanado" }), disabled: !av.avance },
+            { texto: "Curva S", onClick: () => setDialogo({ tipo: "curva" }), disabled: !res },
+          ]}
+        />
+        <div className={m.modulosDer}>
+          <span className={m.proyecto} title={projectName}>
+            {projectName}
+          </span>
+          <MenuDesplegable
+            etiqueta="⚙ Catálogos y Ajustes"
+            opciones={[
+              { texto: "Jornada y festivos", detalle: "Calendario laboral: horas por día y festivos de Colombia", onClick: () => setDialogo({ tipo: "calendario" }), disabled: !prog },
+              { texto: "Duraciones desde rendimientos", detalle: "Metrado ÷ (rendimiento × cuadrillas)", onClick: () => setDialogo({ tipo: "estimar" }), disabled: !res },
+              { texto: "Línea de balance", detalle: "Avance por ubicación (con EDT)", onClick: () => setDialogo({ tipo: "balance" }), disabled: !res || res.modo !== "edt" },
+              { texto: "Exportar a Excel", detalle: "Programación, calendarios y curva S", onClick: exportar, disabled: !res || exportando, separar: true },
+            ]}
+          />
+        </div>
+      </nav>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap", background: "#fafbfc", fontSize: 13.5 }}>
-        <Tb onClick={() => p.save()} disabled={dis || !p.dirty || p.saving} title="Guardar la programación (Ctrl+S)" strong={p.dirty}>
-          {p.saving ? "Guardando..." : "Guardar"}
-        </Tb>
-        <Sep />
-        <span>Inicio:</span>
-        {prog && (canEdit ? <FechaCampo id="prog-inicio" value={prog.inicio} onChange={(f) => f && setProg((x) => ({ ...x, inicio: f }))} width={150} /> : <strong>{fechaCorta(prog.inicio)}</strong>)}
-        <span style={{ marginLeft: 6 }}>
-          Fin: <strong>{res ? fechaCorta(res.fin) : "—"}</strong>
-          {res && <span style={{ color: "var(--tc-gray-500)" }}> ({fmt(res.dias, Number.isInteger(res.dias) ? 0 : 2)} días hábiles)</span>}
-        </span>
-        <span style={{ marginLeft: 6 }} title="La fecha en que el proyecto debería terminar: se marca en el diagrama y avisa si se pasa">
-          Fecha fin:
-        </span>
-        {prog &&
-          (canEdit ? (
-            <FechaCampo id="prog-fin" value={prog.finObjetivo} allowEmpty placeholder="(opcional)" onChange={(f) => setProg((x) => ({ ...x, finObjetivo: f }))} width={150} />
-          ) : (
-            <strong>{prog.finObjetivo ? fechaCorta(prog.finObjetivo) : "—"}</strong>
-          ))}
-        <Sep />
-        <Tb onClick={() => setDialogo({ tipo: "estimar" })} disabled={!res} title="Calcular la duración con el metrado y el rendimiento">
-          ⏱ Estimar duración
-        </Tb>
-        <Tb onClick={() => setCritica((v) => !v)} disabled={!res} title="Colorear en rojo la ruta crítica" strong={critica} pressed={critica}>
-          {critica ? "Ocultar ruta crítica" : "Mostrar ruta crítica"}
-        </Tb>
-        <Tb onClick={exportar} disabled={!res || exportando} title="Programación, calendario valorizado, calendario de insumos y curva S">
-          Excel
-        </Tb>
-        {av.lineaBase && (
-          <Tb onClick={() => setVerBase((v) => !v)} title="Dibujar bajo cada barra la de la línea base (gris)" strong={verBase}>
-            {verBase ? "Ocultar línea base" : "Ver línea base"}
-          </Tb>
-        )}
-        <Sep />
-        <span>Zoom:</span>
-        <Tb onClick={() => setPxDia((z) => Math.max(3, Math.round(z / 1.4)))} title="Alejar">
-          −
-        </Tb>
-        <span style={{ minWidth: 34, textAlign: "center" }}>{Math.round((pxDia / 24) * 100)}%</span>
-        <Tb onClick={() => setPxDia((z) => Math.min(80, Math.round(z * 1.4)))} title="Acercar">
-          +
-        </Tb>
-      </div>
-
-      {/* status */}
-      <div style={{ padding: "4px 10px", fontSize: 12.5, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: `1px solid ${C.grid}`, minHeight: 22 }}>
-        {p.saveError ? (
-          <span style={{ color: "#8a1c14" }}>
-            {p.saveError.text}{" "}
-            {p.saveError.conflict && (
-              <button type="button" style={linkBtn} onClick={() => setDialogo({ tipo: "recargar" })}>
-                Recargar la programación guardada
-              </button>
+      {/* Status and actions */}
+      <div className={m.estado}>
+        <div className={`${m.chipEstado} ${m.num}`}>
+          {p.dirty ? (
+            <span className={m.sinGuardar}>Cambios sin guardar</span>
+          ) : p.meta.updatedAt ? (
+            <span>
+              Guardada el {fecha(p.meta.updatedAt)}
+              {p.meta.updatedBy ? ` por ${p.meta.updatedBy}` : ""}
+            </span>
+          ) : prog ? (
+            <span>Sin guardar todavía</span>
+          ) : null}
+          {!canEdit && <span>· Solo consulta</span>}
+          {res && (
+            <>
+              <span aria-hidden>•</span>
+              <span>
+                Fin: <b>{fechaCorta(res.fin)}</b> ({fmt(res.dias, Number.isInteger(res.dias) ? 0 : 2)} días hábiles)
+              </span>
+            </>
+          )}
+        </div>
+        {regla && (
+          <button
+            type="button"
+            className={m.chipRegla}
+            data-estado={pendientesRegla ? "pendiente" : "completo"}
+            onClick={() => setDialogo({ tipo: "edt", abrirEn: "regla" })}
+            disabled={!res}
+            title={pendientesRegla ? "Abre la Estructura (EDT) en la regla del 100 % para asignar lo que falta" : "Cada partida del presupuesto está asignada completa a las actividades"}
+          >
+            {pendientesRegla ? (
+              <>
+                ⚠ <b>Regla del 100 %:</b>{" "}
+                {[regla.faltan.length && `${regla.faltan.length} partida(s) sin asignar`, regla.sobran.length && `${regla.sobran.length} asignada(s) de más`].filter(Boolean).join(" · ")}
+                <span className={m.chipReglaAccion}>Revisar</span>
+              </>
+            ) : (
+              <>✓ Regla del 100 %: completa</>
             )}
-          </span>
-        ) : p.dirty ? (
-          <span style={{ color: "#7a5300" }}>Cambios sin guardar.</span>
-        ) : p.meta.updatedAt ? (
-          <span style={{ color: "var(--tc-gray-500)" }}>
-            Guardada{p.meta.updatedBy ? ` por ${p.meta.updatedBy}` : ""} el {fecha(p.meta.updatedAt)}.
-          </span>
-        ) : prog ? (
-          <span style={{ color: "var(--tc-gray-500)" }}>Todavía no se ha guardado: las duraciones salen del metrado y el rendimiento de cada partida.</span>
-        ) : null}
-        {presupuestoSinGuardar && <span style={{ color: "#7a5300" }}>El presupuesto tiene cambios sin guardar: aquí se usa lo que ves en pantalla.</span>}
-        {res?.avisos.map((a) => (
-          <span key={a} style={{ color: "#7a5300" }}>
-            {a}
-          </span>
-        ))}
-        {aviso && <span style={{ color: "#8a1c14" }}>{aviso}</span>}
-        {av.loadError && <span style={{ color: "#8a1c14" }}>No se pudo cargar el avance: {av.loadError}</span>}
+          </button>
+        )}
         {av.lineaBase && (
-          <span style={{ color: "var(--tc-gray-500)" }}>
-            Línea base: {av.lineaBase.nombre}
-            {resumenAvance && ultimo
-              ? ` · corte del ${fechaCorta(ultimo.fecha)}: ${fmt(resumenAvance.pctReal)} % ejecutado de ${fmt(resumenAvance.pctPlaneado)} % planeado${
-                  resumenAvance.terminada ? "" : resumenAvance.svDias !== null && resumenAvance.svDias < -0.5 ? `, ${fmt(-resumenAvance.svDias, 1)} días de atraso` : resumenAvance.svDias !== null && resumenAvance.svDias > 0.5 ? `, ${fmt(resumenAvance.svDias, 1)} días adelantada` : ", al día"
-                }`
-              : " · sin cortes de avance"}
-          </span>
+          <div className={`${m.chipEstado} ${m.num}`} title="La línea base y el último corte de avance">
+            <span>
+              Línea base: {av.lineaBase.nombre}
+              {resumenAvance && ultimo
+                ? ` · corte del ${fechaCorta(ultimo.fecha)}: ${fmt(resumenAvance.pctReal)} % ejecutado de ${fmt(resumenAvance.pctPlaneado)} % planeado${
+                    resumenAvance.terminada ? "" : resumenAvance.svDias !== null && resumenAvance.svDias < -0.5 ? `, ${fmt(-resumenAvance.svDias, 1)} días de atraso` : resumenAvance.svDias !== null && resumenAvance.svDias > 0.5 ? `, ${fmt(resumenAvance.svDias, 1)} días adelantada` : ", al día"
+                  }`
+                : " · sin cortes de avance"}
+            </span>
+          </div>
         )}
-        {critica && res && (
-          <span style={{ color: "#d93025" }}>
-            Ruta crítica: {res.filas.filter((f) => f.tipo === "partida" && f.critica).length} tarea(s) sin holgura.
-          </span>
-        )}
+        <div className={m.acciones}>
+          {canEdit && (
+            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "edt" })} disabled={!res} title="Estructura (EDT): paquetes de trabajo y sus actividades">
+              + Paquete EDT
+            </button>
+          )}
+          {canEdit && (
+            <button type="button" className={m.ia} onClick={() => setDialogo({ tipo: "edt", abrirEn: "ia" })} disabled={!res} title="El asistente propone paquetes de trabajo y la secuencia constructiva">
+              ✦ Asistente IA
+            </button>
+          )}
+          {canEdit && (
+            <button type="button" className={m.primario} onClick={() => p.save()} disabled={dis || !p.dirty || p.saving} title="Guardar la programación (Ctrl+S)">
+              {p.saving ? "Guardando..." : "Guardar"}
+            </button>
+          )}
+        </div>
       </div>
 
+      {hayAvisos && (
+        <div className={m.avisos} role="status">
+          {p.saveError && (
+            <span className={m.error}>
+              {p.saveError.text}{" "}
+              {p.saveError.conflict && (
+                <button type="button" className={m.enlace} onClick={() => setDialogo({ tipo: "recargar" })}>
+                  Recargar la programación guardada
+                </button>
+              )}
+            </span>
+          )}
+          {presupuestoSinGuardar && <span>El presupuesto tiene cambios sin guardar: aquí se usa lo que ves en pantalla.</span>}
+          {avisos.map((a) => (
+            <span key={a}>{a}</span>
+          ))}
+          {aviso && <span className={m.error}>{aviso}</span>}
+          {av.loadError && <span className={m.error}>No se pudo cargar el avance: {av.loadError}</span>}
+          {critica && res && <span className={m.error}>Ruta crítica: {res.filas.filter((f) => f.tipo === "partida" && f.critica).length} tarea(s) sin holgura.</span>}
+        </div>
+      )}
+
+      <main className={m.cuerpo}>
+        <section className={m.tarjeta} aria-label="EDT (WBS) y Gantt">
+          <div className={m.tarjetaCab}>
+            <h2>{res?.modo === "edt" ? "EDT (WBS) y Gantt" : "Partidas y Gantt"}</h2>
+            <span className={m.campoFecha}>
+              Inicio
+              {prog && (canEdit ? <FechaCampo id="prog-inicio" value={prog.inicio} onChange={(f) => f && setProg((x) => ({ ...x, inicio: f }))} width={124} /> : <b>{fechaCorta(prog.inicio)}</b>)}
+            </span>
+            <span className={m.campoFecha} title="La fecha en que el proyecto debería terminar: se marca en el diagrama y avisa si se pasa">
+              Fecha fin
+              {prog &&
+                (canEdit ? (
+                  <FechaCampo id="prog-fin" value={prog.finObjetivo} allowEmpty placeholder="(opcional)" onChange={(f) => setProg((x) => ({ ...x, finObjetivo: f }))} width={124} />
+                ) : (
+                  <b>{prog.finObjetivo ? fechaCorta(prog.finObjetivo) : "—"}</b>
+                ))}
+            </span>
+            <div className={m.cabDer}>
+              <span className={m.segmento} role="group" aria-label="Escala del diagrama">
+                <button type="button" aria-pressed={escala === "dias"} onClick={() => setPxDia(24)}>
+                  Días
+                </button>
+                <button type="button" aria-pressed={escala === "semanas"} onClick={() => setPxDia(8)}>
+                  Semanas
+                </button>
+                <button type="button" aria-pressed={escala === "meses"} onClick={() => setPxDia(3)}>
+                  Meses
+                </button>
+              </span>
+              <span className={m.herramientas}>
+                <button type="button" className={m.icono} onClick={() => setPxDia((z) => Math.max(3, Math.round(z / 1.4)))} title="Alejar" aria-label="Alejar">
+                  −
+                </button>
+                <button type="button" className={m.icono} onClick={() => setPxDia((z) => Math.min(80, Math.round(z * 1.4)))} title="Acercar" aria-label="Acercar">
+                  +
+                </button>
+              </span>
+              <button type="button" className={critica ? m.activoRojo : m.btn} aria-pressed={critica} onClick={() => setCritica((v) => !v)} disabled={!res} title="Colorear en rojo la ruta crítica">
+                Ruta crítica
+              </button>
+              {av.lineaBase && (
+                <button type="button" className={verBase ? m.activo : m.btn} aria-pressed={verBase} onClick={() => setVerBase((v) => !v)} title="Dibujar bajo cada barra la de la línea base (gris)">
+                  Línea base
+                </button>
+              )}
+              <button
+                type="button"
+                className={masColumnas ? m.activo : m.btn}
+                aria-pressed={masColumnas}
+                onClick={() => setMasColumnas(!masColumnas)}
+                title={`Mostrar también ${COLUMNAS_EXTRA.map((c) => c.titulo).join(", ")}`}
+              >
+                {masColumnas ? "Menos columnas" : "Más columnas"}
+              </button>
+            </div>
+          </div>
       {p.loadError ? (
         <div style={{ padding: 20 }}>
           <Notice kind="error">No se pudo cargar la programación: {p.loadError}</Notice>
@@ -372,8 +464,21 @@ export default function Programacion({
           onEditarEnlace={(de, a) => setDialogo({ tipo: "enlace", de, a })}
           lineaBase={verBase ? fechasBase : null}
           avancePct={avancePct}
+          columnasExtra={columnasExtra}
         />
       )}
+          <div className={m.leyenda} aria-label="Leyenda">
+            <span><i className={m.leyBarra} />Actividad</span>
+            <span><i className={m.leyAvance} />Avance del último corte</span>
+            {critica && <span><i className={m.leyCritica} />Ruta crítica</span>}
+            {av.lineaBase && verBase && <span><i className={m.leyBase} />Línea base</span>}
+            <span><i className={m.leyNoLaborable} />No laborable</span>
+            <span><i className={m.leyFestivo} />Festivo</span>
+            <span><i className={m.leyHoy} />Hoy</span>
+            <span className={m.leyendaNota}>Doble clic en una fila abre su ficha · arrastre una barra hasta otra para enlazarlas</span>
+          </div>
+        </section>
+      </main>
 
       {renderDialogo()}
     </div>
@@ -473,7 +578,7 @@ export default function Programacion({
       case "valorGanado":
         return <ValorGanadoDialog av={av} proyecto={projectName} doc={doc} calculados={calculados} onClose={close} />;
       case "edt":
-        return res ? <EdtDialog prog={prog} setProg={setProg} res={res} doc={doc} calculados={calculados} canEdit={canEdit} api={api} projectId={projectId} columnas={columnas} onClose={close} /> : null;
+        return res ? <EdtDialog prog={prog} setProg={setProg} res={res} doc={doc} calculados={calculados} canEdit={canEdit} api={api} projectId={projectId} columnas={columnas} onClose={close} abrirEn={dialogo.abrirEn} /> : null;
       case "balance":
         return res ? <LineaBalanceDialog res={res} avancePct={avancePct} onClose={close} /> : null;
       case "recargar":
@@ -494,60 +599,3 @@ export default function Programacion({
     }
   }
 }
-
-function HeadButton({ onClick, disabled, children, strong }: { onClick: () => void; disabled?: boolean; children: ReactNode; strong?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        border: "1px solid rgba(255,255,255,0.45)",
-        background: strong ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.1)",
-        color: "#fff",
-        borderRadius: 4,
-        padding: "5px 10px",
-        fontSize: 13,
-        fontWeight: strong ? 700 : 400,
-        cursor: disabled ? "default" : "pointer",
-        opacity: disabled ? 0.5 : 1,
-        fontFamily: "inherit",
-        whiteSpace: "nowrap",
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Tb({ onClick, disabled, title, children, strong, pressed }: { onClick: () => void; disabled?: boolean; title: string; children: ReactNode; strong?: boolean; pressed?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-pressed={pressed}
-      style={{
-        border: pressed ? "1px solid #d93025" : "none",
-        background: pressed ? "#fdecea" : strong && !disabled ? "#fff3cd" : "transparent",
-        color: disabled ? "#b8bec7" : pressed ? "#a52714" : "var(--tc-gray-700)",
-        padding: "5px 8px",
-        fontSize: 14,
-        cursor: disabled ? "default" : "pointer",
-        fontFamily: "inherit",
-        borderRadius: 4,
-        fontWeight: strong ? 700 : 400,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Sep() {
-  return <span style={{ width: 1, height: 22, background: C.border, margin: "0 4px" }} />;
-}
-
-const linkBtn: CSSProperties = { border: "none", background: "transparent", color: "var(--tc-blue-700)", textDecoration: "underline", cursor: "pointer", padding: 0, fontFamily: "inherit", fontSize: 12.5 };

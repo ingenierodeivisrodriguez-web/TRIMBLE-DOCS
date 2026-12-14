@@ -86,6 +86,7 @@ export function EdtDialog({
   projectId,
   columnas,
   onClose,
+  abrirEn,
 }: {
   prog: Programacion;
   setProg: (cambio: (p: Programacion) => Programacion) => void;
@@ -97,12 +98,14 @@ export function EdtDialog({
   projectId: string;
   columnas: ColumnaMemoria[];
   onClose: () => void;
+  /** Opens on the 100 % rule panel or on the assistant (from the schedule screen). */
+  abrirEn?: "regla" | "ia";
 }) {
   const [sel, setSel] = useState<Seleccion>(null);
   const [plegados, setPlegados] = useState<Set<string>>(new Set());
   const [buscar, setBuscar] = useState("");
-  const [panel, setPanel] = useState<"detalle" | "regla">("detalle");
-  const [ventana, setVentana] = useState<"dividir" | "ia" | null>(null);
+  const [panel, setPanel] = useState<"detalle" | "regla">(abrirEn === "regla" ? "regla" : "detalle");
+  const [ventana, setVentana] = useState<"dividir" | "ia" | null>(abrirEn === "ia" && canEdit ? "ia" : null);
   /** The activity whose sheet opens with the viewer (null: the assistant opens as usual). */
   const [fichaDe, setFichaDe] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<{ texto: string; accion: () => void } | null>(null);
