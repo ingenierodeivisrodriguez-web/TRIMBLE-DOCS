@@ -1180,6 +1180,37 @@ Fase 2 (publicada): el **panel derecho** «Auditoría 3D y Asistente IA».
   existente (✎) sigue abriendo la ventana completa.
 - **Descripciones largas.** En la tabla ahora ocupan hasta dos líneas.
 
+Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)».
+- **Cuándo se abre.** El visor de Trimble (el mismo incrustado de la
+  programación, `MiniVisor.tsx`) se abre la primera vez que se muestra la
+  pestaña. Después sigue cargado mientras el panel esté abierto, aunque se
+  cambie de pestaña o de partida; al cerrar el panel se libera.
+- **Qué muestra.** Al elegir una partida carga sus modelos, pinta sus
+  elementos en azul Trimble y acerca la vista a ellos. Dice cuántos encontró
+  («12 de 12 elementos en azul») y cuántos no están en la versión cargada.
+- **El chip «3D»** de la tabla ahora abre esta pestaña. La memoria de
+  cantidades sigue disponible con el botón «Memoria de cantidades» de la
+  pestaña, que la abre debajo de la partida como antes.
+- **Herramientas.**
+  - **Orbitar:** girar el modelo con el mouse.
+  - **Encuadrar:** volver a acercar la vista a la partida.
+  - **Aislar:** ocultar todo lo que no es de la partida; se pulsa otra vez
+    para mostrar todo.
+  - **Vincular:** vincula a la partida lo seleccionado en el visor. Cada
+    elemento se mide igual que la partida (su campo o fórmula) y se guarda con
+    su memoria. Los que ya estaban vinculados no se vuelven a medir, para no
+    cambiar su cantidad sin avisar (`planVincular` en
+    `lib/presupuesto/miniVisor.ts`).
+  - **Desvincular:** quita de la partida lo seleccionado, después de
+    preguntar. Nunca quita elementos marcados como ejecutados (se conserva el
+    avance) ni toca los de otras partidas (`planDesvincular`).
+  - Después de vincular o desvincular, el metrado de la tabla se recalcula.
+- **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
+  Vincular ni Desvincular.
+- **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar
+  en el navegador, `visorDePrueba.conectar` de `MiniVisor.tsx` deja poner un
+  visor falso en la página temporal.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

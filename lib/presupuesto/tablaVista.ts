@@ -33,9 +33,9 @@ export function chipVinculo(elementos: number, metrado: number | null, delModelo
   if (elementos <= 0) return null;
   const n = `${elementos} elemento${elementos === 1 ? "" : "s"} del modelo`;
   if (delModelo && metrado !== null) {
-    return { texto: `3D ${cantidadCorta(metrado)}`, activo: true, title: `Metrado del modelo (${delModelo.campoLabel}): ${n}. Clic para ver la memoria de cantidades.` };
+    return { texto: `3D ${cantidadCorta(metrado)}`, activo: true, title: `Metrado del modelo (${delModelo.campoLabel}): ${n}. Clic para verlos en el modelo.` };
   }
-  return { texto: `3D · ${elementos}`, activo: false, title: `${n} vinculados; el metrado se escribe a mano. Clic para ver la memoria de cantidades.` };
+  return { texto: `3D · ${elementos}`, activo: false, title: `${n} vinculados; el metrado se escribe a mano. Clic para verlos en el modelo.` };
 }
 
 /** The total of the subpresupuesto: the last footer row that has a value, else the direct cost. */

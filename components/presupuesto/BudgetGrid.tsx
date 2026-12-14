@@ -62,6 +62,8 @@ export default function BudgetGrid({
   masColumnas = false,
   vacio,
   onAbrirApu,
+  onAbrirModelo,
+  memoriaPedida,
 }: {
   calculado: SubpresupuestoCalculado;
   pie: FilaPieCalculada[];
@@ -87,12 +89,19 @@ export default function BudgetGrid({
   vacio?: ReactNode;
   /** Opens the partida's unit cost analysis (a click on its CU). */
   onAbrirApu?: (itemId: string) => void;
+  /** Opens the partida's model elements (a click on its 3D chip); without it the chip opens the memoria. */
+  onAbrirModelo?: (itemId: string) => void;
+  /** Opens the memoria de cantidades of a partida from outside (a new object each time). */
+  memoriaPedida?: { itemId: string } | null;
 }) {
   const rubros = rubrosVisibles(masColumnas);
   const cols = columnas(rubros.length);
   const rowGrid: CSSProperties = { gridTemplateColumns: cols.grid };
   const visibles = useMemo(() => filasVisibles(calculado.filas, collapsed), [calculado.filas, collapsed]);
   const [memoriaId, setMemoriaId] = useState<string | null>(null);
+  useEffect(() => {
+    if (memoriaPedida) setMemoriaId(memoriaPedida.itemId);
+  }, [memoriaPedida]);
   const memoriaIndex = memoriaId ? visibles.findIndex((f) => f.item.id === memoriaId) : -1;
   const alto = memoriaIndex >= 0 ? alturaMemoria(elementos.get(memoriaId!) ?? 0) : 0;
   const { ref, start, end, padTop, padBottom, reveal, bloqueVisible } = useVirtual(
@@ -313,7 +322,8 @@ export default function BudgetGrid({
                       onClick={(e) => {
                         e.stopPropagation();
                         onSelect(f.item.id);
-                        setMemoriaId(abierta ? null : f.item.id);
+                        if (onAbrirModelo) onAbrirModelo(f.item.id);
+                        else setMemoriaId(abierta ? null : f.item.id);
                       }}
                     >
                       <span aria-hidden>⬡</span>

@@ -12,6 +12,7 @@ export function PestanaBim({
   metrado,
   unidad,
   onVer3D,
+  onMemoria,
 }: {
   elementos: number;
   metradoModelo: MetradoModelo | null;
@@ -19,6 +20,8 @@ export function PestanaBim({
   unidad: string;
   /** Opens Trimble Connect's viewer with the elements selected (only inside Trimble Connect). */
   onVer3D?: () => void;
+  /** Opens the partida's memoria de cantidades under its row in the table. */
+  onMemoria?: () => void;
 }) {
   return (
     <>
@@ -35,19 +38,20 @@ export function PestanaBim({
             vinculado{elementos === 1 ? "" : "s"}; para que el metrado salga de ellos, abra la partida (✎) y cambie el origen del metrado.
           </p>
         ) : (
-          <p>No tiene elementos del modelo vinculados. Se vinculan desde el panel Presupuesto del visor 3D de Trimble Connect.</p>
+          <p>No tiene elementos del modelo vinculados. Selecciónelos en el visor de arriba y pulse «Vincular».</p>
         )}
       </div>
       {elementos > 0 && (
         <div className={m.inspBotones}>
-          {onVer3D ? (
-            <button type="button" className={m.primario} onClick={onVer3D}>
-              Ver en el visor 3D
+          {onMemoria && (
+            <button type="button" className={m.btn} onClick={onMemoria} title="Cada elemento con su cantidad, debajo de la partida en la tabla">
+              Memoria de cantidades
             </button>
-          ) : (
-            <span className={m.inspNota} style={{ padding: 0, textAlign: "left" }}>
-              El visor 3D solo se abre dentro de Trimble Connect.
-            </span>
+          )}
+          {onVer3D && (
+            <button type="button" className={m.btn} onClick={onVer3D} title="Abre el visor completo de Trimble Connect con estos elementos seleccionados">
+              Abrir en el visor de Trimble
+            </button>
           )}
         </div>
       )}

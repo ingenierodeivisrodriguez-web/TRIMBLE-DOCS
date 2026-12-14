@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApuCalculado, calcularPie, calcularSubpresupuesto, factorGastos, listaInsumos, SubpresupuestoCalculado, totalGastos } from "../../lib/presupuesto/calc";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { importarApu, JORNADA, nuevoId, partidaDesdeCatalogo, resolverPresupuesto, snapshotInsumo, subpresupuestoVacio } from "../../lib/presupuesto/doc";
@@ -32,6 +32,7 @@ import Programacion, { type VentanaProgramacion } from "./Programacion";
 import MenuDesplegable from "./MenuDesplegable";
 import Inspector, { type PestanaInspector } from "./Inspector";
 import { PestanaBim, PestanaEspecificacion } from "./PestanasInspector";
+import MiniVisor from "./MiniVisor";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
 import m from "./modus.module.css";
 import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
@@ -121,6 +122,20 @@ export default function PresupuestoApp({
   const [panelAbierto, setPanelAbierto] = useState(true);
   const [pestana, setPestana] = useState<PestanaInspector>("apu");
   const [nuevaEnPanel, setNuevaEnPanel] = useState(false);
+  // The panel's 3D viewer opens the first time its tab is shown and then stays loaded while the panel is open.
+  const [bimVisto, setBimVisto] = useState(false);
+  /** The last partida chosen: the viewer keeps showing it while a chapter is chosen. */
+  const ultimaPartida = useRef<{ id: string; nombre: string } | null>(null);
+  const [memoriaPedida, setMemoriaPedida] = useState<{ itemId: string } | null>(null);
+  useEffect(() => {
+    if (pestana === "bim") setBimVisto(true);
+  }, [pestana]);
+  const abrirPestana = (id: string, p: PestanaInspector) => {
+    setSelectedId(id);
+    setNuevaEnPanel(false);
+    setPestana(p);
+    setPanelAbierto(true);
+  };
   const abrirNuevaPartida = () => {
     setNuevaEnPanel(true);
     setPanelAbierto(true);
@@ -524,6 +539,7 @@ export default function PresupuestoApp({
   const readOnlyBase = estado.baseNote;
   const dis = !canEdit;
   const partidaSel = selected?.tipo === "partida" ? (selected as ItemPartida) : null;
+  if (partidaSel && filaSel) ultimaPartida.current = { id: partidaSel.id, nombre: `${filaSel.numero} ${partidaSel.descripcion}` };
   const total = totalSubpresupuesto(calc.cd, pie);
   const nuevoCapitulo = () => setDialogo({ tipo: "titulo" });
 
@@ -796,12 +812,9 @@ export default function PresupuestoApp({
             columnasMemoria={estado.config.memoriaColumnas}
             onVer3D={abrirVisor ? verEn3D : undefined}
             masColumnas={masColumnas}
-            onAbrirApu={(id) => {
-              setSelectedId(id);
-              setNuevaEnPanel(false);
-              setPestana("apu");
-              setPanelAbierto(true);
-            }}
+            onAbrirApu={(id) => abrirPestana(id, "apu")}
+            onAbrirModelo={(id) => abrirPestana(id, "bim")}
+            memoriaPedida={memoriaPedida}
             vacio={
               <div className={m.vacio}>
                 <svg viewBox="0 0 88 64" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
@@ -867,9 +880,24 @@ export default function PresupuestoApp({
             pestana={pestana}
             onPestana={setPestana}
             elementos={partidaSel ? s.elementosPorItem.get(partidaSel.id) ?? 0 : 0}
-            onClose={() => setPanelAbierto(false)}
+            onClose={() => {
+              setPanelAbierto(false);
+              setBimVisto(false);
+            }}
             sinPestanas={!partidaSel}
           >
+            {bimVisto && ultimaPartida.current && (
+              <div hidden={pestana !== "bim" || !partidaSel}>
+                <MiniVisor
+                  api={api}
+                  projectId={projectId}
+                  itemId={ultimaPartida.current.id}
+                  nombre={ultimaPartida.current.nombre}
+                  canEdit={canEdit}
+                  onCambio={() => void s.reloadResumen()}
+                />
+              </div>
+            )}
             {!partidaSel || !filaSel || !resolver ? (
               <div className={m.inspNota}>
                 {selected
@@ -909,6 +937,7 @@ export default function PresupuestoApp({
                 metradoModelo={filaSel.metradoModelo}
                 metrado={filaSel.metrado}
                 unidad={partidaSel.unidad}
+                onMemoria={() => setMemoriaPedida({ itemId: partidaSel.id })}
                 onVer3D={
                   abrirVisor
                     ? async () => {
