@@ -1,18 +1,28 @@
 "use client";
 
-import { CSSProperties, Fragment, KeyboardEvent, useEffect, useMemo, useState } from "react";
+import { CSSProperties, Fragment, KeyboardEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { FilaPieCalculada, FilaPresupuesto, SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import { fmt } from "../../lib/presupuesto/format";
-import { Rubro, RUBRO_NOMBRES } from "../../lib/presupuesto/types";
+import { RUBRO_NOMBRES } from "../../lib/presupuesto/types";
+import { chipVinculo, rubrosVisibles } from "../../lib/presupuesto/tablaVista";
+import m from "./modus.module.css";
 import MemoriaCantidad, { alturaMemoria } from "./MemoriaCantidad";
 import type { ColumnaMemoria, ElementoVinculado } from "../../lib/presupuesto/types";
-import { C, NumInput, Salida, TextCommit, useVirtual } from "./ui";
+import { NumInput, Salida, TextCommit, useVirtual } from "./ui";
 
-const ROW = 34;
-const HEADER = 50;
-const COLUMNS = "64px minmax(300px, 1fr) 72px 104px 100px 124px 118px 118px 110px 112px 110px";
-const MIN_WIDTH = 1300;
-const RUBRO_COLS: Rubro[] = ["MO", "MT", "EQ", "SC", "SP"];
+const ROW = 38;
+const HEADER = 36;
+
+/** Ítem, partida, unidad, metrado, CU, parcial, the cost columns shown and the 3D link. */
+function columnas(rubros: number): { grid: string; min: number } {
+  const fijas = [56, 280, 60, 88, 104, 120];
+  const rubro = 112;
+  const vinculo = 96;
+  return {
+    grid: `${fijas[0]}px minmax(${fijas[1]}px, 1fr) ${fijas.slice(2).map((w) => `${w}px`).join(" ")} ${`${rubro}px `.repeat(rubros)}${vinculo}px`,
+    min: fijas.reduce((a, b) => a + b, 0) + rubros * rubro + vinculo,
+  };
+}
 
 export type CampoEditable = "descripcion" | "unidad" | "metrado";
 
@@ -49,6 +59,8 @@ export default function BudgetGrid({
   loadMemoria,
   columnasMemoria,
   onVer3D,
+  masColumnas = false,
+  vacio,
 }: {
   calculado: SubpresupuestoCalculado;
   pie: FilaPieCalculada[];
@@ -68,7 +80,14 @@ export default function BudgetGrid({
   columnasMemoria: ColumnaMemoria[];
   /** Shows linked elements of a partida in the 3D viewer. */
   onVer3D?: (itemId: string, elementos: ElementoVinculado[]) => void;
+  /** Shows equipment, subcontracts and sub-partidas too. */
+  masColumnas?: boolean;
+  /** What to show when the subpresupuesto has no rows. */
+  vacio?: ReactNode;
 }) {
+  const rubros = rubrosVisibles(masColumnas);
+  const cols = columnas(rubros.length);
+  const rowGrid: CSSProperties = { gridTemplateColumns: cols.grid };
   const visibles = useMemo(() => filasVisibles(calculado.filas, collapsed), [calculado.filas, collapsed]);
   const [memoriaId, setMemoriaId] = useState<string | null>(null);
   const memoriaIndex = memoriaId ? visibles.findIndex((f) => f.item.id === memoriaId) : -1;
@@ -136,24 +155,21 @@ export default function BudgetGrid({
   }
 
   return (
-    <div
-      ref={ref}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      style={{ flex: 1, minHeight: 0, overflow: "auto", background: "#fff", outline: "none", position: "relative" }}
-      aria-label="Partidas del subpresupuesto"
-    >
-      <div style={{ minWidth: MIN_WIDTH, position: "relative" }}>
-        <div style={{ ...rowGrid, height: HEADER, position: "sticky", top: 0, zIndex: 2, background: "#f3f4f6", borderBottom: `1px solid ${C.border}`, fontWeight: 600, fontSize: 14 }}>
-          <div style={headCell}>Item</div>
-          <div style={headCell}>Partida</div>
-          <div style={headCell}>Unidad</div>
-          <div style={headCell}>Metrado</div>
-          <div style={headCell}>CU</div>
-          <HeadTotal label="Parcial" value={calculado.cd} />
-          {RUBRO_COLS.map((r) => (
-            <HeadTotal key={r} label={RUBRO_NOMBRES[r]} value={calculado.rubros[r]} />
+    <div ref={ref} tabIndex={0} onKeyDown={onKeyDown} className={m.tabla} aria-label="Partidas del subpresupuesto">
+      <div style={{ minWidth: cols.min, position: "relative" }}>
+        <div className={m.cabecera} style={{ ...rowGrid, height: HEADER }} role="row">
+          <div className={m.celda}>Ítem</div>
+          <div className={m.celda}>Partida / Descripción de obra</div>
+          <div className={m.celda}>Unidad</div>
+          <div className={m.celdaNum}>Metrado</div>
+          <div className={m.celdaNum}>CU</div>
+          <div className={m.celdaNum}>Parcial (COP)</div>
+          {rubros.map((r) => (
+            <div key={r} className={m.celdaNum}>
+              {RUBRO_NOMBRES[r]}
+            </div>
           ))}
+          <div className={m.celdaCentro}>Vínculo 3D</div>
         </div>
 
         <div style={{ height: padTop }} />
@@ -161,6 +177,8 @@ export default function BudgetGrid({
           const selected = f.item.id === selectedId;
           const titulo = f.item.tipo === "titulo";
           const n = elementos.get(f.item.id) ?? 0;
+          const chip = titulo ? null : chipVinculo(n, f.metrado, f.metradoModelo);
+          const abierta = memoriaId === f.item.id;
           const panel =
             bloqueVisible && f.item.id === memoriaId && f.item.tipo === "partida" ? (
               <MemoriaCantidad
@@ -176,151 +194,129 @@ export default function BudgetGrid({
                 onClose={() => setMemoriaId(null)}
               />
             ) : null;
+          const clase = titulo ? (selected ? `${m.capitulo} ${m.seleccionada}` : m.capitulo) : selected ? m.seleccionada : m.fila;
           return (
             <Fragment key={f.item.id}>
-            <div
-              onMouseDown={() => onSelect(f.item.id)}
-              style={{
-                ...rowGrid,
-                height: ROW,
-                background: selected ? C.rowSelected : "#fff",
-                fontWeight: titulo ? 700 : 400,
-                borderBottom: `1px solid ${C.grid}`,
-                fontSize: 14,
-              }}
-            >
-              <div style={{ ...cell, justifyContent: "flex-end", cursor: "default" }} onDoubleClick={() => onOpen(f.item.id)} title="Doble clic para abrir">
-                {f.numero}
-              </div>
-              <div style={{ ...cell, paddingLeft: 6 + f.item.nivel * 16, gap: 4 }} onDoubleClick={() => startEdit(f, "descripcion")}>
-                {titulo ? (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggle(f.item.id);
-                    }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    aria-label={collapsed.has(f.item.id) ? "Expandir" : "Contraer"}
-                    style={toggleBtn}
-                  >
-                    {collapsed.has(f.item.id) ? "▶" : "▼"}
-                  </button>
-                ) : null}
-                {isEditing(f, "descripcion") ? (
-                  <TextCommit
-                    value={f.item.descripcion}
-                    autoFocus
-                    onCommit={(v) => finish(f, "descripcion", v.trim() || null)}
-                    onLeave={() => setEditing(null)}
-                    style={{ width: "100%", padding: "2px 6px", fontWeight: titulo ? 700 : 400 }}
-                    ariaLabel="Descripción"
-                  />
-                ) : (
-                  <span style={ellipsis} title={f.item.descripcion}>
-                    {f.item.descripcion}
-                  </span>
-                )}
-                {!titulo && n > 0 && !isEditing(f, "descripcion") && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelect(f.item.id);
-                      setMemoriaId(memoriaId === f.item.id ? null : f.item.id);
-                    }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    aria-label={memoriaId === f.item.id ? "Cerrar la memoria de cantidades" : "Ver la memoria de cantidades"}
-                    aria-expanded={memoriaId === f.item.id}
-                    title={`Memoria de cantidades: ${n} elemento(s) del modelo`}
-                    style={memoriaBtn}
-                  >
-                    {memoriaId === f.item.id ? "▲" : "▼"} {n}
-                  </button>
-                )}
-              </div>
-              <div style={{ ...cell, justifyContent: "center" }} onDoubleClick={() => startEdit(f, "unidad")}>
-                {f.item.tipo === "partida" &&
-                  (isEditing(f, "unidad") ? (
-                    <TextCommit
-                      value={f.item.unidad}
-                      autoFocus
-                      maxLength={20}
-                      onCommit={(v) => finish(f, "unidad", v.trim())}
-                      onLeave={() => setEditing(null)}
-                      style={{ width: "100%", padding: "2px 4px", textAlign: "center" }}
-                      ariaLabel="Unidad"
-                    />
-                  ) : (
-                    f.item.unidad
-                  ))}
-              </div>
-              <div
-                style={{ ...numCellStyle, fontWeight: 700, cursor: metradoEditable(f) ? "text" : "default" }}
-                onClick={() => startEdit(f, "metrado")}
-                title={
-                  metradoEditable(f)
-                    ? "Clic para escribir el metrado (Enter pasa a la partida siguiente)"
-                    : f.metradoModelo
-                      ? "El metrado sale del modelo 3D. Para escribirlo a mano, abre la partida (✎) y cambia el metrado a manual."
-                      : undefined
-                }
-              >
-                {f.metrado !== null &&
-                  (isEditing(f, "metrado") ? (
-                    <NumInput
-                      value={f.metrado}
-                      decimals={2}
-                      autoFocus
-                      onCommit={(v) => finish(f, "metrado", v)}
-                      onLeave={(how) => salirDeMetrado(f, how)}
-                      style={{ width: "100%", padding: "2px 4px" }}
-                      ariaLabel="Metrado"
-                    />
-                  ) : (
-                    <>
-                      {f.metradoModelo ? (
-                        <span title={`Metrado del modelo: ${f.metradoModelo.elementos} elemento(s) · ${f.metradoModelo.campoLabel}`} style={badge3d}>
-                          3D
-                        </span>
-                      ) : (
-                        <span
-                          title={n > 0 ? `Metrado manual (la partida tiene ${n} elemento(s) del modelo asociados)` : "Metrado manual"}
-                          style={{ ...badge3d, background: "#e9edf2", color: "var(--tc-gray-500)" }}
-                        >
-                          Manual
-                        </span>
-                      )}
-                      {fmt(f.metrado)}
-                    </>
-                  ))}
-              </div>
-              <div style={numCellStyle}>{f.cu !== null ? fmt(f.cu) : ""}</div>
-              <div style={{ ...numCellStyle, fontWeight: titulo ? 700 : 400 }}>{fmt(f.parcial)}</div>
-              {RUBRO_COLS.map((r) => (
-                <div key={r} style={{ ...numCellStyle, fontStyle: "italic", fontWeight: titulo ? 700 : 400 }}>
-                  {fmt(f.rubros[r])}
+              <div onMouseDown={() => onSelect(f.item.id)} className={clase} style={{ ...rowGrid, height: ROW }} aria-selected={selected}>
+                <div className={m.celda} style={{ cursor: "default" }} onDoubleClick={() => onOpen(f.item.id)} title="Doble clic para abrir">
+                  {f.numero}
                 </div>
-              ))}
-            </div>
-            {panel}
+                <div className={m.celda} style={{ paddingLeft: 6 + f.item.nivel * 16 }} onDoubleClick={() => startEdit(f, "descripcion")}>
+                  {titulo ? (
+                    <button
+                      type="button"
+                      className={m.plegar}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggle(f.item.id);
+                      }}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      aria-label={collapsed.has(f.item.id) ? "Desplegar el capítulo" : "Plegar el capítulo"}
+                      aria-expanded={!collapsed.has(f.item.id)}
+                    >
+                      {collapsed.has(f.item.id) ? "▶" : "▼"}
+                    </button>
+                  ) : null}
+                  {isEditing(f, "descripcion") ? (
+                    <TextCommit
+                      value={f.item.descripcion}
+                      autoFocus
+                      onCommit={(v) => finish(f, "descripcion", v.trim() || null)}
+                      onLeave={() => setEditing(null)}
+                      style={{ width: "100%", padding: "2px 6px", fontWeight: titulo ? 700 : 400 }}
+                      ariaLabel="Descripción"
+                    />
+                  ) : (
+                    <span className={m.texto} title={f.item.descripcion}>
+                      {f.item.descripcion}
+                    </span>
+                  )}
+                </div>
+                <div className={m.celda} onDoubleClick={() => startEdit(f, "unidad")}>
+                  {f.item.tipo === "partida" &&
+                    (isEditing(f, "unidad") ? (
+                      <TextCommit
+                        value={f.item.unidad}
+                        autoFocus
+                        maxLength={20}
+                        onCommit={(v) => finish(f, "unidad", v.trim())}
+                        onLeave={() => setEditing(null)}
+                        style={{ width: "100%", padding: "2px 4px" }}
+                        ariaLabel="Unidad"
+                      />
+                    ) : (
+                      f.item.unidad
+                    ))}
+                </div>
+                <div
+                  className={m.celdaNum}
+                  style={{ cursor: metradoEditable(f) ? "text" : "default" }}
+                  onClick={() => startEdit(f, "metrado")}
+                  title={
+                    metradoEditable(f)
+                      ? "Clic para escribir el metrado (Enter pasa a la partida siguiente)"
+                      : f.metradoModelo
+                        ? "El metrado sale del modelo 3D. Para escribirlo a mano, abre la partida (✎) y cambia el metrado a manual."
+                        : undefined
+                  }
+                >
+                  {f.metrado !== null &&
+                    (isEditing(f, "metrado") ? (
+                      <NumInput
+                        value={f.metrado}
+                        decimals={2}
+                        autoFocus
+                        onCommit={(v) => finish(f, "metrado", v)}
+                        onLeave={(how) => salirDeMetrado(f, how)}
+                        style={{ width: "100%", padding: "2px 4px" }}
+                        ariaLabel="Metrado"
+                      />
+                    ) : (
+                      fmt(f.metrado)
+                    ))}
+                </div>
+                <div className={m.celdaNum}>{f.cu !== null ? fmt(f.cu) : ""}</div>
+                <div className={m.celdaNum}>{fmt(f.parcial)}</div>
+                {rubros.map((r) => (
+                  <div key={r} className={m.celdaNum}>
+                    {f.rubros[r] ? fmt(f.rubros[r]) : titulo ? "" : <span className={m.vacioGuion}>—</span>}
+                  </div>
+                ))}
+                <div className={m.celdaCentro}>
+                  {chip ? (
+                    <button
+                      type="button"
+                      className={`${chip.activo ? m.chipActivo : m.chipVinculo}${abierta ? ` ${m.chipAbierto}` : ""}`}
+                      title={chip.title}
+                      aria-expanded={abierta}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelect(f.item.id);
+                        setMemoriaId(abierta ? null : f.item.id);
+                      }}
+                    >
+                      <span aria-hidden>⬡</span>
+                      {chip.texto}
+                    </button>
+                  ) : titulo ? null : (
+                    <span className={m.vacioGuion}>—</span>
+                  )}
+                </div>
+              </div>
+              {panel}
             </Fragment>
           );
         })}
         <div style={{ height: padBottom }} />
 
-        {visibles.length === 0 && (
-          <div style={{ padding: 24, color: "var(--tc-gray-500)", fontSize: 14 }}>
-            {editable
-              ? "Este subpresupuesto está vacío. Empieza con \"+ Título\" y luego \"+ Partida\" (o desde el Catálogo de partidas)."
-              : "Este subpresupuesto está vacío."}
-          </div>
-        )}
+        {visibles.length === 0 &&
+          (vacio ?? <div className={m.vacio}>Este subpresupuesto está vacío.</div>)}
 
-        <div style={{ borderTop: `2px solid ${C.border}`, background: "#fafbfc" }}>
-          <PieRow label="COSTO DIRECTO" variable="CD" value={calculado.cd} strong />
+        <div className={m.pie}>
+          <PieRow grid={rowGrid} label="COSTO DIRECTO" variable="CD" value={calculado.cd} rubros={rubros.map((r) => calculado.rubros[r])} strong />
           {pie.map((p, i) => (
-            <PieRow key={i} label={p.fila.descripcion} variable={p.fila.variable} value={p.valor} error={p.error} strong={p.fila.resaltar} />
+            <PieRow key={i} grid={rowGrid} label={p.fila.descripcion} variable={p.fila.variable} value={p.valor} error={p.error} strong={p.fila.resaltar} />
           ))}
         </div>
       </div>
@@ -328,35 +324,40 @@ export default function BudgetGrid({
   );
 }
 
-function HeadTotal({ label, value }: { label: string; value: number }) {
+function PieRow({
+  grid,
+  label,
+  variable,
+  value,
+  error,
+  strong,
+  rubros,
+}: {
+  grid: CSSProperties;
+  label: string;
+  variable: string;
+  value: number | null;
+  error?: string | null;
+  strong?: boolean;
+  rubros?: number[];
+}) {
   return (
-    <div style={{ ...headCell, flexDirection: "column", alignItems: "flex-end", justifyContent: "center", lineHeight: 1.2 }}>
-      <span>{label}</span>
-      <span style={{ fontWeight: 600 }}>{fmt(value)}</span>
-    </div>
-  );
-}
-
-function PieRow({ label, variable, value, error, strong }: { label: string; variable: string; value: number | null; error?: string | null; strong?: boolean }) {
-  return (
-    <div style={{ ...rowGrid, height: 30, fontSize: 14, fontWeight: strong ? 700 : 400 }}>
-      <div style={{ ...cell, justifyContent: "flex-end", color: "var(--tc-gray-500)", fontWeight: 400 }}>{variable}</div>
-      <div style={{ ...cell, paddingLeft: 6 }}>{label}</div>
-      <div style={cell} />
-      <div style={cell} />
-      <div style={cell} />
-      <div style={{ ...numCellStyle, color: error ? "#8a1c14" : undefined }} title={error ?? undefined}>
+    <div className={strong ? m.pieFuerte : m.pieFila} style={{ ...grid, height: 32 }}>
+      <div className={m.celda} style={{ color: "var(--texto-3)", fontWeight: 400 }}>
+        {variable}
+      </div>
+      <div className={m.celda}>{label}</div>
+      <div />
+      <div />
+      <div />
+      <div className={m.celdaNum} style={{ color: error ? "var(--rojo)" : undefined }} title={error ?? undefined}>
         {error ? "Error" : value !== null ? fmt(value) : ""}
       </div>
+      {rubros?.map((v, i) => (
+        <div key={i} className={m.celdaNum}>
+          {fmt(v)}
+        </div>
+      ))}
     </div>
   );
 }
-
-const rowGrid: CSSProperties = { display: "grid", gridTemplateColumns: COLUMNS, alignItems: "stretch" };
-const cell: CSSProperties = { display: "flex", alignItems: "center", padding: "0 6px", borderRight: `1px solid ${C.grid}`, overflow: "hidden", minWidth: 0 };
-const headCell: CSSProperties = { ...cell, justifyContent: "center", textAlign: "center" };
-const numCellStyle: CSSProperties = { ...cell, justifyContent: "flex-end", fontVariantNumeric: "tabular-nums", gap: 6 };
-const ellipsis: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-const toggleBtn: CSSProperties = { border: "none", background: "transparent", cursor: "pointer", fontSize: 11, color: "var(--tc-gray-500)", padding: "0 2px", fontFamily: "inherit" };
-const memoriaBtn: CSSProperties = { border: "1px solid #b9c6dc", background: "#f3f7fd", color: "var(--tc-blue-800)", borderRadius: 4, padding: "0 6px", fontSize: 11, cursor: "pointer", fontFamily: "inherit", flexShrink: 0, lineHeight: "18px" };
-const badge3d: CSSProperties = { fontSize: 10, fontWeight: 700, background: "#dbe8fb", color: "var(--tc-blue-800)", borderRadius: 3, padding: "1px 4px" };

@@ -1115,11 +1115,49 @@ La conexión con Trimble Connect (token, menú, visor) es común a las dos:
 
 ### El presupuesto
 
-- **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos** y
-  **partidas**, con numeración automática (1, 1.1, 1.1.1...). La barra
-  reproduce la herramienta de referencia: Guardar, + Título, + Partida,
-  editar, eliminar, copiar, cortar y pegar, ← → (sacar del título o meterlo
-  en el de arriba), ↑ ↓, y el selector de SP con nuevo, renombrar y eliminar.
+**Rediseño con el aspecto de Trimble (desde el 14-12-2026, en 8 fases).** La
+maqueta y las decisiones están en `docs/mock-presupuesto/` (fuera de git).
+Fase 1 (publicada): la pantalla tiene ahora tres franjas y una tarjeta.
+- **Pestañas de módulo.** Presupuesto · Programación (Gantt) · Calendarios y
+  Recursos ▾ (calendario laboral, valorizado y de insumos) · Control y Valor
+  Ganado ▾ (línea base, avance, valor ganado, curva S). Las dos últimas abren
+  la programación con esa ventana ya abierta.
+- **⚙ Catálogos y Ajustes ▾.** Reúne catálogo de insumos, catálogo de
+  partidas, rendimientos de referencia, lista de insumos, gastos generales y
+  pie.
+- **Barra de estado.** Muestra «Guardado el DD-MM-AAAA por …» o «Cambios sin
+  guardar», y el total del subpresupuesto (la última fila del pie con valor).
+- **Acciones.** + Nueva Partida, Asistente IA, Guardar (azul solo cuando hay
+  cambios), Importar Excel, Exportar ▾ (PDF del subpresupuesto o Excel de
+  todo) y ⚙ Configuración.
+- **Tabla «Presupuesto Base / WBS».** Usa los estilos de
+  `components/presupuesto/modus.module.css`.
+  - Los capítulos van en gris y la fila elegida en azul claro con una raya a
+    la izquierda.
+  - Las columnas son Ítem, Partida, Unidad, Metrado, CU, Parcial, Mano de Obra,
+    Materiales y **Vínculo 3D**. «Más columnas» agrega Equipos, Subcontratos y
+    Subpartidas, y se recuerda en el navegador.
+  - El chip **3D** reemplaza los botones «3D/Manual» y «▼ n». En azul muestra
+    el metrado que sale del modelo; en blanco, cuántos elementos tiene una
+    partida de metrado manual. Al pulsarlo se abre la memoria de cantidades.
+  - La lógica está en `lib/presupuesto/tablaVista.ts`.
+- **Estados.**
+  - Al cargar se ven filas grises con la misma forma.
+  - Un subpresupuesto vacío ofrece «Crear primer capítulo», «Agregar partidas
+    del catálogo» e «Importar Excel». Este último es la importación al
+    catálogo que ya existía.
+  - En solo consulta se ocultan Nueva Partida, Guardar, Importar y las
+    herramientas de edición.
+- **Lo que no cambió.** El análisis de precios sigue debajo de la tabla hasta
+  la fase 2, que lo pasa al panel derecho. La edición con el teclado sigue
+  igual.
+
+- **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
+  (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
+  Encima de la tabla están el selector de subpresupuesto (+, renombrar,
+  eliminar) y las herramientas de filas: + Capítulo, editar, eliminar,
+  copiar, cortar y pegar, ← → (sacar del capítulo o meterlo en el de arriba),
+  ↑ ↓ y Al catálogo.
   Los títulos se contraen con ▼; la descripción y la unidad se editan con
   doble clic, y el **metrado con un clic** (Enter lo guarda y pasa al de la
   partida siguiente, como en una hoja de cálculo; Escape cancela). El metrado
@@ -1129,8 +1167,7 @@ La conexión con Trimble Connect (token, menú, visor) es común a las dos:
 - Una partida nueva se escribe o se **copia del catálogo** (con sus insumos y
   subpartidas). Es una copia: su APU se ajusta en el presupuesto sin cambiar
   el catálogo.
-- **📚 Al catálogo** (en la barra, y *Guardar en el catálogo* junto al análisis
-  de la partida elegida): el camino de vuelta. Guarda en el catálogo de
+- **Al catálogo** (en las herramientas encima de la tabla): el camino de vuelta. Guarda en el catálogo de
   partidas la partida elegida, las de un título, las del subpresupuesto o todo
   el presupuesto, con su análisis, para usarlas en otros proyectos (por
   ejemplo las que creó el Asistente IA, que van solo al presupuesto). Los

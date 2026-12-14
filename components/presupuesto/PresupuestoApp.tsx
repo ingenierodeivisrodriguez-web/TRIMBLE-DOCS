@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { ApuCalculado, calcularPie, calcularSubpresupuesto, factorGastos, listaInsumos, SubpresupuestoCalculado, totalGastos } from "../../lib/presupuesto/calc";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { importarApu, JORNADA, nuevoId, partidaDesdeCatalogo, resolverPresupuesto, snapshotInsumo, subpresupuestoVacio } from "../../lib/presupuesto/doc";
@@ -28,11 +28,14 @@ import ListaInsumos from "./ListaInsumos";
 import PieDialog from "./PieDialog";
 import RendimientosRef from "./RendimientosRef";
 import { fuenteVigente } from "../../lib/presupuesto/rendimientosRef";
-import Programacion from "./Programacion";
+import Programacion, { type VentanaProgramacion } from "./Programacion";
+import MenuDesplegable from "./MenuDesplegable";
+import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
+import m from "./modus.module.css";
 import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
 import { insertarEnCapitulo } from "../../lib/presupuesto/partidasActividad";
 import { ConfirmDialog, TextoDialog } from "./SimpleDialogs";
-import { C, message, Notice } from "./ui";
+import { message, Notice } from "./ui";
 import { usePresupuesto } from "./usePresupuesto";
 import { columnasMemoria } from "../../lib/presupuesto/memoria";
 import { useAvance } from "./useAvance";
@@ -76,6 +79,28 @@ export default function PresupuestoApp({
   const canEdit = !!estado?.canEdit;
   // The budget, or its schedule (Gantt).
   const [vista, setVista] = useState<"presupuesto" | "programacion">("presupuesto");
+  // A window of the schedule opened from the module tabs (calendars, earned value).
+  const [ventana, setVentana] = useState<VentanaProgramacion | null>(null);
+  const irAProgramacion = (v: VentanaProgramacion | null = null) => {
+    setVentana(v);
+    setVista("programacion");
+  };
+  const masKey = `presupuesto.masColumnas.${projectId}`;
+  const [masColumnas, setMasColumnasState] = useState(() => {
+    try {
+      return localStorage.getItem(masKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setMasColumnas = (v: boolean) => {
+    setMasColumnasState(v);
+    try {
+      localStorage.setItem(masKey, v ? "1" : "0");
+    } catch {
+      // storage unavailable
+    }
+  };
   const programacion = useProgramacion(api, vista === "programacion", estado?.user.name ?? null);
   const avance = useAvance(api, vista === "programacion", estado?.user.name ?? null);
   const spKey = `presupuesto.sp.${projectId}`;
@@ -453,9 +478,7 @@ export default function PresupuestoApp({
       </div>
     );
   }
-  if (!doc || !estado || !sp || !calc) {
-    return <div style={{ padding: 24, color: "var(--tc-gray-500)" }}>Cargando el presupuesto...</div>;
-  }
+  if (!doc || !estado || !sp || !calc) return <Cargando />;
 
   if (vista === "programacion" && resolver) {
     const acciones: AccionesPresupuesto | null = canEdit
@@ -483,6 +506,7 @@ export default function PresupuestoApp({
         projectName={projectName}
         presupuestoSinGuardar={s.dirty}
         onVolver={() => setVista("presupuesto")}
+        abrir={ventana}
       />
       </AccionesPresupuestoContext.Provider>
     );
@@ -491,165 +515,141 @@ export default function PresupuestoApp({
   const readOnlyBase = estado.baseNote;
   const dis = !canEdit;
   const partidaSel = selected?.tipo === "partida" ? (selected as ItemPartida) : null;
+  const total = totalSubpresupuesto(calc.cd, pie);
+  const nuevoCapitulo = () => setDialogo({ tipo: "titulo" });
 
   return (
-    <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "#fff", fontSize: 14 }}>
-      {/* Header: title and the tools around the budget */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", background: C.header, color: "#fff", flexWrap: "wrap" }}>
-        <strong style={{ fontSize: 16, marginRight: 8 }}>Presupuesto</strong>
-        <span style={{ fontSize: 13, opacity: 0.85, marginRight: "auto" }}>
-          {projectName}
-          {!estado.esBasePropia && ` · catálogo: ${estado.config.baseProjectName || estado.config.baseProjectId}`}
-          {!canEdit && " · solo consulta"}
-        </span>
-        <HeadButton onClick={() => setVista("programacion")} strong>
-          📅 Programación (Gantt)
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "ia" })}>🤖 Asistente IA</HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "insumos" })} disabled={!catalogo}>
-          Catálogo de insumos
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "partidas" })} disabled={!catalogo}>
-          Catálogo de partidas
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "rendimientos" })}>Rendimientos de referencia</HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "lista" })}>Lista de insumos</HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "gastos" })}>Gastos generales</HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "pie" })}>Pie</HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "importar" })} disabled={!catalogo}>
-          Importar Excel
-        </HeadButton>
-        <HeadButton onClick={() => setDialogo({ tipo: "config" })}>⚙ Configuración</HeadButton>
+    <div className={m.raiz}>
+      {/* Module tabs: the budget, its schedule, the calendars and the earned value */}
+      <nav className={m.modulos} aria-label="Módulos del presupuesto">
+        <button type="button" className={m.moduloActivo} aria-current="page">
+          Presupuesto
+        </button>
+        <button type="button" className={m.modulo} onClick={() => irAProgramacion()}>
+          Programación (Gantt)
+        </button>
+        <MenuDesplegable
+          etiqueta="Calendarios y Recursos"
+          className={m.modulo}
+          alinear="izq"
+          opciones={[
+            { texto: "Calendario laboral", detalle: "Días y horas de trabajo, feriados", onClick: () => irAProgramacion("calendario") },
+            { texto: "Calendario valorizado", detalle: "Costo de la obra por periodo", onClick: () => irAProgramacion("valorizado") },
+            { texto: "Calendario de insumos", detalle: "Cantidades de insumos por periodo", onClick: () => irAProgramacion("insumos") },
+          ]}
+        />
+        <MenuDesplegable
+          etiqueta="Control y Valor Ganado (EVM)"
+          className={m.modulo}
+          alinear="izq"
+          opciones={[
+            { texto: "Línea base", detalle: "Congelar el plan para medir contra él", onClick: () => irAProgramacion("lineaBase") },
+            { texto: "Avance", detalle: "Cortes de avance de obra", onClick: () => irAProgramacion("avance") },
+            { texto: "Valor ganado", detalle: "CPI, SPI y proyección", onClick: () => irAProgramacion("valorGanado") },
+            { texto: "Curva S", onClick: () => irAProgramacion("curva") },
+          ]}
+        />
+        <div className={m.modulosDer}>
+          <span className={m.proyecto} title={projectName}>
+            {projectName}
+            {!estado.esBasePropia && ` · catálogo: ${estado.config.baseProjectName || estado.config.baseProjectId}`}
+          </span>
+          <MenuDesplegable
+            etiqueta="⚙ Catálogos y Ajustes"
+            opciones={[
+              { texto: "Catálogo de insumos", detalle: "Precios y unidades de materiales, mano de obra y equipos", onClick: () => setDialogo({ tipo: "insumos" }), disabled: !catalogo },
+              { texto: "Catálogo de partidas", detalle: "Partidas con su análisis de precios unitarios", onClick: () => setDialogo({ tipo: "partidas" }), disabled: !catalogo },
+              { texto: "Rendimientos de referencia", detalle: "Tabla de rendimientos cargada desde Excel", onClick: () => setDialogo({ tipo: "rendimientos" }) },
+              { texto: "Lista de insumos", detalle: "Cantidades y precios de todo el presupuesto", onClick: () => setDialogo({ tipo: "lista" }), separar: true },
+              { texto: "Gastos generales", onClick: () => setDialogo({ tipo: "gastos" }) },
+              { texto: "Pie del presupuesto", detalle: "Utilidad, impuestos y total", onClick: () => setDialogo({ tipo: "pie" }) },
+            ]}
+          />
+        </div>
+      </nav>
+
+      {/* Status and actions */}
+      <div className={m.estado}>
+        <div className={`${m.chipEstado} ${m.num}`}>
+          {s.dirty ? (
+            <span className={m.sinGuardar}>Cambios sin guardar</span>
+          ) : s.meta.updatedAt ? (
+            <span>
+              Guardado el {fecha(s.meta.updatedAt)}
+              {s.meta.updatedBy ? ` por ${s.meta.updatedBy}` : ""}
+            </span>
+          ) : null}
+          {!canEdit && <span>· Solo consulta</span>}
+          <span aria-hidden>•</span>
+          <span title={`Costo directo: COP ${fmt(calc.cd)}`}>
+            {total.etiqueta === "Costo directo" ? "Costo directo" : "Total"}: <b>COP {fmt(total.valor)}</b>
+          </span>
+        </div>
+        <div className={m.acciones}>
+          {canEdit && (
+            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "partida" })} disabled={!catalogo}>
+              + Nueva Partida
+            </button>
+          )}
+          <button type="button" className={m.ia} onClick={() => setDialogo({ tipo: "ia" })}>
+            ✦ Asistente IA
+          </button>
+          {canEdit && (
+            <button type="button" className={m.primario} onClick={() => s.save()} disabled={!s.dirty || s.saving} title={s.dirty ? "Guardar (Ctrl+S)" : "No hay cambios por guardar"}>
+              {s.saving ? "Guardando..." : "Guardar"}
+            </button>
+          )}
+          {canEdit && (
+            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "importar" })} disabled={!catalogo} title="Cargar insumos y partidas desde una plantilla de Excel">
+              Importar Excel
+            </button>
+          )}
+          <MenuDesplegable
+            etiqueta={exportando ? "Exportando..." : "Exportar"}
+            opciones={[
+              { texto: "PDF de este subpresupuesto", detalle: "Con su pie", onClick: () => exportar("pdf"), disabled: exportando },
+              { texto: "Excel de todo el presupuesto", detalle: "Con la lista de insumos y los gastos generales", onClick: () => exportar("xlsx"), disabled: exportando },
+            ]}
+          />
+          <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "config" })}>
+            ⚙ Configuración
+          </button>
+        </div>
       </div>
 
-      {/* Toolbar of the reference tool */}
-      <div style={{ display: "flex", alignItems: "center", gap: 2, padding: "4px 8px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap", background: "#fafbfc" }}>
-        <Tb onClick={() => s.save()} disabled={dis || !s.dirty || s.saving} title="Guardar (Ctrl+S)" strong={s.dirty}>
-          {s.saving ? "Guardando..." : "Guardar"}
-        </Tb>
-        <Sep />
-        <Tb onClick={() => setDialogo({ tipo: "titulo" })} disabled={dis} title="Nuevo título">
-          + Título
-        </Tb>
-        <Tb onClick={() => setDialogo({ tipo: "partida" })} disabled={dis || !catalogo} title="Nueva partida">
-          + Partida
-        </Tb>
-        <Tb
-          onClick={() => selected && setDialogo(selected.tipo === "titulo" ? { tipo: "titulo", editar: selected.id } : { tipo: "partida", editar: selected.id })}
-          disabled={!selected || (dis && selected.tipo === "titulo") || !catalogo}
-          title={dis ? "Ver" : "Editar"}
-        >
-          ✎
-        </Tb>
-        <Tb onClick={() => selected && setDialogo({ tipo: "eliminar", itemId: selected.id })} disabled={dis || !selected} title="Eliminar">
-          🗑
-        </Tb>
-        <Tb onClick={() => setDialogo({ tipo: "al-catalogo" })} disabled={!catalogo} title="Guardar partidas de este presupuesto en el catálogo de partidas, con su análisis">
-          📚 Al catálogo
-        </Tb>
-        <Sep />
-        <Tb onClick={() => selected && setClipboard({ items: bloqueDe(items, selIndex), cut: false, spId: sp.id })} disabled={!selected || dis} title="Copiar">
-          ⧉
-        </Tb>
-        <Tb
-          onClick={() => {
-            if (!selected) return;
-            // Nothing moves until Pegar, so a cut that is never pasted loses nothing.
-            setClipboard({ items: bloqueDe(items, selIndex), cut: true, spId: sp.id });
-            setAviso("Cortado: elige dónde va y pulsa Pegar.");
-          }}
-          disabled={!selected || dis}
-          title="Cortar"
-        >
-          ✂
-        </Tb>
-        <Tb
-          onClick={pegar}
-          disabled={!clipboard || dis}
-          title={clipboard ? `Pegar (${clipboard.items.length} fila${clipboard.items.length === 1 ? "" : "s"})` : "Pegar"}
-        >
-          📋
-        </Tb>
-        <Sep />
-        <Tb onClick={() => mover("izq")} disabled={dis || !selected} title="Sacar del título">
-          ←
-        </Tb>
-        <Tb onClick={() => mover("der")} disabled={dis || !selected} title="Meter en el título de arriba">
-          →
-        </Tb>
-        <Tb onClick={() => mover("arriba")} disabled={dis || !selected} title="Subir">
-          ↑
-        </Tb>
-        <Tb onClick={() => mover("abajo")} disabled={dis || !selected} title="Bajar">
-          ↓
-        </Tb>
-        <Sep />
-        <strong style={{ padding: "0 6px" }}>SP:</strong>
-        <select value={sp.id} onChange={(e) => setSpId(e.target.value)} style={spSelect} aria-label="Subpresupuesto">
-          {doc.subpresupuestos.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.nombre}
-            </option>
-          ))}
-        </select>
-        <Tb onClick={() => setDialogo({ tipo: "sp-nuevo" })} disabled={dis} title="Nuevo subpresupuesto">
-          +
-        </Tb>
-        <Tb onClick={() => setDialogo({ tipo: "sp-renombrar" })} disabled={dis} title="Renombrar subpresupuesto">
-          ✎
-        </Tb>
-        <Tb onClick={() => setDialogo({ tipo: "sp-eliminar" })} disabled={dis || doc.subpresupuestos.length < 2} title="Eliminar subpresupuesto">
-          ⌫
-        </Tb>
-        <strong style={{ padding: "0 10px", fontSize: 15 }}>CD: {fmt(calc.cd)}</strong>
-        <Sep />
-        <Tb onClick={() => exportar("xlsx")} disabled={exportando} title="Todo el presupuesto, lista de insumos y gastos generales">
-          Excel
-        </Tb>
-        <Tb onClick={() => exportar("pdf")} disabled={exportando} title="Este subpresupuesto con su pie">
-          PDF
-        </Tb>
-      </div>
-
-      {/* Status */}
-      {(s.saveError || aviso || s.catalogoError || s.dirty || s.meta.updatedAt || programacion.dirty) && (
-        <div style={{ padding: "4px 10px", fontSize: 12.5, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: `1px solid ${C.grid}` }}>
-          {s.saveError ? (
-            <span style={{ color: "#8a1c14" }}>
+      {/* Notices */}
+      {(s.saveError || aviso || s.catalogoError || programacion.dirty) && (
+        <div className={m.avisos} role="status">
+          {s.saveError && (
+            <span className={m.error}>
               {s.saveError.text}{" "}
               {s.saveError.conflict && (
-                <button type="button" style={linkBtn} onClick={() => setDialogo({ tipo: "descartar" })}>
+                <button type="button" className={m.enlace} onClick={() => setDialogo({ tipo: "descartar" })}>
                   Recargar el presupuesto guardado
                 </button>
               )}
             </span>
-          ) : s.dirty ? (
-            <span style={{ color: "#7a5300" }}>Cambios sin guardar.</span>
-          ) : s.meta.updatedAt ? (
-            <span style={{ color: "var(--tc-gray-500)" }}>
-              Guardado{s.meta.updatedBy ? ` por ${s.meta.updatedBy}` : ""} el {fecha(s.meta.updatedAt)}.
-            </span>
-          ) : null}
+          )}
           {aviso && (
-            <span style={{ color: "#7a5300" }}>
+            <span>
               {aviso}{" "}
-              <button type="button" style={linkBtn} onClick={() => setAviso("")}>
+              <button type="button" className={m.enlace} onClick={() => setAviso("")}>
                 Ocultar
               </button>
             </span>
           )}
           {s.catalogoError && (
-            <span style={{ color: "#8a1c14" }}>
+            <span className={m.error}>
               No se pudo cargar el catálogo: {s.catalogoError}{" "}
-              <button type="button" style={linkBtn} onClick={() => s.reloadCatalogo()}>
+              <button type="button" className={m.enlace} onClick={() => s.reloadCatalogo()}>
                 Reintentar
               </button>
             </span>
           )}
           {programacion.dirty && (
-            <span style={{ color: "#7a5300" }}>
+            <span>
               La programación tiene cambios sin guardar.{" "}
-              <button type="button" style={linkBtn} onClick={() => setVista("programacion")}>
+              <button type="button" className={m.enlace} onClick={() => irAProgramacion()}>
                 Ir a la programación
               </button>
             </span>
@@ -657,94 +657,217 @@ export default function PresupuestoApp({
         </div>
       )}
 
-      <BudgetGrid
-        calculado={calc}
-        pie={pie}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
-        collapsed={collapsed}
-        onToggle={(id) =>
-          setCollapsed((c) => {
-            const n = new Set(c);
-            if (n.has(id)) n.delete(id);
-            else n.add(id);
-            return n;
-          })
-        }
-        editable={canEdit}
-        onEdit={editarCampo}
-        onOpen={(id) => {
-          const it = items.find((i) => i.id === id);
-          if (!it || !catalogo) return;
-          if (it.tipo === "partida") setDialogo({ tipo: "partida", editar: id });
-          else if (canEdit) setDialogo({ tipo: "titulo", editar: id });
-        }}
-        elementos={s.elementosPorItem}
-        loadMemoria={loadMemoria}
-        columnasMemoria={estado.config.memoriaColumnas}
-        onVer3D={abrirVisor ? verEn3D : undefined}
-      />
-
-      {/* APU of the selected partida */}
-      {partidaSel && filaSel && resolver && (
-        <div style={{ flex: apuVisible ? "0 0 min(340px, 46vh)" : "0 0 auto", display: "flex", flexDirection: "column", borderTop: `2px solid ${C.border}`, minHeight: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px", background: "#eef2f7", fontSize: 13.5 }}>
-            <strong>
-              {filaSel.numero} {partidaSel.descripcion}
-            </strong>
-            <span style={{ color: "var(--tc-gray-500)" }}>
-              {partidaSel.unidad} · metrado {fmt(filaSel.metrado ?? 0)}
-              {filaSel.metradoModelo ? ` · automático 3D (${filaSel.metradoModelo.elementos} elementos · ${filaSel.metradoModelo.campoLabel})` : " · manual"}
-              {partidaSel.omniclass ? ` · OmniClass ${partidaSel.omniclass}` : ""}
-            </span>
-            {catalogo && (
-              <button type="button" style={{ ...linkBtn, marginLeft: "auto" }} onClick={() => setDialogo({ tipo: "al-catalogo" })} title="Guardar esta partida con su análisis en el catálogo de partidas">
-                Guardar en el catálogo
-              </button>
+      <main className={m.cuerpo}>
+        <section className={m.tarjeta} aria-label="Presupuesto">
+          <div className={m.tarjetaCab}>
+            <h2>Presupuesto Base / WBS</h2>
+            <label className={m.selector}>
+              Subpresupuesto
+              <select value={sp.id} onChange={(e) => setSpId(e.target.value)} aria-label="Subpresupuesto">
+                {doc.subpresupuestos.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {canEdit && (
+              <span className={m.herramientas}>
+                <Icono onClick={() => setDialogo({ tipo: "sp-nuevo" })} title="Nuevo subpresupuesto">
+                  +
+                </Icono>
+                <Icono onClick={() => setDialogo({ tipo: "sp-renombrar" })} title="Renombrar el subpresupuesto">
+                  ✎
+                </Icono>
+                <Icono onClick={() => setDialogo({ tipo: "sp-eliminar" })} disabled={doc.subpresupuestos.length < 2} title="Eliminar el subpresupuesto">
+                  ⌫
+                </Icono>
+              </span>
             )}
-            <button type="button" style={{ ...linkBtn, marginLeft: catalogo ? 0 : "auto" }} onClick={() => setApuVisible((v) => !v)}>
-              {apuVisible ? "Ocultar análisis" : "Ver análisis de precios unitarios"}
-            </button>
+            <span className={m.sep} />
+            <span className={m.herramientas}>
+              {canEdit && (
+                <Icono onClick={nuevoCapitulo} title="Nuevo capítulo (título)">
+                  + Capítulo
+                </Icono>
+              )}
+              <Icono
+                onClick={() => selected && setDialogo(selected.tipo === "titulo" ? { tipo: "titulo", editar: selected.id } : { tipo: "partida", editar: selected.id })}
+                disabled={!selected || (dis && selected.tipo === "titulo") || !catalogo}
+                title={dis ? "Ver la fila" : "Editar la fila"}
+              >
+                ✎
+              </Icono>
+              {canEdit && (
+                <>
+                  <Icono onClick={() => selected && setDialogo({ tipo: "eliminar", itemId: selected.id })} disabled={!selected} title="Eliminar la fila">
+                    🗑
+                  </Icono>
+                  <span className={m.sep} />
+                  <Icono onClick={() => selected && setClipboard({ items: bloqueDe(items, selIndex), cut: false, spId: sp.id })} disabled={!selected} title="Copiar">
+                    ⧉
+                  </Icono>
+                  <Icono
+                    onClick={() => {
+                      if (!selected) return;
+                      // Nothing moves until Pegar, so a cut that is never pasted loses nothing.
+                      setClipboard({ items: bloqueDe(items, selIndex), cut: true, spId: sp.id });
+                      setAviso("Cortado: elige dónde va y pulsa Pegar.");
+                    }}
+                    disabled={!selected}
+                    title="Cortar"
+                  >
+                    ✂
+                  </Icono>
+                  <Icono onClick={pegar} disabled={!clipboard} title={clipboard ? `Pegar (${clipboard.items.length} fila${clipboard.items.length === 1 ? "" : "s"})` : "Pegar"}>
+                    📋
+                  </Icono>
+                  <span className={m.sep} />
+                  <Icono onClick={() => mover("izq")} disabled={!selected} title="Sacar del capítulo">
+                    ←
+                  </Icono>
+                  <Icono onClick={() => mover("der")} disabled={!selected} title="Meter en el capítulo de arriba">
+                    →
+                  </Icono>
+                  <Icono onClick={() => mover("arriba")} disabled={!selected} title="Subir">
+                    ↑
+                  </Icono>
+                  <Icono onClick={() => mover("abajo")} disabled={!selected} title="Bajar">
+                    ↓
+                  </Icono>
+                </>
+              )}
+              <span className={m.sep} />
+              <Icono onClick={() => setDialogo({ tipo: "al-catalogo" })} disabled={!catalogo} title="Guardar partidas de este presupuesto en el catálogo de partidas, con su análisis">
+                Al catálogo
+              </Icono>
+            </span>
+            <span className={m.cabDer}>
+              <button
+                type="button"
+                className={masColumnas ? m.activo : m.btn}
+                aria-pressed={masColumnas}
+                onClick={() => setMasColumnas(!masColumnas)}
+                title="Mostrar también Equipos, Subcontratos y Subpartidas"
+              >
+                {masColumnas ? "Menos columnas" : "Más columnas"}
+              </button>
+            </span>
           </div>
-          {apuVisible && partidaSel.edt && (partidaSel.edt.responsable || partidaSel.edt.descripcion || partidaSel.edt.criterios) && (
-            <div style={{ display: "flex", gap: 18, flexWrap: "wrap", padding: "4px 10px", fontSize: 12.5, background: "#f7f9fc", borderBottom: `1px solid ${C.grid}` }}>
-              {partidaSel.edt.responsable && (
+
+          <BudgetGrid
+            calculado={calc}
+            pie={pie}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            collapsed={collapsed}
+            onToggle={(id) =>
+              setCollapsed((c) => {
+                const n = new Set(c);
+                if (n.has(id)) n.delete(id);
+                else n.add(id);
+                return n;
+              })
+            }
+            editable={canEdit}
+            onEdit={editarCampo}
+            onOpen={(id) => {
+              const it = items.find((i) => i.id === id);
+              if (!it || !catalogo) return;
+              if (it.tipo === "partida") setDialogo({ tipo: "partida", editar: id });
+              else if (canEdit) setDialogo({ tipo: "titulo", editar: id });
+            }}
+            elementos={s.elementosPorItem}
+            loadMemoria={loadMemoria}
+            columnasMemoria={estado.config.memoriaColumnas}
+            onVer3D={abrirVisor ? verEn3D : undefined}
+            masColumnas={masColumnas}
+            vacio={
+              <div className={m.vacio}>
+                <svg viewBox="0 0 88 64" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                  <rect x="6" y="6" width="76" height="52" rx="3" />
+                  <path d="M6 18h76M30 18v40M6 30h76M6 42h76" />
+                </svg>
+                <strong>Este subpresupuesto todavía no tiene capítulos</strong>
+                {canEdit ? (
+                  <>
+                    <span>Empiece con un capítulo y luego agregue sus partidas, o tráigalas del catálogo.</span>
+                    <span className={m.vacioBotones}>
+                      <button type="button" className={m.primario} onClick={nuevoCapitulo}>
+                        Crear primer capítulo
+                      </button>
+                      <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "partidas" })} disabled={!catalogo}>
+                        Agregar partidas del catálogo
+                      </button>
+                      <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "importar" })} disabled={!catalogo}>
+                        Importar Excel
+                      </button>
+                    </span>
+                  </>
+                ) : (
+                  <span>Quien edita el presupuesto aún no ha agregado partidas.</span>
+                )}
+              </div>
+            }
+          />
+
+          {/* APU of the selected partida (moves to the side panel in phase 2) */}
+          {partidaSel && filaSel && resolver && (
+            <div className={m.apu} style={{ flex: apuVisible ? "0 0 min(340px, 46vh)" : "0 0 auto" }}>
+              <div className={m.apuCab}>
+                <strong>
+                  {filaSel.numero} {partidaSel.descripcion}
+                </strong>
                 <span>
-                  <strong>Responsable:</strong> {partidaSel.edt.responsable}
+                  {partidaSel.unidad} · metrado {fmt(filaSel.metrado ?? 0)}
+                  {filaSel.metradoModelo ? ` · del modelo 3D (${filaSel.metradoModelo.elementos} elementos · ${filaSel.metradoModelo.campoLabel})` : " · manual"}
+                  {partidaSel.omniclass ? ` · OmniClass ${partidaSel.omniclass}` : ""}
                 </span>
+                <button type="button" className={m.enlace} style={{ marginLeft: "auto" }} onClick={() => setApuVisible((v) => !v)}>
+                  {apuVisible ? "Ocultar análisis" : "Ver análisis de precios unitarios"}
+                </button>
+              </div>
+              {apuVisible && partidaSel.edt && (partidaSel.edt.responsable || partidaSel.edt.descripcion || partidaSel.edt.criterios) && (
+                <div className={m.apuEdt}>
+                  {partidaSel.edt.responsable && (
+                    <span>
+                      <strong>Responsable:</strong> {partidaSel.edt.responsable}
+                    </span>
+                  )}
+                  {partidaSel.edt.descripcion && (
+                    <span title={partidaSel.edt.descripcion}>
+                      <strong>Trabajo:</strong> {partidaSel.edt.descripcion}
+                    </span>
+                  )}
+                  {partidaSel.edt.criterios && (
+                    <span title={partidaSel.edt.criterios}>
+                      <strong>Aceptación:</strong> {partidaSel.edt.criterios}
+                    </span>
+                  )}
+                </div>
               )}
-              {partidaSel.edt.descripcion && (
-                <span style={edtClamp} title={partidaSel.edt.descripcion}>
-                  <strong>Trabajo:</strong> {partidaSel.edt.descripcion}
-                </span>
-              )}
-              {partidaSel.edt.criterios && (
-                <span style={edtClamp} title={partidaSel.edt.criterios}>
-                  <strong>Aceptación:</strong> {partidaSel.edt.criterios}
-                </span>
+              {apuVisible && (
+                <ApuEditor
+                  crear={crearInsumo}
+                  apu={partidaSel}
+                  calculada={filaSel.apu ?? undefined}
+                  resolver={resolver}
+                  unidad={partidaSel.unidad}
+                  fuenteRendimiento={fuenteVigente(partidaSel)}
+                  onChange={canEdit ? (apu) => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, ...apu }))) : undefined}
+                  insumos={catalogo?.insumos ?? []}
+                  usarInsumo={canEdit && catalogo ? usarInsumo : undefined}
+                  subpartidas={opcionesSub}
+                  usarSubpartida={canEdit ? usarSubpartida : undefined}
+                  onNuevaSubpartida={canEdit && catalogo ? () => setDialogo({ tipo: "subpartida", id: null, itemId: partidaSel.id }) : undefined}
+                  onAbrirSubpartida={catalogo ? (id) => setDialogo({ tipo: "subpartida", id, itemId: partidaSel.id }) : undefined}
+                  onPrecio={canEdit ? (id, precio) => setDoc((d) => (d.insumos[id] ? { ...d, insumos: { ...d.insumos, [id]: { ...d.insumos[id], precio } } } : d)) : undefined}
+                />
               )}
             </div>
           )}
-          {apuVisible && (
-            <ApuEditor
-              crear={crearInsumo}
-              apu={partidaSel}
-              calculada={filaSel.apu ?? undefined}
-              resolver={resolver}
-              unidad={partidaSel.unidad}
-              fuenteRendimiento={fuenteVigente(partidaSel)}
-              onChange={canEdit ? (apu) => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, ...apu }))) : undefined}
-              insumos={catalogo?.insumos ?? []}
-              usarInsumo={canEdit && catalogo ? usarInsumo : undefined}
-              subpartidas={opcionesSub}
-              usarSubpartida={canEdit ? usarSubpartida : undefined}
-              onNuevaSubpartida={canEdit && catalogo ? () => setDialogo({ tipo: "subpartida", id: null, itemId: partidaSel.id }) : undefined}
-              onAbrirSubpartida={catalogo ? (id) => setDialogo({ tipo: "subpartida", id, itemId: partidaSel.id }) : undefined}
-              onPrecio={canEdit ? (id, precio) => setDoc((d) => (d.insumos[id] ? { ...d, insumos: { ...d.insumos, [id]: { ...d.insumos[id], precio } } } : d)) : undefined}
-            />
-          )}
-        </div>
-      )}
+        </section>
+      </main>
 
       {renderDialogo()}
     </div>
@@ -1009,68 +1132,41 @@ export default function PresupuestoApp({
   }
 }
 
-function HeadButton({ onClick, disabled, children, strong }: { onClick: () => void; disabled?: boolean; children: ReactNode; strong?: boolean }) {
+function Icono({ onClick, disabled, title, children }: { onClick: () => void; disabled?: boolean; title: string; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        border: "1px solid rgba(255,255,255,0.45)",
-        background: strong ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.1)",
-        color: "#fff",
-        borderRadius: 4,
-        padding: "5px 10px",
-        fontSize: 13,
-        fontWeight: strong ? 700 : 400,
-        cursor: disabled ? "default" : "pointer",
-        opacity: disabled ? 0.5 : 1,
-        fontFamily: "inherit",
-        whiteSpace: "nowrap",
-      }}
-    >
+    <button type="button" className={m.icono} onClick={onClick} disabled={disabled} title={title} aria-label={title}>
       {children}
     </button>
   );
 }
 
-function Tb({ onClick, disabled, title, children, strong }: { onClick: () => void; disabled?: boolean; title: string; children: ReactNode; strong?: boolean }) {
+/** While the budget loads: the same layout with grey rows, so nothing jumps when it arrives. */
+function Cargando() {
+  const anchos = [62, 48, 70, 55, 66, 40, 58, 72, 50, 64];
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-label={title}
-      style={{
-        border: "none",
-        background: strong && !disabled ? "#fff3cd" : "transparent",
-        color: disabled ? "#b8bec7" : "var(--tc-gray-700)",
-        padding: "5px 8px",
-        fontSize: 16,
-        cursor: disabled ? "default" : "pointer",
-        fontFamily: "inherit",
-        borderRadius: 4,
-        fontWeight: strong ? 700 : 400,
-        whiteSpace: "nowrap",
-      }}
-    >
-      {children}
-    </button>
+    <div className={m.raiz} aria-busy="true" aria-label="Cargando el presupuesto">
+      <div className={m.modulos}>
+        <span className={m.moduloActivo}>Presupuesto</span>
+      </div>
+      <div className={m.estado}>
+        <span className={m.esqueleto} style={{ width: 260 }} />
+      </div>
+      <main className={m.cuerpo}>
+        <section className={m.tarjeta}>
+          <div className={m.tarjetaCab}>
+            <h2>Presupuesto Base / WBS</h2>
+          </div>
+          <div style={{ padding: "6px 12px" }}>
+            {anchos.map((w, i) => (
+              <div key={i} style={{ display: "flex", gap: 16, alignItems: "center", height: 38, borderBottom: "1px solid var(--borde-suave)" }}>
+                <span className={m.esqueleto} style={{ width: 28 }} />
+                <span className={m.esqueleto} style={{ width: `${w}%` }} />
+                <span className={m.esqueleto} style={{ width: 90, marginLeft: "auto" }} />
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }
-
-function Sep() {
-  return <span style={{ width: 1, height: 22, background: C.border, margin: "0 4px" }} />;
-}
-
-const spSelect: CSSProperties = {
-  border: "1px solid var(--tc-gray-300)",
-  borderRadius: 4,
-  padding: "5px 8px",
-  fontSize: 15,
-  minWidth: 220,
-  fontFamily: "inherit",
-};
-const edtClamp: CSSProperties = { maxWidth: "38%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-const linkBtn: CSSProperties = { border: "none", background: "transparent", color: "var(--tc-blue-700)", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" };

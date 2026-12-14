@@ -20,6 +20,9 @@ import { C, message, Notice } from "./ui";
 import type { useAvance } from "./useAvance";
 import type { useProgramacion } from "./useProgramacion";
 
+/** A window of the schedule that the budget screen can open directly (its module tabs). */
+export type VentanaProgramacion = "calendario" | "valorizado" | "insumos" | "curva" | "lineaBase" | "avance" | "valorGanado";
+
 type Dialogo =
   | { tipo: "calendario" | "estimar" | "curva" | "valorizado" | "insumos" | "recargar" | "lineaBase" | "avance" | "valorGanado" | "edt" | "balance" }
   | { tipo: "tarea"; id: string }
@@ -43,6 +46,7 @@ export default function Programacion({
   projectName,
   presupuestoSinGuardar,
   onVolver,
+  abrir,
 }: {
   p: ReturnType<typeof useProgramacion>;
   /** The baselines and progress reports (valor ganado). */
@@ -58,13 +62,15 @@ export default function Programacion({
   projectName: string;
   presupuestoSinGuardar: boolean;
   onVolver: () => void;
+  /** Opens this window on arrival (from the module tabs of the budget screen). */
+  abrir?: VentanaProgramacion | null;
 }) {
   const { prog, setProg } = p;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [critica, setCritica] = useState(false);
   const [pxDia, setPxDia] = useState(24);
-  const [dialogo, setDialogo] = useState<Dialogo | null>(null);
+  const [dialogo, setDialogo] = useState<Dialogo | null>(abrir ? { tipo: abrir } : null);
   const [aviso, setAviso] = useState("");
   const [exportando, setExportando] = useState(false);
   const [verBase, setVerBase] = useState(true);

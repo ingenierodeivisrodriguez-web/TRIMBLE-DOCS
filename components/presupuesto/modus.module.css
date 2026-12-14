@@ -1,0 +1,560 @@
+/*
+ * Presupuesto redesign (Trimble Modus look, phase 1, 14-12-2026). The tokens
+ * live on .raiz, so they reach every box inside the budget screen and never
+ * leak to the other extensions. Older dialogs keep their inline styles.
+ */
+.raiz {
+  --azul: #0063a3;
+  --azul-hover: #004f82;
+  --azul-claro: #ebf5fc;
+  --azul-borde: #b7d6ec;
+  --borde: #cbcdd6;
+  --borde-suave: #e0e1e9;
+  --gris-capitulo: #f3f3f7;
+  --fondo: #f1f1f6;
+  --texto: #252a2e;
+  --texto-2: #464b52;
+  --texto-3: #5f6470;
+  --violeta: #7c3aed;
+  --violeta-claro: #f1ebff;
+  --violeta-texto: #5b21b6;
+  --rojo: #c11c26;
+  --ambar: #9a5200;
+
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--fondo);
+  color: var(--texto);
+  font-size: 13px;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- module tabs ---------- */
+.modulos {
+  flex: 0 0 auto;
+  height: 44px;
+  display: flex;
+  align-items: stretch;
+  padding: 0 16px;
+  background: #fff;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.modulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  margin-right: 4px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--texto-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.modulo:hover {
+  color: var(--azul);
+}
+.moduloActivo {
+  composes: modulo;
+  color: var(--texto);
+  font-weight: 600;
+  border-bottom-color: var(--azul);
+  cursor: default;
+}
+.moduloActivo::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--azul);
+}
+.modulosDer {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.proyecto {
+  font-size: 12px;
+  color: var(--texto-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+
+/* ---------- status bar ---------- */
+.estado {
+  flex: 0 0 auto;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+  background: #fff;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.chipEstado {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 9px;
+  background: var(--fondo);
+  border: 1px solid var(--borde-suave);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--texto-2);
+}
+.chipEstado b {
+  color: var(--texto);
+}
+.sinGuardar {
+  color: var(--ambar);
+  font-weight: 600;
+}
+.acciones {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  background: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texto);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--azul);
+  color: var(--azul);
+}
+.btn:disabled {
+  background: #e9eaef;
+  border-color: var(--borde-suave);
+  color: #8f939c;
+  cursor: default;
+}
+.btn:focus-visible,
+.modulo:focus-visible,
+.icono:focus-visible,
+.chipVinculo:focus-visible,
+.plegar:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 1px;
+}
+.primario {
+  composes: btn;
+  background: var(--azul);
+  border-color: var(--azul);
+  color: #fff;
+  font-weight: 600;
+}
+.primario:hover:not(:disabled) {
+  background: var(--azul-hover);
+  border-color: var(--azul-hover);
+  color: #fff;
+}
+.ia {
+  composes: btn;
+  background: var(--violeta-claro);
+  border-color: #c9b2f5;
+  color: var(--violeta-texto);
+}
+.ia:hover:not(:disabled) {
+  border-color: var(--violeta);
+  color: var(--violeta-texto);
+}
+.enlace {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--azul);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ---------- drop-down menu ---------- */
+.menu {
+  position: relative;
+  display: inline-flex;
+}
+.menuLista {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 230px;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+.menuIzq {
+  composes: menuLista;
+  right: auto;
+  left: 0;
+}
+.menuItem {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--texto);
+  cursor: pointer;
+}
+.menuItem:hover:not(:disabled),
+.menuItem:focus-visible {
+  background: var(--azul-claro);
+  outline: none;
+}
+.menuItem:disabled {
+  color: #9a9ea8;
+  cursor: default;
+}
+.menuItem small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--texto-3);
+}
+.menuSep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--borde-suave);
+}
+
+/* ---------- notices ---------- */
+.avisos {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 16px;
+  font-size: 12.5px;
+  background: #fff8e6;
+  border-bottom: 1px solid #f1dfb2;
+  color: var(--ambar);
+}
+.error {
+  color: var(--rojo);
+}
+
+/* ---------- body ---------- */
+.cuerpo {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+  padding: 14px 16px 16px;
+}
+.tarjeta {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.tarjetaCab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.tarjetaCab h2 {
+  margin: 0 4px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.selector {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.selector select {
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texto);
+  max-width: 260px;
+  outline: none;
+  cursor: pointer;
+}
+.herramientas {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 5px;
+  background: var(--borde-suave);
+}
+.icono {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--texto-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.icono:hover:not(:disabled) {
+  background: var(--azul-claro);
+  color: var(--azul);
+}
+.icono:disabled {
+  color: #b8bcc5;
+  cursor: default;
+}
+.cabDer {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.activo {
+  composes: btn;
+  background: var(--azul-claro);
+  border-color: var(--azul-borde);
+  color: var(--azul);
+}
+
+/* ---------- table ---------- */
+.tabla {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  position: relative;
+  background: #fff;
+}
+.fila {
+  display: grid;
+  align-items: stretch;
+  border-bottom: 1px solid var(--borde-suave);
+  background: #fff;
+  font-size: 12.5px;
+}
+.cabecera {
+  composes: fila;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-weight: 600;
+  font-size: 12px;
+  border-bottom-color: var(--borde);
+}
+.capitulo {
+  composes: fila;
+  background: var(--gris-capitulo);
+  font-weight: 700;
+}
+.seleccionada {
+  composes: fila;
+  background: var(--azul-claro);
+  box-shadow: inset 3px 0 0 var(--azul);
+}
+.capitulo.seleccionada {
+  background: #dfeaf4;
+}
+.celda {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  overflow: hidden;
+  min-width: 0;
+}
+.celdaNum {
+  composes: celda;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.celdaCentro {
+  composes: celda;
+  justify-content: center;
+}
+.texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plegar {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 10px;
+  color: var(--texto-2);
+  cursor: pointer;
+}
+.chipVinculo {
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--texto-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chipActivo {
+  composes: chipVinculo;
+  border-color: var(--azul-borde);
+  background: #eef6fc;
+  color: var(--azul);
+}
+.chipAbierto {
+  box-shadow: 0 0 0 2px var(--azul-borde);
+}
+.vacioGuion {
+  color: #a3a7b0;
+}
+.pie {
+  border-top: 2px solid var(--borde);
+}
+.pieFila {
+  composes: fila;
+  background: #fafbfc;
+  border-bottom-color: #eceef3;
+}
+.pieFuerte {
+  composes: fila;
+  background: #f3f3f7;
+  border-bottom-color: #eceef3;
+  font-weight: 700;
+}
+
+/* ---------- empty and loading ---------- */
+.vacio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--texto-3);
+}
+.vacio svg {
+  width: 88px;
+  height: 64px;
+  color: #a9adb8;
+}
+.vacio strong {
+  color: var(--texto);
+  font-size: 15px;
+}
+.vacioBotones {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.esqueleto {
+  display: block;
+  height: 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #eceef3 25%, #f6f7fa 50%, #eceef3 75%);
+  background-size: 200% 100%;
+  animation: brillo 1.4s ease-in-out infinite;
+}
+@keyframes brillo {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto {
+    animation: none;
+  }
+}
+
+/* ---------- APU below the table (moves to the side panel in phase 2) ---------- */
+.apu {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 2px solid var(--borde);
+}
+.apuCab {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--azul-claro);
+  font-size: 12.5px;
+}
+.apuCab span {
+  color: var(--texto-3);
+}
+.apuEdt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 4px 12px;
+  font-size: 12px;
+  background: #f7f9fc;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.apuEdt span {
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
