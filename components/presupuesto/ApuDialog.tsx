@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, useCallback, useMemo, useState } from "react";
+import { CSSProperties, ReactNode, useCallback, useMemo, useState } from "react";
 import { calcularApu, Resolver } from "../../lib/presupuesto/calc";
 import { creaCiclo, creaCicloCatalogo, importarApu, JORNADA, nuevoId, resolverCatalogo, resolverPresupuesto, snapshotInsumo } from "../../lib/presupuesto/doc";
 import { fmt } from "../../lib/presupuesto/format";
@@ -11,6 +11,7 @@ import ApuEditor, { CrearInsumoCfg, insumoLabel, OpcionSubpartida } from "./ApuE
 import Picker from "./Picker";
 import { acceptButton, baseInput, labelStyle, Modal, NumInput, Notice } from "./ui";
 import type { Catalogo } from "./usePresupuesto";
+import m from "./modus.module.css";
 
 export interface Mapas {
   insumos: Record<string, InsumoPresupuesto>;
@@ -42,6 +43,7 @@ export default function ApuDialog({
   readOnly,
   onAccept,
   onClose,
+  enPanel = false,
 }: {
   titulo: string;
   modo: "presupuesto" | "catalogo";
@@ -59,7 +61,10 @@ export default function ApuDialog({
   readOnly?: boolean;
   onAccept: (data: DatosPartida, mapas: Mapas, origenId: string | null) => void;
   onClose: () => void;
+  /** Inside the budget's side panel instead of a window over the screen. */
+  enPanel?: boolean;
 }) {
+  const Marco = enPanel ? MarcoPanel : Modal;
   const [data, setData] = useState<DatosPartida>(inicial);
   const [mapas, setMapas] = useState<Mapas>(mapasIniciales ?? { insumos: {}, subpartidas: {} });
   const [origenId, setOrigenId] = useState<string | null>(null);
@@ -144,7 +149,7 @@ export default function ApuDialog({
   const cu = useMemo(() => calcularApu(data, resolver).cu, [data, resolver]);
 
   return (
-    <Modal
+    <Marco
       title={titulo}
       onClose={onClose}
       width={1180}
@@ -284,8 +289,10 @@ export default function ApuDialog({
         {readOnly && <Notice kind="info">Solo lectura: no tienes permiso para modificar esto.</Notice>}
       </div>
 
-      <div style={{ flex: 1, minHeight: 280, display: "flex", flexDirection: "column", margin: "0 14px", border: "1px solid #dfe4ea", background: "#fff" }}>
+      <div style={{ flex: 1, minHeight: 280, display: "flex", flexDirection: "column", margin: "0 14px", border: enPanel ? "none" : "1px solid #dfe4ea", background: enPanel ? "transparent" : "#fff" }}>
         <ApuEditor
+          compacto={enPanel}
+          metrado={conMetrado ? data.metrado : undefined}
           crear={crear}
           apu={data}
           resolver={resolver}
@@ -331,7 +338,23 @@ export default function ApuDialog({
           }}
         />
       )}
-    </Modal>
+    </Marco>
+  );
+}
+
+/** The form inside the side panel: title with its X, the fields scrolling, the buttons at the foot. */
+function MarcoPanel({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number | string; height?: number | string }) {
+  return (
+    <section className={m.panelForm} aria-label={title}>
+      <div className={m.panelFormCab}>
+        <h3>{title}</h3>
+        <button type="button" className={m.cerrar} onClick={onClose} aria-label="Cerrar el formulario" title="Cerrar sin agregar">
+          ×
+        </button>
+      </div>
+      <div className={m.panelFormCuerpo}>{children}</div>
+      {footer && <div className={m.panelFormPie}>{footer}</div>}
+    </section>
   );
 }
 

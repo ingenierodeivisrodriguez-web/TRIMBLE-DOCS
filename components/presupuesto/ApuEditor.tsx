@@ -1,9 +1,10 @@
 "use client";
 
-import { CSSProperties, useCallback, useMemo, useState } from "react";
+import { CSSProperties, Fragment, useCallback, useMemo, useState } from "react";
 import { ApuCalculado, calcularApu, cuadrillaPara, LineaApu, porDia, porHora, Resolver } from "../../lib/presupuesto/calc";
 import { editable as numero, fmt } from "../../lib/presupuesto/format";
-import { Apu, Componente, Insumo, Rubro, RUBRO_COLORS, RUBROS } from "../../lib/presupuesto/types";
+import { Apu, Componente, Insumo, Rubro, RUBRO_COLORS, RUBRO_NOMBRES, RUBROS } from "../../lib/presupuesto/types";
+import m from "./modus.module.css";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { InsumoNuevoDialog } from "./CatalogoInsumos";
 import Picker from "./Picker";
@@ -75,8 +76,14 @@ export default function ApuEditor({
   calculada,
   crear,
   fuenteRendimiento,
+  compacto = false,
+  metrado,
 }: {
   apu: Apu;
+  /** Narrow layout for the side panel: lines grouped by kind, the unit next to the name. */
+  compacto?: boolean;
+  /** The partida's quantity, shown in the compact header. */
+  metrado?: number | null;
   /** The reference table the rendimiento was taken from, while it is still that value. */
   fuenteRendimiento?: string | null;
   resolver: Resolver;
@@ -169,8 +176,107 @@ export default function ApuEditor({
     setAdding(null);
   }
 
+  const selectorAgregar = !adding ? null : adding === "insumo" ? (
+                    <Picker
+                      options={insumos}
+                      textOf={insumoSearchText}
+                      render={(i) => (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <Square rubro={i.tipo} /> {insumoLabel(i)}
+                          <span style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>{fmt(i.precio)}</span>
+                        </span>
+                      )}
+                      onPick={agregarInsumo}
+                      onCancel={() => setAdding(null)}
+                      noMatch={
+                        crear
+                          ? {
+                              onEnter: (q) => crear.canEdit && setCreando(q),
+                              render: (q) => (
+                                <div style={floating}>
+                                  <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>«{q}» no existe en la base de datos.</span>
+                                  <button
+                                    type="button"
+                                    disabled={!crear.canEdit}
+                                    title={crear.canEdit ? "Crear este insumo en el catálogo" : "No tienes permiso para modificar el catálogo de insumos"}
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      if (crear.canEdit) setCreando(q);
+                                    }}
+                                    style={floatingBtn}
+                                  >
+                                    {crear.canEdit ? "Crear Insumo" : "Sin permiso para crear insumos"}
+                                  </button>
+                                </div>
+                              ),
+                            }
+                          : undefined
+                      }
+                      placeholder="Escribe parte del nombre o el código del insumo..."
+                      style={{ maxWidth: 520 }}
+                    />
+                  ) : (
+                    <Picker
+                      options={subpartidas}
+                      textOf={(s) => `${s.descripcion} ${s.unidad} ${s.grupo}`}
+                      keepOpen
+                      render={(s) => (
+                        <span>
+                          {insumoLabel(s)} <span style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>· {s.grupo}</span>
+                        </span>
+                      )}
+                      onPick={agregarSubpartida}
+                      onCancel={() => setAdding(null)}
+                      placeholder="Busca una subpartida del presupuesto o una partida del catálogo..."
+                      style={{ maxWidth: 520 }}
+                    />
+                  );
+
+  const cabecera = compacto ? (
+    <div className={m.apuResumen}>
+      <div className={`${m.apuDato} ${m.num}`}>
+        <label>
+          <small title={`Rendimiento${unidad ? ` (${unidad}/día)` : ""}`}>Rend.{unidad ? ` (${unidad}/día)` : ""}</small>
+          <NumInput
+            value={apu.rendimiento}
+            decimals={2}
+            onCommit={editable ? (v) => v && v > 0 && onChange!({ ...apu, rendimiento: v }) : undefined}
+            style={datoInput}
+            ariaLabel="Rendimiento"
+          />
+        </label>
+      </div>
+      <div
+        className={`${m.apuDato} ${m.num}`}
+        title="Horas del día de trabajo. Cambia la cantidad de la mano de obra y los equipos por hora (HH, HM) con cuadrilla; los que se pagan por día solo dependen del rendimiento."
+      >
+        <label>
+          <small>Jornada (h)</small>
+          <NumInput value={apu.jornada} decimals={1} onCommit={editable ? (v) => v && v > 0 && onChange!({ ...apu, jornada: v }) : undefined} style={datoInput} ariaLabel="Horas de la jornada" />
+        </label>
+      </div>
+      <div className={`${m.apuDato} ${m.num}`}>
+        <small>Metrado</small>
+        <b>
+          {metrado !== null && metrado !== undefined ? fmt(metrado) : "—"} <span>{unidad}</span>
+        </b>
+      </div>
+      <div className={`${m.apuDatoCu} ${m.num}`}>
+        <small>Costo unitario</small>
+        <b>{fmt(result.cu)}</b>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
+      {cabecera}
+      {compacto && fuenteRendimiento && (
+        <div className={m.apuFuente} title="Tomado de la tabla de rendimientos de referencia. Si lo cambias, deja de mostrarse la fuente.">
+          Fuente del rendimiento: {fuenteRendimiento}
+        </div>
+      )}
+      {!compacto && (
       <div style={{ display: "flex", alignItems: "flex-end", gap: 10, padding: "6px 10px", background: "#f0f2f5", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap" }}>
         <label style={{ display: "flex", flexDirection: "column", fontSize: 14, fontWeight: 600, color: "var(--tc-gray-700)" }}>
           Rendimiento{unidad ? ` (${unidad}/día)` : ""}
@@ -207,6 +313,7 @@ export default function ApuEditor({
           <RubroChip label="CU" value={result.cu} color="#2b2b2b" strong />
         </div>
       </div>
+      )}
 
       {aMano.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "5px 10px", background: "#fff6e0", borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
@@ -221,6 +328,126 @@ export default function ApuEditor({
       )}
 
       <div style={{ overflow: "auto", maxHeight, flex: 1, minHeight: 0 }}>
+        {compacto ? (
+          <table className={m.apuTabla}>
+            <colgroup>
+              <col />
+              <col style={{ width: 52 }} />
+              <col style={{ width: 58 }} />
+              <col style={{ width: 76 }} />
+              <col style={{ width: 74 }} />
+              <col style={{ width: editable ? 24 : 0 }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Insumo</th>
+                <th className={m.der} title="Cuántas personas o equipos trabajan a la vez. Con ella la cantidad se calcula sola.">
+                  Cuad.
+                </th>
+                <th className={m.der} title="Por unidad de la partida. En las líneas con cuadrilla se calcula sola; en las de %, es el porcentaje.">
+                  Cant.
+                </th>
+                <th className={m.der}>Precio</th>
+                <th className={m.der}>Parcial</th>
+                <th aria-label="Quitar" />
+              </tr>
+            </thead>
+            <tbody>
+              {RUBROS.filter((r) => lineas.some((l) => l.rubro === r)).map((r) => (
+                <Fragment key={r}>
+                  <tr className={m.apuGrupo}>
+                    <td colSpan={4}>
+                      <Square rubro={r} /> {RUBRO_NOMBRES[r]}
+                    </td>
+                    <td className={m.der}>{fmt(result.rubros[r])}</td>
+                    <td />
+                  </tr>
+                  {lineas
+                    .filter((l) => l.rubro === r)
+                    .map((l) => {
+                      const crewEditable = editable && !l.porcentaje && l.componente.tipo === "insumo" && (l.rubro === "MO" || l.rubro === "EQ");
+                      const conCuadrilla = l.cuadrilla !== null && !l.error;
+                      const grande = conCuadrilla && l.cuadrilla! > CUADRILLA_GRANDE;
+                      return (
+                        <tr key={`${l.index}-${l.componente.id}`} className={l.error ? m.apuError : undefined}>
+                          <td title={l.error ?? `${l.descripcion} [${l.unidad}]`}>
+                            <span className={m.apuInsumo}>
+                              {l.componente.tipo === "subpartida" && onAbrirSubpartida && !l.error ? (
+                                <button type="button" onClick={() => onAbrirSubpartida(l.componente.id)} className={m.enlace} title="Ver o editar la subpartida">
+                                  {l.descripcion}
+                                </button>
+                              ) : (
+                                l.descripcion
+                              )}
+                            </span>
+                            <span className={m.apuUnidad}>{l.error ? "error" : l.unidad}</span>
+                          </td>
+                          <td className={m.der} title={grande ? `¿${numero(l.cuadrilla ?? 0, 4)} personas o equipos a la vez? Si es una sola cuadrilla, escribe 1.` : undefined}>
+                            {crewEditable ? (
+                              <NumInput
+                                value={l.cuadrilla}
+                                decimals={4}
+                                allowEmpty
+                                onCommit={(v) => cambiarCuadrilla(l, v)}
+                                style={{ ...celdaPanel, ...(grande ? { background: "#fff1c2", border: "1px solid #d9a400" } : {}) }}
+                                ariaLabel={`Cuadrilla de ${l.descripcion}`}
+                              />
+                            ) : l.cuadrilla !== null ? (
+                              fmt(l.cuadrilla, 2)
+                            ) : (
+                              ""
+                            )}
+                          </td>
+                          <td className={m.der} title={conCuadrilla ? formulaCantidad(l, apu) : undefined}>
+                            {editable && !l.error ? (
+                              <NumInput
+                                value={l.cantidad}
+                                decimals={4}
+                                onCommit={(v) => cambiarCantidad(l, v)}
+                                style={{ ...celdaPanel, ...(conCuadrilla ? { background: "#f1f4f8" } : {}) }}
+                                ariaLabel={`Cantidad de ${l.descripcion}`}
+                              />
+                            ) : (
+                              fmt(l.cantidad, 4)
+                            )}
+                          </td>
+                          <td className={m.der}>
+                            {onPrecio && l.componente.tipo === "insumo" && !l.porcentaje && !l.error ? (
+                              <NumInput value={l.precio} decimals={2} onCommit={(v) => v !== null && onPrecio(l.componente.id, v)} style={celdaPanel} ariaLabel={`Precio de ${l.descripcion}`} />
+                            ) : (
+                              fmt(l.precio)
+                            )}
+                          </td>
+                          <td className={m.der}>{fmt(l.parcial)}</td>
+                          <td>
+                            {editable && (
+                              <button type="button" onClick={() => quitar(l.index)} className={m.apuQuitar} aria-label={`Quitar ${l.descripcion}`} title="Quitar">
+                                ×
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </Fragment>
+              ))}
+              {lineas.length === 0 && (
+                <tr>
+                  <td colSpan={6} className={m.apuVacio}>
+                    {editable ? "Sin insumos todavía: agréguelos abajo." : "Sin insumos."}
+                  </td>
+                </tr>
+              )}
+              {adding && (
+                <tr>
+                  <td colSpan={6} style={{ overflow: "visible" }}>
+                    {selectorAgregar}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        ) : (
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 760, fontSize: 13.5, tableLayout: "fixed" }}>
           <colgroup>
             <col style={{ width: 28 }} />
@@ -335,66 +562,13 @@ export default function ApuEditor({
               <tr>
                 <td style={td} />
                 <td colSpan={7} style={{ ...td, overflow: "visible" }}>
-                  {adding === "insumo" ? (
-                    <Picker
-                      options={insumos}
-                      textOf={insumoSearchText}
-                      render={(i) => (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <Square rubro={i.tipo} /> {insumoLabel(i)}
-                          <span style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>{fmt(i.precio)}</span>
-                        </span>
-                      )}
-                      onPick={agregarInsumo}
-                      onCancel={() => setAdding(null)}
-                      noMatch={
-                        crear
-                          ? {
-                              onEnter: (q) => crear.canEdit && setCreando(q),
-                              render: (q) => (
-                                <div style={floating}>
-                                  <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>«{q}» no existe en la base de datos.</span>
-                                  <button
-                                    type="button"
-                                    disabled={!crear.canEdit}
-                                    title={crear.canEdit ? "Crear este insumo en el catálogo" : "No tienes permiso para modificar el catálogo de insumos"}
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      if (crear.canEdit) setCreando(q);
-                                    }}
-                                    style={floatingBtn}
-                                  >
-                                    {crear.canEdit ? "Crear Insumo" : "Sin permiso para crear insumos"}
-                                  </button>
-                                </div>
-                              ),
-                            }
-                          : undefined
-                      }
-                      placeholder="Escribe parte del nombre o el código del insumo..."
-                      style={{ maxWidth: 520 }}
-                    />
-                  ) : (
-                    <Picker
-                      options={subpartidas}
-                      textOf={(s) => `${s.descripcion} ${s.unidad} ${s.grupo}`}
-                      keepOpen
-                      render={(s) => (
-                        <span>
-                          {insumoLabel(s)} <span style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>· {s.grupo}</span>
-                        </span>
-                      )}
-                      onPick={agregarSubpartida}
-                      onCancel={() => setAdding(null)}
-                      placeholder="Busca una subpartida del presupuesto o una partida del catálogo..."
-                      style={{ maxWidth: 520 }}
-                    />
-                  )}
+                  {selectorAgregar}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+        )}
       </div>
 
       {creando !== null && crear && (
@@ -413,6 +587,21 @@ export default function ApuEditor({
       {editable && (
         <>
           {aviso && <div style={{ padding: "4px 10px", fontSize: 12.5, color: "#7a5300", background: "#fff6e0" }}>{aviso}</div>}
+          {compacto ? (
+            <div className={m.apuBotones}>
+              <button type="button" className={m.btn} onClick={() => setAdding(adding === "insumo" ? null : "insumo")} disabled={!usarInsumo}>
+                + Agregar insumo
+              </button>
+              <button type="button" className={m.btn} onClick={() => setAdding(adding === "subpartida" ? null : "subpartida")} disabled={!usarSubpartida}>
+                + Subpartida
+              </button>
+              {onNuevaSubpartida && (
+                <button type="button" className={m.btn} onClick={onNuevaSubpartida}>
+                  Nueva subpartida
+                </button>
+              )}
+            </div>
+          ) : (
           <div style={{ display: "grid", gridTemplateColumns: onNuevaSubpartida ? "1fr 1fr 1fr" : "1fr 1fr", borderTop: `1px solid ${C.border}` }}>
             <button type="button" style={addBtn} onClick={() => setAdding(adding === "insumo" ? null : "insumo")} disabled={!usarInsumo}>
               ⊕ Agregar Insumo
@@ -426,6 +615,7 @@ export default function ApuEditor({
               </button>
             )}
           </div>
+          )}
         </>
       )}
     </div>
@@ -451,6 +641,8 @@ const tdNum: CSSProperties = { ...td, textAlign: "right", fontVariantNumeric: "t
 const numCell: CSSProperties = { width: "100%", padding: "2px 4px", fontSize: 13.5 };
 const iconBtn: CSSProperties = { border: "none", background: "transparent", cursor: "pointer", fontSize: 16, color: "#8a1c14", fontFamily: "inherit" };
 const linkLike: CSSProperties = { border: "none", background: "transparent", padding: 0, color: "var(--tc-blue-700)", textDecoration: "underline", cursor: "pointer", font: "inherit" };
+const datoInput: CSSProperties = { width: "100%", padding: "1px 4px", fontSize: 13, fontWeight: 700 };
+const celdaPanel: CSSProperties = { width: "100%", padding: "1px 2px", fontSize: 11.5 };
 const addBtn: CSSProperties = {
   border: "none",
   background: "#eef0f3",

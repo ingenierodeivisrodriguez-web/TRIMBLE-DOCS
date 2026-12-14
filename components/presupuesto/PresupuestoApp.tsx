@@ -30,6 +30,8 @@ import RendimientosRef from "./RendimientosRef";
 import { fuenteVigente } from "../../lib/presupuesto/rendimientosRef";
 import Programacion, { type VentanaProgramacion } from "./Programacion";
 import MenuDesplegable from "./MenuDesplegable";
+import Inspector, { type PestanaInspector } from "./Inspector";
+import { PestanaBim, PestanaEspecificacion } from "./PestanasInspector";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
 import m from "./modus.module.css";
 import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
@@ -115,7 +117,14 @@ export default function PresupuestoApp({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [clipboard, setClipboard] = useState<{ items: Item[]; cut: boolean; spId: string } | null>(null);
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
-  const [apuVisible, setApuVisible] = useState(true);
+  // The side panel: open or closed, its tab, and the new-partida form inside it.
+  const [panelAbierto, setPanelAbierto] = useState(true);
+  const [pestana, setPestana] = useState<PestanaInspector>("apu");
+  const [nuevaEnPanel, setNuevaEnPanel] = useState(false);
+  const abrirNuevaPartida = () => {
+    setNuevaEnPanel(true);
+    setPanelAbierto(true);
+  };
   const [aviso, setAviso] = useState("");
   const [exportando, setExportando] = useState(false);
 
@@ -587,7 +596,7 @@ export default function PresupuestoApp({
         </div>
         <div className={m.acciones}>
           {canEdit && (
-            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "partida" })} disabled={!catalogo}>
+            <button type="button" className={m.btn} onClick={abrirNuevaPartida} disabled={!catalogo}>
               + Nueva Partida
             </button>
           )}
@@ -743,6 +752,11 @@ export default function PresupuestoApp({
               </Icono>
             </span>
             <span className={m.cabDer}>
+              {!panelAbierto && (
+                <button type="button" className={m.btn} onClick={() => setPanelAbierto(true)} title="Mostrar el análisis, el modelo y la especificación de la partida elegida">
+                  Mostrar panel
+                </button>
+              )}
               <button
                 type="button"
                 className={masColumnas ? m.activo : m.btn}
@@ -782,6 +796,12 @@ export default function PresupuestoApp({
             columnasMemoria={estado.config.memoriaColumnas}
             onVer3D={abrirVisor ? verEn3D : undefined}
             masColumnas={masColumnas}
+            onAbrirApu={(id) => {
+              setSelectedId(id);
+              setNuevaEnPanel(false);
+              setPestana("apu");
+              setPanelAbierto(true);
+            }}
             vacio={
               <div className={m.vacio}>
                 <svg viewBox="0 0 88 64" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
@@ -811,62 +831,114 @@ export default function PresupuestoApp({
             }
           />
 
-          {/* APU of the selected partida (moves to the side panel in phase 2) */}
-          {partidaSel && filaSel && resolver && (
-            <div className={m.apu} style={{ flex: apuVisible ? "0 0 min(340px, 46vh)" : "0 0 auto" }}>
-              <div className={m.apuCab}>
-                <strong>
-                  {filaSel.numero} {partidaSel.descripcion}
-                </strong>
-                <span>
-                  {partidaSel.unidad} · metrado {fmt(filaSel.metrado ?? 0)}
-                  {filaSel.metradoModelo ? ` · del modelo 3D (${filaSel.metradoModelo.elementos} elementos · ${filaSel.metradoModelo.campoLabel})` : " · manual"}
-                  {partidaSel.omniclass ? ` · OmniClass ${partidaSel.omniclass}` : ""}
-                </span>
-                <button type="button" className={m.enlace} style={{ marginLeft: "auto" }} onClick={() => setApuVisible((v) => !v)}>
-                  {apuVisible ? "Ocultar análisis" : "Ver análisis de precios unitarios"}
-                </button>
-              </div>
-              {apuVisible && partidaSel.edt && (partidaSel.edt.responsable || partidaSel.edt.descripcion || partidaSel.edt.criterios) && (
-                <div className={m.apuEdt}>
-                  {partidaSel.edt.responsable && (
-                    <span>
-                      <strong>Responsable:</strong> {partidaSel.edt.responsable}
-                    </span>
-                  )}
-                  {partidaSel.edt.descripcion && (
-                    <span title={partidaSel.edt.descripcion}>
-                      <strong>Trabajo:</strong> {partidaSel.edt.descripcion}
-                    </span>
-                  )}
-                  {partidaSel.edt.criterios && (
-                    <span title={partidaSel.edt.criterios}>
-                      <strong>Aceptación:</strong> {partidaSel.edt.criterios}
-                    </span>
-                  )}
-                </div>
-              )}
-              {apuVisible && (
-                <ApuEditor
-                  crear={crearInsumo}
-                  apu={partidaSel}
-                  calculada={filaSel.apu ?? undefined}
-                  resolver={resolver}
-                  unidad={partidaSel.unidad}
-                  fuenteRendimiento={fuenteVigente(partidaSel)}
-                  onChange={canEdit ? (apu) => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, ...apu }))) : undefined}
-                  insumos={catalogo?.insumos ?? []}
-                  usarInsumo={canEdit && catalogo ? usarInsumo : undefined}
-                  subpartidas={opcionesSub}
-                  usarSubpartida={canEdit ? usarSubpartida : undefined}
-                  onNuevaSubpartida={canEdit && catalogo ? () => setDialogo({ tipo: "subpartida", id: null, itemId: partidaSel.id }) : undefined}
-                  onAbrirSubpartida={catalogo ? (id) => setDialogo({ tipo: "subpartida", id, itemId: partidaSel.id }) : undefined}
-                  onPrecio={canEdit ? (id, precio) => setDoc((d) => (d.insumos[id] ? { ...d, insumos: { ...d.insumos, [id]: { ...d.insumos[id], precio } } } : d)) : undefined}
-                />
-              )}
-            </div>
-          )}
         </section>
+
+        {panelAbierto && (nuevaEnPanel && canEdit && catalogo ? (
+          <aside className={m.inspector} aria-label="Nueva partida">
+            <ApuDialog
+              key="nueva"
+              enPanel
+              titulo="Nueva partida"
+              modo="presupuesto"
+              inicial={partidaVacia()}
+              mapas={{ insumos: doc.insumos, subpartidas: doc.subpartidas }}
+              catalogo={catalogo}
+              conMetrado
+              crear={crearInsumo}
+              metradoModelo={null}
+              onClose={() => setNuevaEnPanel(false)}
+              onAccept={(data, mapas, origenId) => {
+                const item: ItemPartida = { id: nuevoId(), tipo: "partida", nivel: 0, ...data, origenId };
+                const r = insertar(items, selIndex >= 0 ? selIndex : null, [item]);
+                setDoc((d) => conSubpresupuesto({ ...d, ...mapas }, sp.id, (x) => ({ ...x, items: r.items })));
+                setSelectedId(item.id);
+                setNuevaEnPanel(false);
+                setPestana("apu");
+              }}
+            />
+          </aside>
+        ) : (
+          <Inspector
+            subtitulo={
+              selected && filaSel
+                ? `${selected.tipo === "partida" ? "Partida" : "Capítulo"} ${filaSel.numero}: ${selected.descripcion}`
+                : "Ninguna partida elegida"
+            }
+            pestana={pestana}
+            onPestana={setPestana}
+            elementos={partidaSel ? s.elementosPorItem.get(partidaSel.id) ?? 0 : 0}
+            onClose={() => setPanelAbierto(false)}
+            sinPestanas={!partidaSel}
+          >
+            {!partidaSel || !filaSel || !resolver ? (
+              <div className={m.inspNota}>
+                {selected
+                  ? "Es un capítulo: elija una de sus partidas para ver su análisis de precios, sus elementos del modelo y su especificación."
+                  : "Elija una partida en la tabla para ver aquí su análisis de precios unitarios, sus elementos del modelo y su especificación."}
+                {canEdit && (
+                  <div className={m.inspBotones} style={{ justifyContent: "center", marginTop: 12 }}>
+                    <button type="button" className={m.btn} onClick={abrirNuevaPartida} disabled={!catalogo}>
+                      + Nueva Partida
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : pestana === "apu" ? (
+              <ApuEditor
+                key={partidaSel.id}
+                compacto
+                metrado={filaSel.metrado}
+                crear={crearInsumo}
+                apu={partidaSel}
+                calculada={filaSel.apu ?? undefined}
+                resolver={resolver}
+                unidad={partidaSel.unidad}
+                fuenteRendimiento={fuenteVigente(partidaSel)}
+                onChange={canEdit ? (apu) => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, ...apu }))) : undefined}
+                insumos={catalogo?.insumos ?? []}
+                usarInsumo={canEdit && catalogo ? usarInsumo : undefined}
+                subpartidas={opcionesSub}
+                usarSubpartida={canEdit ? usarSubpartida : undefined}
+                onNuevaSubpartida={canEdit && catalogo ? () => setDialogo({ tipo: "subpartida", id: null, itemId: partidaSel.id }) : undefined}
+                onAbrirSubpartida={catalogo ? (id) => setDialogo({ tipo: "subpartida", id, itemId: partidaSel.id }) : undefined}
+                onPrecio={canEdit ? (id, precio) => setDoc((d) => (d.insumos[id] ? { ...d, insumos: { ...d.insumos, [id]: { ...d.insumos[id], precio } } } : d)) : undefined}
+              />
+            ) : pestana === "bim" ? (
+              <PestanaBim
+                elementos={s.elementosPorItem.get(partidaSel.id) ?? 0}
+                metradoModelo={filaSel.metradoModelo}
+                metrado={filaSel.metrado}
+                unidad={partidaSel.unidad}
+                onVer3D={
+                  abrirVisor
+                    ? async () => {
+                        try {
+                          await verEn3D(partidaSel.id, await loadMemoria(partidaSel.id));
+                        } catch (err) {
+                          setAviso(`No se pudieron leer los elementos: ${message(err)}`);
+                        }
+                      }
+                    : undefined
+                }
+              />
+            ) : pestana === "ia" ? (
+              <PestanaEspecificacion
+                edt={partidaSel.edt}
+                onEditar={catalogo ? () => setDialogo({ tipo: "partida", editar: partidaSel.id }) : undefined}
+                canEdit={canEdit}
+                onAsistente={() => setDialogo({ tipo: "ia" })}
+              />
+            ) : (
+              <div className={m.inspNota}>
+                {s.meta.updatedAt
+                  ? `El presupuesto se guardó por última vez el ${fecha(s.meta.updatedAt)}${s.meta.updatedBy ? ` por ${s.meta.updatedBy}` : ""}.`
+                  : "El presupuesto todavía no se ha guardado."}
+                <br />
+                Aquí se verá el registro de cambios de esta partida (quién cambió su análisis, su metrado o sus elementos del modelo, y cuándo).
+              </div>
+            )}
+          </Inspector>
+        ))}
       </main>
 
       {renderDialogo()}

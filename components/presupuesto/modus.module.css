@@ -424,6 +424,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A partida description may take two lines, like the reference. */
+.texto2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.25;
+  word-break: break-word;
+}
 .plegar {
   flex: 0 0 auto;
   width: 18px;
@@ -524,37 +533,336 @@
   }
 }
 
-/* ---------- APU below the table (moves to the side panel in phase 2) ---------- */
-.apu {
+/* ---------- side panel (phase 2) ---------- */
+.inspector {
+  flex: 0 0 clamp(390px, 30vw, 560px);
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  border-top: 2px solid var(--borde);
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  overflow: hidden;
 }
-.apuCab {
+.inspCab {
+  flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
-  padding: 6px 12px;
-  background: var(--azul-claro);
-  font-size: 12.5px;
+  padding: 14px 14px 10px;
 }
-.apuCab span {
-  color: var(--texto-3);
+.inspCab h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
-.apuEdt {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  padding: 4px 12px;
+.inspCab p {
+  margin: 3px 0 0;
   font-size: 12px;
-  background: #f7f9fc;
-  border-bottom: 1px solid var(--borde-suave);
+  color: var(--texto-2);
 }
-.apuEdt span {
-  max-width: 38%;
+.cerrar {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--texto-2);
+  cursor: pointer;
+}
+.cerrar:hover {
+  background: var(--fondo);
+}
+.cerrar:focus-visible,
+.subtab:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 1px;
+}
+.subtabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  margin: 0 14px 10px;
+  padding: 3px;
+  background: var(--fondo);
+  border-radius: 4px;
+}
+.subtab {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding: 5px 4px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--texto-2);
   white-space: nowrap;
+  cursor: pointer;
+}
+.subtabActiva {
+  composes: subtab;
+  background: #fff;
+  color: var(--azul);
+  font-weight: 600;
+  border-bottom-color: var(--azul);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.inspCuerpo {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 0 14px 14px;
+}
+.inspNota {
+  padding: 24px 6px;
+  text-align: center;
+  color: var(--texto-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.inspBloque {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--borde-suave);
+  border-radius: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+.inspBloque h4 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--texto-3);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.inspBloque p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.inspBotones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.panelForm {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f7f8fa;
+}
+.panelFormCab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #fff;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.panelFormCab h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.panelFormCuerpo {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.panelFormPie {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #fff;
+  border-top: 1px solid var(--borde-suave);
+}
+
+/* CU cell: a pencil on hover, a blue chip on the chosen row. */
+.cu {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  cursor: pointer;
+}
+.cu::before {
+  content: "✎";
+  font-size: 11px;
+  visibility: hidden;
+}
+.cu:hover,
+.seleccionada .cu {
+  background: #dcecf8;
+  color: var(--azul);
+}
+.cu:hover::before,
+.seleccionada .cu::before,
+.cu:focus-visible::before {
+  visibility: visible;
+}
+.cu:focus-visible {
+  outline: 2px solid var(--azul);
+}
+
+/* ---------- compact APU ---------- */
+.apuResumen {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  margin-bottom: 6px;
+}
+.apuDato,
+.apuDatoCu {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-right: 1px solid var(--borde-suave);
+  min-width: 0;
+}
+.apuDato label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.apuDatoCu {
+  border-right: none;
+  background: var(--azul-claro);
+}
+.apuDato small,
+.apuDatoCu small {
+  font-size: 10.5px;
+  color: var(--texto-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.apuDato b,
+.apuDatoCu b {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.apuDato b span {
+  font-weight: 400;
+  color: var(--texto-3);
+  font-size: 11.5px;
+}
+.apuDatoCu b {
+  color: var(--azul);
+}
+.apuFuente {
+  font-size: 11px;
+  color: var(--texto-3);
+  margin-bottom: 6px;
+}
+.apuTabla {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.apuTabla th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+  height: 26px;
+  padding: 0 4px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--texto-3);
+  border-bottom: 1px solid var(--borde);
+}
+.apuTabla td {
+  height: 28px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--borde-suave);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.apuTabla .der {
+  text-align: right;
+}
+.apuGrupo td {
+  background: var(--gris-capitulo);
+  font-weight: 700;
+  color: var(--texto-2);
+}
+.apuGrupo td.der {
+  color: var(--texto);
+}
+.apuError td {
+  background: #fdecea;
+}
+/* The name takes up to two lines; the unit goes under it. */
+.apuTabla td:first-child {
+  white-space: normal;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.25;
+}
+.apuInsumo {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.apuUnidad {
+  display: block;
+  font-size: 10px;
+  color: var(--texto-3);
+}
+.apuQuitar {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 15px;
+  color: var(--rojo);
+  cursor: pointer;
+}
+.apuVacio {
+  text-align: center;
+  color: var(--texto-3);
+  padding: 14px 4px !important;
+}
+.apuBotones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 10px;
 }

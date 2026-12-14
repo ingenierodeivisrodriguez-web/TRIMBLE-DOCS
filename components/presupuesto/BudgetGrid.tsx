@@ -15,9 +15,9 @@ const HEADER = 36;
 
 /** Ítem, partida, unidad, metrado, CU, parcial, the cost columns shown and the 3D link. */
 function columnas(rubros: number): { grid: string; min: number } {
-  const fijas = [56, 280, 60, 88, 104, 120];
-  const rubro = 112;
-  const vinculo = 96;
+  const fijas = [46, 210, 54, 78, 100, 110];
+  const rubro = 102;
+  const vinculo = 86;
   return {
     grid: `${fijas[0]}px minmax(${fijas[1]}px, 1fr) ${fijas.slice(2).map((w) => `${w}px`).join(" ")} ${`${rubro}px `.repeat(rubros)}${vinculo}px`,
     min: fijas.reduce((a, b) => a + b, 0) + rubros * rubro + vinculo,
@@ -61,6 +61,7 @@ export default function BudgetGrid({
   onVer3D,
   masColumnas = false,
   vacio,
+  onAbrirApu,
 }: {
   calculado: SubpresupuestoCalculado;
   pie: FilaPieCalculada[];
@@ -84,6 +85,8 @@ export default function BudgetGrid({
   masColumnas?: boolean;
   /** What to show when the subpresupuesto has no rows. */
   vacio?: ReactNode;
+  /** Opens the partida's unit cost analysis (a click on its CU). */
+  onAbrirApu?: (itemId: string) => void;
 }) {
   const rubros = rubrosVisibles(masColumnas);
   const cols = columnas(rubros.length);
@@ -227,7 +230,7 @@ export default function BudgetGrid({
                       ariaLabel="Descripción"
                     />
                   ) : (
-                    <span className={m.texto} title={f.item.descripcion}>
+                    <span className={titulo ? m.texto : m.texto2} title={f.item.descripcion}>
                       {f.item.descripcion}
                     </span>
                   )}
@@ -275,7 +278,24 @@ export default function BudgetGrid({
                       fmt(f.metrado)
                     ))}
                 </div>
-                <div className={m.celdaNum}>{f.cu !== null ? fmt(f.cu) : ""}</div>
+                <div className={m.celdaNum}>
+                  {f.cu === null ? null : onAbrirApu && !titulo ? (
+                    <button
+                      type="button"
+                      className={m.cu}
+                      title="Abrir el análisis de precios unitarios"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAbrirApu(f.item.id);
+                      }}
+                    >
+                      {fmt(f.cu)}
+                    </button>
+                  ) : (
+                    fmt(f.cu)
+                  )}
+                </div>
                 <div className={m.celdaNum}>{fmt(f.parcial)}</div>
                 {rubros.map((r) => (
                   <div key={r} className={m.celdaNum}>

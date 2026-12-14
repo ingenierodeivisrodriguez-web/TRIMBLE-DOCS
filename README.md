@@ -1148,9 +1148,37 @@ Fase 1 (publicada): la pantalla tiene ahora tres franjas y una tarjeta.
     catálogo que ya existía.
   - En solo consulta se ocultan Nueva Partida, Guardar, Importar y las
     herramientas de edición.
-- **Lo que no cambió.** El análisis de precios sigue debajo de la tabla hasta
-  la fase 2, que lo pasa al panel derecho. La edición con el teclado sigue
-  igual.
+- **Lo que no cambió.** La edición con el teclado sigue igual.
+
+Fase 2 (publicada): el **panel derecho** «Auditoría 3D y Asistente IA».
+- **Dónde está.** Va al lado de la tabla y mide entre 390 y 560 px según la
+  pantalla. Se cierra con × para que la tabla use todo el ancho, y se reabre
+  con «Mostrar panel». Lo hace `components/presupuesto/Inspector.tsx`.
+- **APU e Insumos.** Es el análisis de precios que antes estaba debajo de la
+  tabla, en forma angosta (`ApuEditor` con `compacto`).
+  - Arriba van rendimiento, jornada, metrado y costo unitario, y la fuente del
+    rendimiento si viene de la tabla de referencia.
+  - Los insumos se agrupan por tipo (mano de obra, materiales, equipos…) con su
+    subtotal. Cada nombre ocupa hasta dos líneas, con la unidad debajo.
+  - Se editan como antes: cuadrilla, cantidad y precio. Abajo están «+ Agregar
+    insumo», «+ Subpartida» y «Nueva subpartida».
+  - Al pulsar el **CU** de una partida en la tabla (muestra ✎) se abre esta
+    pestaña.
+- **Modelo BIM (n).** Dice de dónde sale el metrado (del modelo, con cuántos
+  elementos y qué campo, o a mano) y tiene «Ver en el visor 3D». En la fase 3
+  esta pestaña tendrá el visor dentro del panel.
+- **Especificación IA.** Muestra la descripción del trabajo, los criterios de
+  aceptación y el responsable (el diccionario de la EDT). Tiene «Editar
+  especificación» y el Asistente IA. En la fase 4 aquí llegan las propuestas
+  de la IA, que alguien acepta o descarta.
+- **Historial.** Por ahora dice cuándo y quién guardó el presupuesto. El
+  registro por partida llega en la fase 5.
+- **«+ Nueva Partida».** Abre el formulario en el panel, no en una ventana
+  encima: `ApuDialog` con `enPanel`. La partida entra debajo de la fila que
+  esté elegida en la tabla, así que se puede elegir el sitio con el formulario
+  abierto. Al aceptarla, el panel pasa a su análisis. Editar una partida
+  existente (✎) sigue abriendo la ventana completa.
+- **Descripciones largas.** En la tabla ahora ocupan hasta dos líneas.
 
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
