@@ -32,6 +32,7 @@ import Programacion, { type VentanaProgramacion } from "./Programacion";
 import MenuDesplegable from "./MenuDesplegable";
 import Inspector, { type PestanaInspector } from "./Inspector";
 import { PestanaBim, PestanaEspecificacion, PestanaHistorial } from "./PestanasInspector";
+import ConflictoGuardado from "./ConflictoGuardado";
 import MiniVisor from "./MiniVisor";
 import { partidasParaEdt } from "../../lib/presupuesto/ia/edt";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
@@ -62,6 +63,7 @@ type Dialogo =
   | { tipo: "importar" }
   | { tipo: "ia" }
   | { tipo: "motivo" }
+  | { tipo: "encima" }
   | { tipo: "al-catalogo" }
   | { tipo: "rendimientos" }
   | { tipo: "descartar" };
@@ -664,10 +666,22 @@ export default function PresupuestoApp({
         </div>
       </div>
 
+      {s.conflicto && (
+        <ConflictoGuardado
+          conflicto={s.conflicto.comparacion}
+          quien={s.conflicto.updatedBy}
+          cuando={s.conflicto.updatedAt}
+          canEdit={canEdit}
+          saving={s.saving}
+          onRecargar={() => setDialogo({ tipo: "descartar" })}
+          onGuardarEncima={() => setDialogo({ tipo: "encima" })}
+        />
+      )}
+
       {/* Notices */}
-      {(s.saveError || aviso || s.catalogoError || programacion.dirty || (canEdit && s.sinHistorial)) && (
+      {((s.saveError && !s.conflicto) || aviso || s.catalogoError || programacion.dirty || (canEdit && s.sinHistorial)) && (
         <div className={m.avisos} role="status">
-          {s.saveError && (
+          {s.saveError && !s.conflicto && (
             <span className={m.error}>
               {s.saveError.text}{" "}
               {s.saveError.conflict && (
@@ -1249,6 +1263,26 @@ export default function PresupuestoApp({
             }}
           />
         );
+      case "encima": {
+        const c = s.conflicto?.comparacion;
+        const quien = s.conflicto?.updatedBy ?? "la otra persona";
+        return (
+          <ConfirmDialog
+            title="Guardar su versión encima"
+            danger
+            confirmLabel="Guardar la mía encima"
+            onClose={close}
+            onConfirm={() => {
+              close();
+              void s.save(undefined, true);
+            }}
+          >
+            {c && (c.partidas.length || c.precios.length || c.otros.length)
+              ? `Se guardará el presupuesto como está en su pantalla y se perderán los cambios de ${quien}: ${c.partidas.length} partida(s)${c.precios.length ? `, ${c.precios.length} precio(s)` : ""}${c.otros.length ? " y las otras partes que cambió" : ""}. Si quiere conservar alguno, cópielo antes a mano o recargue la suya.`
+              : `${quien} no cambió partidas, precios ni capítulos: se guardará su versión sin perder nada.`}
+          </ConfirmDialog>
+        );
+      }
       case "descartar":
         return (
           <ConfirmDialog

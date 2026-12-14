@@ -1087,3 +1087,120 @@
   background: var(--azul-hover);
   color: #fff;
 }
+
+/* Save conflict banner (phase 6). */
+.peligro {
+  composes: btn;
+  background: var(--rojo);
+  border-color: var(--rojo);
+  color: #fff;
+  font-weight: 600;
+}
+.peligro:hover:not(:disabled) {
+  background: #b81a24;
+  border-color: #b81a24;
+  color: #fff;
+}
+.conflicto {
+  margin: 8px 12px 0;
+  border: 1px solid var(--rojo);
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: #fdecea;
+  color: #5c0b10;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.conflictoCab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  flex-wrap: wrap;
+}
+.conflictoBotones {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.conflictoCuerpo {
+  max-height: 190px;
+  overflow: auto;
+  padding: 0 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.conflictoPartida {
+  padding: 6px 8px;
+  border: 1px solid #f3c2c5;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--texto);
+}
+.conflictoPartida[data-choque] {
+  border-color: var(--rojo);
+}
+.conflictoNombre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.conflictoSp {
+  color: var(--texto-3);
+  font-size: 11.5px;
+}
+.conflictoTipo {
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: var(--azul-claro);
+  color: var(--azul);
+}
+.conflictoTipo[data-tipo="eliminada"] {
+  background: #fdecea;
+  color: var(--rojo);
+}
+.conflictoTipo[data-tipo="creada"] {
+  background: #e8f5e9;
+  color: #1e6b2e;
+}
+.conflictoAviso {
+  color: var(--rojo);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.conflictoTabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.conflictoTabla th,
+.conflictoTabla td {
+  padding: 3px 6px;
+  border-top: 1px solid var(--borde-suave);
+  text-align: left;
+  vertical-align: top;
+}
+.conflictoTabla th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--texto-3);
+  text-transform: uppercase;
+}
+.conflictoTabla th:first-child,
+.conflictoTabla td:first-child {
+  width: 130px;
+}
+.conflictoTabla tr[data-choque] td {
+  background: #fdecea;
+  color: #8a0f16;
+  font-weight: 600;
+}
+.conflictoOtros {
+  margin: 0;
+  padding-left: 18px;
+}

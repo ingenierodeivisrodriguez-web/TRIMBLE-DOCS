@@ -1259,6 +1259,27 @@ Fase 5 (publicada): la pestaña **«Historial»** con los cambios de cada partid
   `supabase/presupuesto.sql`.
 - Lo ve cualquier miembro del proyecto, también en solo consulta.
 
+Fase 6 (publicada): **aviso rojo de conflicto al guardar**, partida por partida.
+- **Cuándo sale.** Si al guardar otra persona ya guardó una versión más nueva
+  (409 `version-conflict`), la pantalla lee lo que ella guardó y lo compara
+  con la versión de la que usted partió y con lo que usted tiene en pantalla
+  (`compararConflicto` en `lib/presupuesto/conflicto.ts`). Sus cambios siguen
+  en pantalla.
+- **Qué muestra.** Por cada partida que la otra persona cambió, creó o
+  eliminó: el dato (descripción, unidad, metrado, rendimiento, jornada,
+  análisis con su CU, especificación) con el valor de antes, el de ella y el
+  suyo. En rojo lo que choca: un dato que los dos cambiaron distinto, o una
+  partida que ella eliminó y usted había cambiado. Aparte, los precios de
+  insumos que cambió y otras partes (subpresupuestos, capítulos, orden de
+  filas, pie, gastos generales). Un cambio de precio mueve el CU pero no
+  cuenta como cambio del análisis.
+- **Decidir.** «Recargar la suya» carga la versión de la otra persona (pide
+  confirmación; se pierden los cambios sin guardar). «Guardar la mía encima»
+  pide confirmación diciendo cuántas partidas y precios de ella se pierden, y
+  guarda sobre la versión que se acaba de mostrar; si mientras tanto alguien
+  más guardó, vuelve a salir el aviso. No hay combinación automática: nada se
+  pisa sin que la persona lo vea.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

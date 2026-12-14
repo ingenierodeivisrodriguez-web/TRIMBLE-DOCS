@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { compararConflicto, type Conflicto } from "../../lib/presupuesto/conflicto";
 import { MetradoModelo } from "../../lib/presupuesto/calc";
 import { ApiError } from "../../lib/propiedades/client";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
@@ -74,9 +75,14 @@ export function usePresupuesto(api: PresupuestoApi) {
   const [catalogoError, setCatalogoError] = useState("");
   const docRef = useRef<PresupuestoDoc | null>(null);
   docRef.current = doc;
+  // The stored version this screen started from: on a save conflict it shows what the other person changed.
+  const baseRef = useRef<PresupuestoDoc | null>(null);
+  const [conflicto, setConflicto] = useState<{ version: number; updatedAt: string | null; updatedBy: string | null; comparacion: Conflicto } | null>(null);
 
   const loadDocumento = useCallback(async () => {
     const r = await api.getDocumento();
+    baseRef.current = r.doc;
+    setConflicto(null);
     setDocState(r.doc);
     setMeta({ version: r.version, updatedAt: r.updatedAt, updatedBy: r.updatedBy });
     setDirty(false);
@@ -137,14 +143,18 @@ export function usePresupuesto(api: PresupuestoApi) {
     setDirty(true);
   }, []);
 
-  const save = useCallback(async (motivo?: string): Promise<boolean> => {
+  /** Saves; `encima` saves over the other person's version after a conflict (once it was shown). */
+  const save = useCallback(async (motivo?: string, encima = false): Promise<boolean> => {
     const current = docRef.current;
     if (!current) return false;
     setSaving(true);
     setSaveError(null);
     try {
       const limpio = limpiarDocumento(current);
-      const r = await api.guardarDocumento(limpio, meta.version, motivo);
+      const version = encima && conflicto ? conflicto.version : meta.version;
+      const r = await api.guardarDocumento(limpio, version, motivo);
+      baseRef.current = limpio;
+      setConflicto(null);
       setSinHistorial(r.historial === false);
       setHistorialVersion((n) => n + 1);
       // Edits made while saving stay pending.
@@ -157,12 +167,23 @@ export function usePresupuesto(api: PresupuestoApi) {
       reloadResumen();
       return true;
     } catch (err) {
-      setSaveError({ text: message(err), conflict: err instanceof ApiError && err.code === "version-conflict" });
+      const choque = err instanceof ApiError && err.code === "version-conflict";
+      setSaveError({ text: message(err), conflict: choque });
+      if (choque) {
+        // Read what the other person saved, to show it partida by partida.
+        try {
+          const suya = await api.getDocumento();
+          const comparacion = compararConflicto(baseRef.current ?? suya.doc, limpiarDocumento(current), suya.doc);
+          setConflicto({ version: suya.version, updatedAt: suya.updatedAt, updatedBy: suya.updatedBy, comparacion });
+        } catch {
+          setConflicto(null);
+        }
+      }
       return false;
     } finally {
       setSaving(false);
     }
-  }, [api, meta.version, estado, reloadResumen]);
+  }, [api, meta.version, estado, reloadResumen, conflicto]);
 
   /** Drops the unsaved changes and loads what is stored. */
   const discard = useCallback(async () => {
@@ -244,6 +265,7 @@ export function usePresupuesto(api: PresupuestoApi) {
     reloadResumen,
     sinHistorial,
     historialVersion,
+    conflicto,
     metradoModelo,
     elementosPorItem,
   };
