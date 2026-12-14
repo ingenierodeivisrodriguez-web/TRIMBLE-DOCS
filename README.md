@@ -1553,6 +1553,44 @@ En el Gantt, la columna de la tarea se llama *EDT / actividad* y *Cantidad*; el
 calendario valorizado, la curva S y el de insumos se filtran por el primer
 nivel de la EDT y siguen a cada partida de cada actividad.
 
+### Reingeniería programación ↔ presupuesto por IFCGUID (en construcción)
+
+Plan aprobado el 14-12-2026 en 8 fases: el análisis del modelo 3D arma la EDT
+(etapa › torre › nivel › sistema › actividad) y las partidas de cada actividad;
+cada **actividad construye unos elementos del modelo (IFCGUID)** y cada partida
+mide sus elementos, así que la parte de una partida que hace una actividad sale
+sola: cantidad de los elementos de la partida que están en la actividad ÷
+cantidad de todos sus elementos. Las actividades sin elementos conservan el %
+escrito a mano (los dos esquemas conviven). Decisiones del dueño: etapa y torre
+desde una propiedad del modelo o definidas a mano; una partida repartida entre
+varias actividades; si el modelo cambia un reparto se avisa, no se cambia solo;
+la actividad dura lo que su partida más lenta; diccionario por paquete; la IA
+del presupuesto solo sobre las actividades que la persona elija.
+
+**Fase 1 (base de datos):**
+
+- Tabla `presupuesto_actividad_elementos` (proyecto, actividad, IFCGUID,
+  modelo); un elemento puede estar en varias actividades. Al guardar la
+  programación, `presupuesto_guardar_programacion` suelta los elementos de las
+  actividades que ya no están. Rutas `PUT /api/presupuesto/actividades/elementos`
+  (quien edita; la actividad debe estar en la programación guardada) y
+  `POST /api/presupuesto/actividades/elementos/consulta` (cualquier miembro).
+- Nodos de la EDT con `tipo` (etapa, torre, nivel, sistema, paquete) y
+  `diccionario` del paquete (descripción del trabajo y criterios de
+  aceptación); los nodos viejos siguen igual.
+- Medición por **fórmula** con los datos de cada elemento (`campo = "@formula"`
+  y columna `formula` en `presupuesto_mediciones`): p. ej. formaleta de columna
+  `A - B * 2` con A = área total y B = área de sección. Solo letras como datos,
+  + − × ÷ y paréntesis, evaluada sin `eval` (el mismo evaluador del pie del
+  presupuesto); un elemento sin alguno de los datos queda sin cantidad y se
+  avisa (`lib/presupuesto/actividadElementos.ts`).
+- `partesPorElementos`: la parte de cada partida en cada actividad con
+  elementos (por cantidad, o por número de elementos si la partida cuenta).
+  Todavía no la usa ninguna pantalla (fase 5).
+
+Hay que volver a ejecutar `supabase/presupuesto.sql`; antes de hacerlo todo
+sigue funcionando y solo las funciones nuevas piden actualizar las tablas.
+
 ### Línea base y control de avance (valor ganado)
 
 Tres botones de la barra de Programación:

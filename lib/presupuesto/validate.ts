@@ -12,6 +12,7 @@ import {
   MAX_ASIGNACIONES,
   MAX_FILTROS_UBICACION,
   MAX_NODOS_EDT,
+  TIPOS_NODO_EDT,
   NodoEdt,
   AvancePartida,
   CalendarioLaboral,
@@ -398,7 +399,26 @@ function validarNodo(value: unknown, n: number): NodoEdt {
     nombre: text(o.nombre, `${what}: nombre`, MAX_TEXT, true),
     responsable: text(o.responsable, `${what}: responsable`, 120),
     ubicacion: validarFiltros(o.ubicacion, what),
+    ...validarTipoYDiccionario(o, what),
   };
+}
+
+/** The node's level (etapa, torre...) and its package dictionary, only when set. */
+function validarTipoYDiccionario(o: Record<string, unknown>, what: string): Pick<NodoEdt, "tipo" | "diccionario"> {
+  const out: Pick<NodoEdt, "tipo" | "diccionario"> = {};
+  if (o.tipo !== undefined && o.tipo !== null) {
+    if (!(TIPOS_NODO_EDT as readonly unknown[]).includes(o.tipo)) fail(`${what}: tipo de nodo no válido.`);
+    out.tipo = o.tipo as NodoEdt["tipo"];
+  }
+  if (o.diccionario !== undefined && o.diccionario !== null) {
+    const d = obj(o.diccionario, `${what}: diccionario`);
+    const diccionario = {
+      descripcion: text(d.descripcion, `${what}: descripción del trabajo`, MAX_EDT),
+      criterios: text(d.criterios, `${what}: criterios de aceptación`, MAX_EDT),
+    };
+    if (diccionario.descripcion || diccionario.criterios) out.diccionario = diccionario;
+  }
+  return out;
 }
 
 function validarActividad(value: unknown, n: number): Actividad {

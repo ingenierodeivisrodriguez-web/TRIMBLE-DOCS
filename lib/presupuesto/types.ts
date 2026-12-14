@@ -239,6 +239,8 @@ export interface EstadoResponse {
 
 /** "Measure by": count the elements instead of adding up a property. */
 export const CONTEO = "@count";
+/** The partida is measured with a formula of each element's data (see Medicion.formula). */
+export const FORMULA = "@formula";
 
 export interface ElementoVinculado {
   itemId: string;
@@ -352,7 +354,22 @@ export interface Medicion {
   campo: string | null;
   campoLabel: string;
   unidad: string;
+  /** Set when campo is FORMULA: how each element's quantity is worked out from its data. */
+  formula?: FormulaMedicion | null;
 }
+
+/**
+ * A quantity worked out from an element's data, e.g. the formwork of a column:
+ * "A - B * 2" with A = total area and B = section area.
+ */
+export interface FormulaMedicion {
+  /** + - * / and parentheses over the variables (letters). */
+  expresion: string;
+  /** Each variable: the element's property ("Set · Property") it takes. */
+  variables: Record<string, string>;
+}
+
+export const MAX_VARIABLES_FORMULA = 10;
 
 export interface ResumenItem {
   itemId: string;
@@ -473,6 +490,25 @@ export interface NodoEdt {
   responsable: string;
   /** Where it is in the model: its activities only take the elements there (inherited by what it holds). */
   ubicacion: FiltroUbicacion[];
+  /** What level of the breakdown it is (set by the model analysis; absent in older schedules). */
+  tipo?: TipoNodoEdt;
+  /** The work package dictionary (PMI): what is done and how it is accepted. */
+  diccionario?: DiccionarioPaquete;
+}
+
+export const TIPOS_NODO_EDT = ["etapa", "torre", "nivel", "sistema", "paquete"] as const;
+export type TipoNodoEdt = (typeof TIPOS_NODO_EDT)[number];
+
+export interface DiccionarioPaquete {
+  descripcion: string;
+  criterios: string;
+}
+
+/** A model element an activity builds (by IFCGUID). One element may be in several activities. */
+export interface ElementoActividad {
+  actividadId: string;
+  ifcGuid: string;
+  modelId: string;
 }
 
 /** The part of a partida an activity does: a % of its metrado (and of its cost). */

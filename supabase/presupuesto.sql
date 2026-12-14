@@ -145,6 +145,23 @@ create table if not exists public.presupuesto_mediciones (
   primary key (project_id, item_id)
 );
 
+-- Fórmula de la cantidad con los datos de cada elemento (campo = '@formula'),
+-- p. ej. formaleta de columna: {"expresion": "A - B * 2", "variables": {"A": "Cotas · Área", "B": "Cotas · Área de sección"}}.
+alter table public.presupuesto_mediciones add column if not exists formula jsonb;
+
+-- Elementos del modelo que construye cada actividad de la programación (actividad_id = id
+-- de la actividad en presupuesto_programacion.data). Un elemento puede estar en varias.
+create table if not exists public.presupuesto_actividad_elementos (
+  project_id   text        not null,
+  actividad_id text        not null,
+  ifc_guid     text        not null check (ifc_guid ~ '^[0-3][0-9A-Za-z_$]{21}$'),
+  model_id     text        not null,
+  updated_at   timestamptz not null default now(),
+  updated_by   text,
+  primary key (project_id, actividad_id, ifc_guid)
+);
+create index if not exists presupuesto_actividad_elementos_guid_idx on public.presupuesto_actividad_elementos (project_id, ifc_guid);
+
 -- Cantidad de elementos y suma de sus cantidades por partida.
 create or replace view public.presupuesto_resumen_elementos
 with (security_invoker = true) as
@@ -277,6 +294,13 @@ begin
   if v_version is null then
     raise exception 'version-conflict';
   end if;
+  -- Los elementos de las actividades que ya no están en la programación se sueltan.
+  delete from public.presupuesto_actividad_elementos e
+   where e.project_id = p_project_id
+     and not exists (
+       select 1
+         from jsonb_array_elements(coalesce(p_data -> 'actividades', '[]'::jsonb)) a
+        where a ->> 'id' = e.actividad_id);
   return v_version;
 end;
 $$;
@@ -515,6 +539,7 @@ alter table public.presupuesto_ia_uso enable row level security;
 alter table public.presupuesto_ia_borradores enable row level security;
 alter table public.presupuesto_lineas_base enable row level security;
 alter table public.presupuesto_avance enable row level security;
+alter table public.presupuesto_actividad_elementos enable row level security;
 revoke all on function public.presupuesto_guardar_insumos(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar_partidas(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar(text, jsonb, integer, text) from public;
@@ -542,6 +567,7 @@ begin
     grant execute on function public.presupuesto_usar_linea_base(text, uuid) to service_role;
     grant execute on function public.presupuesto_guardar_avance(text, jsonb, integer, text) to service_role;
     grant execute on function public.presupuesto_resumen_ejecucion(text, date) to service_role;
+    grant select, insert, update, delete on public.presupuesto_actividad_elementos to service_role;
   end if;
 end;
 $$;

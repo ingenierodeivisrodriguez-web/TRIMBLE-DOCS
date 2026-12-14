@@ -43,6 +43,7 @@ import {
   VistaPendiente,
   ColumnaMemoria,
   DocumentoResponse,
+  ElementoActividad,
   ElementoVinculado,
   EstadoResponse,
   InsumoData,
@@ -134,6 +135,10 @@ export interface PresupuestoApi {
     remove: string[]
   ): Promise<void>;
   guardarMedicion(medicion: Medicion): Promise<void>;
+  /** The model elements of some activities, or the activities of some elements (several requests when there are many). */
+  elementosDeActividades?(filter: { actividadIds?: string[]; ifcGuids?: string[] }): Promise<ElementoActividad[]>;
+  /** Adds elements to an activity and removes others (by IFCGUID). */
+  guardarElementosActividad?(actividadId: string, upsert: { ifcGuid: string; modelId: string }[], remove: string[]): Promise<void>;
 }
 
 export function presupuestoApi(projectId: string, auth: TokenSource): PresupuestoApi {
@@ -238,6 +243,22 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     },
     async guardarMedicion(medicion) {
       await request("/mediciones", send("PUT", medicion));
+    },
+    async elementosDeActividades(filter) {
+      const out: ElementoActividad[] = [];
+      const ask = async (body: { actividadIds?: string[]; ifcGuids?: string[] }) =>
+        out.push(...(await request<{ elementos: ElementoActividad[] }>("/actividades/elementos/consulta", send("POST", body))).elementos);
+      const ids = filter.actividadIds ?? [];
+      const guids = filter.ifcGuids ?? [];
+      for (let i = 0; i < ids.length; i += MAX_ELEMENTS_PER_REQUEST) await ask({ actividadIds: ids.slice(i, i + MAX_ELEMENTS_PER_REQUEST) });
+      for (let i = 0; i < guids.length; i += MAX_ELEMENTS_PER_REQUEST) await ask({ ifcGuids: guids.slice(i, i + MAX_ELEMENTS_PER_REQUEST) });
+      return out;
+    },
+    async guardarElementosActividad(actividadId, upsert, remove) {
+      const n = MAX_ELEMENTS_PER_REQUEST;
+      for (let i = 0; i < Math.max(upsert.length, remove.length); i += n) {
+        await request("/actividades/elementos", send("PUT", { actividadId, upsert: upsert.slice(i, i + n), remove: remove.slice(i, i + n) }));
+      }
     },
   };
 }

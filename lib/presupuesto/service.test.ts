@@ -4,6 +4,7 @@ import { Caller, ServiceError } from "../propiedades/service";
 import { documentoVacio } from "./doc";
 import {
   consultarElementos,
+  consultarElementosActividad,
   Ctx,
   eliminarInsumo,
   getCatalogo,
@@ -12,6 +13,8 @@ import {
   getResumen,
   guardarDocumento,
   guardarElementos,
+  guardarElementosActividad,
+  guardarProgramacion,
   guardarInsumos,
   guardarMedicion,
   guardarPartidas,
@@ -19,6 +22,7 @@ import {
   tomarVista,
   updateConfig,
 } from "./service";
+import { programacionVacia } from "./programacion";
 import { memoryStore, PresupuestoStore } from "./store";
 import type { PresupuestoDoc } from "./types";
 
@@ -169,6 +173,46 @@ describe("catálogo en un proyecto base", () => {
       }),
       400
     );
+  });
+});
+
+describe("elementos del modelo por actividad (IFCGUID)", () => {
+  const conActividades = (ids: string[]) => ({
+    ...programacionVacia("2026-12-14"),
+    edt: [{ id: "n1", padre: null, nombre: "Torre A", responsable: "", ubicacion: [], tipo: "torre" }],
+    actividades: ids.map((id) => ({ id, nodo: "n1", nombre: id, asignaciones: [] })),
+  });
+
+  it("solo se ligan a actividades guardadas, por quien edita, y se sueltan al quitar la actividad", async () => {
+    const store = memoryStore();
+    await rejects(guardarElementosActividad(ctx(store, admin), { actividadId: "a1", upsert: [{ ifcGuid: G1, modelId: "m" }] }), 400);
+    await guardarProgramacion(ctx(store, admin), { programacion: conActividades(["a1", "a2"]), version: 0 });
+    await rejects(guardarElementosActividad(ctx(store, lector), { actividadId: "a1", upsert: [] }), 403);
+    await rejects(guardarElementosActividad(ctx(store, admin), { actividadId: "a1", upsert: [{ ifcGuid: "malo", modelId: "m" }] }), 400);
+
+    await guardarElementosActividad(ctx(store, admin), { actividadId: "a1", upsert: [{ ifcGuid: G1, modelId: "m" }, { ifcGuid: G2, modelId: "m" }] });
+    // The same element may be in two activities (e.g. formwork and pouring).
+    await guardarElementosActividad(ctx(store, admin), { actividadId: "a2", upsert: [{ ifcGuid: G1, modelId: "m" }] });
+    assert.deepEqual(
+      (await consultarElementosActividad(ctx(store, lector), { ifcGuids: [G1] })).elementos.map((e) => e.actividadId).sort(),
+      ["a1", "a2"]
+    );
+    await guardarElementosActividad(ctx(store, admin), { actividadId: "a1", remove: [G2] });
+    assert.deepEqual((await consultarElementosActividad(ctx(store, lector), { actividadIds: ["a1"] })).elementos.map((e) => e.ifcGuid), [G1]);
+
+    await guardarProgramacion(ctx(store, admin), { programacion: conActividades(["a1"]), version: 1 });
+    assert.deepEqual((await consultarElementosActividad(ctx(store, lector), { ifcGuids: [G1] })).elementos.map((e) => e.actividadId), ["a1"]);
+  });
+
+  it("la medición con fórmula exige una fórmula válida y la guarda; otra medición la borra", async () => {
+    const store = memoryStore();
+    await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
+    await rejects(guardarMedicion(ctx(store, admin), { itemId: "p1", campo: "@formula", campoLabel: "Fórmula", unidad: "m²" }), 400);
+    await rejects(guardarMedicion(ctx(store, admin), { itemId: "p1", campo: "@formula", campoLabel: "Fórmula", unidad: "m²", formula: { expresion: "A - C", variables: { A: "x" } } }), 400);
+    await guardarMedicion(ctx(store, admin), { itemId: "p1", campo: "@formula", campoLabel: "Área - 2 × sección", unidad: "m²", formula: { expresion: "A - B * 2", variables: { A: "Cotas · Área", B: "Cotas · Área de sección" } } });
+    assert.deepEqual((await getResumen(ctx(store, lector))).mediciones[0].formula, { expresion: "A - B * 2", variables: { A: "Cotas · Área", B: "Cotas · Área de sección" } });
+    await guardarMedicion(ctx(store, admin), { itemId: "p1", campo: "Cotas · Área", campoLabel: "Área", unidad: "m²", formula: { expresion: "A", variables: { A: "x" } } });
+    assert.equal((await getResumen(ctx(store, lector))).mediciones[0].formula, null);
   });
 });
 

@@ -272,6 +272,15 @@ describe("validación de la EDT y de las actividades", () => {
     assert.match(err(() => validarProgramacion(prog([nodo("n1")], [{ id: "n1", nodo: "n1", nombre: "A", asignaciones: [] }]))), /repetido/);
   });
 
+  it("guarda el tipo de nodo (etapa, torre, nivel, sistema, paquete) y el diccionario del paquete; los nodos viejos siguen igual", () => {
+    const v = validarProgramacion(prog([{ ...nodo("n1"), tipo: "torre" }, { ...nodo("n2", "n1"), tipo: "paquete", diccionario: { descripcion: " Armado y vaciado ", criterios: "Verticalidad 1/500" } }, { ...nodo("n3", "n1"), diccionario: { descripcion: "", criterios: "" } }], []));
+    assert.equal(v.edt![0].tipo, "torre");
+    assert.deepEqual(v.edt![1].diccionario, { descripcion: "Armado y vaciado", criterios: "Verticalidad 1/500" });
+    assert.equal("diccionario" in v.edt![2], false);
+    assert.equal("tipo" in v.edt![2], false);
+    assert.match(err(() => validarProgramacion(prog([{ ...nodo("n1"), tipo: "bloque" as never }], []))), /tipo de nodo/);
+  });
+
   it("los ajustes de las tareas se leen y escriben en las actividades", () => {
     const { doc, calculados, prog: p } = base();
     const edt = edtDesdePresupuesto(doc, p);

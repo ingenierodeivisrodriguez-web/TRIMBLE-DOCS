@@ -10,6 +10,7 @@ import type {
   ModeloUsado,
   VistaPendiente,
   ColumnaMemoria,
+  ElementoActividad,
   ElementoVinculado,
   Insumo,
   InsumoData,
@@ -103,6 +104,10 @@ export interface PresupuestoStore {
   /** Saves if the stored version is still `version` (0: none yet); returns the new version. */
   saveDocumento(projectId: string, data: unknown, version: number, user: string): Promise<number | "conflict">;
 
+  /** The model elements each activity builds (by activity or by IFCGUID). */
+  getElementosActividad(projectId: string, filter: { actividadIds?: string[]; ifcGuids?: string[] }): Promise<ElementoActividad[]>;
+  /** Adds elements to an activity and removes others (by IFCGUID). */
+  saveElementosActividad(projectId: string, actividadId: string, upsert: { ifcGuid: string; modelId: string }[], remove: string[], user: string): Promise<void>;
   listMediciones(projectId: string): Promise<Medicion[]>;
   saveMedicion(projectId: string, medicion: Medicion, user: string): Promise<void>;
   resumenElementos(projectId: string): Promise<ResumenItem[]>;
@@ -148,6 +153,16 @@ const SETUP_HINT =
 
 const UPGRADE_HINT =
   "Falta actualizar las tablas de Presupuesto: abre Supabase → SQL Editor y ejecuta de nuevo el archivo supabase/presupuesto.sql del repositorio (es seguro repetirlo; no borra datos).";
+
+/** For tables added after the first setup: a missing table means "run the SQL file again". */
+async function nuevaTabla<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof StoreError && err.message === SETUP_HINT) throw new StoreError(UPGRADE_HINT);
+    throw err;
+  }
+}
 
 interface InsumoRow {
   id: string;
@@ -355,7 +370,7 @@ function supabaseStore(): PresupuestoStore | null {
       // not JSON
     }
     if (/version-conflict/.test(body)) throw new StoreError("version-conflict", 409);
-    if (/(memoria|edt|tarea|project_name|ejecutado)/i.test(body) && /PGRST204|42703|column/i.test(body)) throw new StoreError(UPGRADE_HINT);
+    if (/(memoria|edt|tarea|project_name|ejecutado|formula)/i.test(body) && /PGRST204|42703|column/i.test(body)) throw new StoreError(UPGRADE_HINT);
     if (detail.code === "23505") throw new StoreError("duplicate-code", 409);
     if (/PGRST20[25]|42P01|42883|Could not find the (table|function)|does not exist/i.test(body)) throw new StoreError(SETUP_HINT);
     if (res.status === 401 || res.status === 403) {
@@ -790,14 +805,22 @@ function supabaseStore(): PresupuestoStore | null {
     },
 
     async listMediciones(projectId) {
-      const rows = await json<{ item_id: string; campo: string | null; campo_label: string; unidad: string }[]>(
-        `/presupuesto_mediciones?project_id=${eq(projectId)}&select=item_id,campo,campo_label,unidad`
-      );
-      return rows.map((r) => ({ itemId: r.item_id, campo: r.campo, campoLabel: r.campo_label, unidad: r.unidad }));
+      type Row = { item_id: string; campo: string | null; campo_label: string; unidad: string; formula?: Medicion["formula"] };
+      const leer = (columnas: string) => json<Row[]>(`/presupuesto_mediciones?project_id=${eq(projectId)}&select=${columnas}`);
+      let rows: Row[];
+      try {
+        rows = await leer("item_id,campo,campo_label,unidad,formula");
+      } catch (err) {
+        // Before supabase/presupuesto.sql is run again there is no "formula": measuring keeps working without it.
+        if (!(err instanceof StoreError) || err.message !== UPGRADE_HINT) throw err;
+        rows = await leer("item_id,campo,campo_label,unidad");
+      }
+      return rows.map((r) => ({ itemId: r.item_id, campo: r.campo, campoLabel: r.campo_label, unidad: r.unidad, ...(r.formula ? { formula: r.formula } : {}) }));
     },
 
     async saveMedicion(projectId, m, user) {
-      await call("/presupuesto_mediciones?on_conflict=project_id,item_id", {
+      const guardar = (conFormula: boolean) =>
+        call("/presupuesto_mediciones?on_conflict=project_id,item_id", {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({
@@ -806,10 +829,18 @@ function supabaseStore(): PresupuestoStore | null {
           campo: m.campo,
           campo_label: m.campoLabel,
           unidad: m.unidad,
+          // Always sent (null clears an old formula), except before the SQL is run again.
+          ...(conFormula ? { formula: m.formula ?? null } : {}),
           updated_at: new Date().toISOString(),
           updated_by: user,
         }),
       });
+      try {
+        await guardar(true);
+      } catch (err) {
+        if (m.formula || !(err instanceof StoreError) || err.message !== UPGRADE_HINT) throw err;
+        await guardar(false);
+      }
     },
 
     async resumenElementos(projectId) {
@@ -847,6 +878,42 @@ function supabaseStore(): PresupuestoStore | null {
         if (!(err instanceof StoreError) || err.message !== UPGRADE_HINT) throw err;
         return leer("item_id,ifc_guid,model_id,cantidad,memoria");
       }
+    },
+
+    async getElementosActividad(projectId, filter) {
+      return nuevaTabla(async () => {
+      type Row = { actividad_id: string; ifc_guid: string; model_id: string };
+      const toEl = (r: Row): ElementoActividad => ({ actividadId: r.actividad_id, ifcGuid: r.ifc_guid, modelId: r.model_id });
+      const select = "&select=actividad_id,ifc_guid,model_id&order=actividad_id.asc,ifc_guid.asc";
+      const out: ElementoActividad[] = [];
+      for (const ids of chunks(filter.actividadIds ?? [], IN_CHUNK)) {
+        out.push(...(await all<Row>(`/presupuesto_actividad_elementos?project_id=${eq(projectId)}&actividad_id=${inList(ids)}${select}`)).map(toEl));
+      }
+      for (const guids of chunks(filter.ifcGuids ?? [], IN_CHUNK)) {
+        out.push(...(await all<Row>(`/presupuesto_actividad_elementos?project_id=${eq(projectId)}&ifc_guid=${inList(guids)}${select}`)).map(toEl));
+      }
+      return out;
+      });
+    },
+
+    async saveElementosActividad(projectId, actividadId, upsert, remove, user) {
+      return nuevaTabla(async () => {
+      for (const batch of chunks(upsert, 500)) {
+        await call("/presupuesto_actividad_elementos?on_conflict=project_id,actividad_id,ifc_guid", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify(
+            batch.map((e) => ({ project_id: projectId, actividad_id: actividadId, ifc_guid: e.ifcGuid, model_id: e.modelId, updated_at: new Date().toISOString(), updated_by: user }))
+          ),
+        });
+      }
+      for (const guids of chunks(remove, IN_CHUNK)) {
+        await call(`/presupuesto_actividad_elementos?project_id=${eq(projectId)}&actividad_id=${eq(actividadId)}&ifc_guid=${inList(guids)}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" },
+        });
+      }
+      });
     },
 
     async saveElementos(projectId, itemId, upsert, remove, user) {
@@ -1006,6 +1073,7 @@ export function memoryStore(): PresupuestoStore {
   const vistas = new Map<string, { vista: VistaPendiente; creado: number }>();
   const mediciones = new Map<string, Medicion & { projectId: string }>();
   const elementos = new Map<string, ElementoVinculado & { projectId: string }>();
+  const elementosActividad = new Map<string, ElementoActividad & { projectId: string }>();
 
   const strip = <T extends { baseId: string }>({ baseId: _b, ...rest }: T) => rest;
   const byDescripcion = (a: { descripcion: string }, b: { descripcion: string }) => a.descripcion.localeCompare(b.descripcion);
@@ -1202,7 +1270,21 @@ export function memoryStore(): PresupuestoStore {
     async saveProgramacion(projectId, data, version, user) {
       if ((programaciones.get(projectId)?.version ?? 0) !== version) return "conflict";
       programaciones.set(projectId, { data: structuredClone(data), version: version + 1, updatedAt: new Date().toISOString(), updatedBy: user });
+      // Like the database: the elements of activities no longer in the schedule go.
+      const ids = new Set(((data as { actividades?: { id: string }[] }).actividades ?? []).map((a) => a.id));
+      for (const [k, e] of elementosActividad) if (e.projectId === projectId && !ids.has(e.actividadId)) elementosActividad.delete(k);
       return version + 1;
+    },
+    async getElementosActividad(projectId, filter) {
+      const ids = new Set(filter.actividadIds ?? []);
+      const guids = new Set(filter.ifcGuids ?? []);
+      return [...elementosActividad.values()]
+        .filter((e) => e.projectId === projectId && (ids.has(e.actividadId) || guids.has(e.ifcGuid)))
+        .map(({ projectId: _p, ...e }) => e);
+    },
+    async saveElementosActividad(projectId, actividadId, upsert, remove) {
+      for (const e of upsert) elementosActividad.set(`${projectId}|${actividadId}|${e.ifcGuid}`, { projectId, actividadId, ifcGuid: e.ifcGuid, modelId: e.modelId });
+      for (const g of remove) elementosActividad.delete(`${projectId}|${actividadId}|${g}`);
     },
     async listMediciones(projectId) {
       return [...mediciones.values()].filter((m) => m.projectId === projectId).map(({ projectId: _p, ...m }) => m);

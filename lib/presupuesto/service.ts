@@ -7,6 +7,8 @@ import type { PropertiesStore } from "../propiedades/store";
 import { formatValue } from "../propiedades/values";
 import { documentoVacio } from "./doc";
 import type { ClienteIA } from "./ia/claude";
+import { revisarFormulaMedicion } from "./actividadElementos";
+import { FormulaError } from "./formula";
 import { columnasMemoria, memoriaLimpia } from "./memoria";
 import type { PresupuestoStore, StoredConfig } from "./store";
 import {
@@ -17,8 +19,10 @@ import {
   MAX_ELEMENTOS_VISTA,
   CatalogoResponse,
   DocumentoResponse,
+  ElementoActividad,
   ElementoVinculado,
   EstadoResponse,
+  FORMULA,
   MAX_EDITORES,
   MAX_ELEMENTS_PER_REQUEST,
   MAX_IMPORT_ROWS,
@@ -521,15 +525,61 @@ export async function guardarElementos(ctx: Ctx, body: unknown): Promise<{ ok: t
   return { ok: true };
 }
 
+/** The elements of some activities, or the activities of some elements (any member of the project). */
+export async function consultarElementosActividad(ctx: Ctx, body: unknown): Promise<{ elementos: ElementoActividad[] }> {
+  const o = (body ?? {}) as { actividadIds?: unknown; ifcGuids?: unknown };
+  const actividadIds = stringList(o.actividadIds, "Actividades", ITEM_ID);
+  const ifcGuids = stringList(o.ifcGuids, "Elementos", isIfcGuid);
+  if (actividadIds.length + ifcGuids.length > MAX_ELEMENTS_PER_REQUEST) bad(`Máximo ${MAX_ELEMENTS_PER_REQUEST} por consulta.`);
+  return { elementos: await ctx.store.getElementosActividad(ctx.projectId, { actividadIds, ifcGuids }) };
+}
+
+/** { actividadId, upsert: [{ ifcGuid, modelId }], remove: [ifcGuid] }: the model elements an activity builds. */
+export async function guardarElementosActividad(ctx: Ctx, body: unknown): Promise<{ ok: true }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as { actividadId?: unknown; upsert?: unknown; remove?: unknown };
+  if (typeof o.actividadId !== "string" || !ITEM_ID(o.actividadId)) bad("Falta la actividad.");
+  const actividadId = o.actividadId;
+  const stored = await ctx.store.getProgramacion(ctx.projectId);
+  const actividades = (stored?.data as Programacion | undefined)?.actividades ?? [];
+  if (!actividades.some((a) => a.id === actividadId)) {
+    bad("Esa actividad no está en la programación guardada. Guarda la programación y vuelve a intentarlo.");
+  }
+  const upsertRaw = o.upsert ?? [];
+  if (!Array.isArray(upsertRaw)) bad("Elementos: se esperaba una lista.");
+  if (upsertRaw.length > MAX_ELEMENTS_PER_REQUEST) bad(`Máximo ${MAX_ELEMENTS_PER_REQUEST} elementos por envío.`);
+  const upsert = upsertRaw.map((v) => {
+    const e = (v ?? {}) as { ifcGuid?: unknown; modelId?: unknown };
+    if (typeof e.ifcGuid !== "string" || !isIfcGuid(e.ifcGuid)) bad("Elemento sin IFCGUID válido.");
+    if (typeof e.modelId !== "string" || !e.modelId || e.modelId.length > 100) bad("Elemento sin modelo.");
+    return { ifcGuid: e.ifcGuid, modelId: e.modelId };
+  });
+  const remove = stringList(o.remove, "Quitar", isIfcGuid);
+  if (remove.length > MAX_ELEMENTS_PER_REQUEST) bad(`Máximo ${MAX_ELEMENTS_PER_REQUEST} elementos por envío.`);
+  await ctx.store.saveElementosActividad(ctx.projectId, actividadId, upsert, remove, ctx.caller.name);
+  return { ok: true };
+}
+
 export async function guardarMedicion(ctx: Ctx, body: unknown): Promise<{ ok: true }> {
   await requireEdit(ctx);
-  const o = (body ?? {}) as { itemId?: unknown; campo?: unknown; campoLabel?: unknown; unidad?: unknown };
+  const o = (body ?? {}) as { itemId?: unknown; campo?: unknown; campoLabel?: unknown; unidad?: unknown; formula?: unknown };
   const itemId = await requirePartidaGuardada(ctx, o.itemId);
   if (o.campo !== null && (typeof o.campo !== "string" || !o.campo || o.campo.length > 300)) bad("Medición no válida.");
+  // A formula only goes with campo = FORMULA, and then it is required.
+  let formula = null;
+  if (o.campo === FORMULA) {
+    try {
+      formula = revisarFormulaMedicion(o.formula);
+    } catch (err) {
+      if (err instanceof FormulaError) bad(err.message);
+      throw err;
+    }
+  }
   await ctx.store.saveMedicion(
     ctx.projectId,
     {
       itemId,
+      formula,
       campo: o.campo as string | null,
       campoLabel: typeof o.campoLabel === "string" ? o.campoLabel.slice(0, 300) : "",
       unidad: typeof o.unidad === "string" ? o.unidad.slice(0, 20) : "",
