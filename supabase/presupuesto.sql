@@ -162,6 +162,25 @@ create table if not exists public.presupuesto_actividad_elementos (
 );
 create index if not exists presupuesto_actividad_elementos_guid_idx on public.presupuesto_actividad_elementos (project_id, ifc_guid);
 
+-- Rendimientos de referencia que carga el dueño desde Excel (su empresa u otra fuente que
+-- pueda usar), por proyecto base y fuente. clave = código, o descripción y unidad. Una
+-- fuente no se borra: se desactiva (activo = false).
+create table if not exists public.presupuesto_rendimientos_ref (
+  base_id     text        not null,
+  fuente      text        not null check (char_length(btrim(fuente)) between 1 and 120),
+  clave       text        not null check (char_length(clave) between 1 and 400),
+  codigo      text        not null default '' check (char_length(codigo) <= 60),
+  descripcion text        not null check (char_length(btrim(descripcion)) between 1 and 300),
+  unidad      text        not null check (char_length(btrim(unidad)) between 1 and 20),
+  rendimiento numeric     not null check (rendimiento > 0),
+  jornada     numeric     not null default 8 check (jornada > 0 and jornada <= 24),
+  cuadrilla   text        not null default '' check (char_length(cuadrilla) <= 200),
+  activo      boolean     not null default true,
+  updated_at  timestamptz not null default now(),
+  updated_by  text,
+  primary key (base_id, fuente, clave)
+);
+
 -- Cantidad de elementos y suma de sus cantidades por partida.
 create or replace view public.presupuesto_resumen_elementos
 with (security_invoker = true) as
@@ -540,6 +559,7 @@ alter table public.presupuesto_ia_borradores enable row level security;
 alter table public.presupuesto_lineas_base enable row level security;
 alter table public.presupuesto_avance enable row level security;
 alter table public.presupuesto_actividad_elementos enable row level security;
+alter table public.presupuesto_rendimientos_ref enable row level security;
 revoke all on function public.presupuesto_guardar_insumos(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar_partidas(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar(text, jsonb, integer, text) from public;
@@ -568,6 +588,7 @@ begin
     grant execute on function public.presupuesto_guardar_avance(text, jsonb, integer, text) to service_role;
     grant execute on function public.presupuesto_resumen_ejecucion(text, date) to service_role;
     grant select, insert, update, delete on public.presupuesto_actividad_elementos to service_role;
+    grant select, insert, update on public.presupuesto_rendimientos_ref to service_role;
   end if;
 end;
 $$;

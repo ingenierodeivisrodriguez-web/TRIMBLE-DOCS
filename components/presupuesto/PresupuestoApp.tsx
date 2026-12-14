@@ -26,6 +26,8 @@ import GastosGenerales from "./GastosGenerales";
 import ImportarDialog from "./ImportarDialog";
 import ListaInsumos from "./ListaInsumos";
 import PieDialog from "./PieDialog";
+import RendimientosRef from "./RendimientosRef";
+import { fuenteVigente } from "../../lib/presupuesto/rendimientosRef";
 import Programacion from "./Programacion";
 import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
 import { insertarEnCapitulo } from "../../lib/presupuesto/partidasActividad";
@@ -53,6 +55,7 @@ type Dialogo =
   | { tipo: "importar" }
   | { tipo: "ia" }
   | { tipo: "al-catalogo" }
+  | { tipo: "rendimientos" }
   | { tipo: "descartar" };
 
 /** The budget in the project's menu: subpresupuestos, titles and partidas with their APU, and the tools around them. */
@@ -509,6 +512,7 @@ export default function PresupuestoApp({
         <HeadButton onClick={() => setDialogo({ tipo: "partidas" })} disabled={!catalogo}>
           Catálogo de partidas
         </HeadButton>
+        <HeadButton onClick={() => setDialogo({ tipo: "rendimientos" })}>Rendimientos de referencia</HeadButton>
         <HeadButton onClick={() => setDialogo({ tipo: "lista" })}>Lista de insumos</HeadButton>
         <HeadButton onClick={() => setDialogo({ tipo: "gastos" })}>Gastos generales</HeadButton>
         <HeadButton onClick={() => setDialogo({ tipo: "pie" })}>Pie</HeadButton>
@@ -728,6 +732,7 @@ export default function PresupuestoApp({
               calculada={filaSel.apu ?? undefined}
               resolver={resolver}
               unidad={partidaSel.unidad}
+              fuenteRendimiento={fuenteVigente(partidaSel)}
               onChange={canEdit ? (apu) => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, ...apu }))) : undefined}
               insumos={catalogo?.insumos ?? []}
               usarInsumo={canEdit && catalogo ? usarInsumo : undefined}
@@ -932,6 +937,18 @@ export default function PresupuestoApp({
             onClose={close}
           />
         ) : null;
+      case "rendimientos":
+        return (
+          <RendimientosRef
+            api={api}
+            partidas={items.filter((i): i is ItemPartida => i.tipo === "partida")}
+            canEdit={canEdit}
+            onAplicar={(cambios) =>
+              setDoc((d) => cambios.reduce((acc, c) => conPartida(acc, sp.id, c.itemId, (i) => ({ ...i, rendimiento: c.rendimiento, rendimientoRef: c.ref })), d))
+            }
+            onClose={close}
+          />
+        );
       case "lista":
         return <ListaInsumos doc={doc} setDoc={setDoc} spId={sp.id} catalogo={catalogo} metradoModelo={metradoEfectivo} canEdit={canEdit} proyecto={projectName} onClose={close} />;
       case "gastos":

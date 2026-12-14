@@ -21,6 +21,9 @@ import {
   pedirActualizacionMemoria,
   tomarVista,
   updateConfig,
+  getRendimientosRef,
+  guardarRendimientosRef,
+  activarFuenteRef,
 } from "./service";
 import { programacionVacia } from "./programacion";
 import { memoryStore, PresupuestoStore } from "./store";
@@ -278,5 +281,36 @@ describe("actualizar la memoria de todas las partidas", () => {
     assert.equal(vista.tarea, "memoria");
     assert.deepEqual(vista.elementos, []);
     assert.equal((await tomarVista(ctx(store, admin))).vista, null); // taken once
+  });
+});
+
+describe("rendimientos de referencia (tabla que carga el dueño)", () => {
+  it("se guardan por fuente, se actualizan sin repetirse y una fuente se desactiva sin borrarse", async () => {
+    const store = memoryStore();
+    const fila = (descripcion: string, rendimiento: number) => ({ fuente: "Mi empresa", codigo: "", descripcion, unidad: "M2", rendimiento, jornada: 8, cuadrilla: "" });
+    await guardarRendimientosRef(ctx(store, admin), { filas: [fila("Pañete", 15), fila("Estuco", 20)] });
+    await guardarRendimientosRef(ctx(store, admin), { filas: [fila("pañete", 16)] });
+    let r = await getRendimientosRef(ctx(store, admin));
+    assert.deepEqual(
+      r.filas.map((x) => [x.descripcion, x.rendimiento, x.activo]),
+      [
+        ["Estuco", 20, true],
+        ["pañete", 16, true],
+      ]
+    );
+    assert.equal(r.puedeEditar, true);
+    await activarFuenteRef(ctx(store, admin), { fuente: "Mi empresa", activo: false });
+    r = await getRendimientosRef(ctx(store, admin));
+    assert.equal(r.filas.length, 2);
+    assert.ok(r.filas.every((x) => !x.activo));
+  });
+
+  it("solo quien edita los catálogos la cambia, y rechaza filas sin rendimiento o repetidas", async () => {
+    const store = memoryStore();
+    const f = { fuente: "F", codigo: "", descripcion: "Pañete", unidad: "M2", rendimiento: 15, jornada: 8, cuadrilla: "" };
+    await rejects(guardarRendimientosRef(ctx(store, lector), { filas: [f] }), 403);
+    assert.equal((await getRendimientosRef(ctx(store, lector))).puedeEditar, false);
+    await rejects(guardarRendimientosRef(ctx(store, admin), { filas: [{ ...f, rendimiento: 0 }] }), 400);
+    await rejects(guardarRendimientosRef(ctx(store, admin), { filas: [f, { ...f, descripcion: "PAÑETE" }] }), 400);
   });
 });

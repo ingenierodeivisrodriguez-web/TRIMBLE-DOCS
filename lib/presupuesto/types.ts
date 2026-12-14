@@ -125,6 +125,16 @@ export interface ItemPartida extends PartidaData {
    * elements ("3d"). Not set: from the model when the partida measures them.
    */
   modo?: ModoMetrado;
+  /** The reference row its rendimiento was taken from (shown while the rendimiento is still that value). */
+  rendimientoRef?: RendimientoRefPartida;
+}
+
+/** Where a partida's rendimiento came from: a row of the reference table. */
+export interface RendimientoRefPartida {
+  fuente: string;
+  descripcion: string;
+  /** The rendimiento it gave (in the partida's jornada). */
+  valor: number;
 }
 
 /** The quantity the model's elements give a partida. */

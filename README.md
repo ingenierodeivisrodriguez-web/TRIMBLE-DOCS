@@ -1713,6 +1713,35 @@ aviso final dice que se pidan en el Asistente IA, pestaña «Análisis (APU)»
 (que ya filtra las partidas sin análisis y crea los insumos nuevos sin
 precio). Cuenta en el cupo de la IA como la tarea «programa».
 
+**Fase 7 (rendimientos de referencia):** botón **«Rendimientos de referencia»**
+en la barra de arriba del presupuesto. Tiene dos pestañas:
+
+- **Tabla de referencia.** Se carga desde Excel la tabla de la empresa, o una
+  que se tenga permiso de usar (las de INVÍAS son de vías y no permiten uso
+  comercial sin autorización). La hoja debe tener una fila de encabezados con
+  *Descripción*, *Unidad* y *Rendimiento* (unidades por día); *Código*,
+  *Jornada* (horas, 8 si falta) y *Cuadrilla* son opcionales; hay una
+  plantilla para descargar. Cada carga lleva el nombre de su **fuente**, que se
+  muestra junto al rendimiento. Antes de guardar dice cuántos renglones son
+  nuevos, cuántos iguales y cuáles ya existen con otros datos: esos **solo se
+  actualizan si se marcan**; las filas sin descripción, unidad o rendimiento
+  se listan y no se leen. Una fuente no se borra: se **desactiva**. La tabla es
+  del proyecto base (`presupuesto_rendimientos_ref`, por fuente y código, o
+  descripción y unidad) y la modifican quienes modifican el catálogo.
+- **Comparar con el presupuesto.** Para cada partida del subpresupuesto
+  aparecen los renglones activos de la misma unidad (M2 = m² = mt2) más
+  parecidos; se elige uno a mano o con **«🤖 La IA busca el renglón»** (ruta
+  `POST /api/presupuesto/ia/rendimientos`, `lib/presupuesto/ia/rendimientos.ts`,
+  instrucciones `rendimientos-ref-co-1`, hasta 40 partidas por vez). A la IA
+  solo se le envían descripciones, unidades y fuentes, **nunca números**: dice
+  cuál renglón es el mismo trabajo o ninguno, y el servidor descarta lo que no
+  sea un renglón de esa partida. El rendimiento de referencia se lleva a la
+  jornada de la partida (se compara por hora de trabajo) y la diferencia se
+  **resalta cuando pasa del 10 %**. Nada cambia hasta que la persona marca la
+  partida y pulsa «Usar el rendimiento de la tabla»; entonces el análisis
+  muestra «Fuente: …» bajo el rendimiento, mientras no se cambie a mano. Cuenta
+  en el cupo de la IA como la tarea «apu».
+
 ### Línea base y control de avance (valor ganado)
 
 Tres botones de la barra de Programación:

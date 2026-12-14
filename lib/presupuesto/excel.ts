@@ -168,6 +168,18 @@ export async function leerLibro(buffer: ArrayBuffer): Promise<Libro> {
   return libro;
 }
 
+/** Every sheet of a workbook, in order (for tables whose sheet name is free). */
+export async function leerHojas(buffer: ArrayBuffer): Promise<{ nombre: string; filas: Hoja }[]> {
+  const ExcelJS = await excelJs();
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const hojas: { nombre: string; filas: Hoja }[] = [];
+  wb.eachSheet((ws) => {
+    hojas.push({ nombre: ws.name, filas: leerHoja(ws) });
+  });
+  return hojas;
+}
+
 // ---------------------------------------------------------------- tables
 
 export interface Columna {

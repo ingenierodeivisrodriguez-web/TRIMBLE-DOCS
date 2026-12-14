@@ -26,6 +26,8 @@ import type {
 } from "./ia/tipos";
 import type { GrupoBimIA, PartidaBimIA, PropuestaPartidaBim } from "./ia/partidasBim";
 import type { PartidaListaIA, PropuestaFaltantes, TipoActividadIA } from "./ia/partidasFaltantes";
+import type { EmparejamientoRend, PartidaRendIA } from "./ia/rendimientos";
+import type { FilaRef, FilaRefGuardada } from "./rendimientosRef";
 import type { ProjectContacts, Responsable } from "../propiedades/types";
 import type { ElementoEjecucion } from "./store";
 import {
@@ -81,6 +83,11 @@ export interface PresupuestoApi {
   guardarCamposModelo(data: { modelos: string[]; campos: CampoModelo[] }): Promise<number>;
   getContacts(): Promise<ProjectContacts>;
   getCatalogo(): Promise<CatalogoResponse>;
+  /** The base project's reference rendimientos (phase 7). */
+  getRendimientosRef?(): Promise<{ filas: FilaRefGuardada[]; puedeEditar: boolean; nota: string }>;
+  guardarRendimientosRef?(filas: FilaRef[], onProgress?: (hechos: number) => void): Promise<number>;
+  activarFuenteRef?(fuente: string, activo: boolean): Promise<void>;
+  emparejarRendimientosIA?(p: { partidas: PartidaRendIA[] }): Promise<{ propuestas: EmparejamientoRend[]; costoCop: number; cupo: EstadoCupo }>;
   /** Creates or updates; several requests when there are many (`onProgress` after each). */
   guardarInsumos(rows: (InsumoData & { id: string })[], onProgress?: (done: number) => void): Promise<number>;
   eliminarInsumo(id: string): Promise<void>;
@@ -178,6 +185,13 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     tomarVista: () => request<{ vista: VistaPendiente | null }>("/vista").then((r) => r.vista),
     guardarCamposModelo: (data) => request<{ guardadas: number }>("/campos-modelo", send("PUT", data)).then((r) => r.guardadas),
     getCatalogo: () => request("/catalogo"),
+    getRendimientosRef: () => request("/rendimientos"),
+    guardarRendimientosRef: (filas, onProgress) =>
+      inBatches(filas, MAX_IMPORT_ROWS, (lote) => request<{ guardados: number }>("/rendimientos", send("POST", { filas: lote })).then((r) => r.guardados), onProgress),
+    async activarFuenteRef(fuente, activo) {
+      await request("/rendimientos/fuente", send("POST", { fuente, activo }));
+    },
+    emparejarRendimientosIA: (p) => request("/ia/rendimientos", send("POST", p)),
     guardarInsumos: (rows, onProgress) =>
       inBatches(
         rows,

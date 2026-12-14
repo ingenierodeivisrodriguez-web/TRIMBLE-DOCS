@@ -39,6 +39,18 @@ import {
   type PropuestaFaltantes,
   type TipoActividadIA,
 } from "./partidasFaltantes";
+import {
+  ESQUEMA_RENDIMIENTOS,
+  leerRendimientos,
+  MAX_CANDIDATOS_REND_IA,
+  MAX_PARTIDAS_REND_IA,
+  maxTokensRendimientos,
+  mensajeRendimientos,
+  SISTEMA_RENDIMIENTOS,
+  VERSION_PROMPT_RENDIMIENTOS,
+  type EmparejamientoRend,
+  type PartidaRendIA,
+} from "./rendimientos";
 import { aCop, costoUsd, disponibleCop, estadoCupo, estimarCostoCop, fmtCop, globalPorDefecto, inicioDeMes } from "./cupo";
 import { ESQUEMA_EDT, leerRespuestaEdt, maxTokensEdt, mensajeEdt, SISTEMA_EDT, VERSION_PROMPT_EDT } from "./edt";
 import {
@@ -830,6 +842,41 @@ export async function proponerPartidasFaltantesIA(ctx: Ctx, body: unknown): Prom
     items: tipos.length,
     leer: (t) => leerPartidasFaltantes(t, tipos.length, presupuesto, catalogo, (i) => tieneIds[i] ?? new Set()),
     resumen: (r) => `Partidas faltantes: ${r.reduce((s, x) => s + x.partidas.length, 0)} para ${tipos.length} tipo(s) de actividad`,
+  });
+  return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
+}
+
+/** Reference rendimientos: for each partida, the row of the owner's table that is the same work (descriptions only; a person decides). */
+export async function emparejarRendimientosIA(ctx: Ctx, body: unknown): Promise<{ propuestas: EmparejamientoRend[]; costoCop: number; cupo: EstadoCupo }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(o.partidas) || o.partidas.length === 0) bad("Elige al menos una partida.");
+  if (o.partidas.length > MAX_PARTIDAS_REND_IA) bad(`Máximo ${MAX_PARTIDAS_REND_IA} partidas por solicitud.`);
+  const partidas = o.partidas.map((v, i): PartidaRendIA => {
+    const p = (v ?? {}) as Record<string, unknown>;
+    const what = `Partida ${i + 1}`;
+    if (!Array.isArray(p.candidatos) || p.candidatos.length === 0) bad(`${what}: sin renglones de la tabla.`);
+    if (p.candidatos.length > MAX_CANDIDATOS_REND_IA) bad(`${what}: máximo ${MAX_CANDIDATOS_REND_IA} renglones.`);
+    return {
+      descripcion: texto(p.descripcion, `${what}: descripción`, 300, true),
+      unidad: texto(p.unidad, `${what}: unidad`, 20),
+      candidatos: p.candidatos.map((c, k) => {
+        const x = (c ?? {}) as Record<string, unknown>;
+        return { descripcion: texto(x.descripcion, `${what}: renglón ${k + 1}`, 300, true), fuente: texto(x.fuente, `${what}: fuente ${k + 1}`, 120) };
+      }),
+    };
+  });
+  const { resultado, costoCop } = await llamar(ctx, {
+    tarea: "apu",
+    version: VERSION_PROMPT_RENDIMIENTOS,
+    sistema: SISTEMA_RENDIMIENTOS,
+    usuario: mensajeRendimientos(partidas),
+    esquema: ESQUEMA_RENDIMIENTOS,
+    maxTokens: maxTokensRendimientos(partidas.length),
+    esfuerzo: ESFUERZO,
+    items: partidas.length,
+    leer: (t) => leerRendimientos(t, partidas),
+    resumen: (r) => `Rendimientos de referencia: ${r.filter((x) => x.candidato !== null).length} de ${partidas.length} partidas emparejadas`,
   });
   return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
 }

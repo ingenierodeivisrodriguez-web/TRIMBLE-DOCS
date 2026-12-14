@@ -74,8 +74,11 @@ export default function ApuEditor({
   maxHeight,
   calculada,
   crear,
+  fuenteRendimiento,
 }: {
   apu: Apu;
+  /** The reference table the rendimiento was taken from, while it is still that value. */
+  fuenteRendimiento?: string | null;
   resolver: Resolver;
   onChange?: (apu: Apu) => void;
   /** Resources to add from (the catalog). */
@@ -178,6 +181,11 @@ export default function ApuEditor({
             style={{ width: 140, fontSize: 15 }}
             ariaLabel="Rendimiento"
           />
+          {fuenteRendimiento && (
+            <span style={{ fontSize: 12, fontWeight: 400, color: "var(--tc-gray-500)" }} title="Tomado de la tabla de rendimientos de referencia. Si lo cambias, deja de mostrarse la fuente.">
+              Fuente: {fuenteRendimiento}
+            </span>
+          )}
         </label>
         <label
           style={{ display: "flex", flexDirection: "column", fontSize: 12, color: "var(--tc-gray-500)" }}

@@ -159,6 +159,17 @@ function validarItem(value: unknown, n: number): Item {
     metrado: num(o.metrado, `Fila ${n} · metrado`),
     origenId: o.origenId ? id(o.origenId, `Fila ${n} · origen`) : null,
     ...(o.modo === "manual" || o.modo === "3d" ? { modo: o.modo } : {}),
+    ...(o.rendimientoRef ? { rendimientoRef: validarRendimientoRef(o.rendimientoRef, `Fila ${n}`) } : {}),
+  };
+}
+
+/** The reference a partida's rendimiento came from. */
+function validarRendimientoRef(value: unknown, what: string): { fuente: string; descripcion: string; valor: number } {
+  const o = obj(value, `${what} · referencia del rendimiento`);
+  return {
+    fuente: text(o.fuente, `${what} · fuente del rendimiento`, 120, true),
+    descripcion: text(o.descripcion, `${what} · referencia del rendimiento`, MAX_TEXT),
+    valor: num(o.valor, `${what} · rendimiento de referencia`, { positive: true }),
   };
 }
 

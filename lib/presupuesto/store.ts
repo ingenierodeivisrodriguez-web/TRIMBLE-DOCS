@@ -21,6 +21,7 @@ import type {
   PartidaData,
   ResumenItem,
 } from "./types";
+import type { FilaRef, FilaRefGuardada } from "./rendimientosRef";
 
 /**
  * Persistence of "Presupuesto". Two implementations with the same rules:
@@ -61,6 +62,12 @@ export interface PresupuestoStore {
   partidasQueUsan(baseId: string, componentId: string): Promise<PartidaCatalogo[]>;
   listOmniclass(baseId: string): Promise<OmniclassEntry[]>;
   saveOmniclass(baseId: string, rows: OmniclassEntry[]): Promise<number>;
+  /** The reference rendimientos of the base project (every source, active or not). */
+  listRendimientosRef(baseId: string): Promise<FilaRefGuardada[]>;
+  /** Adds or updates rows (by source and key); they become active. */
+  saveRendimientosRef(baseId: string, rows: (FilaRef & { clave: string })[], user: string): Promise<number>;
+  /** Activates or deactivates every row of a source (they are never deleted). */
+  activarFuenteRef(baseId: string, fuente: string, activo: boolean, user: string): Promise<void>;
 
   /** The models the linked elements belong to, with how many elements each has. */
   modelosUsados(projectId: string): Promise<ModeloUsado[]>;
@@ -503,6 +510,35 @@ function supabaseStore(): PresupuestoStore | null {
         `/presupuesto_partidas?base_id=${eq(baseId)}&componentes=cs.${filter}&select=id,codigo,descripcion,unidad,rendimiento,jornada,omniclass,componentes,edt,updated_at,updated_by&limit=20`
       );
       return rows.map(toPartida);
+    },
+
+    async listRendimientosRef(baseId) {
+      const rows = await all<{ fuente: string; clave: string; codigo: string; descripcion: string; unidad: string; rendimiento: number | string; jornada: number | string; cuadrilla: string; activo: boolean; updated_at: string }>(
+        `/presupuesto_rendimientos_ref?base_id=${eq(baseId)}&select=fuente,clave,codigo,descripcion,unidad,rendimiento,jornada,cuadrilla,activo,updated_at&order=fuente.asc,descripcion.asc,clave.asc`
+      );
+      return rows.map((r) => ({ ...r, rendimiento: Number(r.rendimiento), jornada: Number(r.jornada), updatedAt: r.updated_at }));
+    },
+
+    async saveRendimientosRef(baseId, rows, user) {
+      const ahora = new Date().toISOString();
+      for (const batch of chunks(rows, 1000)) {
+        await call("/presupuesto_rendimientos_ref?on_conflict=base_id,fuente,clave", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify(
+            batch.map((r) => ({ base_id: baseId, fuente: r.fuente, clave: r.clave, codigo: r.codigo, descripcion: r.descripcion, unidad: r.unidad, rendimiento: r.rendimiento, jornada: r.jornada, cuadrilla: r.cuadrilla, activo: true, updated_at: ahora, updated_by: user }))
+          ),
+        });
+      }
+      return rows.length;
+    },
+
+    async activarFuenteRef(baseId, fuente, activo, user) {
+      await call(`/presupuesto_rendimientos_ref?base_id=${eq(baseId)}&fuente=${eq(fuente)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ activo, updated_at: new Date().toISOString(), updated_by: user }),
+      });
     },
 
     async listOmniclass(baseId) {
@@ -1062,6 +1098,7 @@ export function memoryStore(): PresupuestoStore {
   const insumos = new Map<string, Insumo & { baseId: string }>();
   const partidas = new Map<string, PartidaCatalogo & { baseId: string }>();
   const omniclass = new Map<string, OmniclassEntry & { baseId: string }>();
+  const rendimientosRef = new Map<string, FilaRefGuardada & { baseId: string }>();
   const documentos = new Map<string, StoredDocumento>();
   const programaciones = new Map<string, StoredDocumento>();
   const avances = new Map<string, StoredDocumento>();
@@ -1144,6 +1181,19 @@ export function memoryStore(): PresupuestoStore {
       return [...partidas.values()]
         .filter((p) => p.baseId === baseId && p.componentes.some((c) => c.id === componentId))
         .map(strip);
+    },
+    async listRendimientosRef(baseId) {
+      return [...rendimientosRef.values()]
+        .filter((r) => r.baseId === baseId)
+        .map(({ baseId: _b, ...r }) => r)
+        .sort((a, b) => a.fuente.localeCompare(b.fuente) || a.descripcion.localeCompare(b.descripcion));
+    },
+    async saveRendimientosRef(baseId, rows) {
+      for (const r of rows) rendimientosRef.set(`${baseId}|${r.fuente}|${r.clave}`, { ...r, activo: true, baseId });
+      return rows.length;
+    },
+    async activarFuenteRef(baseId, fuente, activo) {
+      for (const r of rendimientosRef.values()) if (r.baseId === baseId && r.fuente === fuente) r.activo = activo;
     },
     async listOmniclass(baseId) {
       return [...omniclass.values()]

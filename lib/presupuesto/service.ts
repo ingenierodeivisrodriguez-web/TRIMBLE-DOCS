@@ -35,6 +35,7 @@ import {
   ResumenElementos,
 } from "./types";
 import { idsDePartidas, UUID_RE, validarCamposModelo, validarProgramacion, validarColumnasMemoria, validarDocumento, validarInsumo, validarPartida } from "./validate";
+import { claveRef, MAX_FUENTE_REF, type FilaRef, type FilaRefGuardada } from "./rendimientosRef";
 
 /** What the service needs from Trimble Connect besides the caller of the current project. */
 export interface Deps {
@@ -293,6 +294,59 @@ export async function eliminarPartida(ctx: Ctx, id: string): Promise<void> {
   const usan = (await ctx.store.partidasQueUsan(baseId, id)).filter((p) => p.id !== id);
   if (usan.length) enUso("La partida", usan);
   if (!(await ctx.store.deletePartida(baseId, id))) throw new ServiceError("La partida no existe en el catálogo.", 404);
+}
+
+// ---------------------------------------------------------------- reference rendimientos
+
+/** The base project's reference rendimientos, and whether the caller may change them. */
+export async function getRendimientosRef(ctx: Ctx): Promise<{ filas: FilaRefGuardada[]; puedeEditar: boolean; nota: string }> {
+  const config = await configDe(ctx.store, ctx.projectId);
+  const [filas, permiso] = await Promise.all([ctx.store.listRendimientosRef(config.baseProjectId), permisoBase(ctx, config)]);
+  return { filas, puedeEditar: permiso.ok, nota: permiso.note };
+}
+
+/** { filas: [{ fuente, codigo, descripcion, unidad, rendimiento, jornada, cuadrilla }] }: adds or updates reference rows. */
+export async function guardarRendimientosRef(ctx: Ctx, body: unknown): Promise<{ guardados: number }> {
+  const baseId = await requireEditBase(ctx);
+  const vistas = new Set<string>();
+  const list = rows(body, "filas").map((v, i) => {
+    const o = (v ?? {}) as Record<string, unknown>;
+    const what = `Fila ${i + 1}`;
+    const str = (x: unknown, campo: string, max: number, requerido = false) => {
+      const s = typeof x === "string" ? x.replace(/\s+/g, " ").trim() : x === undefined || x === null ? "" : bad(`${what}: ${campo} no válido.`);
+      if (requerido && !s) bad(`${what}: falta ${campo}.`);
+      if (s.length > max) bad(`${what}: ${campo} demasiado largo.`);
+      return s;
+    };
+    const n = (x: unknown, campo: string, max: number) => {
+      if (typeof x !== "number" || !Number.isFinite(x) || x <= 0 || x > max) bad(`${what}: ${campo} no válido.`);
+      return x;
+    };
+    const f: FilaRef = {
+      fuente: str(o.fuente, "la fuente", MAX_FUENTE_REF, true),
+      codigo: str(o.codigo, "el código", 60),
+      descripcion: str(o.descripcion, "la descripción", 300, true),
+      unidad: str(o.unidad, "la unidad", 20, true),
+      rendimiento: n(o.rendimiento, "el rendimiento", 1e9),
+      jornada: n(o.jornada ?? 8, "la jornada", 24),
+      cuadrilla: str(o.cuadrilla, "la cuadrilla", 200),
+    };
+    const clave = claveRef(f);
+    if (vistas.has(`${f.fuente}|${clave}`)) bad(`${what}: «${f.descripcion}» está repetida.`);
+    vistas.add(`${f.fuente}|${clave}`);
+    return { ...f, clave };
+  });
+  return { guardados: await ctx.store.saveRendimientosRef(baseId, list, ctx.caller.name) };
+}
+
+/** { fuente, activo }: activates or deactivates a source (it is never deleted). */
+export async function activarFuenteRef(ctx: Ctx, body: unknown): Promise<{ ok: true }> {
+  const baseId = await requireEditBase(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (typeof o.fuente !== "string" || !o.fuente.trim() || o.fuente.length > MAX_FUENTE_REF) bad("Fuente no válida.");
+  if (typeof o.activo !== "boolean") bad("Indica si la fuente queda activa.");
+  await ctx.store.activarFuenteRef(baseId, o.fuente, o.activo, ctx.caller.name);
+  return { ok: true };
 }
 
 export async function guardarOmniclass(ctx: Ctx, body: unknown): Promise<{ guardados: number }> {
