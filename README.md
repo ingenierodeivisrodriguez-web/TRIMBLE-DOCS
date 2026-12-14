@@ -1591,6 +1591,21 @@ del presupuesto solo sobre las actividades que la persona elija.
 Hay que volver a ejecutar `supabase/presupuesto.sql`; antes de hacerlo todo
 sigue funcionando y solo las funciones nuevas piden actualizar las tablas.
 
+**Fase 2 (ventana de fórmulas de cantidad):** en «Metrado desde el modelo»
+(panel del visor) y en el paso «Cantidades desde el modelo» de la secuencia,
+la lista de medidas tiene **«Fórmula con los datos del elemento…»**. Abre una
+ventana flotante (`components/presupuesto/VentanaFormula.tsx`) con los datos
+numéricos de los elementos: al tocar uno recibe una letra (A, B, C…) y entra en
+la fórmula; se escribe el resto con + − * / y paréntesis (p. ej. formaleta de
+columna `A - B * 2`, A = área total y B = área de sección). Debajo se ve el
+resultado de cada elemento, el total y el metrado de antes; los elementos a
+los que les falta un dato quedan sin cantidad y se avisa cuántos. «Usar
+fórmula» no guarda nada solo: en el panel del visor, si la partida ya tiene
+elementos, pide confirmar antes de volver a medirlos todos; en la secuencia,
+la partida queda marcada y se guarda con «Actualizar metrados». La fórmula se
+guarda con la medición de la partida y se ve como «Fórmula A - B * 2 (A =
+Área, B = Área de sección)»; «Editar fórmula» la vuelve a abrir.
+
 ### Línea base y control de avance (valor ganado)
 
 Tres botones de la barra de Programación:

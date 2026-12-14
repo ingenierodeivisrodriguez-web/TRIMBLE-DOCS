@@ -6,9 +6,11 @@ import { readSelection, SelectedElement } from "../../lib/propiedades/selection"
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { coincide, fmt } from "../../lib/presupuesto/format";
 import { columnasMemoria, memoriaDe, memoriaParaGuardar } from "../../lib/presupuesto/memoria";
-import { CampoMedible, camposMedibles, etiquetaCampo, sugerirCampo, valorDe } from "../../lib/presupuesto/medicion";
+import { CampoMedible, camposMedibles, etiquetaCampo, sugerirCampo } from "../../lib/presupuesto/medicion";
 import { numerar } from "../../lib/presupuesto/tree";
-import { CONTEO, ElementoVinculado, EstadoResponse, ItemPartida, Medicion, Memoria, PresupuestoDoc, ResumenElementos } from "../../lib/presupuesto/types";
+import { CONTEO, ElementoVinculado, EstadoResponse, FORMULA, FormulaMedicion, ItemPartida, Medicion, Memoria, PresupuestoDoc, ResumenElementos } from "../../lib/presupuesto/types";
+import { etiquetaFormula, medir } from "../../lib/presupuesto/actividadElementos";
+import VentanaFormula from "./VentanaFormula";
 import { leerDataset, MapaGuids, prepararModelos, selector, soltarModelos, Visor } from "../../lib/presupuesto/viewerMap";
 import type { ViewerEventListener } from "../trimble/ExtensionShell";
 import ColumnasMemoria from "./ColumnasMemoria";
@@ -56,9 +58,12 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
   const [vinculados, setVinculados] = useState<ElementoVinculado[]>([]);
   const guidsSeleccion = useRef<string[]>([]);
   const [campoElegido, setCampoElegido] = useState<string | null | undefined>(undefined);
+  /** A formula written in the window, not saved yet (undefined: the stored one). */
+  const [formulaElegida, setFormulaElegida] = useState<FormulaMedicion | null | undefined>(undefined);
+  const [verFormula, setVerFormula] = useState(false);
   const [busy, setBusy] = useState("");
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; text: string } | null>(null);
-  const [remedir, setRemedir] = useState<{ campo: string | null } | null>(null);
+  const [remedir, setRemedir] = useState<{ campo: string | null; formula?: FormulaMedicion | null } | null>(null);
   const [verColumnas, setVerColumnas] = useState(false);
   const [errorColumnas, setErrorColumnas] = useState("");
   const mapa = useRef(new MapaGuids());
@@ -263,20 +268,27 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
   const campos: CampoMedible[] = useMemo(() => camposMedibles(leida?.datasets ?? []), [leida]);
   const sugerido = sel ? sugerirCampo(sel.item.unidad, campos) : null;
   const campo: string | null = campoElegido !== undefined ? campoElegido : medicion ? medicion.campo : sugerido;
+  const formula: FormulaMedicion | null = formulaElegida !== undefined ? formulaElegida : medicion?.formula ?? null;
   const conGuid = leida ? leida.elementos.filter((e) => e.resolution.guid) : [];
   const canEdit = !!estado?.canEdit;
 
-  useEffect(() => setCampoElegido(undefined), [itemId]);
+  useEffect(() => {
+    setCampoElegido(undefined);
+    setFormulaElegida(undefined);
+  }, [itemId]);
 
-  function labelDe(c: string | null): string {
+  function labelDe(c: string | null, f: FormulaMedicion | null = formula): string {
+    if (c === FORMULA && f) return etiquetaFormula(f, campos);
     return etiquetaCampo(c, campos, c === medicion?.campo ? medicion?.campoLabel : undefined);
   }
 
-  async function guardarMedicionSiCambia(c: string | null) {
+  async function guardarMedicionSiCambia(c: string | null, f: FormulaMedicion | null = formula) {
     if (!sel) return;
-    if (medicion && medicion.campo === c) return;
+    const conFormula = c === FORMULA ? f : null;
+    if (medicion && medicion.campo === c && JSON.stringify(medicion.formula ?? null) === JSON.stringify(conFormula)) return;
     const camp = campos.find((x) => x.key === c);
-    await api.guardarMedicion({ itemId: sel.item.id, campo: c, campoLabel: labelDe(c), unidad: c === CONTEO ? "und" : camp?.unit ?? "" });
+    const unidad = c === CONTEO ? "und" : c === FORMULA ? sel.item.unidad : camp?.unit ?? "";
+    await api.guardarMedicion({ itemId: sel.item.id, campo: c, campoLabel: labelDe(c, conFormula), unidad, formula: conFormula });
   }
 
   async function agregar() {
@@ -288,7 +300,7 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
       const upsert = conGuid.map((e) => {
         const g = e.resolution.guid!;
         const ds = leida.datasetDe.get(g);
-        return { ifcGuid: g, modelId: e.fileId, cantidad: valorDe(leida.records.get(g), campo), memoria: ds ? memoriaDe(ds, leida.records.get(g), cols) : null };
+        return { ifcGuid: g, modelId: e.fileId, cantidad: medir(leida.records.get(g), campo, formula), memoria: ds ? memoriaDe(ds, leida.records.get(g), cols) : null };
       });
       const unicos = [...new Map(upsert.map((u) => [u.ifcGuid, u])).values()];
       await api.guardarElementos(sel.item.id, unicos, []);
@@ -418,7 +430,7 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
   refrescarRef.current = refrescarMemoria;
 
   /** Measures again every element of the partida with another property. */
-  async function aplicarMedicion(c: string | null) {
+  async function aplicarMedicion(c: string | null, f: FormulaMedicion | null = null) {
     if (!sel) return;
     setRemedir(null);
     setBusy("Midiendo...");
@@ -440,7 +452,7 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
             const porRt = new Map(ds.records.map((r) => [r.runtimeId, r]));
             for (const [guid, where] of u.ubicacion) {
               if (where.viewerModelId !== viewerModelId) continue;
-              porGuid.set(guid, valorDe(porRt.get(where.runtimeId), c));
+              porGuid.set(guid, medir(porRt.get(where.runtimeId), c, f));
               memoriaPorGuid.set(guid, memoriaDe(ds, porRt.get(where.runtimeId), cols));
             }
           }
@@ -450,15 +462,16 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
           if (upsert.length) await api.guardarElementos(sel.item.id, upsert, []);
         }
       }
-      await guardarMedicionSiCambia(c);
+      await guardarMedicionSiCambia(c, f);
       setCampoElegido(undefined);
+      setFormulaElegida(undefined);
       await recargarResumen();
       setNota({
         kind: faltan ? "warning" : "info",
         text:
           c === null
             ? "La partida vuelve a usar su metrado manual (sus elementos siguen asociados)."
-            : `Medición: ${labelDe(c)}. ${medidos} elemento(s) medidos${faltan ? `; ${faltan} no están en los modelos cargados y conservan su cantidad anterior` : ""}.`,
+            : `Medición: ${labelDe(c, f)}. ${medidos} elemento(s) medidos${faltan ? `; ${faltan} no están en los modelos cargados y conservan su cantidad anterior` : ""}.`,
       });
     } catch (err) {
       setNota({ kind: "error", text: message(err) });
@@ -607,6 +620,8 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
                 disabled={!canEdit || !!busy}
                 onChange={(e) => {
                   const c = e.target.value || null;
+                  // The formula is written in its window first.
+                  if (c === FORMULA) return setVerFormula(true);
                   if ((cuenta?.elementos ?? 0) > 0 && medicion?.campo !== c) setRemedir({ campo: c });
                   else setCampoElegido(c);
                 }}
@@ -614,7 +629,8 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
               >
                 <option value="">Solo asociar (metrado manual)</option>
                 <option value={CONTEO}>Conteo de elementos</option>
-                {campo && campo !== CONTEO && !campos.some((x) => x.key === campo) && <option value={campo}>{labelDe(campo)}</option>}
+                <option value={FORMULA}>{campo === FORMULA && formula ? labelDe(FORMULA) : "Fórmula con los datos del elemento…"}</option>
+                {campo && campo !== CONTEO && campo !== FORMULA && !campos.some((x) => x.key === campo) && <option value={campo}>{labelDe(campo)}</option>}
                 {campos.map((x) => (
                   <option key={x.key} value={x.key}>
                     {x.label}
@@ -624,6 +640,11 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
                 ))}
               </select>
               {!campos.length && <span style={{ fontSize: 11.5 }}>Selecciona elementos para ver sus propiedades numéricas.</span>}
+              {campo === FORMULA && (
+                <button type="button" disabled={!canEdit || !!busy} onClick={() => setVerFormula(true)} style={{ border: "none", background: "none", color: "var(--tc-blue-500)", cursor: "pointer", padding: 0, fontSize: 12 }}>
+                  Editar fórmula
+                </button>
+              )}
             </label>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
               <button type="button" style={primary} disabled={!canEdit || !!busy || !conGuid.length || !!leyendo} onClick={agregar}>
@@ -690,10 +711,30 @@ export default function PanelVisor({ api, viewer, subscribe }: { api: Presupuest
           </div>
         </Modal>
       )}
+      {verFormula && sel && (
+        <VentanaFormula
+          titulo={`${sel.numero} ${sel.item.descripcion}`}
+          unidad={sel.item.unidad}
+          campos={campos}
+          elementos={conGuid.map((e) => ({ nombre: e.name || e.resolution.guid!, record: leida?.records.get(e.resolution.guid!) }))}
+          inicial={formula}
+          anterior={metradoModelo}
+          onClose={() => setVerFormula(false)}
+          onUsar={(f) => {
+            setVerFormula(false);
+            // With elements already linked, all of them are measured again (after confirming).
+            if ((cuenta?.elementos ?? 0) > 0) setRemedir({ campo: FORMULA, formula: f });
+            else {
+              setCampoElegido(FORMULA);
+              setFormulaElegida(f);
+            }
+          }}
+        />
+      )}
       {remedir && sel && (
-        <ConfirmDialog title="Cambiar la medición" onClose={() => setRemedir(null)} onConfirm={() => aplicarMedicion(remedir.campo)}>
+        <ConfirmDialog title="Cambiar la medición" onClose={() => setRemedir(null)} onConfirm={() => aplicarMedicion(remedir.campo, remedir.formula ?? null)}>
           {remedir.campo
-            ? `Se medirán de nuevo los ${cuenta?.elementos ?? 0} elementos de la partida con "${labelDe(remedir.campo)}". Los que estén en modelos no cargados conservan su cantidad.`
+            ? `Se medirán de nuevo los ${cuenta?.elementos ?? 0} elementos de la partida con "${labelDe(remedir.campo, remedir.formula ?? null)}". Los que estén en modelos no cargados conservan su cantidad.`
             : "La partida usará su metrado manual; sus elementos siguen asociados."}
         </ConfirmDialog>
       )}

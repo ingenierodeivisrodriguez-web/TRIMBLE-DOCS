@@ -4,8 +4,9 @@
 // m length, und count), each element's value, the total, and how it compares
 // with what is stored now. Nothing is written here: a person confirms.
 import type { ModelDataset, ObjectRecord } from "../graficos/modelData";
-import { camposMedibles, etiquetaCampo, sugerirCampo, valorDe, type CampoMedible } from "./medicion";
-import { CONTEO, type Medicion, type Memoria } from "./types";
+import { etiquetaFormula, medir } from "./actividadElementos";
+import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "./medicion";
+import { CONTEO, FORMULA, type FormulaMedicion, type Medicion, type Memoria } from "./types";
 
 /** A link of an element to a partida as the budget stores it. */
 export interface AsociadoBim {
@@ -21,6 +22,8 @@ export interface CantidadPartida {
   unidad: string;
   /** The property that measures it (CONTEO: counting; null: none fits). */
   campo: string | null;
+  /** The formula, when campo is FORMULA. */
+  formula: FormulaMedicion | null;
   campoLabel: string;
   /** Where the property came from. */
   origen: "guardada" | "sugerida" | "elegida" | "ninguna";
@@ -52,7 +55,9 @@ export function cantidadesDelModelo(
   datasets: ModelDataset[],
   partidas: { id: string; unidad: string }[],
   mediciones: Medicion[],
-  elegidos: Record<string, string | null> = {}
+  elegidos: Record<string, string | null> = {},
+  /** A formula a person wrote for a partida (with elegidos = FORMULA). */
+  formulas: Record<string, FormulaMedicion> = {}
 ): CantidadPartida[] {
   const medicionDe = new Map(mediciones.map((m) => [m.itemId, m]));
   const porPartida = new Map<string, AsociadoBim[]>();
@@ -85,11 +90,12 @@ export function cantidadesDelModelo(
       campo = sugerirCampo(p.unidad, campos);
       origen = campo ? "sugerida" : "ninguna";
     }
+    const formula = campo === FORMULA ? formulas[p.id] ?? guardada?.formula ?? null : null;
     let total = 0;
     let conValor = 0;
     let cambian = 0;
     const valores = lista.map((a) => {
-      const v = valorDe(registros.get(a.ifcGuid), campo);
+      const v = medir(registros.get(a.ifcGuid), campo, formula);
       const cantidad = v === null ? null : r4(v);
       if (cantidad !== null) {
         total += cantidad;
@@ -103,7 +109,8 @@ export function cantidadesDelModelo(
       itemId: p.id,
       unidad: p.unidad,
       campo,
-      campoLabel: etiquetaCampo(campo, campos, guardada?.campo === campo ? guardada.campoLabel : undefined),
+      formula,
+      campoLabel: formula ? etiquetaFormula(formula, campos) : etiquetaCampo(campo, campos, guardada?.campo === campo ? guardada.campoLabel : undefined),
       origen,
       campos,
       elementos: lista.length,

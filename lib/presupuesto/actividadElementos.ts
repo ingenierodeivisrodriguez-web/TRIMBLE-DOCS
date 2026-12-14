@@ -7,7 +7,7 @@
 import type { ObjectRecord } from "../graficos/modelData";
 import { evaluarFormula, FormulaError } from "./formula";
 import { valorDe } from "./medicion";
-import { MAX_VARIABLES_FORMULA, type Actividad, type ElementoActividad, type FormulaMedicion } from "./types";
+import { FORMULA, MAX_VARIABLES_FORMULA, type Actividad, type ElementoActividad, type FormulaMedicion } from "./types";
 
 const VARIABLE = /^[A-Z][A-Z0-9_]{0,9}$/;
 const NOMBRE = /[A-Za-z_][A-Za-z0-9_]*/g;
@@ -108,4 +108,26 @@ export function partesPorElementos(
     }
   }
   return out;
+}
+
+/** An element's quantity by the partida's measure: a property, the count, or a formula. */
+export function medir(record: ObjectRecord | undefined, campo: string | null, formula?: FormulaMedicion | null): number | null {
+  if (campo === FORMULA) return formula && record ? cantidadConFormula(record, formula) : null;
+  return valorDe(record, campo);
+}
+
+/** How a formula reads on screen: "A - B * 2 (A = Área, B = Área de sección)". */
+export function etiquetaFormula(f: FormulaMedicion, campos: { key: string; label: string }[] = []): string {
+  const nombre = (k: string) => campos.find((c) => c.key === k)?.label ?? k.split(" · ").pop() ?? k;
+  const datos = Object.entries(f.variables).map(([v, k]) => `${v} = ${nombre(k)}`);
+  return `Fórmula ${f.expresion} (${datos.join(", ")})`.slice(0, 300);
+}
+
+/** The next free variable letter (A, B, C...). */
+export function siguienteLetra(usadas: string[]): string | null {
+  for (let i = 0; i < 26; i++) {
+    const l = String.fromCharCode(65 + i);
+    if (!usadas.includes(l)) return l;
+  }
+  return null;
 }

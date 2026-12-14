@@ -6,7 +6,8 @@ import type { Programado } from "../../lib/presupuesto/programacion";
 import { estadosEn, fechasDeElementos, type Actividad4D } from "../../lib/presupuesto/simulacion4d";
 import { cantidadesDelModelo, type CantidadPartida } from "../../lib/presupuesto/cantidadesBim";
 import { fmt } from "../../lib/presupuesto/format";
-import { CONTEO, type Medicion } from "../../lib/presupuesto/types";
+import { CONTEO, FORMULA, type FormulaMedicion, type Medicion } from "../../lib/presupuesto/types";
+import VentanaFormula from "./VentanaFormula";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { dividirPorUbicacion } from "../../lib/presupuesto/edtProgramacion";
@@ -331,6 +332,9 @@ export default function SecuenciaBim({
 function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: PresupuestoApi; leido: ModeloLeido; onLeido: (m: ModeloLeido) => void; partidasPresupuesto: PartidaDelPresupuesto[] }) {
   const [mediciones, setMediciones] = useState<Medicion[] | null>(null);
   const [elegidos, setElegidos] = useState<Record<string, string | null>>({});
+  const [formulas, setFormulas] = useState<Record<string, FormulaMedicion>>({});
+  /** The partida whose formula window is open. */
+  const [ventana, setVentana] = useState<string | null>(null);
   const [marcadas, setMarcadas] = useState<Set<string> | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
@@ -343,8 +347,8 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
   }, [api]);
 
   const filas = useMemo(
-    () => (mediciones ? cantidadesDelModelo(leido.asociados, leido.registros, leido.datasets, partidasPresupuesto, mediciones, elegidos) : []),
-    [leido, partidasPresupuesto, mediciones, elegidos]
+    () => (mediciones ? cantidadesDelModelo(leido.asociados, leido.registros, leido.datasets, partidasPresupuesto, mediciones, elegidos, formulas) : []),
+    [leido, partidasPresupuesto, mediciones, elegidos, formulas]
   );
   const porId = new Map(partidasPresupuesto.map((p) => [p.id, p]));
   // By default: the ones whose quantity would change and have a property.
@@ -360,9 +364,9 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
       for (const f of filas) {
         if (!marcadasEf.has(f.itemId) || !f.campo) continue;
         const actual = mediciones?.find((m) => m.itemId === f.itemId);
-        if (actual?.campo !== f.campo) {
-          const unidad = f.campo === CONTEO ? "und" : f.campos.find((c) => c.key === f.campo)?.unit ?? "";
-          await api.guardarMedicion({ itemId: f.itemId, campo: f.campo, campoLabel: f.campoLabel, unidad });
+        if (actual?.campo !== f.campo || JSON.stringify(actual?.formula ?? null) !== JSON.stringify(f.formula)) {
+          const unidad = f.campo === CONTEO ? "und" : f.campo === FORMULA ? f.unidad : f.campos.find((c) => c.key === f.campo)?.unit ?? "";
+          await api.guardarMedicion({ itemId: f.itemId, campo: f.campo, campoLabel: f.campoLabel, unidad, formula: f.formula });
         }
         const upsert = f.valores.map((v) => ({ ifcGuid: v.ifcGuid, modelId: v.modelId ?? modeloDe.get(v.ifcGuid) ?? "", cantidad: v.cantidad, memoria: v.memoria })).filter((v) => v.modelId);
         for (let k = 0; k < upsert.length; k += MAX_ELEMENTS_PER_REQUEST) await api.guardarElementos(f.itemId, upsert.slice(k, k + MAX_ELEMENTS_PER_REQUEST), []);
@@ -372,6 +376,7 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
       setNota({ kind: "info", texto: `${hechas} partida(s) quedaron medidas desde el modelo: su metrado es ahora la suma de sus elementos (3D). Revisa las duraciones en el Gantt.` });
       setMarcadas(null);
       setElegidos({});
+      setFormulas({});
     } catch (err) {
       setNota({ kind: "error", texto: `${message(err)}${hechas ? ` (alcanzaron a actualizarse ${hechas} partida(s))` : ""}` });
     } finally {
@@ -437,12 +442,15 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
                         value={f.campo ?? ""}
                         style={{ ...baseInput, maxWidth: 260 }}
                         onChange={(e) => {
+                          // The formula is chosen in its window; the select changes when it is used.
+                          if (e.target.value === FORMULA) return setVentana(f.itemId);
                           setElegidos((x) => ({ ...x, [f.itemId]: e.target.value || null }));
                           if (e.target.value) marcar(f.itemId, true);
                         }}
                       >
                         <option value="">(sin propiedad: no se mide)</option>
                         <option value={CONTEO}>Conteo de elementos</option>
+                        <option value={FORMULA}>Fórmula con los datos del elemento…</option>
                         {f.campos.map((c) => (
                           <option key={c.key} value={c.key}>
                             {c.label}
@@ -451,6 +459,14 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
                         ))}
                       </select>
                       {f.origen === "sugerida" && <div style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>Sugerida por la unidad</div>}
+                      {f.formula && (
+                        <div style={{ fontSize: 12 }}>
+                          <span style={{ fontFamily: "monospace" }}>{f.formula.expresion}</span>{" "}
+                          <button type="button" onClick={() => setVentana(f.itemId)} style={{ border: "none", background: "none", color: "var(--tc-blue-500)", cursor: "pointer", padding: 0, fontSize: 12 }}>
+                            Editar fórmula
+                          </button>
+                        </div>
+                      )}
                       {!f.campo && <div style={{ color: "#8a5a00", fontSize: 12 }}>Ninguna propiedad corresponde a {f.unidad}: mídela a mano o elige una.</div>}
                     </td>
                     <td style={{ ...td, textAlign: "right" }}>
@@ -471,6 +487,30 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
           </div>
         </>
       )}
+      {ventana &&
+        (() => {
+          const f = filas.find((x) => x.itemId === ventana);
+          const p = porId.get(ventana);
+          if (!f) return null;
+          const nombreDe = new Map(leido.elementos.filter((e) => e.guid).map((e) => [e.guid!, `${e.nombre || e.clase || "Elemento"} · ${leido.nivelDe.get(e) ?? ""}`]));
+          return (
+            <VentanaFormula
+              titulo={p ? `${p.numero} ${p.descripcion}` : ventana}
+              unidad={f.unidad}
+              campos={f.campos}
+              elementos={f.valores.map((v) => ({ nombre: nombreDe.get(v.ifcGuid) ?? v.ifcGuid, record: leido.registros.get(v.ifcGuid) }))}
+              inicial={f.formula}
+              anterior={f.actual ?? p?.metrado ?? null}
+              onClose={() => setVentana(null)}
+              onUsar={(formula) => {
+                setFormulas((x) => ({ ...x, [ventana]: formula }));
+                setElegidos((x) => ({ ...x, [ventana]: FORMULA }));
+                marcar(ventana, true);
+                setVentana(null);
+              }}
+            />
+          );
+        })()}
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
     </div>
   );

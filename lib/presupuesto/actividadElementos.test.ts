@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cantidadConFormula, partesPorElementos, revisarFormulaMedicion } from "./actividadElementos";
+import { cantidadConFormula, etiquetaFormula, medir, partesPorElementos, revisarFormulaMedicion, siguienteLetra } from "./actividadElementos";
 import { FormulaError } from "./formula";
 
 const registro = (values: Record<string, number>) => ({ id: 1, modelId: "m", values }) as never;
@@ -20,6 +20,19 @@ describe("fórmula de cantidad con los datos del elemento", () => {
     assert.throws(() => revisarFormulaMedicion({ expresion: "(A + 2", variables: { A: "x" } }), FormulaError);
     assert.throws(() => revisarFormulaMedicion({ expresion: "A / 0", variables: { A: "x" } }), FormulaError);
     assert.throws(() => revisarFormulaMedicion({ expresion: "", variables: {} }), FormulaError);
+  });
+});
+
+describe("medir un elemento con propiedad, conteo o fórmula", () => {
+  it("usa la fórmula solo cuando la medición es de fórmula, y la muestra con el nombre de cada dato", () => {
+    const f = { expresion: "A - B * 2", variables: { A: "Cotas · Área", B: "Cotas · Área de sección" } };
+    const r = registro({ "Cotas · Área": 5.28, "Cotas · Área de sección": 0.24 });
+    assert.equal(medir(r, "@formula", f), 4.8);
+    assert.equal(medir(r, "@formula", null), null);
+    assert.equal(medir(r, "Cotas · Área"), 5.28);
+    assert.equal(medir(r, "@count"), 1);
+    assert.equal(etiquetaFormula(f), "Fórmula A - B * 2 (A = Área, B = Área de sección)");
+    assert.equal(siguienteLetra(["A", "C"]), "B");
   });
 });
 

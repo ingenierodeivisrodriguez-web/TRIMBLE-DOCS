@@ -60,6 +60,10 @@ describe("cantidades de las partidas desde el modelo BIM", () => {
     assert.deepEqual([igual.origen, igual.total, igual.actual, igual.cambian], ["guardada", 0.75, 0.75, 0]);
     const contado = cantidadesDelModelo(asociados, registros, [ds], [{ id: "concreto", unidad: "M3" }], med, { concreto: CONTEO })[0];
     assert.deepEqual([contado.origen, contado.total, contado.cambian], ["elegida", 2, 2]);
+    // A formula over the element's data: volume × 10 for the first two columns.
+    const conFormula = cantidadesDelModelo(asociados, registros, [ds], [{ id: "concreto", unidad: "M3" }], med, { concreto: "@formula" }, { concreto: { expresion: "A * 10", variables: { A: campoVol } } })[0];
+    assert.deepEqual([conFormula.origen, conFormula.total, conFormula.cambian], ["elegida", 7.5, 2]);
+    assert.match(conFormula.campoLabel, /^Fórmula A \* 10/);
     const sinMedida = cantidadesDelModelo(asociados, registros, [ds], [{ id: "concreto", unidad: "GLB-X" }], [])[0];
     assert.deepEqual([sinMedida.origen, sinMedida.total], ["ninguna", null]);
   });
