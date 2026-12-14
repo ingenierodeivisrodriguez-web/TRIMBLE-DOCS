@@ -22,6 +22,7 @@ import type {
   ResumenItem,
 } from "./types";
 import type { FilaRef, FilaRefGuardada } from "./rendimientosRef";
+import type { RevisionModelo } from "./versionModelo";
 
 /**
  * Persistence of "Presupuesto". Two implementations with the same rules:
@@ -112,13 +113,17 @@ export interface PresupuestoStore {
   saveDocumento(projectId: string, data: unknown, version: number, user: string): Promise<number | "conflict">;
 
   /** The model elements each activity builds (by activity or by IFCGUID). */
-  getElementosActividad(projectId: string, filter: { actividadIds?: string[]; ifcGuids?: string[] }): Promise<ElementoActividad[]>;
+  getElementosActividad(projectId: string, filter: { actividadIds?: string[]; ifcGuids?: string[]; modelIds?: string[] }): Promise<ElementoActividad[]>;
+  /** Every reviewed version of the project's models (phase 8). */
+  listModelosRevisados(projectId: string): Promise<RevisionModelo[]>;
+  /** Marks a model's version as reviewed now (again, if it already was). */
+  saveModeloRevisado(projectId: string, modelId: string, versionId: string, resumen: Record<string, number>, user: string): Promise<void>;
   /** Adds elements to an activity and removes others (by IFCGUID). */
   saveElementosActividad(projectId: string, actividadId: string, upsert: { ifcGuid: string; modelId: string }[], remove: string[], user: string): Promise<void>;
   listMediciones(projectId: string): Promise<Medicion[]>;
   saveMedicion(projectId: string, medicion: Medicion, user: string): Promise<void>;
   resumenElementos(projectId: string): Promise<ResumenItem[]>;
-  getElementos(projectId: string, filter: { itemIds?: string[]; ifcGuids?: string[] }): Promise<ElementoVinculado[]>;
+  getElementos(projectId: string, filter: { itemIds?: string[]; ifcGuids?: string[]; modelIds?: string[] }): Promise<ElementoVinculado[]>;
   /** Adds or updates elements of a partida and removes others (by IFCGUID). */
   saveElementos(
     projectId: string,
@@ -905,6 +910,9 @@ function supabaseStore(): PresupuestoStore | null {
         for (const guids of chunks(filter.ifcGuids ?? [], IN_CHUNK)) {
           out.push(...(await all<Row>(`/presupuesto_elementos?project_id=${eq(projectId)}&ifc_guid=${inList(guids)}${select}`)).map(toEl));
         }
+        for (const ids of chunks(filter.modelIds ?? [], IN_CHUNK)) {
+          out.push(...(await all<Row>(`/presupuesto_elementos?project_id=${eq(projectId)}&model_id=${inList(ids)}${select}`)).map(toEl));
+        }
         return out;
       };
       try {
@@ -914,6 +922,25 @@ function supabaseStore(): PresupuestoStore | null {
         if (!(err instanceof StoreError) || err.message !== UPGRADE_HINT) throw err;
         return leer("item_id,ifc_guid,model_id,cantidad,memoria");
       }
+    },
+
+    async listModelosRevisados(projectId) {
+      return nuevaTabla(async () => {
+        const rows = await all<{ model_id: string; version_id: string; revisado_at: string; revisado_by: string | null }>(
+          `/presupuesto_modelos_revisados?project_id=${eq(projectId)}&select=model_id,version_id,revisado_at,revisado_by&order=revisado_at.asc`
+        );
+        return rows.map((r) => ({ modelId: r.model_id, versionId: r.version_id, revisadoAt: r.revisado_at, revisadoPor: r.revisado_by }));
+      });
+    },
+
+    async saveModeloRevisado(projectId, modelId, versionId, resumen, user) {
+      await nuevaTabla(() =>
+        call("/presupuesto_modelos_revisados?on_conflict=project_id,model_id,version_id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({ project_id: projectId, model_id: modelId, version_id: versionId, revisado_at: new Date().toISOString(), revisado_by: user, resumen }),
+        })
+      );
     },
 
     async getElementosActividad(projectId, filter) {
@@ -927,6 +954,9 @@ function supabaseStore(): PresupuestoStore | null {
       }
       for (const guids of chunks(filter.ifcGuids ?? [], IN_CHUNK)) {
         out.push(...(await all<Row>(`/presupuesto_actividad_elementos?project_id=${eq(projectId)}&ifc_guid=${inList(guids)}${select}`)).map(toEl));
+      }
+      for (const ids of chunks(filter.modelIds ?? [], IN_CHUNK)) {
+        out.push(...(await all<Row>(`/presupuesto_actividad_elementos?project_id=${eq(projectId)}&model_id=${inList(ids)}${select}`)).map(toEl));
       }
       return out;
       });
@@ -1099,6 +1129,7 @@ export function memoryStore(): PresupuestoStore {
   const partidas = new Map<string, PartidaCatalogo & { baseId: string }>();
   const omniclass = new Map<string, OmniclassEntry & { baseId: string }>();
   const rendimientosRef = new Map<string, FilaRefGuardada & { baseId: string }>();
+  const revisados: (RevisionModelo & { projectId: string })[] = [];
   const documentos = new Map<string, StoredDocumento>();
   const programaciones = new Map<string, StoredDocumento>();
   const avances = new Map<string, StoredDocumento>();
@@ -1325,11 +1356,21 @@ export function memoryStore(): PresupuestoStore {
       for (const [k, e] of elementosActividad) if (e.projectId === projectId && !ids.has(e.actividadId)) elementosActividad.delete(k);
       return version + 1;
     },
+    async listModelosRevisados(projectId) {
+      return revisados.filter((r) => r.projectId === projectId).map(({ projectId: _p, ...r }) => r);
+    },
+    async saveModeloRevisado(projectId, modelId, versionId, _resumen, user) {
+      const i = revisados.findIndex((r) => r.projectId === projectId && r.modelId === modelId && r.versionId === versionId);
+      const fila = { projectId, modelId, versionId, revisadoAt: new Date().toISOString(), revisadoPor: user };
+      if (i >= 0) revisados[i] = fila;
+      else revisados.push(fila);
+    },
     async getElementosActividad(projectId, filter) {
       const ids = new Set(filter.actividadIds ?? []);
       const guids = new Set(filter.ifcGuids ?? []);
+      const modelos = new Set(filter.modelIds ?? []);
       return [...elementosActividad.values()]
-        .filter((e) => e.projectId === projectId && (ids.has(e.actividadId) || guids.has(e.ifcGuid)))
+        .filter((e) => e.projectId === projectId && (ids.has(e.actividadId) || guids.has(e.ifcGuid) || modelos.has(e.modelId)))
         .map(({ projectId: _p, ...e }) => e);
     },
     async saveElementosActividad(projectId, actividadId, upsert, remove) {
@@ -1356,8 +1397,9 @@ export function memoryStore(): PresupuestoStore {
     async getElementos(projectId, filter) {
       const items = new Set(filter.itemIds ?? []);
       const guids = new Set(filter.ifcGuids ?? []);
+      const modelos = new Set(filter.modelIds ?? []);
       return [...elementos.values()]
-        .filter((e) => e.projectId === projectId && (items.has(e.itemId) || guids.has(e.ifcGuid)))
+        .filter((e) => e.projectId === projectId && (items.has(e.itemId) || guids.has(e.ifcGuid) || modelos.has(e.modelId)))
         .map(({ projectId: _p, ...e }) => e);
     },
     async saveElementos(projectId, itemId, upsert, remove) {

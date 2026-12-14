@@ -162,6 +162,19 @@ create table if not exists public.presupuesto_actividad_elementos (
 );
 create index if not exists presupuesto_actividad_elementos_guid_idx on public.presupuesto_actividad_elementos (project_id, ifc_guid);
 
+-- Versión de cada modelo que una persona revisó por última vez (fase 8): cuando el visor
+-- carga otra, se muestra qué cambia en los vínculos antes de recalcular nada. Es un
+-- historial: cada revisión es una fila nueva (no se borra).
+create table if not exists public.presupuesto_modelos_revisados (
+  project_id  text        not null,
+  model_id    text        not null check (char_length(model_id) between 1 and 100),
+  version_id  text        not null check (char_length(version_id) between 1 and 100),
+  revisado_at timestamptz not null default now(),
+  revisado_by text,
+  resumen     jsonb,
+  primary key (project_id, model_id, version_id)
+);
+
 -- Rendimientos de referencia que carga el dueño desde Excel (su empresa u otra fuente que
 -- pueda usar), por proyecto base y fuente. clave = código, o descripción y unidad. Una
 -- fuente no se borra: se desactiva (activo = false).
@@ -560,6 +573,7 @@ alter table public.presupuesto_lineas_base enable row level security;
 alter table public.presupuesto_avance enable row level security;
 alter table public.presupuesto_actividad_elementos enable row level security;
 alter table public.presupuesto_rendimientos_ref enable row level security;
+alter table public.presupuesto_modelos_revisados enable row level security;
 revoke all on function public.presupuesto_guardar_insumos(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar_partidas(text, jsonb, text) from public;
 revoke all on function public.presupuesto_guardar(text, jsonb, integer, text) from public;
@@ -589,6 +603,7 @@ begin
     grant execute on function public.presupuesto_resumen_ejecucion(text, date) to service_role;
     grant select, insert, update, delete on public.presupuesto_actividad_elementos to service_role;
     grant select, insert, update on public.presupuesto_rendimientos_ref to service_role;
+    grant select, insert, update on public.presupuesto_modelos_revisados to service_role;
   end if;
 end;
 $$;

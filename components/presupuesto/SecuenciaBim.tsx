@@ -11,6 +11,7 @@ import VentanaFormula from "./VentanaFormula";
 import AnalisisModelo from "./AnalisisModelo";
 import PartidasActividades from "./PartidasActividades";
 import FichaActividadBim from "./FichaActividadBim";
+import VersionModelo from "./VersionModelo";
 import { actividadesQueSeReemplazan } from "../../lib/presupuesto/fichaActividad";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
@@ -213,6 +214,8 @@ export default function SecuenciaBim({
   return (
     <div style={{ border: `1px solid ${C.border}`, borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
       <strong>Con el modelo BIM</strong>
+
+      <VersionModelo api={api} leido={leido} actividades={actividades} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} />
 
       <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} />
 

@@ -28,6 +28,7 @@ import type { GrupoBimIA, PartidaBimIA, PropuestaPartidaBim } from "./ia/partida
 import type { PartidaListaIA, PropuestaFaltantes, TipoActividadIA } from "./ia/partidasFaltantes";
 import type { EmparejamientoRend, PartidaRendIA } from "./ia/rendimientos";
 import type { FilaRef, FilaRefGuardada } from "./rendimientosRef";
+import type { RevisionModelo } from "./versionModelo";
 import type { ProjectContacts, Responsable } from "../propiedades/types";
 import type { ElementoEjecucion } from "./store";
 import {
@@ -83,6 +84,9 @@ export interface PresupuestoApi {
   guardarCamposModelo(data: { modelos: string[]; campos: CampoModelo[] }): Promise<number>;
   getContacts(): Promise<ProjectContacts>;
   getCatalogo(): Promise<CatalogoResponse>;
+  /** Phase 8: the reviewed versions and every link of these models. */
+  revisionModelos?(modelIds: string[]): Promise<{ revisiones: RevisionModelo[]; elementos: ElementoVinculado[]; actividades: ElementoActividad[] }>;
+  marcarModeloRevisado?(p: { modelId: string; versionId: string; resumen: Record<string, number> }): Promise<void>;
   /** The base project's reference rendimientos (phase 7). */
   getRendimientosRef?(): Promise<{ filas: FilaRefGuardada[]; puedeEditar: boolean; nota: string }>;
   guardarRendimientosRef?(filas: FilaRef[], onProgress?: (hechos: number) => void): Promise<number>;
@@ -186,6 +190,10 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     guardarCamposModelo: (data) => request<{ guardadas: number }>("/campos-modelo", send("PUT", data)).then((r) => r.guardadas),
     getCatalogo: () => request("/catalogo"),
     getRendimientosRef: () => request("/rendimientos"),
+    revisionModelos: (modelIds) => request("/modelos/revision", send("POST", { modelIds })),
+    async marcarModeloRevisado(p) {
+      await request("/modelos/revisado", send("POST", p));
+    },
     guardarRendimientosRef: (filas, onProgress) =>
       inBatches(filas, MAX_IMPORT_ROWS, (lote) => request<{ guardados: number }>("/rendimientos", send("POST", { filas: lote })).then((r) => r.guardados), onProgress),
     async activarFuenteRef(fuente, activo) {

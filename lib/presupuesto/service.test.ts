@@ -24,6 +24,8 @@ import {
   getRendimientosRef,
   guardarRendimientosRef,
   activarFuenteRef,
+  revisionModelos,
+  marcarModeloRevisado,
 } from "./service";
 import { programacionVacia } from "./programacion";
 import { memoryStore, PresupuestoStore } from "./store";
@@ -312,5 +314,21 @@ describe("rendimientos de referencia (tabla que carga el dueño)", () => {
     assert.equal((await getRendimientosRef(ctx(store, lector))).puedeEditar, false);
     await rejects(guardarRendimientosRef(ctx(store, admin), { filas: [{ ...f, rendimiento: 0 }] }), 400);
     await rejects(guardarRendimientosRef(ctx(store, admin), { filas: [f, { ...f, descripcion: "PAÑETE" }] }), 400);
+  });
+});
+
+describe("versión nueva del modelo (fase 8)", () => {
+  it("devuelve los vínculos del modelo y guarda qué versión se revisó; solo editores la marcan", async () => {
+    const store = memoryStore();
+    await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
+    await guardarElementos(ctx(store, admin), { itemId: "p1", upsert: [{ ifcGuid: G1, modelId: "m1", cantidad: 2 }, { ifcGuid: G2, modelId: "m2", cantidad: 1 }] });
+    let r = await revisionModelos(ctx(store, lector), { modelIds: ["m1"] });
+    assert.deepEqual(r.elementos.map((e) => e.ifcGuid), [G1]);
+    assert.deepEqual(r.revisiones, []);
+    await rejects(marcarModeloRevisado(ctx(store, lector), { modelId: "m1", versionId: "v1" }), 403);
+    await marcarModeloRevisado(ctx(store, admin), { modelId: "m1", versionId: "v1", resumen: { faltanPartidas: 0 } });
+    r = await revisionModelos(ctx(store, lector), { modelIds: ["m1"] });
+    assert.deepEqual(r.revisiones.map((x) => [x.modelId, x.versionId, x.revisadoPor]), [["m1", "v1", "Ana"]]);
+    await rejects(revisionModelos(ctx(store, admin), { modelIds: [] }), 400);
   });
 });

@@ -31,6 +31,8 @@ export interface ModeloLeido {
   /** Each element's properties by IFCGUID, and the models' fields (to measure partidas). */
   registros: Map<string, ObjectRecord>;
   datasets: ModelDataset[];
+  /** The models read, with the version the viewer loaded (phase 8). */
+  versiones?: { fileId: string; versionId: string; nombre: string }[];
 }
 
 /** The same reading with more elements linked (once a person confirms the partidas the AI proposed). */
@@ -282,7 +284,11 @@ export default function VisorBim({
         });
         datasets.push(ds);
       }
-      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe, asociados, registros, datasets };
+      const versiones = [...elegidos].map((fileId) => {
+        const x = modelos.find((y) => y.fileId === fileId);
+        return { fileId, versionId: x?.versionId ?? "", nombre: x?.nombre ?? fileId };
+      });
+      const m: ModeloLeido = { elementos: fisicos, niveles, nivelDe, origen, filas: resumenParaIA(fisicos, niveles, nivelDe, asociados), partidasDe, asociados, registros, datasets, versiones };
       setLeido(m);
       onLeido?.(m);
       await colorear("nivel", m);

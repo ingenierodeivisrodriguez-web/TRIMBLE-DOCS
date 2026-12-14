@@ -36,6 +36,7 @@ import {
 } from "./types";
 import { idsDePartidas, UUID_RE, validarCamposModelo, validarProgramacion, validarColumnasMemoria, validarDocumento, validarInsumo, validarPartida } from "./validate";
 import { claveRef, MAX_FUENTE_REF, type FilaRef, type FilaRefGuardada } from "./rendimientosRef";
+import type { RevisionModelo } from "./versionModelo";
 
 /** What the service needs from Trimble Connect besides the caller of the current project. */
 export interface Deps {
@@ -611,6 +612,44 @@ export async function guardarElementosActividad(ctx: Ctx, body: unknown): Promis
   const remove = stringList(o.remove, "Quitar", isIfcGuid);
   if (remove.length > MAX_ELEMENTS_PER_REQUEST) bad(`Máximo ${MAX_ELEMENTS_PER_REQUEST} elementos por envío.`);
   await ctx.store.saveElementosActividad(ctx.projectId, actividadId, upsert, remove, ctx.caller.name);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- new model versions (phase 8)
+
+const MAX_MODELOS_REVISION = 30;
+const MODEL_ID = (s: string) => s.length > 0 && s.length <= 100;
+
+/** { modelIds }: the reviewed versions and every link (to partidas and activities) of these models (any member). */
+export async function revisionModelos(
+  ctx: Ctx,
+  body: unknown
+): Promise<{ revisiones: RevisionModelo[]; elementos: ElementoVinculado[]; actividades: ElementoActividad[] }> {
+  const modelIds = stringList((body as { modelIds?: unknown } | null)?.modelIds, "Modelos", MODEL_ID);
+  if (modelIds.length === 0) bad("Elige al menos un modelo.");
+  if (modelIds.length > MAX_MODELOS_REVISION) bad(`Máximo ${MAX_MODELOS_REVISION} modelos.`);
+  const [revisiones, elementos, actividades] = await Promise.all([
+    ctx.store.listModelosRevisados(ctx.projectId),
+    ctx.store.getElementos(ctx.projectId, { modelIds }),
+    ctx.store.getElementosActividad(ctx.projectId, { modelIds }),
+  ]);
+  const enModelos = new Set(modelIds);
+  return { revisiones: revisiones.filter((r) => enModelos.has(r.modelId)), elementos, actividades };
+}
+
+/** { modelId, versionId, resumen }: a person reviewed what a model's version changes. */
+export async function marcarModeloRevisado(ctx: Ctx, body: unknown): Promise<{ ok: true }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as { modelId?: unknown; versionId?: unknown; resumen?: unknown };
+  if (typeof o.modelId !== "string" || !MODEL_ID(o.modelId)) bad("Falta el modelo.");
+  if (typeof o.versionId !== "string" || !MODEL_ID(o.versionId)) bad("Falta la versión del modelo.");
+  const resumen: Record<string, number> = {};
+  const r = (o.resumen ?? {}) as Record<string, unknown>;
+  for (const k of ["faltanPartidas", "faltanActividades", "cantidades", "reparto"]) {
+    const v = r[k];
+    if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1e7) resumen[k] = v;
+  }
+  await ctx.store.saveModeloRevisado(ctx.projectId, o.modelId, o.versionId, resumen, ctx.caller.name);
   return { ok: true };
 }
 

@@ -1742,6 +1742,30 @@ en la barra de arriba del presupuesto. Tiene dos pestañas:
   muestra «Fuente: …» bajo el rendimiento, mientras no se cambie a mano. Cuenta
   en el cupo de la IA como la tarea «apu».
 
+**Fase 8 (versión nueva del modelo):** el presupuesto recuerda qué versión de
+cada modelo revisó una persona por última vez (`presupuesto_modelos_revisados`,
+un historial: cada revisión es una fila). Al pulsar «Cargar y leer» en el visor
+de la programación, arriba de los pasos de «Con el modelo BIM» aparece
+**«Versión del modelo»**: por cada modelo, si está en la versión revisada (con
+fecha y quién), si es una **versión nueva** o si es la primera revisión. Con una
+versión nueva o la primera muestra, sin cambiar nada (lógica en
+`lib/presupuesto/versionModelo.ts`):
+
+1. **Elementos vinculados que ya no están en el modelo**, por partida y por
+   actividad. Se marcan y «Quitar los vínculos marcados» los quita después de
+   confirmar. Los que tienen **avance marcado** (elemento ejecutado) no se
+   ofrecen: se conservan para no perder el avance.
+2. **Partidas cuya cantidad cambia** con la versión (solo las que ya se miden
+   desde el modelo), con la cantidad guardada y la nueva; se actualizan en el
+   paso 5 «Cantidades».
+3. **Actividades cuyo reparto cambiaría** (% antes y con esta versión, por
+   partida); se aplica en el paso 2 o en la ficha de la actividad.
+
+«Dar por revisada esta versión» la registra con un resumen de lo que había.
+Una versión que no cambia nada se registra sola como revisada (si quien la abre
+puede editar). Así se cumple la regla: si el modelo cambia el reparto, se avisa
+y no se recalcula solo.
+
 ### Línea base y control de avance (valor ganado)
 
 Tres botones de la barra de Programación:

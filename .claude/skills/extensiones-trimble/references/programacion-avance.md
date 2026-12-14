@@ -131,6 +131,13 @@ se agregan). Se envían nombre, unidad, cantidad, duración y paquete, **sin pre
 - El día se guarda en `presupuesto_elementos.ejecutado`, **nunca** en propiedades
   del modelo.
 
+- **Versión nueva del modelo (fase 8 de la reingeniería):** `presupuesto_modelos_revisados`
+  guarda la última versión revisada de cada modelo (historial). `VersionModelo.tsx`
+  (arriba de «Con el modelo BIM») compara la versión leída (`ModeloLeido.versiones`)
+  y muestra vínculos sin elemento, cantidades que cambian y reparto que cambiaría
+  (`lib/presupuesto/versionModelo.ts`). Nada se recalcula solo; los vínculos con
+  avance marcado nunca se ofrecen para quitar. Sin cambios, se registra sola.
+
 ## 8. Límites y decisiones
 
 - La conversión a EDT es de una vía. La duración de actividades con varias partidas
