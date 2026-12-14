@@ -1692,6 +1692,27 @@ seleccionan elementos en el visor y se toca la actividad donde están. Muestra:
 tenían esas partidas por otras nuevas; si alguna de ellas ya tiene elementos
 del modelo, no se divide y se dice cuáles, para no perder sus elementos.
 
+**Fase 6 (la IA propone las partidas que faltan):** en el paso «2. Partidas de
+las actividades», cada tipo de actividad tiene una casilla 🤖. Con los tipos
+marcados, **«🤖 La IA propone las partidas que faltan»** envía (ruta
+`POST /api/presupuesto/ia/programa/partidas-faltantes`,
+`lib/presupuesto/ia/partidasFaltantes.ts`, instrucciones
+`partidas-faltantes-co-1`): el nombre del tipo, las clases IFC, cuántos
+elementos, 3 nombres de ejemplo, las partidas que ya tiene, las partidas del
+presupuesto (hasta 800) y las del catálogo (hasta 1.500, las más parecidas),
+con la descripción del proyecto. **Nunca precios.** La IA dice qué le falta para
+construir esos elementos completos (por ejemplo a unas columnas: acero y
+formaleta), prefiriendo una partida del presupuesto, luego una del catálogo y
+solo si no hay, una nueva con descripción y unidad; máximo 6 por tipo. El
+servidor descarta códigos inventados, repetidas y las que el tipo ya tiene.
+Cada propuesta sale con su origen y su motivo: **«+ Agregar»** la pasa a las
+partidas elegidas del tipo (como si se hubiera escogido a mano) o se
+descarta. Luego «Aplicar partidas a las actividades» hace lo de la fase 4: las
+del catálogo llegan con su análisis de precios; las nuevas, sin análisis, y el
+aviso final dice que se pidan en el Asistente IA, pestaña «Análisis (APU)»
+(que ya filtra las partidas sin análisis y crea los insumos nuevos sin
+precio). Cuenta en el cupo de la IA como la tarea «programa».
+
 ### Línea base y control de avance (valor ganado)
 
 Tres botones de la barra de Programación:

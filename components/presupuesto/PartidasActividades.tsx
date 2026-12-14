@@ -12,6 +12,11 @@ import type { PartidaDelPresupuesto } from "./SecuenciaBim";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
 import { conAsociados, type ModeloLeido } from "./VisorBim";
+import { conReintento } from "./AsistenteIAFases";
+import { fmtCop } from "../../lib/presupuesto/ia/cupo";
+import { candidatos } from "../../lib/presupuesto/ia/insumos";
+import { MAX_PARTIDAS_FALTANTES_IA, MAX_TIPOS_FALTANTES_IA, type PartidaFaltante } from "../../lib/presupuesto/ia/partidasFaltantes";
+import { MAX_CATALOGO_IA, type EstadoCupo } from "../../lib/presupuesto/ia/tipos";
 
 /** A partida chosen for a kind of activity, before it is applied. */
 type Eleccion = { fuente: "presupuesto"; id: string } | { fuente: "catalogo"; id: string } | { fuente: "nueva"; descripcion: string; unidad: string };
@@ -36,6 +41,9 @@ export default function PartidasActividades({
   partidasPresupuesto,
   rutaDe,
   onSeleccionar,
+  contexto,
+  bloqueoIA,
+  onCupo,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -46,8 +54,16 @@ export default function PartidasActividades({
   /** Where an EDT node is ("Torre A › Piso 1 › Estructura"). */
   rutaDe: (nodoId: string) => string;
   onSeleccionar: (guids: string[]) => void;
+  /** The project's description for the assistant. */
+  contexto: string;
+  /** Why the assistant can't be used now ("" when it can). */
+  bloqueoIA: string;
+  onCupo: (c: EstadoCupo) => void;
 }) {
   const acciones = useAccionesPresupuesto();
+  const [paraIA, setParaIA] = useState<Set<string>>(new Set());
+  const [propuestasIA, setPropuestasIA] = useState<Record<string, PartidaFaltante[]>>({});
+  const [pidiendo, setPidiendo] = useState(false);
   const [elementos, setElementos] = useState<ElementoActividad[] | null>(null);
   const [mediciones, setMediciones] = useState<Medicion[]>([]);
   const [elecciones, setElecciones] = useState<Record<string, Eleccion[]>>({});
@@ -129,6 +145,43 @@ export default function PartidasActividades({
   const nuevasPartidas = tipos.flatMap((t) => (elecciones[t.nombre] ?? []).filter((e) => e.fuente !== "presupuesto"));
   const porAplicar = partes.filter((p) => cambioDe(p) === "nueva" || (cambioDe(p) === "cambia" && aceptadas.has(claveParte(p)))).length;
 
+  /** The kinds the person ticked go to the assistant with their elements and partidas (no prices). */
+  async function pedirIA() {
+    if (!api.proponerPartidasFaltantesIA) return;
+    const elegidos = tipos.filter((t) => paraIA.has(t.nombre)).slice(0, MAX_TIPOS_FALTANTES_IA);
+    if (!elegidos.length) return;
+    const elemento = new Map(leido.elementos.filter((e) => e.guid).map((e) => [e.guid!, e]));
+    const enviados = elegidos.map((t) => {
+      const ids = new Set<string>();
+      for (const g of t.guids) for (const p of leido.partidasDe.get(g) ?? []) ids.add(p);
+      for (const id of t.actividadIds) for (const x of actividadPorId.get(id)?.asignaciones ?? []) ids.add(x.partida);
+      for (const e of elecciones[t.nombre] ?? []) if (e.fuente === "presupuesto") ids.add(e.id);
+      const otras = (elecciones[t.nombre] ?? []).filter((e) => e.fuente !== "presupuesto").map((e, i) => nombreDe(claveEleccion(t.nombre, i, e), t.nombre));
+      const clases = [...new Set(t.guids.map((g) => elemento.get(g)?.clase).filter((c): c is string => !!c))].slice(0, 20);
+      const ejemplos = [...new Set(t.guids.map((g) => elemento.get(g)?.nombre).filter((n): n is string => !!n))].slice(0, 3);
+      const tieneIds = [...ids].filter((id) => porId.has(id));
+      return { nombre: t.nombre, clases, elementos: t.guids.length, ejemplos, tieneIds, tiene: [...tieneIds.map((id) => porId.get(id)!.descripcion), ...otras] };
+    });
+    const presupuesto = partidasPresupuesto.slice(0, MAX_PARTIDAS_FALTANTES_IA).map((p) => ({ id: p.id, descripcion: p.descripcion, unidad: p.unidad }));
+    const cat = acciones ? candidatos(catalogo, enviados.map((t) => `${t.nombre} ${t.clases.join(" ")} ${t.ejemplos.join(" ")}`), MAX_CATALOGO_IA).map((p) => ({ id: p.id, descripcion: p.descripcion, unidad: p.unidad })) : [];
+    setPidiendo(true);
+    setNota(null);
+    try {
+      const r = await conReintento(() => api.proponerPartidasFaltantesIA!({ contexto, tipos: enviados, presupuesto, catalogo: cat }));
+      onCupo(r.cupo);
+      const nuevas: Record<string, PartidaFaltante[]> = {};
+      for (const p of r.propuestas) if (enviados[p.tipo]) nuevas[enviados[p.tipo].nombre] = p.partidas;
+      setPropuestasIA((x) => ({ ...x, ...nuevas }));
+      setParaIA(new Set());
+      const total = r.propuestas.reduce((s, p) => s + p.partidas.length, 0);
+      setNota({ kind: "info", texto: `Propuesta lista por ${fmtCop(r.costoCop)}: ${total} partida(s) para ${enviados.length} tipo(s). Agrega las que estés de acuerdo y luego «Aplicar partidas a las actividades».` });
+    } catch (err) {
+      setNota({ kind: "error", texto: message(err) });
+    } finally {
+      setPidiendo(false);
+    }
+  }
+
   async function aplicar() {
     if (!acciones && nuevasPartidas.length) return;
     setOcupado(true);
@@ -182,7 +235,7 @@ export default function PartidasActividades({
       await cargar();
       setNota({
         kind: "info",
-        texto: `Listo: ${lista.length ? `${lista.length} partida(s) nueva(s) en el presupuesto (guardado), ` : ""}${nuevos.length.toLocaleString("es-CO")} elemento(s) ligados a sus partidas, ${r.nuevas} partida(s) agregadas a actividades y ${r.cambiadas} porcentaje(s) cambiado(s) porque los marcaste. Guarda la programación. Las partidas nuevas no tienen análisis de precios: complétalo en el presupuesto.`,
+        texto: `Listo: ${lista.length ? `${lista.length} partida(s) nueva(s) en el presupuesto (guardado), ` : ""}${nuevos.length.toLocaleString("es-CO")} elemento(s) ligados a sus partidas, ${r.nuevas} partida(s) agregadas a actividades y ${r.cambiadas} porcentaje(s) cambiado(s) porque los marcaste. Guarda la programación. ${lista.some((x) => "descripcion" in x.nueva) ? " Las partidas nuevas no tienen análisis de precios: pídelo en el Asistente IA del presupuesto, pestaña «Análisis (APU)» (sus insumos nuevos llegan sin precio), o escríbelo a mano." : ""}`,
       });
     } catch (err) {
       setNota({ kind: "error", texto: message(err) });
@@ -214,6 +267,22 @@ export default function PartidasActividades({
           Volver a buscar
         </button>
       </div>
+      {api.proponerPartidasFaltantesIA && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+          <button
+            type="button"
+            style={{ ...baseInput, cursor: "pointer", opacity: bloqueoIA || pidiendo || !paraIA.size ? 0.5 : 1 }}
+            disabled={!!bloqueoIA || pidiendo || !paraIA.size}
+            onClick={pedirIA}
+            title={bloqueoIA || "Para los tipos marcados con 🤖, la IA propone las partidas que les faltan"}
+          >
+            {pidiendo ? "La IA está revisando..." : `🤖 La IA propone las partidas que faltan (${paraIA.size} tipo(s) marcados)`}
+          </button>
+          <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>
+            Marca con 🤖 los tipos de actividad. Se envían su nombre, la clase IFC, cuántos elementos, 3 nombres de ejemplo y las partidas que ya tienen, más las partidas del presupuesto y del catálogo, sin precios. Tú decides cuáles se agregan.
+          </span>
+        </div>
+      )}
       {tipos.map((t) => {
         const sinPartida = t.guids.filter((g) => !(leido.partidasDe.get(g) ?? []).length);
         const existentes = new Map<string, number>();
@@ -224,6 +293,24 @@ export default function PartidasActividades({
           <div key={t.nombre} style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: 8, marginBottom: 8 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
               <strong>{t.nombre}</strong>
+              {api.proponerPartidasFaltantesIA && (
+                <label style={{ display: "flex", gap: 3, alignItems: "center", fontSize: 12.5 }} title="Incluir este tipo cuando pidas a la IA las partidas que faltan">
+                  <input
+                    type="checkbox"
+                    aria-label={`Pedir a la IA las partidas que le faltan a ${t.nombre}`}
+                    checked={paraIA.has(t.nombre)}
+                    onChange={(ev) =>
+                      setParaIA((s) => {
+                        const x = new Set(s);
+                        if (ev.target.checked) x.add(t.nombre);
+                        else x.delete(t.nombre);
+                        return x;
+                      })
+                    }
+                  />
+                  🤖
+                </label>
+              )}
               <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>
                 {t.actividadIds.length} actividad(es) · {t.guids.length.toLocaleString("es-CO")} elemento(s)
               </span>
@@ -253,6 +340,40 @@ export default function PartidasActividades({
               ))}
               {!existentes.size && !elegidas.length && <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>Sin partidas todavía.</span>}
             </div>
+            {(propuestasIA[t.nombre]?.length ?? 0) > 0 && (
+              <div style={{ background: "#f4f8ff", border: "1px dashed var(--tc-blue-500)", borderRadius: 4, padding: 6, marginTop: 6, display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ fontSize: 12.5, color: "var(--tc-gray-700)" }}>La IA propone que le faltan:</span>
+                {propuestasIA[t.nombre].map((p, i) => {
+                  const puede = p.fuente === "presupuesto" || !!acciones;
+                  const quitarla = () => setPropuestasIA((x) => ({ ...x, [t.nombre]: x[t.nombre].filter((_, k) => k !== i) }));
+                  return (
+                    <div key={i} style={{ display: "flex", gap: 6, alignItems: "baseline", flexWrap: "wrap", fontSize: 12.5 }}>
+                      <button
+                        type="button"
+                        disabled={!puede}
+                        style={{ ...chip, cursor: puede ? "pointer" : "default", background: "#fff", opacity: puede ? 1 : 0.5 }}
+                        title={puede ? "Agregar a las partidas elegidas de este tipo" : "Solo quien edita el presupuesto puede crear partidas"}
+                        onClick={() => {
+                          const e: Eleccion = p.fuente === "nueva" ? { fuente: "nueva", descripcion: p.descripcion, unidad: p.unidad } : { fuente: p.fuente, id: p.id! };
+                          setElecciones((x) => ({ ...x, [t.nombre]: [...(x[t.nombre] ?? []), e] }));
+                          quitarla();
+                        }}
+                      >
+                        + Agregar
+                      </button>
+                      <strong>{p.fuente === "presupuesto" ? nombreDe(p.id!) : p.descripcion}</strong>
+                      <span style={{ color: "var(--tc-gray-500)" }}>
+                        {p.unidad} · {p.fuente === "presupuesto" ? "del presupuesto" : p.fuente === "catalogo" ? "del catálogo, con su análisis de precios" : "nueva, sin análisis de precios"}
+                        {p.motivo ? ` · ${p.motivo}` : ""}
+                      </span>
+                      <button type="button" aria-label="Descartar la propuesta" style={{ ...enlace, color: "#8a1c14" }} onClick={quitarla}>
+                        descartar
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <AgregarPartida
               partidas={partidasPresupuesto}
               catalogo={catalogo}

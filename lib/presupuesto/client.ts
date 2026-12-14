@@ -25,6 +25,7 @@ import type {
   ResumenesIA,
 } from "./ia/tipos";
 import type { GrupoBimIA, PartidaBimIA, PropuestaPartidaBim } from "./ia/partidasBim";
+import type { PartidaListaIA, PropuestaFaltantes, TipoActividadIA } from "./ia/partidasFaltantes";
 import type { ProjectContacts, Responsable } from "../propiedades/types";
 import type { ElementoEjecucion } from "./store";
 import {
@@ -108,6 +109,12 @@ export interface PresupuestoApi {
   generarProgramaIA(p: { contexto: string; alcance: string | null; actividades: ActividadProgramaIA[]; niveles?: string[] }): Promise<{ borrador: BorradorProgramaIA; faltantes: string[]; costoCop: number; cupo: EstadoCupo }>;
   /** BIM sequence: the partida the assistant proposes for each type of model element without one. */
   proponerPartidasBimIA(p: { grupos: GrupoBimIA[]; partidas: PartidaBimIA[] }): Promise<{ propuestas: PropuestaPartidaBim[]; costoCop: number; cupo: EstadoCupo }>;
+  proponerPartidasFaltantesIA?(p: {
+    contexto: string;
+    tipos: (TipoActividadIA & { tieneIds: string[] })[];
+    presupuesto: PartidaListaIA[];
+    catalogo: PartidaListaIA[];
+  }): Promise<{ propuestas: PropuestaFaltantes[]; costoCop: number; cupo: EstadoCupo }>;
   /** A question about the open budget, sent as text. */
   chatIA(p: { pregunta: string; contexto: string; historial: MensajeChatIA[] }): Promise<RespuestaChatIA>;
   getProgramacion(): Promise<ProgramacionResponse>;
@@ -210,6 +217,7 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     borradoresApuIA: () => request<{ borradores: BorradorApuIA[] }>("/ia/borradores?tarea=apu").then((r) => r.borradores),
     generarProgramaIA: (p) => request("/ia/programa", send("POST", p)),
     proponerPartidasBimIA: (p) => request("/ia/programa/partidas-bim", send("POST", p)),
+    proponerPartidasFaltantesIA: (p) => request("/ia/programa/partidas-faltantes", send("POST", p)),
     chatIA: (p) => request("/ia/chat", send("POST", p)),
     decidirBorradoresIA: (decisiones) => request("/ia/borradores", send("PUT", { decisiones })),
     getProgramacion: () => request("/programacion"),

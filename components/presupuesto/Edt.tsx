@@ -1235,6 +1235,7 @@ function ProgramaIADialog({
                 jornada={prog.calendario.jornada}
                 redondeo={prog.redondeo}
                 actividadInicial={actividadInicial}
+                contexto={contexto}
               />
             ) : null}
           />

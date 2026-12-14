@@ -7,7 +7,7 @@ import { redondear } from "../calc";
 import { JORNADA } from "../doc";
 import { plegar } from "../format";
 import { Ctx, requireEdit, puedeEditar } from "../service";
-import { TipoInsumo, TIPOS_INSUMO } from "../types";
+import { MAX_ASIGNACIONES, TipoInsumo, TIPOS_INSUMO } from "../types";
 import { claveLinea, ESQUEMA_APU, leerApu, MAX_CUADRILLA, maxTokensApu, mensajeApu, SISTEMA_APU, VERSION_PROMPT_APU } from "./apu";
 import { ESQUEMA_CHAT, leerChat, mensajeChat, presupuestoComoDatos, SISTEMA_CHAT, VERSION_PROMPT_CHAT } from "./chat";
 import { errorDeIA, RespuestaIA } from "./claude";
@@ -25,6 +25,20 @@ import {
   SISTEMA_PARTIDAS_BIM,
   VERSION_PROMPT_PARTIDAS_BIM,
 } from "./partidasBim";
+import {
+  catalogoFaltantesTexto,
+  ESQUEMA_PARTIDAS_FALTANTES,
+  leerPartidasFaltantes,
+  MAX_PARTIDAS_FALTANTES_IA,
+  MAX_TIPOS_FALTANTES_IA,
+  maxTokensPartidasFaltantes,
+  mensajePartidasFaltantes,
+  SISTEMA_PARTIDAS_FALTANTES,
+  VERSION_PROMPT_PARTIDAS_FALTANTES,
+  type PartidaListaIA,
+  type PropuestaFaltantes,
+  type TipoActividadIA,
+} from "./partidasFaltantes";
 import { aCop, costoUsd, disponibleCop, estadoCupo, estimarCostoCop, fmtCop, globalPorDefecto, inicioDeMes } from "./cupo";
 import { ESQUEMA_EDT, leerRespuestaEdt, maxTokensEdt, mensajeEdt, SISTEMA_EDT, VERSION_PROMPT_EDT } from "./edt";
 import {
@@ -763,6 +777,59 @@ export async function proponerPartidasBimIA(ctx: Ctx, body: unknown): Promise<{ 
     items: grupos.length,
     leer: (t) => leerPartidasBim(t, grupos.length, partidas),
     resumen: (r) => `Partidas del modelo BIM: ${r.filter((x) => x.partida).length} de ${grupos.length} tipos con partida propuesta`,
+  });
+  return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
+}
+
+/** The schedule: for the kinds of activity a person chose, the partidas missing to build their elements (a person accepts each one). */
+export async function proponerPartidasFaltantesIA(ctx: Ctx, body: unknown): Promise<{ propuestas: PropuestaFaltantes[]; costoCop: number; cupo: EstadoCupo }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const contexto = texto(o.contexto, "Contexto del proyecto", MAX_CONTEXTO_IA);
+  if (!Array.isArray(o.tipos) || o.tipos.length === 0) bad("Elige al menos un tipo de actividad.");
+  if (o.tipos.length > MAX_TIPOS_FALTANTES_IA) bad(`Máximo ${MAX_TIPOS_FALTANTES_IA} tipos de actividad por solicitud.`);
+  const lista = (value: unknown, what: string, max: number): PartidaListaIA[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) bad(`${what}: se esperaba una lista.`);
+    if (value.length > max) bad(`${what}: máximo ${max}.`);
+    const ids = new Set<string>();
+    return value.map((v, i) => {
+      const p = (v ?? {}) as Record<string, unknown>;
+      const id = idValido(p.id, `${what} ${i + 1}`);
+      if (ids.has(id)) bad(`${what} ${i + 1}: está repetida.`);
+      ids.add(id);
+      return { id, descripcion: texto(p.descripcion, `${what} ${i + 1}: descripción`, 300, true), unidad: texto(p.unidad, `${what} ${i + 1}: unidad`, 20) };
+    });
+  };
+  const presupuesto = lista(o.presupuesto, "Partida del presupuesto", MAX_PARTIDAS_FALTANTES_IA);
+  const catalogo = lista(o.catalogo, "Partida del catálogo", MAX_CATALOGO_IA);
+  const enPresupuesto = new Set(presupuesto.map((p) => p.id));
+  const tieneIds: Set<string>[] = [];
+  const tipos = o.tipos.map((v, i): TipoActividadIA => {
+    const t = (v ?? {}) as Record<string, unknown>;
+    const what = `Tipo ${i + 1}`;
+    const ids = listaTextos(t.tieneIds, `${what}: partidas`, MAX_ASIGNACIONES * 4, 80);
+    tieneIds.push(new Set(ids.filter((id) => enPresupuesto.has(id))));
+    return {
+      nombre: texto(t.nombre, `${what}: nombre`, 200, true),
+      clases: listaTextos(t.clases, `${what}: clases`, 20, 80),
+      elementos: cifra(t.elementos ?? 0, `${what}: elementos`, 1_000_000)!,
+      ejemplos: listaTextos(t.ejemplos, `${what}: ejemplos`, 3, 200),
+      tiene: listaTextos(t.tiene, `${what}: partidas que tiene`, MAX_ASIGNACIONES * 4, 300),
+    };
+  });
+  const { resultado, costoCop } = await llamar(ctx, {
+    tarea: "programa",
+    version: VERSION_PROMPT_PARTIDAS_FALTANTES,
+    sistema: SISTEMA_PARTIDAS_FALTANTES,
+    datosFijos: catalogoFaltantesTexto(catalogo),
+    usuario: mensajePartidasFaltantes(contexto, tipos, presupuesto),
+    esquema: ESQUEMA_PARTIDAS_FALTANTES,
+    maxTokens: maxTokensPartidasFaltantes(tipos.length),
+    esfuerzo: ESFUERZO,
+    items: tipos.length,
+    leer: (t) => leerPartidasFaltantes(t, tipos.length, presupuesto, catalogo, (i) => tieneIds[i] ?? new Set()),
+    resumen: (r) => `Partidas faltantes: ${r.reduce((s, x) => s + x.partidas.length, 0)} para ${tipos.length} tipo(s) de actividad`,
   });
   return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
 }

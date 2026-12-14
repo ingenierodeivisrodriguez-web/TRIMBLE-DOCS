@@ -65,6 +65,7 @@ export default function SecuenciaBim({
   jornada,
   redondeo,
   actividadInicial,
+  contexto,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -97,6 +98,8 @@ export default function SecuenciaBim({
   redondeo: RedondeoDuracion;
   /** The activity whose sheet opens first. */
   actividadInicial?: string | null;
+  /** The project's description for the assistant. */
+  contexto: string;
 }) {
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
   const [elegida, setElegida] = useState<Record<number, string>>({});
@@ -213,7 +216,7 @@ export default function SecuenciaBim({
 
       <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} />
 
-      <PartidasActividades api={api} leido={leido} onLeido={onLeido} actividades={actividades} setProg={setProg} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} />
+      <PartidasActividades api={api} leido={leido} onLeido={onLeido} actividades={actividades} setProg={setProg} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} contexto={contexto} bloqueoIA={bloqueo} onCupo={onCupo} />
 
       <FichaActividadBim
         api={api}

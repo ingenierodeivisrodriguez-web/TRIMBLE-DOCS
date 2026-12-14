@@ -39,6 +39,8 @@
 | `ia/apu.ts` | Fase 4: análisis de precios (`leerApu`, `leerLinea`, evaluación contra el catálogo) |
 | `ia/chat.ts` | Fase 5: preguntas sobre el presupuesto (`contextoPresupuesto`, solo lectura) |
 | `ia/programa.ts` | Programación: paquetes de trabajo y predecesoras |
+| `ia/partidasBim.ts` | Programación con modelo: partida para los elementos sin partida |
+| `ia/partidasFaltantes.ts` | Programación con modelo: partidas que les faltan a los tipos de actividad marcados (presupuesto P, catálogo C o nueva; tarea «programa», sin borrador) |
 | `ia/servicio.ts` | Orquesta: `llamar<T>()`, validaciones finales, borradores, registro |
 | `ia/proveedor.ts`, `claude.ts`, `gemini.ts` | `ClienteIA` común con dos implementaciones |
 | `ia/cupo.ts` | Costos, cupo del mes, TRM |
@@ -46,7 +48,7 @@
 
 Versiones de instrucciones (`VERSION_PROMPT_*`, quedan en el registro de uso):
 `edt-co-1`, `insumos-co-2`, `estructura-co-1`, `apu-co-3`, `chat-co-1`,
-`programa-co-1`. **Súbela cada vez que cambies el texto de unas instrucciones** y
+`programa-co-1` (hoy `programa-co-2`), `partidas-bim-co-1`, `partidas-faltantes-co-1`. **Súbela cada vez que cambies el texto de unas instrucciones** y
 actualiza las pruebas que la verifican.
 
 ## 3. El camino de cada llamada (`llamar<T>()` en `ia/servicio.ts`)
