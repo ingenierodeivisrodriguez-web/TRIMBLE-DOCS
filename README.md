@@ -1280,6 +1280,25 @@ Fase 6 (publicada): **aviso rojo de conflicto al guardar**, partida por partida.
   más guardó, vuelve a salir el aviso. No hay combinación automática: nada se
   pisa sin que la persona lo vea.
 
+Fase 7 (publicada): chip **«Revisadas: X de Y»** en la barra de estado.
+- **Qué es una partida revisada** (`motivosPartida` en
+  `lib/presupuesto/revision.ts`): el análisis tiene insumos; rendimiento y
+  jornada mayores que cero si hay cuadrillas; cada insumo existe, tiene precio
+  y cantidad (los de porcentaje, como herramienta menor %MO, no piden precio);
+  el CU y el metrado no dan cero. Si la partida mide elementos del modelo,
+  además tiene elementos vinculados y usa su cantidad (un metrado escrito
+  distinto al del modelo la deja pendiente).
+- **El chip** cuenta las partidas del subpresupuesto abierto. Al pulsarlo la
+  tabla muestra solo las pendientes con sus capítulos, cada una con un «!»
+  cuyo texto dice por qué. «ver todas ✕» vuelve a la tabla completa, y
+  también vuelve sola cuando ya no queda ninguna pendiente (el chip se pone
+  verde).
+- **En el panel**, una partida pendiente muestra arriba «Pendiente de
+  revisión» con sus motivos, para corregirla ahí mismo.
+- Límite: «al día con el modelo» se mira con la cantidad que tiene hoy el
+  presupuesto; las versiones nuevas del modelo se revisan aparte (ver
+  «versión nueva del modelo» en la programación).
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

@@ -33,6 +33,7 @@ import MenuDesplegable from "./MenuDesplegable";
 import Inspector, { type PestanaInspector } from "./Inspector";
 import { PestanaBim, PestanaEspecificacion, PestanaHistorial } from "./PestanasInspector";
 import ConflictoGuardado from "./ConflictoGuardado";
+import { revisarSubpresupuesto } from "../../lib/presupuesto/revision";
 import MiniVisor from "./MiniVisor";
 import { partidasParaEdt } from "../../lib/presupuesto/ia/edt";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
@@ -347,6 +348,18 @@ export default function PresupuestoApp({
   const fgg = useMemo(() => (doc ? factorGastos(totalGastos(doc.gastos).total, cdTotal) : 0), [doc, cdTotal]);
   const calc = sp ? calculados.get(sp.id) ?? null : null;
   const pie = useMemo(() => (sp && calc ? calcularPie(sp.pie, { cd: calc.cd, fgg }) : []), [sp, calc, fgg]);
+  // «Revisadas X de Y»: complete analysis and, for partidas measured from the model, its quantity in use.
+  const revision = useMemo(() => {
+    if (!calc) return null;
+    const mide = new Set((s.resumen?.mediciones ?? []).filter((x) => x.campo).map((x) => x.itemId));
+    return revisarSubpresupuesto(calc.filas, mide, s.metradoModelo);
+  }, [calc, s.resumen, s.metradoModelo]);
+  const [soloPendientes, setSoloPendientes] = useState(false);
+  const filtrando = soloPendientes && !!revision && revision.pendientes.size > 0;
+  // Once nothing is pending the filter ends, so it does not come back by itself later.
+  useEffect(() => {
+    if (soloPendientes && revision && revision.pendientes.size === 0) setSoloPendientes(false);
+  }, [soloPendientes, revision]);
 
   const items = sp?.items ?? [];
   const selIndex = selectedId ? items.findIndex((i) => i.id === selectedId) : -1;
@@ -614,6 +627,28 @@ export default function PresupuestoApp({
             {total.etiqueta === "Costo directo" ? "Costo directo" : "Total"}: <b>COP {fmt(total.valor)}</b>
           </span>
         </div>
+        {revision && revision.total > 0 && (
+          <button
+            type="button"
+            className={m.chipRevision}
+            data-estado={revision.pendientes.size === 0 ? "completo" : filtrando ? "filtrando" : "pendiente"}
+            aria-pressed={filtrando}
+            disabled={revision.pendientes.size === 0}
+            onClick={() => setSoloPendientes(!filtrando)}
+            title={
+              revision.pendientes.size === 0
+                ? "Todas las partidas de este subpresupuesto tienen el análisis completo y, si miden el modelo, usan su cantidad."
+                : filtrando
+                  ? "Clic para volver a ver todas las partidas"
+                  : "Revisada: análisis completo (insumos con precio y cantidad, rendimiento) y metrado; si mide elementos del modelo, usa su cantidad. Clic para ver solo las pendientes."
+            }
+          >
+            <span className={m.num}>
+              Revisadas: <b>{revision.revisadas}</b> de {revision.total}
+            </span>
+            {revision.pendientes.size > 0 && (filtrando ? <span>· ver todas ✕</span> : <span>· {revision.pendientes.size} pendientes</span>)}
+          </button>
+        )}
         <div className={m.acciones}>
           {canEdit && (
             <button type="button" className={m.btn} onClick={abrirNuevaPartida} disabled={!catalogo}>
@@ -854,6 +889,7 @@ export default function PresupuestoApp({
             onVer3D={abrirVisor ? verEn3D : undefined}
             masColumnas={masColumnas}
             onAbrirApu={(id) => abrirPestana(id, "apu")}
+            pendientes={filtrando ? revision!.pendientes : null}
             onAbrirModelo={(id) => abrirPestana(id, "bim")}
             memoriaPedida={memoriaPedida}
             vacio={
@@ -927,6 +963,16 @@ export default function PresupuestoApp({
             }}
             sinPestanas={!partidaSel}
           >
+            {partidaSel && revision?.pendientes.has(partidaSel.id) && (
+              <div className={m.pendiente} role="note">
+                <strong>Pendiente de revisión</strong>
+                <ul>
+                  {revision.pendientes.get(partidaSel.id)!.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {bimVisto && ultimaPartida.current && (
               <div hidden={pestana !== "bim" || !partidaSel}>
                 <MiniVisor

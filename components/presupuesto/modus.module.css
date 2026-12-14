@@ -1204,3 +1204,68 @@
   margin: 0;
   padding-left: 18px;
 }
+
+/* «Revisadas X de Y» chip and pending reasons (phase 7). */
+.chipRevision {
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid #f0c98a;
+  border-radius: 13px;
+  background: #fff8ec;
+  color: #8a5300;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chipRevision:hover:not(:disabled) {
+  border-color: var(--ambar);
+}
+.chipRevision[data-estado="filtrando"] {
+  background: var(--ambar);
+  border-color: var(--ambar);
+  color: #fff;
+}
+.chipRevision[data-estado="filtrando"] b {
+  color: #fff;
+}
+.chipRevision[data-estado="completo"] {
+  background: #e8f5e9;
+  border-color: #b9dfc0;
+  color: #1e6b2e;
+  cursor: default;
+}
+.chipRevision:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 1px;
+}
+.marcaPendiente {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--ambar);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.pendiente {
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  border: 1px solid #f0c98a;
+  border-left: 3px solid var(--ambar);
+  border-radius: 4px;
+  background: #fff8ec;
+  color: #6b4100;
+  font-size: 12px;
+}
+.pendiente ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}

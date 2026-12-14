@@ -1,6 +1,7 @@
 "use client";
 
 import { CSSProperties, Fragment, KeyboardEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { filasPendientes } from "../../lib/presupuesto/revision";
 import { FilaPieCalculada, FilaPresupuesto, SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import { fmt } from "../../lib/presupuesto/format";
 import { RUBRO_NOMBRES } from "../../lib/presupuesto/types";
@@ -64,6 +65,7 @@ export default function BudgetGrid({
   onAbrirApu,
   onAbrirModelo,
   memoriaPedida,
+  pendientes = null,
 }: {
   calculado: SubpresupuestoCalculado;
   pie: FilaPieCalculada[];
@@ -93,11 +95,16 @@ export default function BudgetGrid({
   onAbrirModelo?: (itemId: string) => void;
   /** Opens the memoria de cantidades of a partida from outside (a new object each time). */
   memoriaPedida?: { itemId: string } | null;
+  /** Shows only these pending partidas (with their chapters), each with its reasons. */
+  pendientes?: Map<string, string[]> | null;
 }) {
   const rubros = rubrosVisibles(masColumnas);
   const cols = columnas(rubros.length);
   const rowGrid: CSSProperties = { gridTemplateColumns: cols.grid };
-  const visibles = useMemo(() => filasVisibles(calculado.filas, collapsed), [calculado.filas, collapsed]);
+  const visibles = useMemo(
+    () => (pendientes ? filasPendientes(calculado.filas, pendientes) : filasVisibles(calculado.filas, collapsed)),
+    [calculado.filas, collapsed, pendientes]
+  );
   const [memoriaId, setMemoriaId] = useState<string | null>(null);
   useEffect(() => {
     if (memoriaPedida) setMemoriaId(memoriaPedida.itemId);
@@ -212,6 +219,11 @@ export default function BudgetGrid({
               <div onMouseDown={() => onSelect(f.item.id)} className={clase} style={{ ...rowGrid, height: ROW }} aria-selected={selected}>
                 <div className={m.celda} style={{ cursor: "default" }} onDoubleClick={() => onOpen(f.item.id)} title="Doble clic para abrir">
                   {f.numero}
+                  {pendientes?.has(f.item.id) && (
+                    <span className={m.marcaPendiente} title={`Pendiente: ${pendientes.get(f.item.id)!.join(" ")}`} aria-label="Pendiente de revisión">
+                      !
+                    </span>
+                  )}
                 </div>
                 <div className={m.celda} style={{ paddingLeft: 6 + f.item.nivel * 16 }} onDoubleClick={() => startEdit(f, "descripcion")}>
                   {titulo ? (
