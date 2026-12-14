@@ -165,6 +165,8 @@ Herramientas incluidas:
 - Compras: el dueño debe hacer la **prueba de escritura en el CDE** en un proyecto
   de pruebas y pegar el resumen, y la prueba de aceptación con personas de
   distintos roles (ver `references/compras.md`).
-- El pie inicial del subpresupuesto viene de la referencia peruana (UTI 10 %,
-  IGV 18 %); para Colombia podría convenir AIU e IVA sobre la utilidad. Solo si el
+- El pie inicial del subpresupuesto sigue siendo el de la referencia peruana (UTI 10 %,
+  IGV 18 %). Desde el 14-12-2026 hay plantilla AIU con IVA sobre la utilidad y
+  REDONDEAR en las fórmulas (Pie del presupuesto → Plantillas); los pies existentes
+  no cambian solos. Cambiar el pie inicial de los presupuestos nuevos, solo si el
   dueño lo pide.
