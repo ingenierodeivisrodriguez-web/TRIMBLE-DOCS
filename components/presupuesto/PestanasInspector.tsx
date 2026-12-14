@@ -1,9 +1,14 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
+import { pendienteDe, reemplaza } from "../../lib/presupuesto/ia/especificacionPanel";
+import type { BorradorIA, EstadoIAResponse, PartidaEdtIA } from "../../lib/presupuesto/ia/tipos";
 import type { MetradoModelo } from "../../lib/presupuesto/calc";
 import type { Edt } from "../../lib/presupuesto/types";
 import m from "./modus.module.css";
+import { message } from "./ui";
 
 /** "Modelo BIM" tab: where the quantity comes from and the way to the 3D viewer. */
 export function PestanaBim({
@@ -59,25 +64,167 @@ export function PestanaBim({
   );
 }
 
-/** "Especificación IA" tab: the partida's work description and acceptance criteria (EDT dictionary). */
+const CONFIANZA: Record<string, string> = { alta: "Confianza alta", media: "Confianza media: revise lo que supuso", baja: "Confianza baja: revísela con cuidado" };
+
+/**
+ * "Especificación IA" tab: the partida's work description and acceptance
+ * criteria (EDT dictionary) and the AI's proposal for them. Nothing the AI
+ * writes reaches the partida until a person accepts it.
+ */
 export function PestanaEspecificacion({
-  edt,
-  onEditar,
+  api,
+  projectId,
+  partida,
   canEdit,
+  onAplicar,
+  onEditar,
   onAsistente,
 }: {
-  edt?: Edt;
-  onEditar?: () => void;
+  api: Pick<PresupuestoApi, "getEstadoIA" | "borradoresIA" | "generarEdtIA" | "decidirBorradoresIA">;
+  projectId: string;
+  /** The partida as it is sent to the AI (numbering, chapter and current texts). */
+  partida: PartidaEdtIA & { edt?: Edt };
   canEdit: boolean;
+  /** Puts the accepted texts in the partida (the budget still has to be saved). */
+  onAplicar: (texto: { descripcion: string; criterios: string }) => void;
+  onEditar?: () => void;
   onAsistente: () => void;
 }) {
+  const [estadoIA, setEstadoIA] = useState<EstadoIAResponse | null>(null);
+  const [borrador, setBorrador] = useState<BorradorIA | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState({ descripcion: "", criterios: "" });
+  const [ocupado, setOcupado] = useState("");
+  const [nota, setNota] = useState<{ kind: "info" | "error"; texto: string } | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    setCargando(true);
+    setNota(null);
+    setEditando(false);
+    Promise.all([api.getEstadoIA().catch(() => null), api.borradoresIA().catch(() => [] as BorradorIA[])]).then(([e, lista]) => {
+      if (!vivo) return;
+      setEstadoIA(e);
+      mostrar(pendienteDe(lista, partida.id));
+      setCargando(false);
+    });
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, partida.id]);
+
+  function mostrar(b: BorradorIA | null) {
+    setBorrador(b);
+    setEditando(false);
+    if (b) setTexto({ descripcion: b.propuesta.descripcion, criterios: b.propuesta.criterios });
+  }
+
+  async function proponer() {
+    setOcupado("La IA está redactando la especificación...");
+    setNota(null);
+    try {
+      let contexto = "";
+      try {
+        contexto = localStorage.getItem(`presupuesto.ia.contexto.${projectId}`) ?? "";
+      } catch {}
+      const r = await api.generarEdtIA(contexto, [{ id: partida.id, item: partida.item, descripcion: partida.descripcion, unidad: partida.unidad, capitulo: partida.capitulo, omniclass: partida.omniclass, actual: partida.actual }]);
+      const b = pendienteDe(r.borradores, partida.id);
+      if (!b) return setNota({ kind: "error", texto: "La IA no devolvió una propuesta para esta partida. Inténtelo de nuevo." });
+      mostrar(b);
+      setNota({ kind: "info", texto: `Propuesta lista (costó COP ${fmt(r.costoCop)}). Revísela: nada se guarda sin su aprobación.` });
+    } catch (err) {
+      setNota({ kind: "error", texto: message(err) });
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  async function decidir(estado: "aceptado" | "rechazado") {
+    if (!borrador) return;
+    const final = { descripcion: texto.descripcion.trim(), criterios: texto.criterios.trim() };
+    if (estado === "aceptado" && (!final.descripcion || !final.criterios)) return setNota({ kind: "error", texto: "La descripción y los criterios no pueden quedar vacíos." });
+    setOcupado(estado === "aceptado" ? "Aplicando..." : "Descartando...");
+    setNota(null);
+    try {
+      // The decision is recorded first: if it fails, nothing changes in the partida.
+      await api.decidirBorradoresIA([{ id: borrador.id, estado, ...(estado === "aceptado" ? { final } : {}) }]);
+      if (estado === "aceptado") onAplicar(final);
+      mostrar(null);
+      setNota({ kind: "info", texto: estado === "aceptado" ? "Especificación puesta en la partida. Guarde el presupuesto para conservarla." : "Propuesta descartada." });
+    } catch (err) {
+      setNota({ kind: "error", texto: message(err) });
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  const edt = partida.edt;
   const vacio = !edt || (!edt.descripcion && !edt.criterios && !edt.responsable);
+  const puedeIA = canEdit && !!estadoIA?.disponible && !!estadoIA?.puedeUsar;
+  const cambia = borrador ? reemplaza(edt, texto) : { descripcion: false, criterios: false };
+
   return (
     <>
+      {nota && (
+        <div className={nota.kind === "error" ? m.error : m.visorNota} role={nota.kind === "error" ? "alert" : "status"} style={{ marginBottom: 10 }}>
+          {nota.texto}
+        </div>
+      )}
+      {borrador && (
+        <section className={m.iaTarjeta} aria-label="Propuesta de la IA">
+          <div className={m.iaCab}>
+            <b>✦ Propuesta de la IA</b>
+            <span className={m.iaConfianza} data-nivel={borrador.propuesta.confianza}>
+              {CONFIANZA[borrador.propuesta.confianza]}
+            </span>
+          </div>
+          {(["descripcion", "criterios"] as const).map((k) => (
+            <div key={k} className={m.iaCampo}>
+              <h4>{k === "descripcion" ? "Descripción del trabajo" : "Criterios de aceptación"}</h4>
+              {editando ? (
+                <textarea
+                  className={m.iaTexto}
+                  value={texto[k]}
+                  rows={k === "descripcion" ? 3 : 4}
+                  aria-label={k === "descripcion" ? "Descripción del trabajo propuesta" : "Criterios de aceptación propuestos"}
+                  onChange={(e) => setTexto((t) => ({ ...t, [k]: e.target.value }))}
+                />
+              ) : (
+                <p>{texto[k]}</p>
+              )}
+              {cambia[k] && (
+                <p className={m.iaAntes}>
+                  <b>Hoy dice:</b> {edt?.[k]}
+                </p>
+              )}
+            </div>
+          ))}
+          {canEdit ? (
+            <div className={m.inspBotones}>
+              <button type="button" className={m.primario} disabled={!!ocupado} onClick={() => void decidir("aceptado")}>
+                ✓ Aceptar y aplicar
+              </button>
+              <button type="button" className={m.btn} disabled={!!ocupado} onClick={() => void decidir("rechazado")}>
+                ✕ Descartar
+              </button>
+              <button type="button" className={editando ? m.visorBtnActivo : m.btn} aria-pressed={editando} disabled={!!ocupado} onClick={() => setEditando((x) => !x)}>
+                ✎ {editando ? "Terminar de editar" : "Editar criterios"}
+              </button>
+            </div>
+          ) : (
+            <p className={m.iaAntes}>Solo quien puede editar el presupuesto acepta o descarta las propuestas.</p>
+          )}
+        </section>
+      )}
+      {ocupado && <div className={m.visorEstado} style={{ marginBottom: 8 }}>{ocupado}</div>}
+
       {vacio ? (
         <div className={m.inspNota}>Esta partida todavía no tiene descripción del trabajo ni criterios de aceptación.</div>
       ) : (
         <>
+          {borrador && <h4 className={m.iaActual}>Lo que tiene la partida hoy</h4>}
           {edt!.descripcion && (
             <div className={m.inspBloque}>
               <h4>Descripción del trabajo</h4>
@@ -99,15 +246,25 @@ export function PestanaEspecificacion({
         </>
       )}
       <div className={m.inspBotones}>
-        {onEditar && (
-          <button type="button" className={m.btn} onClick={onEditar}>
-            {canEdit ? "✎ Editar especificación" : "Ver la partida"}
+        {puedeIA && !borrador && (
+          <button type="button" className={m.ia} disabled={!!ocupado || cargando} onClick={() => void proponer()} title="La IA redacta la descripción y los criterios según la NSR-10 y las NTC; usted decide si los acepta">
+            ✦ {vacio ? "Proponer especificación" : "Proponer una versión mejorada"}
           </button>
         )}
-        <button type="button" className={m.ia} onClick={onAsistente}>
-          ✦ Asistente IA
+        {onEditar && (
+          <button type="button" className={m.btn} onClick={onEditar}>
+            {canEdit ? "✎ Editar a mano" : "Ver la partida"}
+          </button>
+        )}
+        <button type="button" className={m.enlace} onClick={onAsistente}>
+          Más funciones del asistente
         </button>
       </div>
+      {!cargando && canEdit && estadoIA && !puedeIA && (
+        <p className={m.iaAntes} style={{ marginTop: 8 }}>
+          {estadoIA.disponible ? "Su usuario no tiene habilitado el asistente IA." : "El asistente IA no está configurado en el servidor."}
+        </p>
+      )}
     </>
   );
 }

@@ -1211,6 +1211,29 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
   en el navegador, `visorDePrueba.conectar` de `MiniVisor.tsx` deja poner un
   visor falso en la página temporal.
 
+Fase 4 (publicada): la pestaña **«Especificación IA»** con la propuesta de la IA.
+- **Pedirla.** «✦ Proponer especificación» (o «Proponer una versión mejorada»
+  si la partida ya tiene texto) usa la misma tarea del diccionario de la EDT
+  del asistente (`generarEdtIA`, instrucciones con NSR-10 y NTC). A la IA solo
+  le llegan el ítem, la descripción, la unidad, el capítulo y los textos
+  actuales, nunca precios ni cantidades. El contexto del proyecto es el que
+  se escribió en el asistente. Muestra lo que costó.
+- **Tarjeta morada.** Muestra la descripción del trabajo y los criterios de
+  aceptación propuestos, con la confianza de la IA. Si la partida ya tenía un
+  texto distinto, debajo aparece «Hoy dice:» con lo que se reemplazaría.
+- **Decidir.** «✓ Aceptar y aplicar» registra la decisión y pone el texto en
+  la partida (hay que guardar el presupuesto). «✕ Descartar» la rechaza y no
+  cambia nada. «✎ Editar criterios» deja corregir los dos textos antes de
+  aceptar. Nada se guarda sin que alguien acepte, y el responsable nunca lo
+  propone la IA.
+- **Borradores pendientes.** La pestaña muestra el borrador pendiente más
+  reciente de la partida, aunque se haya pedido desde el asistente
+  (`pendienteDe` en `lib/presupuesto/ia/especificacionPanel.ts`).
+- **El botón «✦ Asistente IA»** de arriba abre esta pestaña si hay una partida
+  elegida; si no, abre el asistente completo, que también se alcanza con «Más
+  funciones del asistente».
+- Solo consulta: se ve la especificación, sin pedir ni aceptar propuestas.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

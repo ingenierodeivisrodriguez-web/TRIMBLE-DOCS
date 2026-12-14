@@ -930,3 +930,75 @@
   background: var(--azul-claro);
   color: var(--texto);
 }
+
+/* ---------- AI proposal card (phase 4) ---------- */
+.iaTarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--violeta);
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: #faf7ff;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.iaCab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--violeta);
+}
+.iaConfianza {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  background: #e8f5e9;
+  color: #1e6b2e;
+}
+.iaConfianza[data-nivel="media"] {
+  background: #fff4e0;
+  color: #8a5300;
+}
+.iaConfianza[data-nivel="baja"] {
+  background: #fdecea;
+  color: var(--rojo);
+}
+.iaCampo h4,
+.iaActual {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--texto-3);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.iaActual {
+  margin: 4px 0 8px;
+}
+.iaCampo p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.iaTexto {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  font: inherit;
+  resize: vertical;
+}
+.iaTexto:focus-visible {
+  outline: 2px solid var(--violeta);
+  outline-offset: 0;
+}
+.iaAntes {
+  margin: 4px 0 0 !important;
+  font-size: 11.5px;
+  color: var(--texto-3);
+}

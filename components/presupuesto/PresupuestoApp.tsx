@@ -33,6 +33,7 @@ import MenuDesplegable from "./MenuDesplegable";
 import Inspector, { type PestanaInspector } from "./Inspector";
 import { PestanaBim, PestanaEspecificacion } from "./PestanasInspector";
 import MiniVisor from "./MiniVisor";
+import { partidasParaEdt } from "../../lib/presupuesto/ia/edt";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
 import m from "./modus.module.css";
 import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
@@ -616,7 +617,12 @@ export default function PresupuestoApp({
               + Nueva Partida
             </button>
           )}
-          <button type="button" className={m.ia} onClick={() => setDialogo({ tipo: "ia" })}>
+          <button
+            type="button"
+            className={m.ia}
+            onClick={() => (partidaSel ? abrirPestana(partidaSel.id, "ia") : setDialogo({ tipo: "ia" }))}
+            title={partidaSel ? "Especificación de la partida elegida, propuesta por la IA" : "Asistente IA del presupuesto"}
+          >
             ✦ Asistente IA
           </button>
           {canEdit && (
@@ -952,7 +958,10 @@ export default function PresupuestoApp({
               />
             ) : pestana === "ia" ? (
               <PestanaEspecificacion
-                edt={partidaSel.edt}
+                api={api}
+                projectId={projectId}
+                partida={{ ...(partidasParaEdt(doc, sp.id, false).find((p) => p.id === partidaSel.id) ?? { id: partidaSel.id, item: filaSel.numero, descripcion: partidaSel.descripcion, unidad: partidaSel.unidad, capitulo: "", omniclass: partidaSel.omniclass, actual: null }), edt: partidaSel.edt }}
+                onAplicar={(t) => aplicarEdtIA([{ itemId: partidaSel.id, ...t }])}
                 onEditar={catalogo ? () => setDialogo({ tipo: "partida", editar: partidaSel.id }) : undefined}
                 canEdit={canEdit}
                 onAsistente={() => setDialogo({ tipo: "ia" })}
