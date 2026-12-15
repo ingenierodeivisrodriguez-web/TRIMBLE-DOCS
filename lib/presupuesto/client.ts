@@ -155,6 +155,14 @@ export interface PresupuestoApi {
   semaforoProgramacion(fecha: string, peso: number): Promise<import("../inspeccion-360/seguimiento").SemaforoProgramacionResponse>;
   /** Programación's 3D panel: the validated states of the elements at the day and the 360° points. */
   estados360?(fecha: string): Promise<import("./visorActividad").Estados360Response>;
+  /** Programación's «Capturas 360°»: the ready photos of some 360° points. */
+  capturas360?(puntoIds: string[]): Promise<import("./visorActividad").Capturas360Response>;
+  /**
+   * «Abrir punto en visor 360°»: leaves the point (and the elements it sees) for this person's
+   * Inspección 360° panel in the viewer. Goes to Inspección 360°'s own API: Presupuesto's server
+   * never writes in its tables.
+   */
+  pedirPunto360?(vista: { titulo: string; elementos: { modelId: string; guid: string }[] }): Promise<{ elementos: number; modelos: string[] }>;
   guardarElementos(
     itemId: string,
     upsert: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Memoria | null }[],
@@ -169,6 +177,8 @@ export interface PresupuestoApi {
 
 export function presupuestoApi(projectId: string, auth: TokenSource): PresupuestoApi {
   const request = createRequester("/api/presupuesto", projectId, auth);
+  // Inspección 360°'s own API, only for «Abrir punto en visor 360°» (its viewer handoff).
+  const i360 = createRequester("/api/inspeccion-360", projectId, auth);
   const send = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
   async function inBatches<T>(rows: T[], size: number, save: (batch: T[]) => Promise<number>, onProgress?: (done: number) => void) {
@@ -262,6 +272,8 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     avanceDeFotos: (fecha, peso) => request(`/avance/fotos?fecha=${encodeURIComponent(fecha)}&peso=${peso}`),
     semaforoProgramacion: (fecha, peso) => request(`/avance/semaforo?fecha=${encodeURIComponent(fecha)}&peso=${peso}`),
     estados360: (fecha) => request(`/avance/estados360?fecha=${encodeURIComponent(fecha)}`),
+    capturas360: (puntoIds) => request(`/avance/capturas360?puntos=${puntoIds.map(encodeURIComponent).join(",")}`),
+    pedirPunto360: (vista) => i360(`/vistas`, { method: "POST", body: JSON.stringify(vista) }),
     resumenEjecucion: (hasta) => request<{ items: EjecucionItem[] }>(`/elementos/ejecucion?hasta=${encodeURIComponent(hasta)}`).then((r) => r.items),
     marcarEjecutados: (marcas, fecha) =>
       inBatches(marcas, MAX_ELEMENTS_PER_REQUEST, (lote) => request<{ marcados: number }>("/elementos/ejecucion", send("PUT", { marcas: lote, fecha })).then((r) => r.marcados)),

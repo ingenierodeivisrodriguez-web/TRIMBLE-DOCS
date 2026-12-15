@@ -1,7 +1,7 @@
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { esEstado } from "../inspeccion-360/estados";
 import type { ValidacionFoto } from "../inspeccion-360/seguimiento";
-import type { Punto360 } from "../presupuesto/visorActividad";
+import type { Captura360, Punto360 } from "../presupuesto/visorActividad";
 import { StoreError } from "../propiedades/store";
 
 /**
@@ -18,6 +18,8 @@ export interface LecturaInspeccion360 {
   fotosValidadas(projectId: string): Promise<{ id: string; tomadaEn: string }[]>;
   /** The active 360° points with where they are and the elements each one sees (Programación's 3D panel). */
   puntos(projectId: string): Promise<Punto360[]>;
+  /** The ready photos of some points, newest first, with their thumbnail (Programación's «Capturas 360°»). */
+  capturas(projectId: string, puntoIds: string[], limite: number): Promise<Captura360[]>;
 }
 
 export const SIN_VALIDACION_FOTOS =
@@ -55,15 +57,40 @@ export function supabaseInspeccion360(): LecturaInspeccion360 | null {
       for (const e of els) ven.set(e.punto_id, [...(ven.get(e.punto_id) ?? []), e.ifc_guid]);
       return ps.map((p) => ({ id: p.id, codigo: p.codigo, modelId: p.model_id, x: Number(p.x), y: Number(p.y), z: Number(p.z), guids: ven.get(p.id) ?? [] }));
     },
+    async capturas(projectId, puntoIds, limite) {
+      if (!puntoIds.length) return [];
+      const cs = await db.all<{ id: string; punto_id: string; tomada_en: string; inspector_nombre: string; validada_en: string | null; validada_por_nombre: string | null }>(
+        `/i360_capturas?project_id=${eq(projectId)}&punto_id=in.(${puntoIds.join(",")})&estado=eq.lista&select=id,punto_id,tomada_en,inspector_nombre,validada_en,validada_por_nombre&order=tomada_en.desc,id&limit=${limite}`,
+      );
+      const mini = new Map<string, string>();
+      for (let i = 0; i < cs.length; i += 50) {
+        const ids = cs.slice(i, i + 50).map((c) => c.id);
+        const fs = await db.all<{ captura_id: string; miniatura: string }>(`/i360_fotos?project_id=${eq(projectId)}&captura_id=in.(${ids.join(",")})&tipo=eq.360&select=captura_id,miniatura&order=id`);
+        for (const f of fs) if (f.miniatura && !mini.has(f.captura_id)) mini.set(f.captura_id, f.miniatura);
+      }
+      return cs.map((c) => ({
+        id: c.id,
+        puntoId: c.punto_id,
+        tomadaEn: c.tomada_en,
+        inspector: c.inspector_nombre ?? "",
+        validadaEn: c.validada_en,
+        validadaPor: c.validada_por_nombre ?? "",
+        miniatura: mini.get(c.id) ?? "",
+      }));
+    },
   };
 }
 
 /** Fixed data, for tests and for `next dev` without a database (`fotos`: the validated ones). */
-export function memoriaInspeccion360(datos: Record<string, { validaciones?: ValidacionFoto[]; fotos?: { id: string; tomadaEn: string }[]; puntos?: Punto360[] }> = {}): LecturaInspeccion360 {
+export function memoriaInspeccion360(
+  datos: Record<string, { validaciones?: ValidacionFoto[]; fotos?: { id: string; tomadaEn: string }[]; puntos?: Punto360[]; capturas?: Captura360[] }> = {},
+): LecturaInspeccion360 {
   return {
     validaciones: async (p) => structuredClone(datos[p]?.validaciones ?? []),
     fotosValidadas: async (p) => structuredClone(datos[p]?.fotos ?? []),
     puntos: async (p) => structuredClone(datos[p]?.puntos ?? []),
+    capturas: async (p, ids, limite) =>
+      structuredClone((datos[p]?.capturas ?? []).filter((c) => ids.includes(c.puntoId)).sort((a, b) => (a.tomadaEn < b.tomadaEn ? 1 : -1)).slice(0, limite)),
   };
 }
 

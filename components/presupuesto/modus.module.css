@@ -1497,3 +1497,90 @@
 .visorPuntos li {
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- Programación: photos and the synced card (redesign, phase 6) ---------- */
+.capturas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.capturas li {
+  display: flex;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+}
+.capturas img,
+.tarjetaSincCuerpo img {
+  width: 96px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+.sinMiniatura {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 48px;
+  border-radius: 3px;
+  background: #e8ebf0;
+  color: var(--texto-3);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+.capturaCodigo {
+  color: var(--texto-3);
+  font-size: 11px;
+}
+.capturaValidada {
+  color: #1e8a44;
+  font-weight: 600;
+}
+.capturaSinValidar {
+  color: var(--texto-3);
+}
+.tarjetaSinc {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-left: 3px solid #1e8a44;
+  border-radius: 4px;
+  background: #f7f9fb;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.tarjetaSinc h4 {
+  margin: 0;
+  font-size: 12.5px;
+}
+.tarjetaSincCuerpo {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.tarjetaSincCuerpo > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.adelantada {
+  color: #1e8a44;
+  font-weight: 600;
+}
+.atrasadaTxt {
+  color: #da212c;
+  font-weight: 600;
+}

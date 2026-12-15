@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import { memoryStore } from "./store";
-import { MAX_ELEMENTOS_VISTA, modelosDeVista, validarVista } from "./vistas";
+import { MAX_ELEMENTOS_VISTA, modelosDeVista, PREFIJO_PUNTO, puntoDeVista, validarVista } from "./vistas";
 import { pedirVista, tomarVista } from "./vistasServicio";
 
 const P = "BUJGfcZ3AEI";
@@ -47,5 +47,13 @@ describe("resaltar en el modelo 3D · servicio", () => {
     ahora = new Date("2026-12-09T15:31:00Z");
     assert.deepEqual(await tomarVista(ctx), { vista: null });
     await assert.rejects(pedirVista(ctx, { elementos: "nada" }), (e: Error & { status?: number }) => e.status === 400 && /No hay elementos/.test(e.message));
+  });
+});
+
+describe("abrir un punto desde la programación (rediseño de Programación, fase 6)", () => {
+  it("el título «Punto 360° <código>» nombra el punto; otros títulos no", () => {
+    assert.equal(puntoDeVista(`${PREFIJO_PUNTO}LAB-TR1-P01-APTO03-C01 · MAMPOSTERÍA PISO 01`), "LAB-TR1-P01-APTO03-C01");
+    assert.equal(puntoDeVista("Avanzaron del 01-11-2026 al 15-11-2026"), null);
+    assert.equal(puntoDeVista(`${PREFIJO_PUNTO}no-es-un-codigo`), null);
   });
 });

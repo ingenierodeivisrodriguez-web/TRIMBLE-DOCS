@@ -546,6 +546,7 @@ export default function PresupuestoApp({
         canEdit={canEdit}
         projectName={projectName}
         presupuestoSinGuardar={s.dirty}
+        abrirVisor={abrirVisor}
         onVolver={() => setVista("presupuesto")}
         abrir={ventana}
       />

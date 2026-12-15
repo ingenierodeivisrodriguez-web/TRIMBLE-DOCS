@@ -8,7 +8,7 @@ import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { modelosDe } from "../../lib/presupuesto/miniVisor";
 import type { ElementoVinculado, TareaBase } from "../../lib/presupuesto/types";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
-import { COLOR_ACTIVIDAD, vistaActividad, type ColorActividad, type Estados360Response } from "../../lib/presupuesto/visorActividad";
+import { COLOR_ACTIVIDAD, vistaActividad, type ColorActividad, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { visorDePrueba } from "./MiniVisor";
 import m from "./modus.module.css";
@@ -31,6 +31,7 @@ export default function VisorActividad({
   nombre,
   datos360,
   onTotal,
+  onVista,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe">;
   projectId: string;
@@ -40,6 +41,8 @@ export default function VisorActividad({
   datos360: Estados360Response | null;
   /** How many model elements the activity has (for the tab's name). */
   onTotal?: (n: number) => void;
+  /** The activity's view and its elements, for the photos tab and the synced card. */
+  onVista?: (v: VistaActividad, elementos: ElementoVinculado[]) => void;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -86,7 +89,8 @@ export default function VisorActividad({
 
   useEffect(() => {
     if (vista) onTotal?.(vista.total);
-  }, [vista, onTotal]);
+    if (vista && elementos) onVista?.(vista, elementos);
+  }, [vista, elementos, onTotal, onVista]);
 
   async function ocultarBarras() {
     for (const name of UI_OCULTA) await conLimite(ws.current!.ui.setUI({ name, state: "hidden" }), 10_000, "sin respuesta").catch(() => undefined);

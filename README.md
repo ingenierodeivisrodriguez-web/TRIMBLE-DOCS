@@ -1651,6 +1651,28 @@ abierto al cambiar de actividad. Datos: `GET /api/presupuesto/avance/estados360?
 lectura de `i360_estados`, `i360_capturas`, `i360_puntos` e `i360_punto_elementos`); reglas en
 `lib/presupuesto/visorActividad.ts` (con pruebas); pantalla en `components/presupuesto/VisorActividad.tsx`.
 
+**Fase 6 (publicada): capturas 360° y tarjeta sincronizada (sin SQL).** En el panel derecho:
+
+- **Pestaña «Capturas 360° (n)»**: las fotos listas de los puntos 360° que ven los elementos de
+  la actividad, la más reciente primero (hasta 60), con su miniatura, punto, fecha y hora, quién
+  la tomó y si ya está **✓ Validada por …** o **Sin validar**.
+- **Tarjeta fija «Sincronizado con Inspección 360°»** debajo de las pestañas:
+  - la **última foto validada** (miniatura, «Captura 12-12-2026 09:05 · LAB-TR1-P01-APTO03-C01»);
+  - **adelanto o atraso frente a lo programado** en días hábiles (lo validado contra la parte de
+    la duración que debía estar hecha al final de hoy) y la **holgura total** (0: ruta crítica);
+  - el **metrado validado** (lo ejecutado completo y lo en ejecución por su %) frente al total,
+    cuando los elementos tienen cantidad;
+  - **«Abrir punto en visor 360° →»**: deja pedido el punto de esa foto (con los elementos que
+    ve) y abre el visor; al abrir el panel **Inspección 360°** del visor, ese panel elige el
+    punto, lleva la cámara al trípode y muestra su ficha con las fotos. El pedido usa el mismo
+    encargo de «Resaltar en el modelo 3D» (bloque 16, dura 30 minutos), con el título
+    «Punto 360° <código> · <actividad>», y lo hace la API de Inspección 360°: el servidor del
+    Presupuesto no escribe en sus tablas.
+
+Datos: `GET /api/presupuesto/avance/capturas360?puntos=…` (solo lectura de `i360_capturas` e
+`i360_fotos`); reglas `ultimaValidada`, `adelantoDias` y `metradoValidado` en
+`lib/presupuesto/visorActividad.ts` (con pruebas).
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en

@@ -28,7 +28,7 @@ import {
   type ValidacionFoto,
 } from "../inspeccion-360/seguimiento";
 import type { LineaBaseDatos } from "./types";
-import { estadosAlDia, type Estados360Response } from "./visorActividad";
+import { estadosAlDia, type Capturas360Response, type Estados360Response } from "./visorActividad";
 import { SIN_INSPECCION, SIN_VALIDACION_FOTOS } from "../lecturas/inspeccion360";
 import { StoreError } from "../propiedades/store";
 
@@ -235,6 +235,23 @@ export async function estados360(ctx: Ctx, fecha: unknown): Promise<Estados360Re
     };
   } catch (err) {
     if (err instanceof StoreError && (err.message === SIN_INSPECCION || err.message === SIN_VALIDACION_FOTOS)) return { fecha: f, estados: [], puntos: [], aviso: err.message };
+    throw err;
+  }
+}
+
+/** Most photos «Capturas 360°» lists at once. */
+export const MAX_CAPTURAS_360 = 60;
+
+/** Programación's «Capturas 360°» (phase 6; only to look at): the ready photos of the given points, newest first. */
+export async function capturas360(ctx: Ctx, puntos: unknown): Promise<Capturas360Response> {
+  const ids = typeof puntos === "string" && puntos ? puntos.split(",") : [];
+  if (ids.length > 50 || ids.some((x) => !UUID_RE.test(x))) bad("Puntos no válidos.");
+  const lectura = ctx.deps.inspeccion360?.();
+  if (!lectura) return { capturas: [], aviso: "Inspección 360° no está disponible en este servidor." };
+  try {
+    return { capturas: await lectura.capturas(ctx.projectId, ids, MAX_CAPTURAS_360), aviso: "" };
+  } catch (err) {
+    if (err instanceof StoreError && (err.message === SIN_INSPECCION || err.message === SIN_VALIDACION_FOTOS)) return { capturas: [], aviso: err.message };
     throw err;
   }
 }

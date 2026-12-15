@@ -9,8 +9,11 @@ import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curv
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
 import { indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
-import type { Estados360Response } from "../../lib/presupuesto/visorActividad";
+import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
+import type { ElementoVinculado } from "../../lib/presupuesto/types";
+import { sumarDias } from "../../lib/presupuesto/calendario";
 import VisorActividad from "./VisorActividad";
+import { ListaCapturas, TarjetaSincronizada, useCapturas360 } from "./Avance360";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
 import { EdtDialog } from "./Edt";
@@ -46,6 +49,7 @@ export default function Programacion({
   av,
   api,
   projectId,
+  abrirVisor,
   columnas,
   doc,
   calculados,
@@ -61,6 +65,8 @@ export default function Programacion({
   av: ReturnType<typeof useAvance>;
   api: PresupuestoApi;
   projectId: string;
+  /** Opens Trimble's 3D viewer (only inside Trimble Connect). */
+  abrirVisor?: (params: { modelId?: string; versionId?: string }) => Promise<boolean>;
   /** The columns of the memoria de cantidades (where the elements are: the locations). */
   columnas: ColumnaMemoria[];
   doc: PresupuestoDoc;
@@ -150,6 +156,9 @@ export default function Programacion({
   };
   const [datos360, setDatos360] = useState<Estados360Response | null>(null);
   const [total3d, setTotal3d] = useState<number | null>(null);
+  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas">("modelo");
+  const [vistaSel, setVistaSel] = useState<{ vista: VistaActividad; elementos: ElementoVinculado[] } | null>(null);
+  const capturas = useCapturas360(api, vistaSel?.vista ?? null);
   // The viewer opens with the first chosen activity and then stays (switching activities doesn't reload it).
   const [visorVisto, setVisorVisto] = useState(false);
   useEffect(() => {
@@ -270,8 +279,24 @@ export default function Programacion({
   const actividadSel = useMemo(() => (filaSel && filaSel.tipo === "partida" && !filaSel.vacia ? tareaBaseDe(filaSel) : null), [filaSel]);
   useEffect(() => {
     setTotal3d(null);
+    setVistaSel(null);
     if (actividadSel && panelAbierto) setVisorVisto(true);
   }, [actividadSel, panelAbierto]);
+  const alVista = useMemo(() => (vista: VistaActividad, elementos: ElementoVinculado[]) => setVistaSel({ vista, elementos }), []);
+  // The synced card's figures: ahead/behind today against the schedule, and the validated quantity.
+  const sinc = useMemo(() => {
+    if (!vistaSel || !filaSel || !actividadSel || !res || !prog) return null;
+    const horaFinHoy = res.cal.horaDe(sumarDias(todayIso(), 1));
+    return {
+      adelanto: adelantoDias(filaSel, vistaSel.vista.pct, horaFinHoy, prog.calendario.jornada || 8),
+      metrado: metradoValidado(actividadSel, vistaSel.elementos, datos360?.estados ?? []),
+    };
+  }, [vistaSel, filaSel, actividadSel, res, prog, datos360]);
+  async function abrirPunto360(titulo: string, elementos: { modelId: string; guid: string }[], modelId: string) {
+    if (!api.pedirPunto360 || !abrirVisor) throw new Error("Esto solo funciona dentro de Trimble Connect.");
+    await api.pedirPunto360({ titulo, elementos });
+    if (!(await abrirVisor({ modelId }))) throw new Error("No se pudo abrir el visor 3D: ábralo y abra el panel Inspección 360°, el punto queda pedido por 30 minutos.");
+  }
   const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res) || avisoSemaforo || (arrastrado && p.dirty));
 
   return (
@@ -616,22 +641,29 @@ export default function Programacion({
             </div>
             {actividadSel && (
               <div className={m.subtabs} role="tablist" aria-label="Información de la actividad">
-                <button type="button" role="tab" aria-selected className={m.subtabActiva}>
+                <button type="button" role="tab" aria-selected={pestana3d === "modelo"} className={pestana3d === "modelo" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("modelo")}>
                   Modelo 3D{total3d !== null ? ` (${total3d.toLocaleString("es-CO")})` : ""}
+                </button>
+                <button type="button" role="tab" aria-selected={pestana3d === "capturas"} className={pestana3d === "capturas" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("capturas")}>
+                  Capturas 360°{capturas && !capturas.cargando ? ` (${capturas.capturas.length})` : ""}
                 </button>
               </div>
             )}
             <div className={m.inspCuerpo}>
               {visorVisto && actividadSel && filaSel && (
-                <VisorActividad
-                  api={api}
-                  projectId={projectId}
-                  tarea={actividadSel}
-                  nombre={`${filaSel.numero} ${filaSel.descripcion}`}
-                  datos360={datos360}
-                  onTotal={setTotal3d}
-                />
+                <div hidden={pestana3d !== "modelo"}>
+                  <VisorActividad
+                    api={api}
+                    projectId={projectId}
+                    tarea={actividadSel}
+                    nombre={`${filaSel.numero} ${filaSel.descripcion}`}
+                    datos360={datos360}
+                    onTotal={setTotal3d}
+                    onVista={alVista}
+                  />
+                </div>
               )}
+              {actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
               {!actividadSel && (
                 <div className={m.inspNota}>
                   {filaSel
@@ -640,6 +672,18 @@ export default function Programacion({
                 </div>
               )}
             </div>
+            {actividadSel && filaSel && vistaSel && capturas && sinc && (
+              <TarjetaSincronizada
+                vista={vistaSel.vista}
+                datos={capturas}
+                adelanto={sinc.adelanto}
+                holgura={filaSel.holgura}
+                metrado={sinc.metrado}
+                unidad={actividadSel.unidad}
+                nombre={`${filaSel.numero} ${filaSel.descripcion}`}
+                onAbrirPunto={api.pedirPunto360 && abrirVisor ? abrirPunto360 : null}
+              />
+            )}
           </aside>
         )}
       </main>

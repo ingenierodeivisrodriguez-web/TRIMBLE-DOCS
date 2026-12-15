@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ValidacionFoto } from "../inspeccion-360/seguimiento";
 import type { ElementoVinculado } from "./types";
-import { estadosAlDia, vistaActividad, type Punto360 } from "./visorActividad";
+import { adelantoDias, estadosAlDia, metradoValidado, ultimaValidada, vistaActividad, type Punto360 } from "./visorActividad";
 
 const G = (n: number) => `0${String(n).padStart(21, "A")}`;
 const el = (n: number, itemId: string, cantidad: number | null, piso = "P01"): ElementoVinculado => ({ itemId, ifcGuid: G(n), modelId: "m1", cantidad, memoria: { piso } });
@@ -49,5 +49,34 @@ describe("modelo 3D de la actividad (rediseño de Programación, fase 5)", () =>
     assert.equal(v.total, 2);
     assert.equal(v.grupos.sin_validar.length, 2);
     assert.equal(v.pct, null);
+  });
+});
+
+describe("capturas 360° y tarjeta sincronizada (rediseño de Programación, fase 6)", () => {
+  it("la última captura validada es la más reciente que el inspector validó", () => {
+    const c = (id: string, tomadaEn: string, validadaEn: string | null) => ({ id, puntoId: "p1", tomadaEn, inspector: "Ana", validadaEn, validadaPor: validadaEn ? "Luis" : "", miniatura: "" });
+    assert.equal(ultimaValidada([c("a", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"), c("b", "2026-12-12T10:00:00Z", "2026-12-12T16:00:00Z"), c("c", "2026-12-13T10:00:00Z", null)])?.id, "b");
+    assert.equal(ultimaValidada([c("c", "2026-12-13T10:00:00Z", null)]), null);
+  });
+
+  it("adelanto o atraso en días hábiles frente a lo programado a hoy", () => {
+    // 14 days of 8 h (112 h); by today 4 days should be done (32 h); 65 % validated = 72.8 h → +5.1 days.
+    assert.equal(adelantoDias({ es: 0, ef: 112 }, 65, 32, 8), 5.1);
+    // 15 % when 33 % was due: behind.
+    assert.equal(adelantoDias({ es: 0, ef: 96 }, 15, 32, 8), -2.2);
+    assert.equal(adelantoDias({ es: 0, ef: 96 }, null, 32, 8), null);
+    // Not due yet and not started: on time.
+    assert.equal(adelantoDias({ es: 200, ef: 296 }, 0, 32, 8), 0);
+  });
+
+  it("metrado validado: lo ejecutado completo y lo en ejecución por su %", () => {
+    const tarea = { id: "mam", tipo: "partida" as const };
+    const elementos = [el(1, "mam", 30), el(2, "mam", 10), el(3, "mam", 10)];
+    const estados = [
+      { guid: G(1), modelId: "m1", estado: "ejecutado_visualmente" as const, porcentaje: null },
+      { guid: G(2), modelId: "m1", estado: "en_ejecucion" as const, porcentaje: 60 },
+    ];
+    assert.deepEqual(metradoValidado(tarea, elementos, estados), { validado: 36, total: 50 });
+    assert.equal(metradoValidado(tarea, [el(1, "mam", null)], estados), null);
   });
 });

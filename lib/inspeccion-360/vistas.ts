@@ -10,6 +10,16 @@ export const MAX_ELEMENTOS_VISTA = 5000;
 export const VISTA_MINUTOS = 30;
 
 /** What the viewer's panel must highlight. */
+/** A view asked for one point («Abrir punto en visor 360°» from Programación): its title starts with this and the point's code. */
+export const PREFIJO_PUNTO = "Punto 360° ";
+
+/** The point code a view's title names, if any. */
+export function puntoDeVista(titulo: string): string | null {
+  if (!titulo.startsWith(PREFIJO_PUNTO)) return null;
+  const codigo = titulo.slice(PREFIJO_PUNTO.length).trim().split(/\s/)[0] ?? "";
+  return /^[A-Z0-9]{2,6}-[A-Z0-9]{2,6}-[A-Z0-9]{2,6}-[A-Z0-9]{2,10}-C[0-9]{2}$/.test(codigo) ? codigo : null;
+}
+
 export interface VistaVisor {
   /** What was asked ("Lo marcado (Torre 1)", "Avanzaron del 01-11-2026 al 15-11-2026"). */
   titulo: string;

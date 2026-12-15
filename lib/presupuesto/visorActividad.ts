@@ -126,3 +126,68 @@ export function vistaActividad(
     puntos: lista,
   };
 }
+
+// ---------------------------------------------------------------- phase 6: photos and the synced card
+
+/** A ready 360° photo of a point that sees the activity. */
+export interface Captura360 {
+  id: string;
+  puntoId: string;
+  /** ISO instant it was taken. */
+  tomadaEn: string;
+  inspector: string;
+  /** When an inspector validated it (null: not yet). */
+  validadaEn: string | null;
+  validadaPor: string;
+  /** Small JPEG as a data URI ("" when there's none). */
+  miniatura: string;
+}
+
+export interface Capturas360Response {
+  capturas: Captura360[];
+  aviso: string;
+}
+
+/** The newest validated photo (null: none validated). */
+export function ultimaValidada(capturas: Captura360[]): Captura360 | null {
+  let mejor: Captura360 | null = null;
+  for (const c of capturas) if (c.validadaEn && (!mejor || c.tomadaEn > mejor.tomadaEn)) mejor = c;
+  return mejor;
+}
+
+/**
+ * Working days the activity goes ahead (+) or behind (−) its schedule today: the % validated against
+ * the share of its duration that should be done by the end of today. null: nothing validated.
+ */
+export function adelantoDias(t: { es: number; ef: number }, pct: number | null, horaFinHoy: number, jornada: number): number | null {
+  if (pct === null || !(jornada > 0)) return null;
+  const dur = Math.max(t.ef - t.es, 0);
+  const plan = Math.min(Math.max(horaFinHoy - t.es, 0), dur);
+  return Math.round(((((pct / 100) * dur - plan) / jornada) * 10)) / 10;
+}
+
+/** The quantity validated (built, or its % in progress) and the total, when the elements carry quantities. */
+export function metradoValidado(
+  tarea: Pick<TareaBase, "id" | "tipo" | "asignaciones" | "ubicacion">,
+  elementos: ElementoVinculado[],
+  estados: Estado360[],
+  pesoEnEjecucion = 50,
+): { validado: number; total: number } | null {
+  const partidas = new Set(asignacionesDe(tarea as TareaBase).map((a) => a.partida));
+  const estadoDe = new Map(estados.map((e) => [e.guid, e]));
+  const vistos = new Set<string>();
+  let total = 0;
+  let validado = 0;
+  for (const e of elementos) {
+    if (!partidas.has(e.itemId) || !cumpleUbicacion(e.memoria, tarea.ubicacion) || vistos.has(e.ifcGuid)) continue;
+    vistos.add(e.ifcGuid);
+    const q = Math.max(e.cantidad ?? 0, 0);
+    total += q;
+    const est = estadoDe.get(e.ifcGuid);
+    const p = pctDeEstado(est?.estado, pesoEnEjecucion, est?.porcentaje) ?? 0;
+    validado += (q * p) / 100;
+  }
+  if (!(total > 0)) return null;
+  const r = (x: number) => Math.round(x * 100) / 100;
+  return { validado: r(validado), total: r(total) };
+}

@@ -37,6 +37,7 @@ import { posicionDeAccion } from "../../lib/inspeccion-360/acciones3d";
 import { compararPisos } from "../../lib/inspeccion-360/pisos";
 import type { AccionDeLista, ReferenciaPisoVista } from "../../lib/inspeccion-360/service";
 import { COLOR_PRIORIDAD } from "../../lib/inspeccion-360/acciones";
+import { puntoDeVista } from "../../lib/inspeccion-360/vistas";
 import { cargarModelos, LectorModelo, resaltarElementos, type SeleccionVisor, ubicarElementos } from "./modeloVisor";
 import FichaPunto, { type Entrada } from "./FichaPunto";
 import { ICONOS } from "./iconos";
@@ -180,12 +181,16 @@ export default function PanelInspeccion({
   // opens (not cancelled on cleanup, so a second run of the effect does not lose it).
   const vistaTomada = useRef(false);
   const [notaVista, setNotaVista] = useState<{ kind: "info" | "warning"; text: string } | null>(null);
+  // «Abrir punto en visor 360°» from Programación: the view names a point, opened when the points load.
+  const [puntoPedido, setPuntoPedido] = useState<string | null>(null);
   useEffect(() => {
     if (vistaTomada.current) return;
     vistaTomada.current = true;
     (async () => {
       const vista = await api.tomarVista().catch(() => null);
       if (!vista?.elementos.length) return;
+      const codigo = puntoDeVista(vista.titulo);
+      if (codigo) setPuntoPedido(codigo);
       const titulo = vista.titulo ? `«${vista.titulo}»` : "lo pedido desde la curva S";
       setNotaVista({ kind: "info", text: `Preparando ${titulo}…` });
       try {
@@ -201,6 +206,19 @@ export default function PanelInspeccion({
       }
     })();
   }, [api, viewer, lector]);
+
+  useEffect(() => {
+    if (!puntoPedido || !puntos) return;
+    setPuntoPedido(null);
+    const p = puntos.find((x) => x.codigo === puntoPedido);
+    if (!p) {
+      setNotaVista({ kind: "warning", text: `El punto ${puntoPedido} no está entre los puntos activos de este proyecto.` });
+      return;
+    }
+    elegir(p.id);
+    void irAlPunto(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [puntoPedido, puntos]);
 
   // The icons: one per active point whose model is loaded, at the tripod's position.
   useEffect(() => {
