@@ -19,6 +19,7 @@ import m from "./modus.module.css";
 import { CalendarioDialog, CurvaSDialog, DependenciaDialog, EstimarDialog, FechaCampo, InsumosPeriodoDialog, TareaDialog, ValorizadoDialog } from "./ProgramacionDialogs";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { message, Notice } from "./ui";
+import { estirarFin, moverInicio, type ResultadoArrastre } from "../../lib/presupuesto/arrastre";
 import { pesoGuardado, type SemaforoProgramacionResponse, type SemaforoTarea } from "../../lib/inspeccion-360/seguimiento";
 import { todayIso } from "../../lib/propiedades/values";
 import type { useAvance } from "./useAvance";
@@ -77,6 +78,19 @@ export default function Programacion({
   const [pxDia, setPxDia] = useState(24);
   const [dialogo, setDialogo] = useState<Dialogo | null>(abrir ? { tipo: abrir } : null);
   const [aviso, setAviso] = useState("");
+  // What the last dragged bar changed (not saved until «Guardar»).
+  const [arrastrado, setArrastrado] = useState("");
+  function aplicarArrastre(r: ResultadoArrastre) {
+    if (r.ok) {
+      const nuevo = r.prog;
+      setProg(() => nuevo);
+      setAviso("");
+      setArrastrado(`${r.texto} Falta guardar.`);
+    } else if (r.aviso) {
+      setArrastrado("");
+      setAviso(r.aviso);
+    }
+  }
   const [exportando, setExportando] = useState(false);
   const [verBase, setVerBase] = useState(true);
   // Inspección 360°'s traffic light: on unless switched off in this browser (remembered per project).
@@ -218,7 +232,7 @@ export default function Programacion({
 
   const dis = !canEdit;
   const avisoSemaforo = verSemaforo ? errorSemaforo || semaforo?.aviso || "" : "";
-  const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res) || avisoSemaforo);
+  const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res) || avisoSemaforo || (arrastrado && p.dirty));
 
   return (
     <div className={m.raiz}>
@@ -369,6 +383,7 @@ export default function Programacion({
             <span key={a}>{a}</span>
           ))}
           {aviso && <span className={m.error}>{aviso}</span>}
+          {arrastrado && p.dirty && <span>{arrastrado}</span>}
           {av.loadError && <span className={m.error}>No se pudo cargar el avance: {av.loadError}</span>}
           {avisoSemaforo && <span className={errorSemaforo ? m.error : undefined}>Semáforo Inspección 360°: {avisoSemaforo}</span>}
           {critica && res && <span className={m.error}>Ruta crítica: {res.filas.filter((f) => f.tipo === "partida" && f.critica).length} tarea(s) sin holgura.</span>}
@@ -472,6 +487,8 @@ export default function Programacion({
               return t;
             })
           }
+          onMover={canEdit && prog ? (id, fecha) => aplicarArrastre(moverInicio(doc, calculados, prog, id, fecha)) : undefined}
+          onEstirar={canEdit && prog ? (id, fin) => aplicarArrastre(estirarFin(doc, calculados, prog, id, fin)) : undefined}
           onInicio={(id, f) =>
             setTarea(id, (t) => {
               if (f) t.inicio = f;
@@ -536,7 +553,7 @@ export default function Programacion({
             <span><i className={m.leyNoLaborable} />No laborable</span>
             <span><i className={m.leyFestivo} />Festivo</span>
             <span><i className={m.leyHoy} />Hoy</span>
-            <span className={m.leyendaNota}>Doble clic en una fila abre su ficha · arrastre una barra hasta otra para enlazarlas</span>
+            <span className={m.leyendaNota}>Doble clic en una fila abre su ficha · arrastre una barra para mover su inicio, su borde derecho para la duración y su punto ● para enlazarla</span>
           </div>
         </section>
       </main>

@@ -108,6 +108,10 @@ export interface GanttProps {
   onEnlazar: (de: string, a: string) => void;
   /** Double click on the arrow from `de` to `a`. */
   onEditarEnlace: (de: string, a: string) => void;
+  /** A bar dropped so it starts on `fecha` (before the working-day adjustment). */
+  onMover?: (id: string, fecha: string) => void;
+  /** A bar's right edge dropped on the day `fin`. */
+  onEstirar?: (id: string, fin: string) => void;
   /** The baseline's dates of each row, drawn as a thin bar under it (null: not shown). */
   lineaBase?: Map<string, { inicio: string; fin: string }> | null;
   /** Each partida's % done in the latest progress report, drawn inside its bar. */
@@ -118,9 +122,15 @@ export interface GanttProps {
   columnasExtra?: Set<string>;
 }
 
-/** A link being drawn by dragging from a bar (positions in the chart's body). */
+/**
+ * A drag that started on a bar (positions in the chart's body): drawing a link from its dot, moving
+ * the bar (its start) or stretching its right edge (its duration).
+ */
 interface Arrastre {
+  modo: "enlace" | "mover" | "estirar";
   de: string;
+  /** Pointer x when pressed, to measure how many days it moved. */
+  px0: number;
   x0: number;
   y0: number;
   x: number;
@@ -237,14 +247,31 @@ export default function Gantt(props: GanttProps) {
   function empezarEnlace(e: React.PointerEvent, f: FilaGantt, i: number) {
     if (!editable || e.button !== 0 || !cuerpo.current) return;
     const p = punto(e);
+    e.stopPropagation();
     const xFin = f.ef > f.es ? x(f.ef, "fin") : x(f.es, "inicio");
-    setArrastre({ de: f.id, x0: xFin, y0: i * ROW_H + ROW_H / 2, x: p.x, y: p.y, sx: e.clientX, sy: e.clientY, activo: false });
+    setArrastre({ modo: "enlace", de: f.id, px0: p.x, x0: xFin, y0: i * ROW_H + ROW_H / 2, x: p.x, y: p.y, sx: e.clientX, sy: e.clientY, activo: false });
     try {
       cuerpo.current.setPointerCapture(e.pointerId); // keep receiving the moves outside the bar
     } catch {
       // not an active pointer (e.g. a synthetic event): moves over the chart still arrive
     }
   }
+
+  /** Pressing a bar: its body moves it, its right edge stretches it. */
+  function empezarBarra(e: React.PointerEvent, f: FilaGantt, i: number, modo: "mover" | "estirar") {
+    if (!editable || e.button !== 0 || !cuerpo.current || (modo === "mover" ? !props.onMover : !props.onEstirar)) return;
+    e.stopPropagation();
+    const p = punto(e);
+    setArrastre({ modo, de: f.id, px0: p.x, x0: p.x, y0: i * ROW_H + ROW_H / 2, x: p.x, y: p.y, sx: e.clientX, sy: e.clientY, activo: false });
+    try {
+      cuerpo.current.setPointerCapture(e.pointerId);
+    } catch {
+      // not an active pointer: moves over the chart still arrive
+    }
+  }
+
+  /** Whole days the pointer moved since the press. */
+  const diasMovidos = (a: Arrastre) => Math.round((a.x - a.px0) / pxDia);
 
   function moverEnlace(e: React.PointerEvent) {
     if (!arrastre) return;
@@ -269,9 +296,19 @@ export default function Gantt(props: GanttProps) {
     } catch {
       // it wasn't captured
     }
-    const destino = arrastre.activo ? destinoEn(punto(e).y, arrastre.de) : null;
     setArrastre(null);
-    if (destino) props.onEnlazar(arrastre.de, destino.id);
+    // A quick drag may send no move before the release: the distance decides too.
+    if (!arrastre.activo && Math.hypot(e.clientX - arrastre.sx, e.clientY - arrastre.sy) <= 5) return;
+    if (arrastre.modo === "enlace") {
+      const destino = destinoEn(punto(e).y, arrastre.de);
+      if (destino) props.onEnlazar(arrastre.de, destino.id);
+      return;
+    }
+    const f = res.porId.get(arrastre.de);
+    const dias = Math.round((punto(e).x - arrastre.px0) / pxDia);
+    if (!f || !dias) return;
+    if (arrastre.modo === "mover") props.onMover?.(f.id, sumarDias(f.inicio, dias));
+    else props.onEstirar?.(f.id, sumarDias(f.fin, dias));
   }
 
   function arrastrarDivisor(e: React.PointerEvent<HTMLDivElement>) {
@@ -488,7 +525,7 @@ export default function Gantt(props: GanttProps) {
           </div>
           <div
             ref={cuerpo}
-            style={{ position: "relative", height: altoCuerpo, cursor: arrastre?.activo ? "crosshair" : undefined, touchAction: arrastre ? "none" : undefined }}
+            style={{ position: "relative", height: altoCuerpo, cursor: arrastre?.activo ? (arrastre.modo === "enlace" ? "crosshair" : arrastre.modo === "mover" ? "grabbing" : "ew-resize") : undefined, touchAction: arrastre ? "none" : undefined }}
             onPointerMove={moverEnlace}
             onPointerUp={soltarEnlace}
             onPointerCancel={() => setArrastre(null)}
@@ -564,26 +601,29 @@ export default function Gantt(props: GanttProps) {
               }
               if (f.duracion === 0) {
                 return (
-                  <div
-                    key={f.id}
-                    title={titulo}
-                    onPointerDown={(e) => empezarEnlace(e, f, i)}
-                    style={{ position: "absolute", top: i * ROW_H + 9, left: x0 - 6, width: 12, height: 12, transform: "rotate(45deg)", background: roja ? COLOR.critica : COLOR.resumen, cursor: editable ? "crosshair" : undefined }}
-                  />
+                  <div key={f.id}>
+                    <div
+                      title={editable ? `${titulo}\nArrastre el hito para moverlo.` : titulo}
+                      onPointerDown={(e) => empezarBarra(e, f, i, "mover")}
+                      style={{ position: "absolute", top: i * ROW_H + 9, left: x0 - 6, width: 12, height: 12, transform: "rotate(45deg)", background: roja ? COLOR.critica : COLOR.resumen, cursor: editable ? "grab" : undefined, touchAction: editable ? "none" : undefined }}
+                    />
+                    {editable && <PuntoEnlace left={x0 + 9} top={i * ROW_H + 11} onPointerDown={(e) => empezarEnlace(e, f, i)} />}
+                  </div>
                 );
               }
               return (
+                <div key={f.id}>
                 <div
-                  key={f.id}
-                  title={editable ? `${titulo}\nArrastra hasta otra actividad para que esta sea su predecesora.` : titulo}
-                  onPointerDown={(e) => empezarEnlace(e, f, i)}
+                  title={editable ? `${titulo}\nArrastre la barra para mover su inicio o su borde derecho para cambiar la duración; el punto ● la enlaza con otra actividad.` : titulo}
+                  onPointerDown={(e) => empezarBarra(e, f, i, "mover")}
+                  data-barra={f.id}
                   style={{
                     position: "absolute",
                     top: i * ROW_H + 8,
                     left: x0,
                     width: Math.max(x1 - x0, 3),
                     height: 14,
-                    cursor: editable ? "crosshair" : undefined,
+                    cursor: editable ? "grab" : undefined,
                     touchAction: editable ? "none" : undefined,
                     borderRadius: 3,
                     background: luz ? COLOR_SEMAFORO[luz.semaforo].fondo : roja ? COLOR.critica : COLOR.barra,
@@ -603,11 +643,44 @@ export default function Gantt(props: GanttProps) {
                       {fmt(luz.pct, 0)}%
                     </span>
                   )}
+                  {editable && props.onEstirar && (
+                    <div
+                      data-borde={f.id}
+                      title="Arrastre para cambiar la duración"
+                      onPointerDown={(e) => empezarBarra(e, f, i, "estirar")}
+                      style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 6, cursor: "ew-resize", background: "rgba(255,255,255,0.35)" }}
+                    />
+                  )}
+                </div>
+                {editable && <PuntoEnlace left={Math.max(x1, x0 + 3) + 3} top={i * ROW_H + 11} onPointerDown={(e) => empezarEnlace(e, f, i)} />}
                 </div>
               );
             })}
+            {/* where a moved or stretched bar would go */}
+            {arrastre?.activo &&
+              arrastre.modo !== "enlace" &&
+              (() => {
+                const f = res.porId.get(arrastre.de);
+                const i = filas.findIndex((r) => r.id === arrastre.de);
+                if (!f || i < 0) return null;
+                const dias = diasMovidos(arrastre);
+                const x0 = x(f.es, "inicio");
+                const x1 = f.ef > f.es ? x(f.ef, "fin") : x0;
+                const left = arrastre.modo === "mover" ? x0 + dias * pxDia : x0;
+                const width = arrastre.modo === "mover" ? Math.max(x1 - x0, 3) : Math.max(x1 - x0 + dias * pxDia, pxDia / 2);
+                const texto = arrastre.modo === "mover" ? `Inicio ≈ ${fechaCorta(sumarDias(f.inicio, dias))}` : `Fin ≈ ${fechaCorta(sumarDias(f.fin, dias))}`;
+                return (
+                  <div data-fantasma style={{ position: "absolute", top: i * ROW_H + 6, left, width, height: 18, border: "2px dashed #0063a3", borderRadius: 3, background: "rgba(0,99,163,0.08)", pointerEvents: "none", zIndex: 2 }}>
+                    <span style={{ position: "absolute", top: -17, left: 0, background: "#0063a3", color: "#fff", fontSize: 10.5, fontWeight: 600, padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                      {texto} ({dias > 0 ? "+" : ""}
+                      {dias} d)
+                    </span>
+                  </div>
+                );
+              })()}
             {/* the activity a dragged link would go to */}
             {arrastre?.activo &&
+              arrastre.modo === "enlace" &&
               (() => {
                 const destino = destinoEn(arrastre.y, arrastre.de);
                 if (!destino) return null;
@@ -633,7 +706,7 @@ export default function Gantt(props: GanttProps) {
                   <path d="M0,0 L8,4 L0,8 z" fill="#2ea043" />
                 </marker>
               </defs>
-              {arrastre?.activo && (
+              {arrastre?.activo && arrastre.modo === "enlace" && (
                 <>
                   <circle cx={arrastre.x0} cy={arrastre.y0} r={4} fill="#2ea043" />
                   <line x1={arrastre.x0} y1={arrastre.y0} x2={arrastre.x} y2={arrastre.y} stroke="#2ea043" strokeWidth={2} strokeDasharray="6 4" markerEnd="url(#gantt-flecha-nueva)" />
@@ -696,6 +769,18 @@ export default function Gantt(props: GanttProps) {
       </div>
     </div>
     </ColumnasVisibles.Provider>
+  );
+}
+
+/** The dot after a bar: dragging it to another activity makes this one its predecessor. */
+function PuntoEnlace({ left, top, onPointerDown }: { left: number; top: number; onPointerDown: (e: React.PointerEvent) => void }) {
+  return (
+    <div
+      data-enlace
+      title="Arrastre hasta otra actividad para que esta sea su predecesora"
+      onPointerDown={onPointerDown}
+      style={{ position: "absolute", left, top, width: 8, height: 8, borderRadius: "50%", background: "#fff", border: "1.5px solid #2ea043", boxSizing: "border-box", cursor: "crosshair", touchAction: "none" }}
+    />
   );
 }
 

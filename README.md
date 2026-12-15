@@ -1611,6 +1611,24 @@ sin fotos validadas…). Usa el mismo cálculo del corte (`avanceDeFotos`) y la 
 `GET /api/presupuesto/avance/semaforo?fecha=…&peso=…` (el peso de «En ejecución» es el último elegido
 en Inspección 360°).
 
+**Fase 4 (publicada): arrastrar las barras del Gantt (sin SQL).** Con permiso de edición:
+
+- **Arrastrar la barra** cambia su inicio. Más tarde que lo que dan sus predecesoras queda como
+  «no comenzar antes de» (columna Inicio); volver a la fecha de las predecesoras quita la fecha
+  fija. Un domingo o festivo pasa al siguiente día hábil del calendario.
+- **Arrastrar el borde derecho** cambia la duración: los días hábiles desde su inicio hasta el
+  día donde se suelta (un sábado de media jornada cuenta 0,5; un día de descanso vuelve al último
+  hábil; mínimo medio día).
+- **El punto ● al final de la barra** la enlaza: se arrastra hasta otra actividad, que queda con
+  esta como predecesora (antes se hacía arrastrando la barra misma).
+- Mientras se arrastra, un contorno punteado muestra dónde quedaría («Inicio ≈ 07-12-2026 (+3 d)»).
+- **Nada se mueve en silencio**: si la fecha es anterior a lo que permiten sus predecesoras (o al
+  inicio de la programación), la barra no se mueve y el aviso dice cuál la detiene y desde qué
+  fecha puede empezar. Lo que sí cambia se describe arriba con «Falta guardar»; nada queda
+  guardado hasta pulsar **Guardar**. Quien solo consulta no puede arrastrar.
+
+Reglas en `lib/presupuesto/arrastre.ts` (`moverInicio`, `estirarFin`, con pruebas).
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en
@@ -1629,8 +1647,8 @@ en Inspección 360°).
   aparece en la barra y en la celda). Doble clic en una partida abre su
   detalle, con las predecesoras en lista (partida, tipo, desfase), sus
   sucesoras, las cuadrillas y la fecha "no comenzar antes de".
-- **Enlazar arrastrando.** En el diagrama, se pulsa sobre la barra de una
-  actividad y se arrastra: sale una línea verde punteada y la fila de destino
+- **Enlazar arrastrando.** En el diagrama, se pulsa el punto ● que sigue a la barra
+  de una actividad (desde la fase 4 del rediseño; la barra misma la mueve) y se arrastra: sale una línea verde punteada y la fila de destino
   se resalta. Al soltar sobre otra partida, la primera queda como su
   predecesora **fin a comienzo** y aparece la flecha (si ya estaba enlazada,
   sería un ciclo o es un título, la barra de estado lo dice). Cerca del borde,
