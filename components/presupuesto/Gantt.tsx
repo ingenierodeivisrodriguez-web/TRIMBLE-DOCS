@@ -3,6 +3,7 @@
 import { createContext, CSSProperties, ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diasEntre, fechaCorta, MESES_CORTOS, sumarDias } from "../../lib/presupuesto/calendario";
 import { fmt } from "../../lib/presupuesto/format";
+import { SEMAFORO_GANTT, type SemaforoGantt, type SemaforoTarea } from "../../lib/inspeccion-360/seguimiento";
 import { FilaGantt, Programado, textoPredecesoras } from "../../lib/presupuesto/programacion";
 import { parseDisplayDate, todayIso } from "../../lib/propiedades/values";
 import { C, NumInput, TextCommit } from "./ui";
@@ -17,6 +18,7 @@ const COLUMNAS: { key: string; titulo: string; ancho: number; align?: "left" | "
   { key: "partida", titulo: "Partida", ancho: 300 },
   { key: "duracion", titulo: "Duración", ancho: 80, align: "right", title: "Días hábiles. Vacío: se estima con metrado ÷ (rendimiento × cuadrillas)" },
   { key: "inicio", titulo: "Inicio", ancho: 112, align: "center", title: "Escribir una fecha fija 'no comenzar antes de'; vacío la quita" },
+  { key: "avance360", titulo: "Avance 360°", ancho: 112, align: "center", title: "Avance validado en las fotos 360° frente a lo planeado en la línea base a hoy (solo para mirar: el avance que se guarda entra por el corte)" },
   { key: "fin", titulo: "Fin", ancho: 96, align: "center" },
   { key: "pred", titulo: "Predecesoras", ancho: 124, title: "Filas, p. ej. 4; 6CC+2; 9FF-1 (FC fin-comienzo, CC, FF, CF; + días de espera, - días de adelanto)" },
   { key: "cuad", titulo: "Cuadrillas", ancho: 80, align: "right" },
@@ -26,7 +28,41 @@ const COLUMNAS: { key: string; titulo: string; ancho: number; align?: "left" | "
 ];
 /** Columns always shown; the others appear with «Más columnas». */
 export const COLUMNAS_BASICAS = ["fila", "item", "partida", "duracion", "inicio"];
-export const COLUMNAS_EXTRA = COLUMNAS.filter((c) => !COLUMNAS_BASICAS.includes(c.key)).map((c) => ({ key: c.key, titulo: c.titulo }));
+/** Shown only while the traffic light is on (not in «Más columnas»). */
+const COLUMNA_SEMAFORO = "avance360";
+export const COLUMNAS_EXTRA = COLUMNAS.filter((c) => !COLUMNAS_BASICAS.includes(c.key) && c.key !== COLUMNA_SEMAFORO).map((c) => ({ key: c.key, titulo: c.titulo }));
+
+/** Colours of the traffic light (Modus): the validated part is always green, the rest by the state. */
+export const COLOR_SEMAFORO: Record<SemaforoGantt, { fondo: string; borde: string; texto: string; chip: string }> = {
+  completa: { fondo: "#1e8a44", borde: "#166b34", texto: "#fff", chip: "#e6f4ea" },
+  en_tiempo: { fondo: "#f6c47f", borde: "#e49325", texto: "#5c3a00", chip: "#fdf1de" },
+  atrasada: { fondo: "#f2a0a4", borde: "#da212c", texto: "#7a0e14", chip: "#fdeaea" },
+  por_iniciar: { fondo: "#d7dbe2", borde: "#9aa0a6", texto: "#3c4043", chip: "#f1f3f4" },
+  sin_medir: { fondo: "#c9dcef", borde: "#7aa7cf", texto: "#3c4043", chip: "#fff8e1" },
+  sin_vinculo: { fondo: "repeating-linear-gradient(135deg, #3d8ccc 0 5px, #cfe3f4 5px 10px)", borde: "#0063a3", texto: "#3c4043", chip: "#fffbe6" },
+};
+const VERDE_VALIDADO = "#1e8a44";
+
+/** The badge of the «Avance 360°» column. */
+function textoSemaforo(s: SemaforoTarea): string {
+  const pct = s.pct === null ? "" : `${fmt(s.pct, Number.isInteger(s.pct) ? 0 : 1)} %`;
+  if (s.semaforo === "completa") return "✓ 100 %";
+  if (s.semaforo === "en_tiempo") return pct;
+  if (s.semaforo === "atrasada") return `${pct} Atrasada`;
+  if (s.semaforo === "por_iniciar") return `${pct || "0 %"} Por iniciar`;
+  return SEMAFORO_GANTT[s.semaforo].texto;
+}
+
+function ayudaSemaforo(s: SemaforoTarea): string {
+  const partes = [SEMAFORO_GANTT[s.semaforo].ayuda];
+  if (s.semaforo !== "sin_vinculo") {
+    partes.push(
+      `Validado: ${s.pct === null ? "—" : `${fmt(s.pct)} %`} · planeado a hoy: ${fmt(s.pctPlaneado)} %`,
+      `${s.medidos} de ${s.total} elementos medidos · cobertura ${fmt(s.cobertura)} % del costo`,
+    );
+  }
+  return partes.join("\n");
+}
 /** The columns shown, for the cells (a hidden one renders nothing). */
 const ColumnasVisibles = createContext<Set<string> | null>(null);
 
@@ -76,6 +112,8 @@ export interface GanttProps {
   lineaBase?: Map<string, { inicio: string; fin: string }> | null;
   /** Each partida's % done in the latest progress report, drawn inside its bar. */
   avancePct?: Map<string, number> | null;
+  /** Inspección 360°'s traffic light by activity id (only to look at); null: switched off. */
+  semaforo?: Map<string, SemaforoTarea> | null;
   /** Keys of the extra columns to show (see COLUMNAS_EXTRA); the basic ones always show. */
   columnasExtra?: Set<string>;
 }
@@ -94,10 +132,13 @@ interface Arrastre {
 }
 
 export default function Gantt(props: GanttProps) {
-  const { res, filas, selectedId, onSelect, collapsed, onToggle, critica, pxDia, finObjetivo, editable, lineaBase, avancePct } = props;
+  const { res, filas, selectedId, onSelect, collapsed, onToggle, critica, pxDia, finObjetivo, editable, lineaBase, avancePct, semaforo } = props;
   const izq = useRef<HTMLDivElement>(null);
   const der = useRef<HTMLDivElement>(null);
-  const columnasVisibles = useMemo(() => new Set([...COLUMNAS_BASICAS, ...(props.columnasExtra ?? [])]), [props.columnasExtra]);
+  const columnasVisibles = useMemo(
+    () => new Set([...COLUMNAS_BASICAS, ...(props.columnasExtra ?? []), ...(semaforo ? [COLUMNA_SEMAFORO] : [])]),
+    [props.columnasExtra, semaforo],
+  );
   const ANCHO_TABLA = COLUMNAS.filter((c) => columnasVisibles.has(c.key)).reduce((s, c) => s + c.ancho, 0);
   // null: as wide as the table, up to 720 px (until the divider is dragged).
   const [anchoArrastrado, setAnchoIzq] = useState<number | null>(null);
@@ -345,8 +386,35 @@ export default function Gantt(props: GanttProps) {
                       )
                     )}
                   </Celda>
-                  <Celda c={5}>{!f.vacia && fechaCorta(f.fin)}</Celda>
-                  <Celda c={6} title={error ?? (res.enCiclo.has(f.id) ? "Estas predecesoras forman un ciclo: se ignoran" : undefined)}>
+                  <Celda c={5} title={esPartida && !f.vacia ? (semaforo?.get(f.id) ? ayudaSemaforo(semaforo.get(f.id)!) : "No está en la línea base vigente: guarde una línea base nueva para medirla.") : undefined}>
+                    {esPartida &&
+                      !f.vacia &&
+                      (() => {
+                        const s = semaforo?.get(f.id);
+                        if (!s) return <span style={{ color: "#9aa0a6" }}>—</span>;
+                        const col = COLOR_SEMAFORO[s.semaforo];
+                        return (
+                          <span
+                            data-semaforo={s.semaforo}
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 600,
+                              padding: "1px 7px",
+                              borderRadius: 10,
+                              whiteSpace: "nowrap",
+                              fontVariantNumeric: "tabular-nums",
+                              background: col.chip,
+                              color: s.semaforo === "completa" ? VERDE_VALIDADO : col.borde === "#9aa0a6" ? "#5f6368" : s.semaforo === "sin_vinculo" || s.semaforo === "sin_medir" ? "#7a5c00" : col.borde,
+                              border: `1px ${s.semaforo === "sin_vinculo" ? "dashed" : "solid"} ${s.semaforo === "sin_vinculo" || s.semaforo === "sin_medir" ? "#e6c463" : col.borde}`,
+                            }}
+                          >
+                            {textoSemaforo(s)}
+                          </span>
+                        );
+                      })()}
+                  </Celda>
+                  <Celda c={6}>{!f.vacia && fechaCorta(f.fin)}</Celda>
+                  <Celda c={7} title={error ?? (res.enCiclo.has(f.id) ? "Estas predecesoras forman un ciclo: se ignoran" : undefined)}>
                     {esPartida && editable ? (
                       <TextCommit
                         value={textoPredecesoras(f.predecesoras, filaDe)}
@@ -367,16 +435,16 @@ export default function Gantt(props: GanttProps) {
                       esPartida && textoPredecesoras(f.predecesoras, filaDe)
                     )}
                   </Celda>
-                  <Celda c={7}>
+                  <Celda c={8}>
                     {esPartida && editable ? (
                       <NumInput value={f.cuadrillas} decimals={Number.isInteger(f.cuadrillas) ? 0 : 2} allowEmpty ariaLabel={`Cuadrillas de la fila ${f.fila}`} onCommit={(v) => props.onCuadrillas(f.id, v)} style={celdaInput} />
                     ) : (
                       esPartida && fmt(f.cuadrillas, 0)
                     )}
                   </Celda>
-                  <Celda c={8}>{f.rendimiento !== null && fmt(f.rendimiento)}</Celda>
-                  <Celda c={9}>{f.metrado !== null && fmt(f.metrado)}</Celda>
-                  <Celda c={10} style={{ color: f.critica ? COLOR.critica : undefined }}>
+                  <Celda c={9}>{f.rendimiento !== null && fmt(f.rendimiento)}</Celda>
+                  <Celda c={10}>{f.metrado !== null && fmt(f.metrado)}</Celda>
+                  <Celda c={11} style={{ color: f.critica ? COLOR.critica : undefined }}>
                     {!f.vacia && esPartida && fmt(f.holgura, Number.isInteger(f.holgura) ? 0 : 2)}
                   </Celda>
                 </div>
@@ -470,8 +538,9 @@ export default function Gantt(props: GanttProps) {
               const i = start + k;
               const x0 = x(f.es, "inicio");
               const x1 = f.ef > f.es ? x(f.ef, "fin") : x0;
-              const pct = f.tipo === "partida" ? avancePct?.get(f.id) : undefined;
-              const titulo = `${f.numero} ${f.descripcion}\n${fechaCorta(f.inicio)} → ${fechaCorta(f.fin)} · ${fmt(f.duracion, 2)} días${f.tipo === "partida" ? ` · holgura ${fmt(f.holgura, 2)}` : ""}${pct !== undefined ? ` · avance ${fmt(pct)} %` : ""}`;
+              const luz = f.tipo === "partida" ? semaforo?.get(f.id) : undefined;
+              const pct = f.tipo === "partida" && !semaforo ? avancePct?.get(f.id) : undefined;
+              const titulo = `${f.numero} ${f.descripcion}\n${fechaCorta(f.inicio)} → ${fechaCorta(f.fin)} · ${fmt(f.duracion, 2)} días${f.tipo === "partida" ? ` · holgura ${fmt(f.holgura, 2)}` : ""}${pct !== undefined ? ` · avance ${fmt(pct)} %` : ""}${luz ? `\n${ayudaSemaforo(luz)}` : ""}`;
               const roja = critica && f.critica;
               if (f.tipo !== "partida") {
                 return (
@@ -517,14 +586,22 @@ export default function Gantt(props: GanttProps) {
                     cursor: editable ? "crosshair" : undefined,
                     touchAction: editable ? "none" : undefined,
                     borderRadius: 3,
-                    background: roja ? COLOR.critica : COLOR.barra,
-                    border: `1px solid ${roja ? COLOR.criticaBorde : COLOR.barraBorde}`,
+                    background: luz ? COLOR_SEMAFORO[luz.semaforo].fondo : roja ? COLOR.critica : COLOR.barra,
+                    border: `${roja && luz ? 2 : 1}px solid ${roja ? COLOR.criticaBorde : luz ? COLOR_SEMAFORO[luz.semaforo].borde : COLOR.barraBorde}`,
                     boxSizing: "border-box",
                     overflow: "hidden",
                   }}
                 >
                   {pct !== undefined && pct > 0 && (
                     <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${Math.min(pct, 100)}%`, background: roja ? COLOR.avanceCritica : COLOR.avance, pointerEvents: "none" }} />
+                  )}
+                  {luz && luz.pct !== null && luz.pct > 0 && luz.semaforo !== "completa" && (
+                    <div data-validado style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${Math.min(luz.pct, 100)}%`, background: VERDE_VALIDADO, pointerEvents: "none" }} />
+                  )}
+                  {luz && luz.pct !== null && x1 - x0 >= 34 && (
+                    <span style={{ position: "absolute", left: 4, top: 0, lineHeight: "12px", fontSize: 9.5, fontWeight: 700, color: luz.pct > 15 || luz.semaforo === "completa" ? "#fff" : COLOR_SEMAFORO[luz.semaforo].texto, fontVariantNumeric: "tabular-nums", pointerEvents: "none" }}>
+                      {fmt(luz.pct, 0)}%
+                    </span>
                   )}
                 </div>
               );

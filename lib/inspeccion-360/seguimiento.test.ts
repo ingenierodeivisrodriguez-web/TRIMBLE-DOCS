@@ -4,9 +4,9 @@ import { memoriaLectura } from "../lecturas/presupuesto";
 import type { Caller } from "../propiedades/service";
 import type { LineaBaseDatos, TareaBase } from "../presupuesto/types";
 import type { Estado } from "./estados";
-import { aportesPorElemento, avanceDeFotos, type DatosSeguimiento, diaDe, estadoAlDia, pctDeEstado, Seguimiento, semaforoDe, tablasSeguimiento } from "./seguimiento";
+import { aportesPorElemento, avanceDeFotos, type DatosSeguimiento, diaDe, estadoAlDia, pctDeEstado, Seguimiento, semaforoDe, semaforoProgramacion, tablasSeguimiento } from "./seguimiento";
 import { memoriaInspeccion360 } from "../lecturas/inspeccion360";
-import { avanceDeFotos as servicioAvanceFotos } from "../presupuesto/servicioAvance";
+import { avanceDeFotos as servicioAvanceFotos, semaforoProgramacion as servicioSemaforo } from "../presupuesto/servicioAvance";
 import { memoryStore as presupuestoMemoria } from "../presupuesto/store";
 import { seguimiento } from "./service";
 import { memoryStore } from "./store";
@@ -254,5 +254,47 @@ describe("avance de las fotos para un corte de Presupuesto (Fase 3)", () => {
     assert.deepEqual((await servicioAvanceFotos(conFotos([C0]), "2026-10-07", "50")).tareas, [{ tareaId: "muro", pct: 50, medidos: 1, total: 2, cobertura: 25 }]);
     // No validated photo at all.
     assert.match((await servicioAvanceFotos(conFotos([]), "2026-10-07", "50")).aviso, /Todavía no hay fotos 360° validadas/);
+  });
+});
+
+describe("semáforo de la programación (rediseño, fase 3)", () => {
+  // A third activity, windows, with no element of the model linked.
+  const BASE3 = { ...BASE, tareas: [...BASE.tareas, tarea("ventana", 500, 40, 56, "2026-10-12", "2026-10-13")] } as LineaBaseDatos;
+  const fila = (tareaId: string, pct: number | null) => ({ tareaId, pct, medidos: pct === null ? 0 : 1, total: 1, cobertura: pct === null ? 0 : 100 });
+
+  it("cada actividad compara lo validado con lo planeado por la línea base al final del día", () => {
+    // 07-10: muros planned 60 % (3 of 5 days), pañete and ventana not due yet.
+    const s = semaforoProgramacion(BASE3, [fila("muro", 87.5), fila("panete", null)], "2026-10-07");
+    assert.deepEqual(
+      s.map((t) => [t.tareaId, t.pctPlaneado, t.semaforo]),
+      [["muro", 60, "en_tiempo"], ["panete", 0, "sin_medir"], ["ventana", 0, "sin_vinculo"]],
+    );
+  });
+
+  it("verde al 100 %, rojo por debajo de lo planeado, gris si no debía empezar y no empezó", () => {
+    const s = semaforoProgramacion(BASE3, [fila("muro", 100), fila("panete", 12.5)], "2026-10-14");
+    assert.deepEqual(s.slice(0, 2).map((t) => [t.semaforo, t.pctPlaneado]), [["completa", 100], ["atrasada", 60]]);
+    assert.equal(semaforoProgramacion(BASE3, [fila("panete", 0)], "2026-10-07")[1].semaforo, "por_iniciar");
+    // Behind: the plan says 60 % on 07-10 and the photos say 50 %.
+    assert.equal(semaforoProgramacion(BASE3, [fila("muro", 50)], "2026-10-07")[0].semaforo, "atrasada");
+  });
+
+  it("el servicio lo entrega aunque no haya estados validados: las actividades sin elementos salen sin vínculo y el aviso dice por qué", async () => {
+    const P = "BUJGfcZ3AEI";
+    const store = presupuestoMemoria();
+    const ctx = (validaciones: EstadoValidado[], fotos: Captura[]) => ({
+      projectId: P,
+      caller: { id: "u", name: "Ana", isAdmin: false } as Caller,
+      store,
+      deps: { callerIn: async () => { throw new Error("no"); }, projectName: async () => "", inspeccion360: () => memoriaInspeccion360({ [P]: { validaciones, fotos: fotos.map((c) => ({ id: c.id, tomadaEn: c.tomadaEn })) } }) },
+    });
+    assert.deepEqual((await servicioSemaforo(ctx([], []), "2026-10-07", "50")).tareas, []);
+    await store.crearLineaBase(P, { id: "00000000-0000-4000-8000-000000000001", nombre: "LB", inicio: BASE3.inicio, fin: BASE3.fin, total: 4500, partidas: 3, datos: BASE3 }, "Ana");
+    await store.saveElementos(P, "muro", [{ ifcGuid: "A1", modelId: "m1", cantidad: 3, memoria: null }, { ifcGuid: "A2", modelId: "m1", cantidad: 1, memoria: null }], [], "Ana");
+    const sinFotos = await servicioSemaforo(ctx(datos().estados, []), "2026-10-07", "50");
+    assert.match(sinFotos.aviso, /Todavía no hay fotos 360° validadas/);
+    assert.deepEqual(sinFotos.tareas.map((t) => t.semaforo), ["sin_medir", "sin_vinculo", "sin_vinculo"]);
+    const r = await servicioSemaforo(ctx(datos().estados, [C0, C1]), "2026-10-07", "50");
+    assert.deepEqual([r.aviso, r.tareas.map((t) => [t.tareaId, t.pct, t.semaforo])], ["", [["muro", 87.5, "en_tiempo"], ["panete", null, "sin_vinculo"], ["ventana", null, "sin_vinculo"]]]);
   });
 });

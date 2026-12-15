@@ -19,6 +19,8 @@ import m from "./modus.module.css";
 import { CalendarioDialog, CurvaSDialog, DependenciaDialog, EstimarDialog, FechaCampo, InsumosPeriodoDialog, TareaDialog, ValorizadoDialog } from "./ProgramacionDialogs";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { message, Notice } from "./ui";
+import { pesoGuardado, type SemaforoProgramacionResponse, type SemaforoTarea } from "../../lib/inspeccion-360/seguimiento";
+import { todayIso } from "../../lib/propiedades/values";
 import type { useAvance } from "./useAvance";
 import type { useProgramacion } from "./useProgramacion";
 
@@ -77,6 +79,42 @@ export default function Programacion({
   const [aviso, setAviso] = useState("");
   const [exportando, setExportando] = useState(false);
   const [verBase, setVerBase] = useState(true);
+  // Inspección 360°'s traffic light: on unless switched off in this browser (remembered per project).
+  const semaforoKey = `programacion.semaforo360.${projectId}`;
+  const [verSemaforo, setVerSemaforoState] = useState(() => {
+    try {
+      return localStorage.getItem(semaforoKey) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setVerSemaforo = (v: boolean) => {
+    setVerSemaforoState(v);
+    try {
+      localStorage.setItem(semaforoKey, v ? "1" : "0");
+    } catch {
+      /* private mode: just this session */
+    }
+  };
+  const [semaforo, setSemaforo] = useState<SemaforoProgramacionResponse | null>(null);
+  const [errorSemaforo, setErrorSemaforo] = useState("");
+  const lineaBaseId = av.lineaBase?.id ?? null;
+  useEffect(() => {
+    if (!verSemaforo) return;
+    let vivo = true;
+    setErrorSemaforo("");
+    api
+      .semaforoProgramacion(todayIso(), pesoGuardado())
+      .then((r) => vivo && setSemaforo(r))
+      .catch((e) => vivo && setErrorSemaforo(message(e)));
+    return () => {
+      vivo = false;
+    };
+  }, [verSemaforo, api, lineaBaseId]);
+  const semaforoMapa = useMemo(
+    () => (verSemaforo && semaforo && semaforo.tareas.length ? new Map<string, SemaforoTarea>(semaforo.tareas.map((t) => [t.tareaId, t])) : null),
+    [verSemaforo, semaforo],
+  );
   // «Más columnas»: end, predecessors, crews, rendimiento, metrado and float (remembered per project).
   const masKey = `programacion.masColumnas.${projectId}`;
   const [masColumnas, setMasColumnasState] = useState(() => {
@@ -179,7 +217,8 @@ export default function Programacion({
   }
 
   const dis = !canEdit;
-  const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res));
+  const avisoSemaforo = verSemaforo ? errorSemaforo || semaforo?.aviso || "" : "";
+  const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res) || avisoSemaforo);
 
   return (
     <div className={m.raiz}>
@@ -271,6 +310,17 @@ export default function Programacion({
             )}
           </button>
         )}
+        <button
+          type="button"
+          className={m.chipSemaforo}
+          data-activo={verSemaforo ? "si" : "no"}
+          aria-pressed={verSemaforo}
+          onClick={() => setVerSemaforo(!verSemaforo)}
+          title={`${verSemaforo ? "Apagar" : "Encender"} los colores del avance validado en las fotos 360° (verde completa, ámbar en ejecución a tiempo, rojo atrasada frente a la línea base a hoy). Solo para mirar: el avance que se guarda entra por el corte.${verSemaforo && semaforo?.aviso ? `\n${semaforo.aviso}` : ""}`}
+        >
+          <span className={m.puntoSemaforo} aria-hidden="true" />
+          Semáforo Inspección 360°: <b>{verSemaforo ? (semaforo?.aviso && !semaforoMapa ? "sin datos" : "Activo") : "Apagado"}</b>
+        </button>
         {av.lineaBase && (
           <div className={`${m.chipEstado} ${m.num}`} title="La línea base y el último corte de avance">
             <span>
@@ -320,6 +370,7 @@ export default function Programacion({
           ))}
           {aviso && <span className={m.error}>{aviso}</span>}
           {av.loadError && <span className={m.error}>No se pudo cargar el avance: {av.loadError}</span>}
+          {avisoSemaforo && <span className={errorSemaforo ? m.error : undefined}>Semáforo Inspección 360°: {avisoSemaforo}</span>}
           {critica && res && <span className={m.error}>Ruta crítica: {res.filas.filter((f) => f.tipo === "partida" && f.critica).length} tarea(s) sin holgura.</span>}
         </div>
       )}
@@ -464,12 +515,22 @@ export default function Programacion({
           onEditarEnlace={(de, a) => setDialogo({ tipo: "enlace", de, a })}
           lineaBase={verBase ? fechasBase : null}
           avancePct={avancePct}
+          semaforo={semaforoMapa}
           columnasExtra={columnasExtra}
         />
       )}
           <div className={m.leyenda} aria-label="Leyenda">
             <span><i className={m.leyBarra} />Actividad</span>
-            <span><i className={m.leyAvance} />Avance del último corte</span>
+            {semaforoMapa ? (
+              <>
+                <span><i className={m.leyValidado} />Avance validado 360°</span>
+                <span><i className={m.leyEnTiempo} />En ejecución a tiempo</span>
+                <span><i className={m.leyAtrasada} />Atrasada</span>
+                <span><i className={m.leySinVinculo} />Sin vínculo 3D</span>
+              </>
+            ) : (
+              <span><i className={m.leyAvance} />Avance del último corte</span>
+            )}
             {critica && <span><i className={m.leyCritica} />Ruta crítica</span>}
             {av.lineaBase && verBase && <span><i className={m.leyBase} />Línea base</span>}
             <span><i className={m.leyNoLaborable} />No laborable</span>

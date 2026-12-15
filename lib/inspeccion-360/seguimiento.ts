@@ -537,6 +537,56 @@ export function avanceDeFotos(
   return out;
 }
 
+/**
+ * The schedule's traffic light (Programación, phase 3 of the redesign): only to look at, never saved.
+ * completa = 100 % validated; en_tiempo = on or ahead of the baseline at the date; atrasada = behind it;
+ * por_iniciar = not due and not started; sin_medir = has elements but none validated; sin_vinculo = no
+ * element of the model is linked to it.
+ */
+export type SemaforoGantt = "completa" | "en_tiempo" | "atrasada" | "por_iniciar" | "sin_medir" | "sin_vinculo";
+
+export const SEMAFORO_GANTT: Record<SemaforoGantt, { texto: string; ayuda: string }> = {
+  completa: { texto: "Completa", ayuda: "Todos sus elementos medidos están ejecutados y validados desde fotos validadas." },
+  en_tiempo: { texto: "En ejecución", ayuda: "Lo validado va igual o por encima de lo planeado en la línea base a la fecha." },
+  atrasada: { texto: "Atrasada", ayuda: "Lo validado va por debajo de lo planeado en la línea base a la fecha." },
+  por_iniciar: { texto: "Por iniciar", ayuda: "Según la línea base todavía no debía empezar, y no ha empezado." },
+  sin_medir: { texto: "Sin medir", ayuda: "Tiene elementos del modelo, pero ninguno con un estado validado desde una foto validada." },
+  sin_vinculo: { texto: "Sin vínculo 3D", ayuda: "Ningún elemento del modelo está vinculado a sus partidas en su ubicación." },
+};
+
+/** A baseline activity with its traffic light at a date. */
+export interface SemaforoTarea extends AvanceTareaFotos {
+  /** % the baseline plans done by the end of the date. */
+  pctPlaneado: number;
+  semaforo: SemaforoGantt;
+}
+
+/** Each partida task of the baseline with the photos' % (see avanceDeFotos) against the % it plans by `dia`. */
+export function semaforoProgramacion(base: LineaBaseDatos, avance: AvanceTareaFotos[], dia: string): SemaforoTarea[] {
+  const h = new Medidor(base).hora(dia);
+  const porTarea = new Map(avance.map((a) => [a.tareaId, a]));
+  return base.tareas
+    .filter((t) => t.tipo === "partida")
+    .map((t) => {
+      const pctPlaneado = r2(fraccionPlaneada(t, h) * 100);
+      const a = porTarea.get(t.id);
+      if (!a) return { tareaId: t.id, pct: null, medidos: 0, total: 0, cobertura: 0, pctPlaneado, semaforo: "sin_vinculo" as const };
+      const s = semaforoDe(pctPlaneado, a.pct);
+      const semaforo: SemaforoGantt =
+        s === "terminado" ? "completa" : s === "atrasado" ? "atrasada" : s === "pendiente_por_iniciar" ? "por_iniciar" : s === "sin_medir" ? "sin_medir" : "en_tiempo";
+      return { ...a, pctPlaneado, semaforo };
+    });
+}
+
+/** The answer of Programación's traffic light. */
+export interface SemaforoProgramacionResponse {
+  fecha: string;
+  pesoEnEjecucion: number;
+  tareas: SemaforoTarea[];
+  /** Why there is no light to show, when there is none. */
+  aviso: string;
+}
+
 /** The answer of Presupuesto's «Leer el avance de las fotos 360°». */
 export interface AvanceFotosResponse {
   fecha: string;

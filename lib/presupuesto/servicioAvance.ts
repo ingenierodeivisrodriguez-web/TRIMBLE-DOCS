@@ -18,7 +18,16 @@ import {
   MAX_LINEAS_BASE,
 } from "./types";
 import { UUID_RE, validarAvance, validarLineaBase } from "./validate";
-import { avanceDeFotos as calcularAvanceFotos, type AvanceFotosResponse, PESOS_EN_EJECUCION, type ValidacionFoto } from "../inspeccion-360/seguimiento";
+import {
+  avanceDeFotos as calcularAvanceFotos,
+  type AvanceFotosResponse,
+  type AvanceTareaFotos,
+  PESOS_EN_EJECUCION,
+  semaforoProgramacion as calcularSemaforo,
+  type SemaforoProgramacionResponse,
+  type ValidacionFoto,
+} from "../inspeccion-360/seguimiento";
+import type { LineaBaseDatos } from "./types";
 import { SIN_INSPECCION, SIN_VALIDACION_FOTOS } from "../lecturas/inspeccion360";
 import { StoreError } from "../propiedades/store";
 
@@ -150,13 +159,19 @@ export async function elementosEjecucion(ctx: Ctx): Promise<{ elementos: Element
  * date by the states a person validated in the 360° photos. Only reads; the person chooses what to
  * use in the corte on screen and saves it as always.
  */
-export async function avanceDeFotos(ctx: Ctx, fecha: unknown, peso: unknown): Promise<AvanceFotosResponse> {
+/** What the 360° photos say of each baseline task at a date, or why they say nothing. */
+async function leerAvanceFotos(
+  ctx: Ctx,
+  fecha: unknown,
+  peso: unknown,
+): Promise<{ fecha: string; peso: number; base: LineaBaseDatos | null; tareas: AvanceTareaFotos[]; aviso: string }> {
   if (!esFechaIso(fecha)) bad("Fecha no válida.");
   const p = peso === null || peso === undefined || peso === "" ? 50 : Number(peso);
   if (!(PESOS_EN_EJECUCION as readonly number[]).includes(p)) bad("El peso de «En ejecución» debe ser 25, 50 o 75 %.");
-  const vacio = (aviso: string): AvanceFotosResponse => ({ fecha: fecha as string, pesoEnEjecucion: p, tareas: [], aviso });
+  const f = fecha as string;
   const vigente = (await ctx.store.listarLineasBase(ctx.projectId)).find((l) => l.vigente);
-  const base = vigente ? await ctx.store.getLineaBase(ctx.projectId, vigente.id) : null;
+  const base = vigente ? ((await ctx.store.getLineaBase(ctx.projectId, vigente.id))?.datos ?? null) : null;
+  const vacio = (aviso: string) => ({ fecha: f, peso: p, base, tareas: [], aviso });
   if (!base) return vacio("Primero guarda la línea base: el avance se mide contra la programación aprobada.");
   const lectura = ctx.deps.inspeccion360?.();
   if (!lectura) return vacio("Inspección 360° no está disponible en este servidor.");
@@ -170,22 +185,40 @@ export async function avanceDeFotos(ctx: Ctx, fecha: unknown, peso: unknown): Pr
   }
   // Owner's rule (14-12-2026): only states validated from a photo the inspector validated count;
   // states set by hand without a photo, or from a photo not validated, are left out of the cut.
-  const fechaCaptura = new Map(fotos.map((f) => [f.id, Date.parse(f.tomadaEn)]));
+  const fechaCaptura = new Map(fotos.map((x) => [x.id, Date.parse(x.tomadaEn)]));
   validaciones = validaciones.filter((v) => v.capturaId !== null && fechaCaptura.has(v.capturaId));
-  if (!validaciones.length) {
-    return vacio(
-      fotos.length
-        ? "Todavía no hay estados de elementos validados desde fotos validadas: en Inspección 360° acepte o corrija las propuestas de la IA de una foto ya validada."
-        : "Todavía no hay fotos 360° validadas en este proyecto: en Inspección 360° el inspector valida la foto y luego el estado de sus elementos.",
-    );
-  }
   const elementos = await ctx.store.elementosEjecucion(ctx.projectId);
-  const tareas = calcularAvanceFotos(base.datos, elementos, validaciones, fechaCaptura, fecha as string, p);
-  const conPct = tareas.filter((t) => t.pct !== null);
+  const tareas = calcularAvanceFotos(base, elementos, validaciones, fechaCaptura, f, p);
+  if (!validaciones.length) {
+    return {
+      ...vacio(
+        fotos.length
+          ? "Todavía no hay estados de elementos validados desde fotos validadas: en Inspección 360° acepte o corrija las propuestas de la IA de una foto ya validada."
+          : "Todavía no hay fotos 360° validadas en este proyecto: en Inspección 360° el inspector valida la foto y luego el estado de sus elementos.",
+      ),
+      tareas,
+    };
+  }
+  return { fecha: f, peso: p, base, tareas, aviso: "" };
+}
+
+export async function avanceDeFotos(ctx: Ctx, fecha: unknown, peso: unknown): Promise<AvanceFotosResponse> {
+  const r = await leerAvanceFotos(ctx, fecha, peso);
+  const conPct = r.aviso ? [] : r.tareas.filter((t) => t.pct !== null);
   return {
-    fecha: fecha as string,
-    pesoEnEjecucion: p,
+    fecha: r.fecha,
+    pesoEnEjecucion: r.peso,
     tareas: conPct,
-    aviso: conPct.length ? "" : `Ninguna tarea tiene elementos con un estado validado en fotos 360° tomadas hasta el ${fechaCorta(fecha as string)}.`,
+    aviso: r.aviso || (conPct.length ? "" : `Ninguna tarea tiene elementos con un estado validado en fotos 360° tomadas hasta el ${fechaCorta(r.fecha)}.`),
   };
+}
+
+/**
+ * Programación's traffic light at a date (only to look at): each baseline activity's % validated in
+ * photos against what the baseline plans. Activities without linked elements come as «sin_vinculo»,
+ * also when nothing is validated yet (then with the reason in `aviso`).
+ */
+export async function semaforoProgramacion(ctx: Ctx, fecha: unknown, peso: unknown): Promise<SemaforoProgramacionResponse> {
+  const r = await leerAvanceFotos(ctx, fecha, peso);
+  return { fecha: r.fecha, pesoEnEjecucion: r.peso, tareas: r.base ? calcularSemaforo(r.base, r.tareas, r.fecha) : [], aviso: r.aviso };
 }

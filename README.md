@@ -1588,6 +1588,29 @@ dueño: el inspector valida primero la foto, solo desde una foto validada se val
 sus elementos, y solo esos estados entran al corte de avance (ver «Con las fotos 360°» en Línea
 base y control de avance, y «Validar la foto antes que los elementos» en Inspección 360°).
 
+**Fase 3 (publicada): semáforo Inspección 360° en la tabla y en las barras (sin SQL).** En la
+barra de estado, el botón **«● Semáforo Inspección 360°: Activo / Apagado»** enciende o apaga los
+colores (se recuerda por proyecto en este navegador). Encendido, la tabla muestra la columna
+**Avance 360°** y cada barra se pinta según lo que validó el inspector en las fotos 360° frente a
+lo que la **línea base vigente** planea a **hoy**:
+
+- **Verde «✓ 100 %»**: completa (todos sus elementos medidos ejecutados y validados).
+- **Ámbar «65 %»**: en ejecución, igual o por encima de lo planeado.
+- **Rojo «15 % Atrasada»**: por debajo de lo planeado.
+- **Gris «Por iniciar»**: no debía empezar y no ha empezado.
+- **Amarillo «Sin medir»**: tiene elementos, pero ninguno validado desde una foto validada.
+- **Rayado azul «Sin vínculo 3D»**: ningún elemento del modelo vinculado a sus partidas en su ubicación.
+- **«—»**: la actividad no está en la línea base vigente.
+
+Dentro de la barra, lo validado va en verde y lo que falta en el color del estado, con el %
+escrito si cabe; al pasar el cursor dice el % validado, el planeado a hoy, los elementos medidos y
+la cobertura. **Es solo para mirar**: no guarda nada; el avance que se guarda sigue entrando por el
+corte, que solo lee estados de fotos validadas. Sin datos, el aviso dice por qué (sin línea base,
+sin fotos validadas…). Usa el mismo cálculo del corte (`avanceDeFotos`) y la regla
+`semaforoProgramacion` de `lib/inspeccion-360/seguimiento.ts`; ruta
+`GET /api/presupuesto/avance/semaforo?fecha=…&peso=…` (el peso de «En ejecución» es el último elegido
+en Inspección 360°).
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en
