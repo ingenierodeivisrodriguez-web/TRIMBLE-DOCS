@@ -1696,6 +1696,27 @@ Reglas en `lib/presupuesto/ia/secuencia.ts` (con pruebas); ruta
 `POST /api/presupuesto/ia/programa/secuencia` (no guarda borradores: la decisión es en la
 pestaña); pantalla en `components/presupuesto/IaPredecesoras.tsx`.
 
+**Fase 8 (publicada): estados de la pantalla (sin SQL).** Con ella termina el rediseño de
+Programación.
+
+- **Cargando:** filas grises en la tabla y barras grises en el Gantt, a la altura final, para que
+  nada salte cuando llega la programación.
+- **Vacía:** si el proyecto nunca guardó programación, la tarjeta muestra «Este proyecto todavía
+  no tiene programación» con **Generar EDT desde Presupuesto** (cada título un paquete y cada
+  partida una actividad del 100 %, y abre la EDT), **Crear primer paquete manual** (un
+  «PAQUETE 1» vacío para armar sus actividades) y el enlace «O programar siguiendo el esquema del
+  presupuesto» (como antes). Quien solo consulta ve «Ver el presupuesto como programación». Nada
+  queda guardado hasta pulsar Guardar.
+- **Conflicto al guardar:** si otra persona guardó mientras usted editaba, sale el mismo aviso rojo
+  del Presupuesto, actividad por actividad con «Antes / la otra persona / Usted»: duración,
+  cuadrillas, «no comenzar antes de», predecesoras y, con EDT propia, nombre, paquete y partidas
+  asignadas (nuevas y eliminadas incluidas); en rojo lo que los dos cambiaron distinto; el inicio
+  del proyecto, la fecha fin objetivo, el calendario, el redondeo y la estructura EDT en «También
+  cambió». **Recargar la suya** o **Guardar la mía encima** (dice antes cuántos cambios de la otra
+  persona se pierden). Comparación en `lib/presupuesto/conflictoProgramacion.ts` (con pruebas).
+- **Solo consulta:** sin «+ Paquete EDT», «Asistente IA», Guardar ni arrastre de barras; el modelo
+  3D, las capturas 360° y la pestaña IA (para leer) siguen abiertos.
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en

@@ -15,6 +15,9 @@ import { sumarDias } from "../../lib/presupuesto/calendario";
 import VisorActividad from "./VisorActividad";
 import { ListaCapturas, TarjetaSincronizada, useCapturas360 } from "./Avance360";
 import IaPredecesoras from "./IaPredecesoras";
+import ConflictoGuardado, { TEXTOS_PROGRAMACION } from "./ConflictoGuardado";
+import { compararProgramacion } from "../../lib/presupuesto/conflictoProgramacion";
+import { edtDesdePresupuesto } from "../../lib/presupuesto/edtProgramacion";
 import { aplicarSugerencia, type SugerenciaSecuencia } from "../../lib/presupuesto/ia/secuencia";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
@@ -36,7 +39,7 @@ import type { useProgramacion } from "./useProgramacion";
 export type VentanaProgramacion = "calendario" | "valorizado" | "insumos" | "curva" | "lineaBase" | "avance" | "valorGanado";
 
 type Dialogo =
-  | { tipo: "calendario" | "estimar" | "curva" | "valorizado" | "insumos" | "recargar" | "lineaBase" | "avance" | "valorGanado" | "balance" }
+  | { tipo: "calendario" | "estimar" | "curva" | "valorizado" | "insumos" | "recargar" | "encima" | "lineaBase" | "avance" | "valorGanado" | "balance" }
   | { tipo: "edt"; abrirEn?: "regla" | "ia" }
   | { tipo: "tarea"; id: string }
   | { tipo: "enlace"; de: string; a: string };
@@ -294,6 +297,22 @@ export default function Programacion({
       metrado: metradoValidado(actividadSel, vistaSel.elementos, datos360?.estados ?? []),
     };
   }, [vistaSel, filaSel, actividadSel, res, prog, datos360]);
+  // Someone else saved meanwhile: what they changed, task by task, against what is on screen.
+  const comparacion = useMemo(() => {
+    if (!p.conflicto || !prog) return null;
+    const nombre = (id: string) => {
+      const f = res?.porId.get(id);
+      return f ? `${f.numero} ${f.descripcion}`.trim() : null;
+    };
+    return compararProgramacion(p.conflicto.base, prog, p.conflicto.suya, nombre, (id) => res?.porId.get(id)?.numero || "?");
+  }, [p.conflicto, prog, res]);
+  // Nothing saved yet: the empty state until the person chooses how to start.
+  const [seguirPresupuesto, setSeguirPresupuesto] = useState(false);
+  const vacia = p.nueva && !p.dirty && !seguirPresupuesto && !prog?.edt;
+  function primerPaquete() {
+    setProg((x) => ({ ...x, edt: [{ id: globalThis.crypto.randomUUID(), padre: null, nombre: "PAQUETE 1", responsable: "", ubicacion: [] }], actividades: [] }));
+    setDialogo({ tipo: "edt" });
+  }
   // «IA Predecesoras»: an accepted suggestion changes the schedule on screen (then «Guardar»).
   function aplicarSugerenciaIA(s: SugerenciaSecuencia): string | null {
     if (!prog || !res) return "La programación todavía no está lista.";
@@ -448,9 +467,22 @@ export default function Programacion({
         </div>
       </div>
 
+      {comparacion && p.conflicto && (
+        <ConflictoGuardado
+          conflicto={comparacion}
+          quien={p.conflicto.updatedBy}
+          cuando={p.conflicto.updatedAt}
+          canEdit={canEdit}
+          saving={p.saving}
+          textos={TEXTOS_PROGRAMACION}
+          onRecargar={() => setDialogo({ tipo: "recargar" })}
+          onGuardarEncima={() => setDialogo({ tipo: "encima" })}
+        />
+      )}
+
       {hayAvisos && (
         <div className={m.avisos} role="status">
-          {p.saveError && (
+          {p.saveError && !comparacion && (
             <span className={m.error}>
               {p.saveError.text}{" "}
               {p.saveError.conflict && (
@@ -538,14 +570,59 @@ export default function Programacion({
           <Notice kind="error">No se pudo cargar la programación: {p.loadError}</Notice>
         </div>
       ) : !prog || !calculo ? (
-        <div style={{ padding: 24, color: "var(--tc-gray-500)" }}>Cargando la programación...</div>
+        <CargandoGantt />
       ) : calculo.error || !res ? (
         <div style={{ padding: 20 }}>
           <Notice kind="error">{calculo.error}</Notice>
         </div>
+      ) : vacia && partidas > 0 ? (
+        <div className={`${m.vacio} ${m.vacioProg}`}>
+          <svg viewBox="0 0 88 64" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+            <rect x="6" y="6" width="76" height="52" rx="3" />
+            <path d="M6 18h76M30 18v40" />
+            <path d="M36 26h18M44 34h22M52 42h16M60 50h14" strokeWidth="4" strokeLinecap="round" />
+          </svg>
+          <strong>Este proyecto todavía no tiene programación</strong>
+          {canEdit ? (
+            <>
+              <span>
+                Genere la EDT desde el presupuesto (cada título será un paquete y cada partida una actividad del 100 %), o empiece con un paquete vacío y arme sus actividades.
+              </span>
+              <span className={m.vacioBotones}>
+                <button
+                  type="button"
+                  className={m.primario}
+                  onClick={() => {
+                    setProg((x) => edtDesdePresupuesto(doc, x));
+                    setDialogo({ tipo: "edt" });
+                  }}
+                >
+                  Generar EDT desde Presupuesto
+                </button>
+                <button type="button" className={m.btn} onClick={primerPaquete}>
+                  Crear primer paquete manual
+                </button>
+              </span>
+              <button type="button" className={m.enlace} onClick={() => setSeguirPresupuesto(true)} title="Programar cada partida del presupuesto como una tarea, sin EDT propia">
+                O programar siguiendo el esquema del presupuesto
+              </button>
+            </>
+          ) : (
+            <>
+              <span>Quien edita el presupuesto todavía no ha guardado la programación.</span>
+              <button type="button" className={m.btn} onClick={() => setSeguirPresupuesto(true)}>
+                Ver el presupuesto como programación
+              </button>
+            </>
+          )}
+        </div>
       ) : partidas === 0 ? (
         <div style={{ padding: 20 }}>
-          <Notice kind="info">El presupuesto no tiene partidas todavía: agrégalas en el presupuesto y vuelve aquí para programarlas.</Notice>
+          <Notice kind="info">
+            {res.modo === "edt"
+              ? "La EDT todavía no tiene actividades: ábrala con «+ Paquete EDT» y agregue las actividades de cada paquete."
+              : "El presupuesto no tiene partidas todavía: agrégalas en el presupuesto y vuelve aquí para programarlas."}
+          </Notice>
         </div>
       ) : (
         <Gantt
@@ -819,6 +896,23 @@ export default function Programacion({
         return res ? <EdtDialog prog={prog} setProg={setProg} res={res} doc={doc} calculados={calculados} canEdit={canEdit} api={api} projectId={projectId} columnas={columnas} onClose={close} abrirEn={dialogo.abrirEn} /> : null;
       case "balance":
         return res ? <LineaBalanceDialog res={res} avancePct={avancePct} onClose={close} /> : null;
+      case "encima":
+        return (
+          <ConfirmDialog
+            title="Guardar su versión encima"
+            danger
+            confirmLabel="Guardar la mía"
+            onClose={close}
+            onConfirm={() => {
+              close();
+              void p.save(true);
+            }}
+          >
+            {comparacion && comparacion.partidas.length + comparacion.otros.length > 0
+              ? `Se pierden los cambios de ${p.conflicto?.updatedBy ?? "la otra persona"}: ${comparacion.partidas.length} actividad(es)${comparacion.otros.length ? ` y ${comparacion.otros.length} cambio(s) más (calendario, inicio o EDT)` : ""}. Queda la programación que usted ve en pantalla.`
+              : "Queda la programación que usted ve en pantalla; la otra persona no cambió actividades, fechas ni el calendario."}
+          </ConfirmDialog>
+        );
       case "recargar":
         return (
           <ConfirmDialog
@@ -836,4 +930,30 @@ export default function Programacion({
         );
     }
   }
+}
+
+/** While the schedule loads: grey rows in the table and bars in the Gantt, at their final height, so nothing jumps. */
+function CargandoGantt() {
+  const filas = [[58, 6, 30], [46, 14, 22], [64, 30, 26], [52, 44, 18], [40, 52, 24], [60, 62, 20], [48, 70, 16], [56, 76, 14]];
+  return (
+    <div className={m.cargandoGantt} aria-busy="true" aria-label="Cargando la programación">
+      <div>
+        {filas.map(([w], i) => (
+          <div key={i} className={m.cargandoFila}>
+            <span className={m.esqueleto} style={{ width: 22 }} />
+            <span className={m.esqueleto} style={{ width: `${w}%` }} />
+            <span className={m.esqueleto} style={{ width: 34, marginLeft: "auto" }} />
+            <span className={m.esqueleto} style={{ width: 70 }} />
+          </div>
+        ))}
+      </div>
+      <div>
+        {filas.map(([, x, w], i) => (
+          <div key={i} className={m.cargandoFila}>
+            <span className={m.esqueleto} style={{ marginLeft: `${x}%`, width: `${w}%`, height: 14 }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }

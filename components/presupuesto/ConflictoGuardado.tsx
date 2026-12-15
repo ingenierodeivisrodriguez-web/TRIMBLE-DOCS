@@ -7,6 +7,25 @@ import m from "./modus.module.css";
 
 const TIPOS = { cambiada: "Cambiada", creada: "Nueva", eliminada: "Eliminada" } as const;
 
+export interface TextosConflicto {
+  /** "el presupuesto" */
+  documento: string;
+  /** "partida(s)" */
+  filas: string;
+  /** When the other person changed nothing of the rows. */
+  vacio: string;
+}
+const TEXTOS_PRESUPUESTO: TextosConflicto = {
+  documento: "el presupuesto",
+  filas: "partida(s)",
+  vacio: "No cambió partidas, precios ni capítulos: puede guardar su versión encima sin perder nada de lo suyo.",
+};
+export const TEXTOS_PROGRAMACION: TextosConflicto = {
+  documento: "la programación",
+  filas: "actividad(es)",
+  vacio: "No cambió actividades, fechas ni el calendario: puede guardar su versión encima sin perder nada de lo suyo.",
+};
+
 /**
  * Red banner when someone else saved the budget while this person was editing:
  * what the other person changed, partida by partida, next to what this person
@@ -20,6 +39,7 @@ export default function ConflictoGuardado({
   saving,
   onRecargar,
   onGuardarEncima,
+  textos = TEXTOS_PRESUPUESTO,
 }: {
   conflicto: Conflicto;
   quien: string | null;
@@ -28,18 +48,20 @@ export default function ConflictoGuardado({
   saving: boolean;
   onRecargar: () => void;
   onGuardarEncima: () => void;
+  /** What was saved and what its rows are (the budget's by default; the schedule uses its own). */
+  textos?: TextosConflicto;
 }) {
   const [abierto, setAbierto] = useState(true);
   const vacio = conflictoVacio(conflicto);
   const n = conflicto.partidas.length;
   return (
-    <section className={m.conflicto} role="alert" aria-label="Otra persona guardó el presupuesto">
+    <section className={m.conflicto} role="alert" aria-label={`Otra persona guardó ${textos.documento}`}>
       <div className={m.conflictoCab}>
         <div>
-          <strong>{quien ?? "Otra persona"} guardó el presupuesto{cuando ? ` el ${fecha(cuando)}` : ""} mientras usted editaba.</strong>{" "}
+          <strong>{quien ?? "Otra persona"} guardó {textos.documento}{cuando ? ` el ${fecha(cuando)}` : ""} mientras usted editaba.</strong>{" "}
           {vacio
-            ? "No cambió partidas, precios ni capítulos: puede guardar su versión encima sin perder nada de lo suyo."
-            : `Cambió ${n} partida(s)${conflicto.precios.length ? `, ${conflicto.precios.length} precio(s)` : ""}${conflicto.otros.length ? " y otras partes" : ""}.${
+            ? textos.vacio
+            : `Cambió ${n} ${textos.filas}${conflicto.precios.length ? `, ${conflicto.precios.length} precio(s)` : ""}${conflicto.otros.length ? " y otras partes" : ""}.${
                 conflicto.choques ? ` ${conflicto.choques} cambio(s) chocan con los suyos (en rojo).` : " Ninguno choca con lo que usted cambió."
               }`}
         </div>

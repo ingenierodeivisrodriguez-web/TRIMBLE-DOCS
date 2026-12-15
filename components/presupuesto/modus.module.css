@@ -1662,3 +1662,28 @@
 .enlaceTexto:hover {
   text-decoration: underline;
 }
+
+/* ---------- Programación: loading (redesign, phase 8) ---------- */
+.cargandoGantt {
+  display: grid;
+  grid-template-columns: minmax(320px, 40%) 1fr;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--borde-suave);
+}
+.cargandoGantt > div + div {
+  border-left: 1px solid var(--borde);
+}
+.cargandoFila {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--borde-suave);
+}
+
+.vacioProg {
+  flex: 1;
+  justify-content: center;
+}

@@ -23,6 +23,11 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState<{ text: string; conflict: boolean } | null>(null);
+  /** Nothing saved yet on the server (the screen shows the empty state). */
+  const [nueva, setNueva] = useState(false);
+  /** The version both started from, to compare when someone else saved meanwhile. */
+  const baseRef = useRef<Programacion | null>(null);
+  const [conflicto, setConflicto] = useState<{ version: number; updatedAt: string | null; updatedBy: string | null; base: Programacion; suya: Programacion } | null>(null);
   const ref = useRef<Programacion | null>(null);
   ref.current = prog;
   const cargando = useRef(false);
@@ -45,6 +50,9 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
       const r = await api.getProgramacion();
       const p = r.programacion ?? programacionVacia(todayIso());
       ref.current = p;
+      baseRef.current = p;
+      setNueva(r.programacion === null);
+      setConflicto(null);
       setProgState(p);
       setMeta({ version: r.version, updatedAt: r.updatedAt, updatedBy: r.updatedBy });
       setDirty(false);
@@ -70,13 +78,17 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     setDirty(true);
   }, []);
 
-  const save = useCallback(async (): Promise<boolean> => {
+  /** Saves; `encima` saves over the other person's version after a conflict (once it was shown). */
+  const save = useCallback(async (encima = false): Promise<boolean> => {
     const actual = ref.current;
     if (!actual) return false;
     setSaving(true);
     setSaveError(null);
     try {
-      const r = await api.guardarProgramacion(actual, meta.version);
+      const r = await api.guardarProgramacion(actual, encima && conflicto ? conflicto.version : meta.version);
+      baseRef.current = actual;
+      setConflicto(null);
+      setNueva(false);
       if (ref.current === actual) setDirty(false);
       setMeta({ version: r.version, updatedAt: new Date().toISOString(), updatedBy: usuario });
       // Now the new activities exist on the server: link their model elements.
@@ -101,12 +113,23 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
       }
       return true;
     } catch (err) {
-      setSaveError({ text: message(err), conflict: err instanceof ApiError && err.code === "version-conflict" });
+      const choque = err instanceof ApiError && err.code === "version-conflict";
+      setSaveError({ text: message(err), conflict: choque });
+      if (choque) {
+        // Read what the other person saved, to show it task by task.
+        try {
+          const r = await api.getProgramacion();
+          const suya = r.programacion ?? programacionVacia(todayIso());
+          setConflicto({ version: r.version, updatedAt: r.updatedAt, updatedBy: r.updatedBy, base: baseRef.current ?? suya, suya });
+        } catch {
+          setConflicto(null);
+        }
+      }
       return false;
     } finally {
       setSaving(false);
     }
-  }, [api, meta.version, usuario]);
+  }, [api, meta.version, usuario, conflicto]);
 
   // Warn before leaving with unsaved changes.
   useEffect(() => {
@@ -119,5 +142,5 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar };
+  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar, nueva, conflicto };
 }
