@@ -133,6 +133,7 @@ export default function AnalisisIA({
   marcas,
   pedirMarcas,
   puedeEditar,
+  esInspector = false,
   rumboCalibrado,
   hayElementos,
   alValidar,
@@ -157,6 +158,8 @@ export default function AnalisisIA({
   /** Asks the sheet to work out the marks. */
   pedirMarcas: () => void;
   puedeEditar: boolean;
+  /** Accepts or corrects proposals (an administrator or an inspector, bloque 17), only once the photo is validated. */
+  esInspector?: boolean;
   rumboCalibrado: boolean;
   hayElementos: boolean;
   /** A person validated states (the model's colours by state change). */
@@ -179,6 +182,8 @@ export default function AnalisisIA({
   /** Changes when the sheet asks to show the analysis (the «✦ IA» on the photo): it opens and comes into sight. */
   abrir?: number;
 }) {
+  // Owner's rule (14-12-2026): the states are decided only from a photo the inspector validated.
+  const puedeDecidir = esInspector && Boolean(captura.validadaEn) && captura.estado === "lista";
   const [ia, setIa] = useState<EstadoIAResponse | null>(null);
   const [lista, setLista] = useState<AnalisisVista[] | null>(null);
   const [elegido, setElegido] = useState(0);
@@ -513,7 +518,12 @@ export default function AnalisisIA({
               <p style={{ fontSize: 11.5, margin: "4px 0", color: "var(--tc-gray-600)" }}>
                 La IA propone; usted decide. Nada queda validado hasta que pulse «Aceptar» o corrija el estado.
               </p>
-              {puedeEditar && pendientes.length > 1 && (
+              {esInspector && !captura.validadaEn && pendientes.length > 0 && (
+                <Notice kind="warning" style={{ margin: "4px 0" }}>
+                  Primero valide esta foto (botón «✓ Validar foto» en la lista de fotos): solo desde una foto validada se aceptan o corrigen los estados.
+                </Notice>
+              )}
+              {puedeDecidir && pendientes.length > 1 && (
                 <div style={{ marginBottom: 6 }}>
                   {confirmarTodas ? (
                     <span style={{ fontSize: 12 }}>
@@ -547,7 +557,7 @@ export default function AnalisisIA({
                     key={r.id}
                     r={r}
                     color={marcas?.find((m) => m.numero === r.numero)?.color}
-                    puedeEditar={puedeEditar}
+                    puedeEditar={puedeDecidir}
                     ocupado={Boolean(trabajando)}
                     corrigiendo={corrigiendo?.id === r.id ? corrigiendo : null}
                     pct={pctDe(r)}
@@ -734,7 +744,7 @@ function Fila({
           </div>
         )
       ) : (
-        <div style={{ fontSize: 11, marginTop: 4, color: "var(--tc-gray-500)" }}>Pendiente: un editor debe aceptarlo o corregirlo.</div>
+        <div style={{ fontSize: 11, marginTop: 4, color: "var(--tc-gray-500)" }}>Pendiente: un inspector debe aceptarlo o corregirlo (con la foto validada).</div>
       )}
     </div>
   );

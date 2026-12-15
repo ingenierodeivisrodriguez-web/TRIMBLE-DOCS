@@ -913,3 +913,125 @@ grant select, insert, update on public.i360_vistas to service_role;
 insert into public.i360_migraciones (bloque, descripcion)
 values (16, 'Encargo para el visor 3D: resaltar los elementos pedidos desde la curva S')
 on conflict (bloque) do nothing;
+
+-- =====================================================================================================
+-- Bloque 17 · Foto validada antes que elemento validado (14-12-2026, rediseño de Programación fase 2)
+-- Regla del dueño: el inspector valida primero la foto; solo desde una foto validada se valida (o se
+-- corrige a mano) el estado de un elemento, y el corte de la programación solo cuenta esos estados.
+-- Validan los administradores del proyecto y los inspectores que ellos marquen en ⚙ Configuración.
+-- Una foto validada no se des-valida (se puede anular con su motivo, como siempre). Los estados ya
+-- guardados no se tocan; los que no vienen de una foto validada no cuentan en el corte.
+-- Se puede ejecutar varias veces. Nada se borra.
+-- =====================================================================================================
+alter table public.i360_config add column if not exists inspectores text[] not null default '{}';
+
+alter table public.i360_capturas add column if not exists validada_en         timestamptz;
+alter table public.i360_capturas add column if not exists validada_por        text;
+alter table public.i360_capturas add column if not exists validada_por_nombre text not null default '';
+alter table public.i360_capturas add column if not exists validacion_nota     text not null default '';
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'i360_capturas_validada' and conrelid = 'public.i360_capturas'::regclass) then
+    alter table public.i360_capturas add constraint i360_capturas_validada check (
+      (validada_en is null) = (validada_por is null)
+      and (validada_en is null or estado in ('lista', 'anulada'))
+      and char_length(validacion_nota) <= 1000);
+  end if;
+end;
+$$;
+create index if not exists i360_capturas_validadas on public.i360_capturas (project_id, validada_en) where validada_en is not null;
+
+-- A validated photo stays validated: who and when cannot change.
+create or replace function public.i360_validacion_fija()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if old.validada_en is not null and (new.validada_en is distinct from old.validada_en or new.validada_por is distinct from old.validada_por) then
+    raise exception 'i360:foto-ya-validada';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists i360_capturas_validacion_fija on public.i360_capturas;
+create trigger i360_capturas_validacion_fija before update on public.i360_capturas
+  for each row execute function public.i360_validacion_fija();
+
+-- A new state of an element needs a validated, ready photo of the project.
+create or replace function public.i360_estado_con_foto()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.captura_id is null or not exists (
+    select 1 from public.i360_capturas c
+     where c.project_id = new.project_id and c.id = new.captura_id and c.estado = 'lista' and c.validada_en is not null) then
+    raise exception 'i360:foto-sin-validar';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists i360_estados_con_foto on public.i360_estados;
+create trigger i360_estados_con_foto before insert on public.i360_estados
+  for each row execute function public.i360_estado_con_foto();
+
+-- Same as in bloque 14, but a result whose photo is not validated is skipped (counted in sin_foto).
+-- It answers "foto_validada": true so the server knows this version is the one in force.
+create or replace function public.i360_validar_resultados(p_project_id text, p_decisiones jsonb, p_quien text, p_quien_nombre text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  d jsonb;
+  r public.i360_resultados_ia%rowtype;
+  v_validados integer := 0;
+  v_omitidos integer := 0;
+  v_sin_foto integer := 0;
+  v_decision text;
+  v_estado text;
+  v_pct smallint;
+begin
+  for d in select * from jsonb_array_elements(coalesce(p_decisiones, '[]'::jsonb)) loop
+    select * into r from public.i360_resultados_ia
+     where project_id = p_project_id and id = (d ->> 'id')::uuid
+     for update;
+    if not found or r.decision is not null then
+      v_omitidos := v_omitidos + 1;
+      continue;
+    end if;
+    if not exists (select 1 from public.i360_capturas c
+                    where c.project_id = p_project_id and c.id = r.captura_id and c.estado = 'lista' and c.validada_en is not null) then
+      v_sin_foto := v_sin_foto + 1;
+      continue;
+    end if;
+    v_estado := d ->> 'estado';
+    v_pct := case v_estado
+               when 'no_iniciado' then 0
+               when 'ejecutado_visualmente' then 100
+               when 'en_ejecucion' then nullif(d ->> 'porcentaje', '')::smallint
+               else null
+             end;
+    v_decision := case when v_estado = r.estado_propuesto then 'aceptado' else 'corregido' end;
+    update public.i360_resultados_ia
+       set decision = v_decision, estado_final = v_estado, porcentaje_final = v_pct, decidido_por = p_quien,
+           decidido_por_nombre = coalesce(p_quien_nombre, ''), decidido_en = now(), nota = left(coalesce(d ->> 'nota', ''), 1000)
+     where id = r.id;
+    insert into public.i360_estados (id, project_id, model_id, ifc_guid, estado, porcentaje, punto_id, captura_id, resultado_id, fuente, nota, validado_por, validado_por_nombre)
+    values (gen_random_uuid(), p_project_id, r.model_id, r.ifc_guid, v_estado, v_pct, r.punto_id, r.captura_id, r.id,
+            case when v_decision = 'aceptado' then 'ia_aceptada' else 'ia_corregida' end, left(coalesce(d ->> 'nota', ''), 1000), p_quien, coalesce(p_quien_nombre, ''));
+    v_validados := v_validados + 1;
+  end loop;
+  return jsonb_build_object('validados', v_validados, 'omitidos', v_omitidos, 'sin_foto', v_sin_foto, 'porcentaje', true, 'foto_validada', true);
+end;
+$$;
+
+revoke all on function public.i360_validar_resultados(text, jsonb, text, text) from public, anon, authenticated;
+grant execute on function public.i360_validar_resultados(text, jsonb, text, text) to service_role;
+
+insert into public.i360_migraciones (bloque, descripcion)
+values (17, 'Foto validada por el inspector antes de validar el estado de un elemento; inspectores en la configuración')
+on conflict (bloque) do nothing;

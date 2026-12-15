@@ -39,7 +39,7 @@ export function validarId(id: string): string {
   return id.toLowerCase();
 }
 
-export function validarConfig(body: unknown): { codigoProyecto: string | null; carpetaNombre: string | null; editores: string[]; version: number } {
+export function validarConfig(body: unknown): { codigoProyecto: string | null; carpetaNombre: string | null; editores: string[]; inspectores: string[] | null; version: number } {
   const b = objeto(body);
   let codigoProyecto: string | null = null;
   if (b.codigoProyecto !== undefined && b.codigoProyecto !== null && b.codigoProyecto !== "") {
@@ -51,7 +51,10 @@ export function validarConfig(body: unknown): { codigoProyecto: string | null; c
   if (carpeta && /[\\/:*?"<>|]/.test(carpeta)) throw malo("La carpeta del CDE no puede llevar \\ / : * ? \" < > |.");
   const editores = b.editores === undefined ? [] : b.editores;
   if (!Array.isArray(editores) || editores.length > 200 || editores.some((e) => typeof e !== "string" || !ID_TRIMBLE.test(e))) throw malo("La lista de editores no es válida.");
-  return { codigoProyecto, carpetaNombre: carpeta || null, editores: [...new Set(editores as string[])], version: version(b.version) };
+  // Absent: the inspectors stay as they are (an older screen does not send them).
+  const inspectores = b.inspectores === undefined ? null : b.inspectores;
+  if (inspectores !== null && (!Array.isArray(inspectores) || inspectores.length > 200 || inspectores.some((e) => typeof e !== "string" || !ID_TRIMBLE.test(e)))) throw malo("La lista de inspectores no es válida.");
+  return { codigoProyecto, carpetaNombre: carpeta || null, editores: [...new Set(editores as string[])], inspectores: inspectores === null ? null : [...new Set(inspectores as string[])], version: version(b.version) };
 }
 
 function segmento(v: unknown, parte: "torre" | "piso" | "unidad"): string {
@@ -147,6 +150,11 @@ export function validarAlineacion(body: unknown): { giro: number; anterior: numb
     return normalizarGiro(v);
   };
   return { giro: grados(o.giro, "Giro"), anterior: grados(o.anterior, "Giro anterior") };
+}
+
+/** The optional note of a photo's validation. */
+export function validarNotaValidacion(body: unknown): string {
+  return texto(objeto(body ?? {}).nota, "Nota", 1000).trim();
 }
 
 export function validarMotivo(body: unknown): string {

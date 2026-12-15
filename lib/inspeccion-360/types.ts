@@ -14,6 +14,8 @@ export interface ConfigI360 {
   carpetaNombre: string;
   /** Trimble user ids that create points and upload photos besides the project's administrators. */
   editores: string[];
+  /** Trimble user ids that validate photos and the state of elements besides the administrators (bloque 17). */
+  inspectores: string[];
   version: number;
   actualizado: string | null;
   actualizadoPor: string | null;
@@ -75,6 +77,10 @@ export interface Captura {
   /** Who saved the turn, and when. */
   giroPor: string | null;
   giroEn: string | null;
+  /** When an inspector validated the photo (bloque 17); null: not validated. A validated photo stays so. */
+  validadaEn: string | null;
+  validadaPorNombre: string;
+  validacionNota: string;
 }
 
 export interface Foto {
@@ -102,12 +108,16 @@ export interface Foto {
 export interface CapturaVista extends Captura {
   foto: Omit<Foto, "rutaTemporal"> | null;
   puedeAnular: boolean;
+  /** The person may validate it now (an inspector, the photo is ready and not validated yet). */
+  puedeValidar: boolean;
 }
 
 export interface EstadoResponse {
   config: ConfigI360;
   esAdmin: boolean;
   puedeEditar: boolean;
+  /** Validates photos and the state of elements (an administrator or one of the config's inspectores). */
+  esInspector: boolean;
   usuario: { id: string; nombre: string };
   /** False when the server has no Supabase configured (only in memory). */
   almacenamiento: boolean;

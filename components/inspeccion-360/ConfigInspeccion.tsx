@@ -17,7 +17,7 @@ import type { LectorModelo } from "./modeloVisor";
 export type PestanaConfig = "proyecto" | "planos" | "fotos" | "modelo";
 
 const ETIQUETA_PESTANA: Record<PestanaConfig, string> = {
-  proyecto: "Proyecto y editores",
+  proyecto: "Proyecto, editores e inspectores",
   planos: "Planos de los pisos",
   fotos: "Fotos antiguas",
   modelo: "Datos del modelo",
@@ -61,6 +61,7 @@ export default function ConfigInspeccion({
   const [pestana, setPestana] = useState<PestanaConfig>(esAdmin || pestanaInicial === "modelo" ? pestanaInicial : "planos");
   const [codigo, setCodigo] = useState(config.codigoProyecto ?? "");
   const [editores, setEditores] = useState<string[]>(config.editores);
+  const [inspectores, setInspectores] = useState<string[]>(config.inspectores ?? []);
   const [miembros, setMiembros] = useState<{ id: string; nombre: string }[] | null>(null);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -74,7 +75,7 @@ export default function ConfigInspeccion({
     setGuardando(true);
     setError("");
     try {
-      alGuardar(await api.guardarConfig({ codigoProyecto: normalizarSegmento(codigo) || null, editores, version: config.version }));
+      alGuardar(await api.guardarConfig({ codigoProyecto: normalizarSegmento(codigo) || null, editores, inspectores, version: config.version }));
     } catch (err) {
       setError(message(err));
       setGuardando(false);
@@ -132,6 +133,20 @@ export default function ConfigInspeccion({
           {miembros.map((m) => (
             <label key={m.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, padding: "2px 0" }}>
               <input type="checkbox" checked={editores.includes(m.id)} onChange={(e) => setEditores((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
+              {m.nombre}
+            </label>
+          ))}
+        </div>
+      )}
+      <label style={{ ...labelStyle, marginTop: 10 }}>Inspectores (validan las fotos y el estado de los elementos, además de los administradores)</label>
+      <p style={{ fontSize: 11.5, color: "var(--tc-gray-500)", margin: "0 0 4px" }}>
+        Primero se valida la foto; solo desde una foto validada se acepta o corrige el estado de sus elementos, y solo esos estados cuentan en los cortes de la programación.
+      </p>
+      {miembros && (
+        <div style={{ maxHeight: 180, overflow: "auto", border: "1px solid var(--tc-gray-200)", borderRadius: 4, padding: 6 }}>
+          {miembros.map((m) => (
+            <label key={m.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, padding: "2px 0" }}>
+              <input type="checkbox" checked={inspectores.includes(m.id)} onChange={(e) => setInspectores((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
               {m.nombre}
             </label>
           ))}

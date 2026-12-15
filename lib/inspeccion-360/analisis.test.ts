@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Caller } from "../propiedades/service";
 import type { ClienteVision, ConfigIA, PeticionVision, RespuestaVision } from "./ia";
-import { analisisDeCaptura, analizarCaptura, asociarElementos, cambiarEstado, crearPunto, type Ctx, editarPunto, estadoIA, estadosVigentes, guardarConfig, historialElemento, validarResultados, vistaAnalisis } from "./service";
+import { analisisDeCaptura, analizarCaptura, asociarElementos, cambiarEstado, crearPunto, type Ctx, editarPunto, estado, estadoIA, estadosVigentes, guardarConfig, historialElemento, listarCapturas, validarCaptura, validarResultados, vistaAnalisis } from "./service";
 import { archivosEnMemoria, memoryStore } from "./store";
 import type { Captura } from "./types";
 
@@ -37,13 +37,13 @@ function iaFalsa(respuesta: (p: PeticionVision) => Partial<RespuestaVision> | Er
 
 const elemento = (marca: number, cambios: Respuesta = {}) => ({ marca, vista: 3, visibilidad: "completa", fraccion_visible: 0.9, estado: "en_ejecucion", confianza: 0.85, evidencia: "Mampostería a media altura.", defecto: "", ...cambios });
 
-async function entorno(opciones: { config?: ConfigIA; respuesta?: (p: PeticionVision) => Partial<RespuestaVision> | Error } = {}) {
+async function entorno(opciones: { config?: ConfigIA; respuesta?: (p: PeticionVision) => Partial<RespuestaVision> | Error; sinValidar?: boolean } = {}) {
   const archivos = archivosEnMemoria();
   const store = memoryStore(archivos);
   const ia = iaFalsa(opciones.respuesta ?? (() => ({ texto: JSON.stringify({ vistas: [], elementos: [elemento(1), elemento(2, { estado: "ejecutado_visualmente", confianza: 0.95 })] }) })));
   const config = opciones.config ?? CONFIG;
   const ctx = (caller: Caller): Ctx => ({ projectId: P, caller, store, ahora: () => AHORA, deps: { ia: () => ({ config, cliente: config.habilitada ? ia.cliente : null }) } });
-  await guardarConfig(ctx(ADMIN), { codigoProyecto: "mal", editores: ["luis2"], version: 0 });
+  await guardarConfig(ctx(ADMIN), { codigoProyecto: "mal", editores: ["luis2"], inspectores: ["luis2"], version: 0 });
   const p = await crearPunto(ctx(ADMIN), { torre: "TR1", piso: "P05", unidad: "APT501", modelId: M, piso3d: [0, 0, 0] });
   const punto = await editarPunto(ctx(ADMIN), p.id, { version: p.version, rumboGrados: 30 });
   await asociarElementos(ctx(LUIS), punto.id, {
@@ -56,8 +56,10 @@ async function entorno(opciones: { config?: ConfigIA; respuesta?: (p: PeticionVi
   const captura: Captura = {
     id: "3f1c2a52-2c3e-4d0b-9f0e-6d1f2a3b4c5d", projectId: P, puntoId: punto.id, tomadaEn: "2026-11-30T09:00:00-05:00", observaciones: "", estado: "lista", motivo: "",
     inspectorId: "luis2", inspectorNombre: "Luis Inspector", creado: AHORA.toISOString(), actualizado: AHORA.toISOString(), actualizadoPor: null, giroGrados: 0, giroPor: null, giroEn: null,
+    validadaEn: null, validadaPorNombre: "", validacionNota: "",
   };
   await store.crearCaptura(captura);
+  if (!opciones.sinValidar) await validarCaptura(ctx(LUIS), captura.id, {});
   const pedido = { elementos: [{ modelId: M, guid: MURO, numero: 1 }, { modelId: M, guid: PUERTA, numero: 2 }, { modelId: M, guid: ACERO, numero: 3 }], vistas: Array(8).fill(VISTA) };
   return { store, archivos, ctx, punto, captura, pedido, ia };
 }
@@ -125,7 +127,7 @@ describe("análisis con IA de una foto 360", () => {
     const e = await entorno();
     const a = await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido);
     const [muro, puerta] = a.resultados;
-    await assert.rejects(validarResultados(e.ctx(MARTA), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }] }), /administradores del proyecto y los editores/);
+    await assert.rejects(validarResultados(e.ctx(MARTA), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }] }), /administradores del proyecto y los inspectores/);
     const r = await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }, { resultadoId: puerta.id, estado: "en_ejecucion", nota: "Falta la hoja" }] });
     assert.deepEqual(r, { validados: 2, omitidos: 0 });
     assert.deepEqual(await validarResultados(e.ctx(ADMIN), { decisiones: [{ resultadoId: muro.id, estado: "no_iniciado" }] }), { validados: 0, omitidos: 1 });
@@ -206,7 +208,7 @@ describe("% de ejecución de cada elemento (fase 2)", () => {
     const visto = (await estadosVigentes(e.ctx(LUIS))).find((v) => v.guid === MURO)!;
     const cambio = { modelId: M, guid: MURO, puntoId: e.punto.id, estado: "en_ejecucion", porcentaje: 85, nota: "Falta el pañete de la cara norte", vistoEn: visto.validadoEn };
 
-    await assert.rejects(cambiarEstado(e.ctx(MARTA), cambio), /administradores del proyecto y los editores/);
+    await assert.rejects(cambiarEstado(e.ctx(MARTA), cambio), /administradores del proyecto y los inspectores/);
     await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, nota: "" }), /Escriba una nota/);
     await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, porcentaje: 0 }), /de 1 a 99 %/);
     await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, guid: "3Zz9Yy8Xx7Ww6Vv5Uu4Tt3" }), /no está asociado a este punto/);
@@ -214,6 +216,8 @@ describe("% de ejecución de cada elemento (fase 2)", () => {
 
     const nuevo = await cambiarEstado(e.ctx(LUIS), cambio);
     assert.deepEqual([nuevo.estado, nuevo.porcentaje, nuevo.fuente], ["en_ejecucion", 85, "manual"]);
+    // The change by hand rests on the point's validated photo.
+    assert.equal(nuevo.capturaId, e.captura.id);
     // Someone else saw the old state: nothing is overwritten.
     await assert.rejects(cambiarEstado(e.ctx(ADMIN), { ...cambio, porcentaje: 60 }), /ahora es «En ejecución · 85 %» \(por Luis Inspector/);
     await assert.rejects(cambiarEstado(e.ctx(LUIS), { ...cambio, vistoEn: nuevo.validadoEn }), /No cambió nada/);
@@ -293,5 +297,64 @@ describe("comparación con la foto anterior e historial (Fase C)", () => {
     ]);
     assert.deepEqual(h.estados.map((x) => [x.estado, x.nota]), [["ejecutado_visualmente", "Terminado"], ["en_ejecucion", ""]]);
     await assert.rejects(historialElemento(e.ctx(MARTA), { modelId: M, guid: "no-es-guid" }), /IFCGUID válido/);
+  });
+});
+
+describe("foto validada antes que elemento validado (regla del dueño, 14-12-2026)", () => {
+  it("solo el administrador o un inspector valida una foto lista, una sola vez y sin deshacerla", async () => {
+    const e = await entorno({ sinValidar: true });
+    // Marta is not an inspector; Luis is (and the administrator always is).
+    assert.equal((await estado(e.ctx(MARTA))).esInspector, false);
+    assert.equal((await estado(e.ctx(LUIS))).esInspector, true);
+    assert.equal((await listarCapturas(e.ctx(LUIS), e.punto.id))[0].puedeValidar, true);
+    assert.equal((await listarCapturas(e.ctx(MARTA), e.punto.id))[0].puedeValidar, false);
+    await assert.rejects(validarCaptura(e.ctx(MARTA), e.captura.id, {}), /administradores del proyecto y los inspectores/);
+
+    const v = await validarCaptura(e.ctx(LUIS), e.captura.id, { nota: "Muros del eje 3 completos" });
+    assert.equal(v.validadaPorNombre, "Luis Inspector");
+    assert.equal(v.validacionNota, "Muros del eje 3 completos");
+    assert.equal(v.puedeValidar, false);
+    await assert.rejects(validarCaptura(e.ctx(ADMIN), e.captura.id, {}), /ya la validó Luis Inspector/);
+    // A validated photo is not un-validated.
+    await assert.rejects(e.store.actualizarCaptura(P, e.captura.id, { validadaEn: null }), /ya está validada/);
+  });
+
+  it("una foto que se está subiendo o anulada no se valida", async () => {
+    const e = await entorno({ sinValidar: true });
+    await e.store.actualizarCaptura(P, e.captura.id, { estado: "subiendo" });
+    await assert.rejects(validarCaptura(e.ctx(LUIS), e.captura.id, {}), /todavía no está en Trimble Connect/);
+    await e.store.actualizarCaptura(P, e.captura.id, { estado: "anulada", motivo: "Foto borrosa" });
+    await assert.rejects(validarCaptura(e.ctx(LUIS), e.captura.id, {}), /está anulada/);
+  });
+
+  it("sin la foto validada no se acepta ni se corrige la propuesta de la IA", async () => {
+    const e = await entorno({ sinValidar: true });
+    const [muro] = (await analizarCaptura(e.ctx(LUIS), e.captura.id, e.pedido)).resultados;
+    await assert.rejects(validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion", porcentaje: 40 }] }), /Primero valide la foto del 30-11-2026/);
+    assert.equal((await estadosVigentes(e.ctx(LUIS))).length, 0);
+
+    await validarCaptura(e.ctx(LUIS), e.captura.id, {});
+    assert.deepEqual(await validarResultados(e.ctx(LUIS), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion", porcentaje: 40 }] }), { validados: 1, omitidos: 0 });
+    const [vigente] = await estadosVigentes(e.ctx(LUIS));
+    assert.deepEqual([vigente.estado, vigente.porcentaje, vigente.capturaId], ["en_ejecucion", 40, e.captura.id]);
+  });
+
+  it("un editor que no es inspector analiza con IA pero no valida estados", async () => {
+    const e = await entorno();
+    await guardarConfig(e.ctx(ADMIN), { codigoProyecto: "mal", editores: ["luis2", "marta3"], inspectores: ["luis2"], version: 1 });
+    const [muro] = (await analizarCaptura(e.ctx(MARTA), e.captura.id, e.pedido)).resultados;
+    await assert.rejects(validarResultados(e.ctx(MARTA), { decisiones: [{ resultadoId: muro.id, estado: "en_ejecucion" }] }), /los inspectores/);
+    // A screen that does not send the inspectors keeps them.
+    await guardarConfig(e.ctx(ADMIN), { codigoProyecto: "mal", editores: ["luis2"], version: 2 });
+    assert.equal((await estado(e.ctx(LUIS))).esInspector, true);
+  });
+
+  it("el cambio a mano necesita una foto validada del punto y queda con esa foto", async () => {
+    const e = await entorno({ sinValidar: true });
+    const cambio = { modelId: M, guid: MURO, puntoId: e.punto.id, estado: "en_ejecucion", porcentaje: 30, nota: "Primeras hiladas", vistoEn: null };
+    await assert.rejects(cambiarEstado(e.ctx(LUIS), cambio), /no tiene una foto validada/);
+    await validarCaptura(e.ctx(LUIS), e.captura.id, {});
+    const nuevo = await cambiarEstado(e.ctx(LUIS), cambio);
+    assert.equal(nuevo.capturaId, e.captura.id);
   });
 });

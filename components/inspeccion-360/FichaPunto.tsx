@@ -87,6 +87,7 @@ export default function FichaPunto({
   api,
   punto,
   puedeEditar,
+  esInspector = false,
   modeloCargado,
   alVolver,
   alIrAlPunto,
@@ -113,6 +114,8 @@ export default function FichaPunto({
   api: I360Api;
   punto: PuntoVista;
   puedeEditar: boolean;
+  /** Validates photos and the state of elements (an administrator or an inspector, bloque 17). */
+  esInspector?: boolean;
   modeloCargado: boolean;
   alVolver: () => void;
   alIrAlPunto: () => void;
@@ -1001,6 +1004,24 @@ export default function FichaPunto({
     }
   }
 
+  // «Validar foto» (bloque 17): the photo being confirmed, and its optional note.
+  const [validando, setValidando] = useState<string | null>(null);
+  const [notaValidacion, setNotaValidacion] = useState("");
+  async function validarFoto(c: CapturaVista) {
+    setCargando({ id: c.id, texto: "Validando la foto…" });
+    try {
+      await api.validarFoto(c.id, notaValidacion.trim());
+      setValidando(null);
+      setNotaValidacion("");
+      await recargar();
+      alCambiar();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setCargando(null);
+    }
+  }
+
   async function reintentar(c: CapturaVista) {
     if (!c.foto) return;
     setCargando({ id: c.id, texto: "Reintentando el paso a Trimble Connect…" });
@@ -1551,8 +1572,39 @@ export default function FichaPunto({
                   {c.estado === "subiendo" && <div style={{ color: "#8a6d00" }}>Subiendo…</div>}
                   {c.estado === "error" && <div style={{ color: "#b3261e" }}>No pasó a Trimble Connect{c.foto?.error ? `: ${c.foto.error}` : ""}</div>}
                   {c.estado === "anulada" && <div style={{ color: "#b3261e" }}>Anulada: {c.motivo}</div>}
+                  {c.estado === "lista" &&
+                    (c.validadaEn ? (
+                      <div style={{ color: "#1e8a44", fontWeight: 600 }} title={c.validacionNota || undefined}>
+                        ✓ Validada por {c.validadaPorNombre} el {fmtFechaHora(c.validadaEn)}
+                      </div>
+                    ) : (
+                      <div style={{ color: "#8a6d00" }}>Sin validar: sus estados no cuentan en el avance</div>
+                    ))}
                 </div>
               </button>
+              {c.validadaEn && c.validacionNota && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>Validación: {c.validacionNota}</p>}
+              {c.puedeValidar && (
+                <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+                  {validando === c.id ? (
+                    <>
+                      <input value={notaValidacion} onChange={(e) => setNotaValidacion(e.target.value)} placeholder="Nota (opcional)" maxLength={1000} style={{ ...baseInput, flex: "1 1 140px", fontSize: 12 }} />
+                      <button style={{ ...boton, borderColor: "#1e8a44", color: "#1e8a44" }} onClick={() => validarFoto(c)} disabled={cargando?.id === c.id}>
+                        Sí, validar
+                      </button>
+                      <button style={boton} onClick={() => setValidando(null)}>No</button>
+                      <span style={{ fontSize: 11, color: "var(--tc-gray-500)", flexBasis: "100%" }}>La validación no se deshace (la foto se puede anular con su motivo).</span>
+                    </>
+                  ) : (
+                    <button
+                      style={{ ...boton, borderColor: "#1e8a44", color: "#1e8a44" }}
+                      onClick={() => { setValidando(c.id); setNotaValidacion(""); }}
+                      title="Confirmar que la foto es del punto, de la fecha y sirve como evidencia: después se validan los estados de sus elementos"
+                    >
+                      ✓ Validar foto
+                    </button>
+                  )}
+                </div>
+              )}
               {c.observaciones && <p style={{ fontSize: 11.5, margin: "4px 0 0", color: "var(--tc-gray-600)" }}>{c.observaciones}</p>}
               {cargando?.id === c.id && <p style={{ fontSize: 11.5, margin: "4px 0 0" }}>{cargando.texto}</p>}
               {c.puedeAnular && (
@@ -1584,6 +1636,7 @@ export default function FichaPunto({
             punto={punto}
             listaAbierta
             puedeEditar={puedeEditar}
+            puedeCambiarEstado={esInspector}
             modeloCargado={modeloCargado}
             seleccion={seleccion ?? []}
             alAbrirPunto={(id) => alAbrirPunto?.(id)}
@@ -1613,6 +1666,7 @@ export default function FichaPunto({
             marcas={marcas}
             pedirMarcas={() => setQuiereMarcasIA(true)}
             puedeEditar={puedeEditar}
+            esInspector={esInspector}
             rumboCalibrado={rumbo !== null}
             hayElementos={elementosPunto.length > 0}
             alValidar={() => alCambiarEstados?.()}

@@ -10,15 +10,21 @@ import { StoreError } from "../propiedades/store";
 export interface LecturaInspeccion360 {
   /** Every validated state of the project's elements. */
   validaciones(projectId: string): Promise<ValidacionFoto[]>;
-  /** The ready photos of the project: id and when each was taken (ISO). */
-  fotosListas(projectId: string): Promise<{ id: string; tomadaEn: string }[]>;
+  /**
+   * The ready photos of the project that an inspector validated (bloque 17): id and when each was
+   * taken (ISO). Only the states validated from these count in a cut (owner's rule, 14-12-2026).
+   */
+  fotosValidadas(projectId: string): Promise<{ id: string; tomadaEn: string }[]>;
 }
+
+export const SIN_VALIDACION_FOTOS =
+  "Falta el paso «Validar foto» de Inspección 360° en Supabase: ejecute otra vez supabase/inspeccion-360.sql (bloque 17) en el SQL Editor.";
 
 export const SIN_INSPECCION =
   "No se encontraron las tablas de Inspección 360° en Supabase (supabase/inspeccion-360.sql, bloques 1 a 4): instale Inspección 360° y valide estados de las fotos para leer su avance.";
 
 export function supabaseInspeccion360(): LecturaInspeccion360 | null {
-  const db = clienteSupabase((_status, body) => (faltaTabla(body) ? new StoreError(SIN_INSPECCION) : null));
+  const db = clienteSupabase((_status, body) => (/validada_en/.test(body) ? new StoreError(SIN_VALIDACION_FOTOS) : faltaTabla(body) ? new StoreError(SIN_INSPECCION) : null));
   if (!db) return null;
   // Only ever GET.
   return {
@@ -31,18 +37,18 @@ export function supabaseInspeccion360(): LecturaInspeccion360 | null {
         .filter((r) => esEstado(r.estado))
         .map((r) => ({ modelId: r.model_id, guid: r.ifc_guid, estado: r.estado as ValidacionFoto["estado"], porcentaje: typeof r.porcentaje === "number" ? r.porcentaje : null, capturaId: r.captura_id, validadoEn: r.validado_en }));
     },
-    async fotosListas(projectId) {
-      const rows = await db.all<{ id: string; tomada_en: string }>(`/i360_capturas?project_id=${eq(projectId)}&estado=eq.lista&select=id,tomada_en&order=id`);
+    async fotosValidadas(projectId) {
+      const rows = await db.all<{ id: string; tomada_en: string }>(`/i360_capturas?project_id=${eq(projectId)}&estado=eq.lista&validada_en=not.is.null&select=id,tomada_en&order=id`);
       return rows.map((r) => ({ id: r.id, tomadaEn: r.tomada_en }));
     },
   };
 }
 
-/** Fixed data, for tests and for `next dev` without a database. */
+/** Fixed data, for tests and for `next dev` without a database (`fotos`: the validated ones). */
 export function memoriaInspeccion360(datos: Record<string, { validaciones?: ValidacionFoto[]; fotos?: { id: string; tomadaEn: string }[] }> = {}): LecturaInspeccion360 {
   return {
     validaciones: async (p) => structuredClone(datos[p]?.validaciones ?? []),
-    fotosListas: async (p) => structuredClone(datos[p]?.fotos ?? []),
+    fotosValidadas: async (p) => structuredClone(datos[p]?.fotos ?? []),
   };
 }
 

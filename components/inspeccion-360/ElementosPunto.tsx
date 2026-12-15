@@ -94,6 +94,7 @@ export default function ElementosPunto({
   lector,
   punto,
   puedeEditar,
+  puedeCambiarEstado = false,
   modeloCargado,
   seleccion,
   alAbrirPunto,
@@ -115,6 +116,8 @@ export default function ElementosPunto({
   lector: LectorModelo;
   punto: PuntoVista;
   puedeEditar: boolean;
+  /** Changes a state by hand (an inspector, bloque 17); the server checks the point has a validated photo. */
+  puedeCambiarEstado?: boolean;
   modeloCargado: boolean;
   /** What is selected in the 3D viewer now. */
   seleccion: SeleccionVisor;
@@ -470,10 +473,10 @@ export default function ElementosPunto({
                   {estados.get(claveRef(e)) && (
                     <button
                       onClick={() => {
-                        setEditarAlAbrir(puedeEditar);
+                        setEditarAlAbrir(puedeCambiarEstado);
                         setHistorialDe(e.id);
                       }}
-                      title={puedeEditar ? "Cambiar el estado y el % ejecutado (queda en el historial)" : "Ver el historial de este elemento"}
+                      title={puedeCambiarEstado ? "Cambiar el estado y el % ejecutado (queda en el historial, con la última foto validada del punto)" : "Ver el historial de este elemento"}
                       style={{ border: "none", background: "transparent", padding: 0, cursor: "pointer", lineHeight: 1 }}
                     >
                       <ChipEstado estado={estados.get(claveRef(e))!.estado} porcentaje={estados.get(claveRef(e))!.porcentaje} pequeno />
@@ -509,7 +512,7 @@ export default function ElementosPunto({
                     elemento={e}
                     editarAlAbrir={editarAlAbrir}
                     puntoId={punto.id}
-                    puedeEditar={puedeEditar}
+                    puedeEditar={puedeCambiarEstado}
                     alCambiar={() => {
                       setLeidos((n) => n + 1);
                       alCambiarEstados?.();

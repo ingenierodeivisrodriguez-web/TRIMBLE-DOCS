@@ -1583,6 +1583,11 @@ diseño que el presupuesto:
   en azul claro, y una **leyenda** al pie.
 Los cálculos (duraciones, enlaces, ruta crítica, calendario) no cambiaron.
 
+**Fase 2 (publicada): validar la foto en Inspección 360° (con SQL, bloque 17).** Regla del
+dueño: el inspector valida primero la foto, solo desde una foto validada se valida el estado de
+sus elementos, y solo esos estados entran al corte de avance (ver «Con las fotos 360°» en Línea
+base y control de avance, y «Validar la foto antes que los elementos» en Inspección 360°).
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en
@@ -2053,6 +2058,10 @@ guarda hasta «Guardar el avance». Presupuesto solo lee las tablas de Inspecci�
 cálculo `avanceDeFotos` en `lib/inspeccion-360/seguimiento.ts`, pantalla
 `components/presupuesto/AvanceFotos.tsx`. Las partidas nuevas que no están en la línea base no
 se leen de las fotos.
+**Desde el 14-12-2026 (regla del dueño)** solo cuentan los estados validados **desde una foto
+que el inspector validó** (paso «✓ Validar foto» de Inspección 360°): los estados de fotos sin
+validar, de fotos anuladas o puestos a mano antes de esta regla sin foto no entran al corte.
+Sin fotos validadas, el corte lo dice («Todavía no hay fotos 360° validadas…»).
 
 **En el visor 3D** (panel Presupuesto → *Avance de obra*): se seleccionan
 elementos y se marcan como **ejecutados** un día, en la partida elegida o en
@@ -7152,6 +7161,33 @@ análisis por lotes; que una posible no conformidad pase a NC de Control de Obra
 piso de una vez, el recorrido dentro de «Comparar fechas»
 (pasar al vecino con las dos fechas a la vez), la página del menú del proyecto y la unión con
 Control de Obra (fases siguientes del plan).
+
+### Validar la foto antes que los elementos (14-12-2026, SQL bloque 17)
+
+Regla del dueño para el avance: **foto validada → elemento validado → corte**.
+
+- **Quién valida**: los administradores del proyecto y los **inspectores** que ellos marcan en
+  **⚙ → Proyecto, editores e inspectores**. Los editores siguen creando puntos, subiendo fotos y
+  pidiendo el análisis con IA, pero no validan.
+- **Validar la foto**: en la lista de fotos de la ficha del punto, cada foto lista dice
+  «✓ Validada por … el DD-MM-AAAA HH:MM» o «Sin validar: sus estados no cuentan en el avance».
+  El inspector pulsa **✓ Validar foto**, escribe una nota si quiere y confirma con **Sí,
+  validar**. La validación **no se deshace** (la foto se puede anular con su motivo, como
+  siempre); una foto que se está subiendo, con error o anulada no se valida.
+- **Validar los elementos**: en la revisión de la IA, «Aceptar», «Corregir» y «Aceptar todas»
+  solo aparecen cuando la foto está validada; antes sale el aviso «Primero valide esta foto…».
+  El cambio a mano del estado y el % (historial del elemento) también lo hace un inspector y
+  queda con la **última foto validada del punto** como evidencia; si el punto no tiene ninguna,
+  no se guarda.
+- **Base de datos** (`supabase/inspeccion-360.sql`, bloque 17): columnas `inspectores` en
+  `i360_config` y `validada_en`, `validada_por`, `validada_por_nombre`, `validacion_nota` en
+  `i360_capturas`; un disparador impide quitar o cambiar la validación y otro rechaza cualquier
+  estado nuevo de un elemento que no venga de una foto lista y validada; la función
+  `i360_validar_resultados` salta las propuestas de fotos sin validar (`sin_foto`). Los
+  estados guardados antes no se tocan.
+- Código: `validarCaptura`, `validarResultados` y `cambiarEstado` en
+  `lib/inspeccion-360/service.ts`; ruta `POST /api/inspeccion-360/capturas/<id>/validar`;
+  pantallas `FichaPunto.tsx`, `AnalisisIA.tsx` y `ConfigInspeccion.tsx`.
 
 ## Cómo funciona (común a ambas extensiones)
 

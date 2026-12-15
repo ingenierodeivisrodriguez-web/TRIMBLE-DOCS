@@ -42,7 +42,7 @@ import {
   PuntoVista,
   SubidaResponse,
 } from "./types";
-import { validarAlineacion, validarBusquedaElementos, validarCambioEstado, validarCambiosElementos, validarDecisiones, validarNuevoAnalisis, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNuevaSubida, validarNuevoPunto } from "./validate";
+import { validarAlineacion, validarBusquedaElementos, validarCambioEstado, validarCambiosElementos, validarDecisiones, validarNuevoAnalisis, validarCambiosPunto, validarConfig, validarId, validarMotivo, validarNotaValidacion, validarNuevaSubida, validarNuevoPunto } from "./validate";
 
 /**
  * Rules of Inspección 360° (first stage, owner's decisions of 26-11-2026):
@@ -84,7 +84,7 @@ export interface Ctx {
 }
 
 const ahoraDe = (ctx: Ctx) => (ctx.ahora ? ctx.ahora() : new Date());
-const CONFIG_INICIAL: ConfigI360 = { codigoProyecto: null, carpetaNombre: CARPETA_INICIAL, editores: [], version: 0, actualizado: null, actualizadoPor: null };
+const CONFIG_INICIAL: ConfigI360 = { codigoProyecto: null, carpetaNombre: CARPETA_INICIAL, editores: [], inspectores: [], version: 0, actualizado: null, actualizadoPor: null };
 
 export function traducir(err: unknown): unknown {
   if (err instanceof ConflictoVersion) return new ServiceError("Otra persona guardó cambios antes que usted. Se recargaron los datos; revise y vuelva a guardar.", 409, "version-conflict");
@@ -102,6 +102,17 @@ function puedeEditar(ctx: Ctx, c: ConfigI360): boolean {
   return ctx.caller.isAdmin || c.editores.includes(ctx.caller.id);
 }
 
+/** Validates photos and the state of elements (bloque 17): the administrators and the config's inspectors. */
+function esInspector(ctx: Ctx, c: ConfigI360): boolean {
+  return ctx.caller.isAdmin || c.inspectores.includes(ctx.caller.id);
+}
+
+async function exigirInspector(ctx: Ctx): Promise<ConfigI360> {
+  const c = await config(ctx);
+  if (!esInspector(ctx, c)) throw new ServiceError("Solo los administradores del proyecto y los inspectores de Inspección 360° validan fotos y estados de los elementos.", 403, "sin-permiso");
+  return c;
+}
+
 async function exigirEditor(ctx: Ctx): Promise<ConfigI360> {
   const c = await config(ctx);
   if (!puedeEditar(ctx, c)) throw new ServiceError("Solo los administradores del proyecto y los editores de Inspección 360° pueden hacer esto.", 403, "sin-permiso");
@@ -114,6 +125,7 @@ export async function estado(ctx: Ctx): Promise<EstadoResponse> {
     config: c,
     esAdmin: ctx.caller.isAdmin,
     puedeEditar: puedeEditar(ctx, c),
+    esInspector: esInspector(ctx, c),
     usuario: { id: ctx.caller.id, nombre: ctx.caller.name },
     almacenamiento: ctx.store.archivos.disponible,
   };
@@ -127,7 +139,12 @@ export async function guardarConfig(ctx: Ctx, body: unknown): Promise<ConfigI360
   if (actual.codigoProyecto && v.codigoProyecto !== actual.codigoProyecto && (await ctx.store.listarPuntos(ctx.projectId)).length > 0) {
     throw new ServiceError(`El código del proyecto (${actual.codigoProyecto}) ya está en los códigos de los puntos y no se puede cambiar.`, 409, "codigo-en-uso");
   }
-  return ctx.store.saveConfig(ctx.projectId, { codigoProyecto: v.codigoProyecto, carpetaNombre: v.carpetaNombre ?? actual.carpetaNombre, editores: v.editores }, v.version, ctx.caller.name || ctx.caller.id);
+  return ctx.store.saveConfig(
+    ctx.projectId,
+    { codigoProyecto: v.codigoProyecto, carpetaNombre: v.carpetaNombre ?? actual.carpetaNombre, editores: v.editores, inspectores: v.inspectores ?? actual.inspectores },
+    v.version,
+    ctx.caller.name || ctx.caller.id,
+  );
 }
 
 export async function listarPuntos(ctx: Ctx): Promise<PuntoVista[]> {
@@ -254,9 +271,30 @@ export async function buscarElementos(ctx: Ctx, body: unknown): Promise<Elemento
   return filas.map((e) => ({ modelId: e.modelId, guid: e.guid, puntoId: e.puntoId, codigo: codigo.get(e.puntoId) ?? "", clase: e.clase, nombre: e.nombre, fuente: e.fuente, distanciaM: e.distanciaM }));
 }
 
-function vistaCaptura(ctx: Ctx, c: Captura, f: Foto | undefined, editor: boolean): CapturaVista {
+function vistaCaptura(ctx: Ctx, c: Captura, f: Foto | undefined, editor: boolean, inspector = false): CapturaVista {
   const foto = f ? (({ rutaTemporal: _r, ...resto }) => resto)(f) : null;
-  return { ...c, foto, puedeAnular: editor && c.estado !== "anulada" };
+  return { ...c, foto, puedeAnular: editor && c.estado !== "anulada", puedeValidar: inspector && c.estado === "lista" && !c.validadaEn };
+}
+
+/**
+ * The inspector validates a ready photo (bloque 17, owner's rule of 14-12-2026): only from a validated
+ * photo are the states of its elements validated, and only those count in the schedule's cut. A
+ * validated photo is not un-validated (it can be annulled with its reason, as always).
+ */
+export async function validarCaptura(ctx: Ctx, id: string, body: unknown): Promise<CapturaVista> {
+  const c = await exigirInspector(ctx);
+  const nota = validarNotaValidacion(body);
+  const captura = await ctx.store.obtenerCaptura(ctx.projectId, validarId(id));
+  if (!captura) throw new ServiceError("Esa foto no existe en este proyecto.", 404, "no-existe");
+  if (captura.validadaEn) throw new ServiceError(`Esa foto ya la validó ${captura.validadaPorNombre || "otra persona"} el ${fmtFechaHora(captura.validadaEn)}.`, 409, "ya-validada");
+  if (captura.estado !== "lista") throw new ServiceError(captura.estado === "anulada" ? "La foto está anulada: no se valida." : "La foto todavía no está en Trimble Connect: se valida cuando termine de subir.", 409, "no-lista");
+  const validada = await ctx.store.validarCaptura(ctx.projectId, captura.id, { id: ctx.caller.id, nombre: ctx.caller.name }, nota);
+  if (!validada) {
+    const ahora = await ctx.store.obtenerCaptura(ctx.projectId, captura.id);
+    throw new ServiceError(ahora?.validadaEn ? `Esa foto ya la validó ${ahora.validadaPorNombre || "otra persona"} el ${fmtFechaHora(ahora.validadaEn)}.` : "La foto cambió mientras usted la validaba: vuelva a abrirla.", 409, "ya-validada");
+  }
+  const [foto] = await ctx.store.fotosDe(ctx.projectId, [captura.id]);
+  return vistaCaptura(ctx, validada, foto, puedeEditar(ctx, c), true);
 }
 
 export async function listarCapturas(ctx: Ctx, puntoId: string): Promise<CapturaVista[]> {
@@ -268,7 +306,7 @@ export async function listarCapturas(ctx: Ctx, puntoId: string): Promise<Captura
   const limite = ahoraDe(ctx).getTime() - 24 * 3600 * 1000;
   return capturas
     .filter((x) => x.estado !== "subiendo" || Date.parse(x.creado) > limite)
-    .map((x) => vistaCaptura(ctx, x, porCaptura.get(x.id), puedeEditar(ctx, c)));
+    .map((x) => vistaCaptura(ctx, x, porCaptura.get(x.id), puedeEditar(ctx, c), esInspector(ctx, c)));
 }
 
 export async function iniciarSubida(ctx: Ctx, body: unknown): Promise<SubidaResponse> {
@@ -299,6 +337,9 @@ export async function iniciarSubida(ctx: Ctx, body: unknown): Promise<SubidaResp
     giroGrados: 0,
     giroPor: null,
     giroEn: null,
+    validadaEn: null,
+    validadaPorNombre: "",
+    validacionNota: "",
   };
   const fotoId = randomUUID();
   const rutaTemporal = `${ctx.projectId}/${fotoId}.jpg`;
@@ -744,10 +785,21 @@ export async function vistaAnalisis(ctx: Ctx, analisisId: string, n: number, cua
   return bytes;
 }
 
-/** A person accepts or corrects the AI's proposals (editors), with the % executed. Already decided ones are skipped. */
-export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean }> {
-  await exigirEditor(ctx);
+/**
+ * An inspector accepts or corrects the AI's proposals, with the % executed. Already decided ones are
+ * skipped. Only from a validated photo (bloque 17): if a proposal's photo is not validated, nothing
+ * is saved and the answer says so.
+ */
+export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean; sinFoto?: number }> {
+  await exigirInspector(ctx);
   const decisiones = validarDecisiones(body);
+  const deCaptura = await ctx.store.capturasDeResultados(ctx.projectId, [...new Set(decisiones.map((d) => d.resultadoId))]);
+  for (const capturaId of new Set(deCaptura.values())) {
+    const foto = await ctx.store.obtenerCaptura(ctx.projectId, capturaId);
+    if (!foto || foto.estado !== "lista" || !foto.validadaEn) {
+      throw new ServiceError(`Primero valide la foto${foto ? ` del ${fmtFechaHora(foto.tomadaEn)}` : ""}: solo desde una foto validada se valida el estado de sus elementos.`, 409, "foto-sin-validar");
+    }
+  }
   return ctx.store.validarResultados(
     ctx.projectId,
     decisiones.map((d) => ({ id: d.resultadoId, estado: d.estado, porcentaje: d.porcentaje ?? null, nota: d.nota ?? "" })),
@@ -761,7 +813,7 @@ export async function validarResultados(ctx: Ctx, body: unknown): Promise<{ vali
  * saved (owner's rule 2: never overwrite silently) and the answer says what it is now.
  */
 export async function cambiarEstado(ctx: Ctx, body: unknown): Promise<EstadoVigente> {
-  await exigirEditor(ctx);
+  await exigirInspector(ctx);
   const c = validarCambioEstado(body);
   const punto = await ctx.store.obtenerPunto(ctx.projectId, c.puntoId);
   if (!punto) throw new ServiceError("Ese punto no existe en este proyecto.", 404, "no-existe");
@@ -773,7 +825,15 @@ export async function cambiarEstado(ctx: Ctx, body: unknown): Promise<EstadoVige
     throw new ServiceError(`El estado de este elemento cambió mientras usted lo editaba: ahora es ${ahora}. Revíselo y vuelva a guardar.`, 409, "version-conflict");
   }
   if (actual && actual.estado === c.estado && porcentajeDe(actual) === c.porcentaje) throw new ServiceError("No cambió nada: el elemento ya tiene ese estado y ese %.", 409, "sin-cambios");
-  return ctx.store.registrarEstado(ctx.projectId, { modelId: c.modelId, guid: c.guid, estado: c.estado, porcentaje: c.porcentaje, puntoId: punto.id, nota: c.nota }, { id: ctx.caller.id, nombre: ctx.caller.name });
+  // Bloque 17: the change rests on the point's last validated photo (it is the evidence of the state).
+  const foto = ultimaFotoValidada(await ctx.store.listarCapturas(ctx.projectId, punto.id));
+  if (!foto) throw new ServiceError("Este punto no tiene una foto validada: el estado de un elemento solo se cambia desde una foto que el inspector validó.", 409, "foto-sin-validar");
+  return ctx.store.registrarEstado(ctx.projectId, { modelId: c.modelId, guid: c.guid, estado: c.estado, porcentaje: c.porcentaje, puntoId: punto.id, capturaId: foto.id, nota: c.nota }, { id: ctx.caller.id, nombre: ctx.caller.name });
+}
+
+/** The newest validated, ready photo of a point (by the date it was taken); null: none. */
+export function ultimaFotoValidada(capturas: Captura[]): Captura | null {
+  return capturas.filter((x) => x.estado === "lista" && x.validadaEn).sort((a, b) => Date.parse(b.tomadaEn) - Date.parse(a.tomadaEn))[0] ?? null;
 }
 
 /** The last validated state of every element of the project. */

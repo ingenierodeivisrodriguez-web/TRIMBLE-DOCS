@@ -17,7 +17,7 @@ export type Progreso = (cargados: number, total: number | null) => void;
 /** What the Inspección 360° screens need from the server. */
 export interface I360Api {
   estado(): Promise<EstadoResponse>;
-  guardarConfig(c: { codigoProyecto: string | null; editores: string[]; version: number }): Promise<ConfigI360>;
+  guardarConfig(c: { codigoProyecto: string | null; editores: string[]; inspectores?: string[]; version: number }): Promise<ConfigI360>;
   miembros(): Promise<Pick<MiembroProyecto, "id" | "nombre">[]>;
   puntos(): Promise<PuntoVista[]>;
   crearPunto(p: NuevoPunto): Promise<PuntoVista>;
@@ -28,6 +28,8 @@ export interface I360Api {
   /** Retries moving an already uploaded photo to the CDE. */
   confirmar(fotoId: string): Promise<CapturaVista>;
   anular(capturaId: string, motivo: string): Promise<CapturaVista>;
+  /** The inspector validates a ready photo (bloque 17); it cannot be undone. */
+  validarFoto(capturaId: string, nota: string): Promise<CapturaVista>;
   /** Saves the turn that aligns the photo; `anterior` is the saved turn the person was looking at. */
   alinear(capturaId: string, giro: number, anterior: number): Promise<CapturaVista>;
   /** The photo's bytes from the CDE (through the server), reporting progress. */
@@ -182,6 +184,7 @@ export function i360Api(projectId: string, auth: TokenSource): I360Api {
     },
     confirmar: (fotoId) => request<CapturaVista>(`/subidas/${encodeURIComponent(fotoId)}/confirmar`, { method: "POST" }),
     anular: (capturaId, motivo) => request<CapturaVista>(`/capturas/${encodeURIComponent(capturaId)}/anular`, json({ motivo })),
+    validarFoto: (capturaId, nota) => request<CapturaVista>(`/capturas/${encodeURIComponent(capturaId)}/validar`, json({ nota })),
     alinear: (capturaId, giro, anterior) => request<CapturaVista>(`/capturas/${encodeURIComponent(capturaId)}/giro`, { method: "PUT", body: JSON.stringify({ giro, anterior }) }),
     elementos: (puntoId) => request<ElementosPuntoResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`),
     asociar: (puntoId, cambios) => request<AsociacionResponse>(`/puntos/${encodeURIComponent(puntoId)}/elementos`, json(cambios)),

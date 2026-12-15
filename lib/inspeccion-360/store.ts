@@ -50,7 +50,7 @@ export interface ResultadoAsociacion {
 export interface I360Store {
   archivos: ArchivosI360;
   getConfig(projectId: string): Promise<ConfigI360 | null>;
-  saveConfig(projectId: string, c: { codigoProyecto: string | null; carpetaNombre: string; editores: string[] }, version: number, quien: string): Promise<ConfigI360>;
+  saveConfig(projectId: string, c: { codigoProyecto: string | null; carpetaNombre: string; editores: string[]; inspectores: string[] }, version: number, quien: string): Promise<ConfigI360>;
   listarPuntos(projectId: string): Promise<Punto[]>;
   obtenerPunto(projectId: string, id: string): Promise<Punto | null>;
   crearPunto(p: Punto): Promise<Punto>;
@@ -60,6 +60,10 @@ export interface I360Store {
   obtenerCaptura(projectId: string, id: string): Promise<Captura | null>;
   crearCaptura(c: Captura): Promise<Captura>;
   actualizarCaptura(projectId: string, id: string, cambios: Partial<Captura>): Promise<Captura>;
+  /** Marks a ready photo as validated (bloque 17); null when it was already validated or is not ready. */
+  validarCaptura(projectId: string, id: string, quien: { id: string; nombre: string }, nota: string): Promise<Captura | null>;
+  /** The photo of each of these AI results (result id → capture id). */
+  capturasDeResultados(projectId: string, ids: string[]): Promise<Map<string, string>>;
   /** Saves the turn only if the stored one is still `anterior` (else ConflictoVersion: another person changed it). */
   alinearCaptura(projectId: string, id: string, anterior: number, giro: number, quien: string): Promise<Captura>;
   fotosDe(projectId: string, capturaIds: string[]): Promise<Foto[]>;
@@ -89,13 +93,14 @@ export interface I360Store {
   gastoIA(projectId: string, desde: string): Promise<number>;
   /** Decides results (each one once) and adds the validated states; the decided ones are skipped. */
   /** `sinPorcentaje`: the SQL function in force is older than bloque 14 and dropped a typed %. */
+  /** `sinFoto`: results skipped because their photo is not validated (bloque 17). */
   validarResultados(
     projectId: string,
     decisiones: { id: string; estado: Estado; porcentaje: number | null; nota: string }[],
     quien: { id: string; nombre: string },
-  ): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean }>;
-  /** A state and % set by hand (fuente "manual"); it goes to the element's history (bloque 14). */
-  registrarEstado(projectId: string, e: RefElemento & { estado: Estado; porcentaje: number | null; puntoId: string; nota: string }, quien: { id: string; nombre: string }): Promise<EstadoVigente>;
+  ): Promise<{ validados: number; omitidos: number; sinPorcentaje?: boolean; sinFoto?: number }>;
+  /** A state and % set by hand (fuente "manual") with the validated photo it rests on; it goes to the element's history. */
+  registrarEstado(projectId: string, e: RefElemento & { estado: Estado; porcentaje: number | null; puntoId: string; capturaId: string; nota: string }, quien: { id: string; nombre: string }): Promise<EstadoVigente>;
   /** The last validated state of every element of the project. */
   estadosVigentes(projectId: string): Promise<EstadoVigente[]>;
   /** Every AI result of an element (any photo). */
@@ -183,7 +188,7 @@ const CAMPOS_PUNTO: Record<keyof Punto, string> = {
   actualizado: "actualizado", actualizadoPor: "actualizado_por",
 };
 // The turn is written only by alinearCaptura (so creating a capture works before block 2 of the SQL is run).
-const CAMPOS_CAPTURA: Record<Exclude<keyof Captura, "giroGrados" | "giroPor" | "giroEn">, string> = {
+const CAMPOS_CAPTURA: Record<Exclude<keyof Captura, "giroGrados" | "giroPor" | "giroEn" | "validadaEn" | "validadaPorNombre" | "validacionNota">, string> = {
   id: "id", projectId: "project_id", puntoId: "punto_id", tomadaEn: "tomada_en", observaciones: "observaciones",
   estado: "estado", motivo: "motivo", inspectorId: "inspector_id", inspectorNombre: "inspector_nombre",
   creado: "creado", actualizado: "actualizado", actualizadoPor: "actualizado_por",
@@ -214,6 +219,8 @@ const deCaptura = (f: Fila): Captura => ({
   motivo: txt(f.motivo), inspectorId: txt(f.inspector_id), inspectorNombre: txt(f.inspector_nombre),
   creado: txt(f.creado), actualizado: txt(f.actualizado), actualizadoPor: nul(f.actualizado_por),
   giroGrados: Number(f.giro_grados) || 0, giroPor: nul(f.giro_por), giroEn: nul(f.giro_en),
+  // Bloque 17 (absent before it: not validated).
+  validadaEn: nul(f.validada_en), validadaPorNombre: txt(f.validada_por_nombre), validacionNota: txt(f.validacion_nota),
 });
 const deFoto = (f: Fila): Foto => ({
   id: txt(f.id), projectId: txt(f.project_id), capturaId: txt(f.captura_id), tipo: f.tipo === "convencional" ? "convencional" : "360",
@@ -354,7 +361,8 @@ const COLUMNAS_ANALISIS = "*";
 
 const deConfig = (f: Fila): ConfigI360 => ({
   codigoProyecto: nul(f.codigo_proyecto), carpetaNombre: txt(f.carpeta_nombre) || CARPETA_INICIAL,
-  editores: Array.isArray(f.editores) ? (f.editores as unknown[]).map(String) : [], version: num(f.version),
+  editores: Array.isArray(f.editores) ? (f.editores as unknown[]).map(String) : [],
+  inspectores: Array.isArray(f.inspectores) ? (f.inspectores as unknown[]).map(String) : [], version: num(f.version),
   actualizado: nul(f.actualizado), actualizadoPor: nul(f.actualizado_por),
 });
 
@@ -418,6 +426,8 @@ function supabaseStore(): I360Store | null {
     const motivo = /i360:([a-z-]+)/.exec(detail.message ?? body)?.[1];
     if (motivo === "punto-inactivo") return new PuntoInactivo();
     if (motivo === "no-existe") return new StoreError("No se encontró el punto.", 404);
+    if (motivo === "foto-sin-validar") return new StoreError("La foto no está validada: el inspector debe validarla primero.", 409);
+    if (motivo === "foto-ya-validada") return new StoreError("Esa foto ya está validada.", 409);
     return faltaTabla(body) || /PGRST204|42703/.test(body) ? new StoreError(SETUP_HINT) : null;
   });
   const archivos = almacenSupabase();
@@ -445,7 +455,7 @@ function supabaseStore(): I360Store | null {
       return filas[0] ? deConfig(filas[0]) : null;
     },
     async saveConfig(projectId, c, version, quien) {
-      const fila = { codigo_proyecto: c.codigoProyecto, carpeta_nombre: c.carpetaNombre, editores: c.editores, version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien };
+      const fila = { codigo_proyecto: c.codigoProyecto, carpeta_nombre: c.carpetaNombre, editores: c.editores, inspectores: c.inspectores, version: version + 1, actualizado: new Date().toISOString(), actualizado_por: quien };
       if (version === 0) {
         try {
           return primera(await json<Fila[]>(`/i360_config`, { method: "POST", headers: ret, body: JSON.stringify({ project_id: projectId, ...fila }) }), deConfig, "la configuración");
@@ -490,6 +500,18 @@ function supabaseStore(): I360Store | null {
       const { id: _i, projectId: _p, ...resto } = cambios;
       const cuerpo = { ...aFila(CAMPOS_CAPTURA, resto), actualizado: new Date().toISOString() };
       return primera(await json<Fila[]>(`/i360_capturas?project_id=${eq(projectId)}&id=${eq(id)}`, { method: "PATCH", headers: ret, body: JSON.stringify(cuerpo) }), deCaptura, "la captura");
+    },
+    async validarCaptura(projectId, id, quien, nota) {
+      const ahora = new Date().toISOString();
+      const cuerpo = { validada_en: ahora, validada_por: quien.id, validada_por_nombre: quien.nombre, validacion_nota: nota, actualizado: ahora, actualizado_por: quien.nombre || quien.id };
+      // Only a ready photo not yet validated (two inspectors at once: the second gets null).
+      const filas = await json<Fila[]>(`/i360_capturas?project_id=${eq(projectId)}&id=${eq(id)}&estado=eq.lista&validada_en=is.null`, { method: "PATCH", headers: ret, body: JSON.stringify(cuerpo) });
+      return filas[0] ? deCaptura(filas[0]) : null;
+    },
+    async capturasDeResultados(projectId, ids) {
+      if (!ids.length) return new Map();
+      const filas = await all<Fila>(`/i360_resultados_ia?project_id=${eq(projectId)}&id=${enLista(ids)}&select=id,captura_id`);
+      return new Map(filas.map((f) => [txt(f.id), txt(f.captura_id)]));
     },
     async alinearCaptura(projectId, id, anterior, giro, quien) {
       const ahora = new Date().toISOString();
@@ -568,13 +590,14 @@ function supabaseStore(): I360Store | null {
       return filas.reduce((s, f) => s + (Number(f.costo_cop) || 0), 0);
     },
     async validarResultados(projectId, decisiones, quien) {
-      const r = await json<{ validados?: number; omitidos?: number; porcentaje?: boolean }>(`/rpc/i360_validar_resultados`, {
+      const r = await json<{ validados?: number; omitidos?: number; porcentaje?: boolean; sin_foto?: number; foto_validada?: boolean }>(`/rpc/i360_validar_resultados`, {
         method: "POST",
         body: JSON.stringify({ p_project_id: projectId, p_decisiones: decisiones, p_quien: quien.id, p_quien_nombre: quien.nombre }),
       });
       // The function of bloque 14 answers "porcentaje": an older one saves the states but not a typed %.
       const sinPorcentaje = r?.porcentaje !== true && decisiones.some((d) => d.estado === "en_ejecucion" && d.porcentaje !== null);
-      return { validados: Number(r?.validados) || 0, omitidos: Number(r?.omitidos) || 0, ...(sinPorcentaje ? { sinPorcentaje } : {}) };
+      const sinFoto = Number(r?.sin_foto) || 0;
+      return { validados: Number(r?.validados) || 0, omitidos: Number(r?.omitidos) || 0, ...(sinPorcentaje ? { sinPorcentaje } : {}), ...(sinFoto ? { sinFoto } : {}) };
     },
     async registrarEstado(projectId, e, quien) {
       const [fila] = await json<Fila[]>(`/i360_estados`, {
@@ -582,7 +605,7 @@ function supabaseStore(): I360Store | null {
         headers: ret,
         body: JSON.stringify({
           id: randomUUID(), project_id: projectId, model_id: e.modelId, ifc_guid: e.guid, estado: e.estado, porcentaje: e.porcentaje,
-          punto_id: e.puntoId, captura_id: null, resultado_id: null, fuente: "manual", nota: e.nota, validado_por: quien.id, validado_por_nombre: quien.nombre,
+          punto_id: e.puntoId, captura_id: e.capturaId, resultado_id: null, fuente: "manual", nota: e.nota, validado_por: quien.id, validado_por_nombre: quien.nombre,
         }),
       });
       return deVigente(fila);
@@ -925,8 +948,21 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
       const c = capturas.get(id);
       if (!c || c.projectId !== projectId) throw new StoreError("No se encontró la captura.", 404);
       const nuevo = { ...c, ...cambios, id, projectId, actualizado: ahora() };
+      // As the trigger of bloque 17: a validated photo stays validated.
+      if (c.validadaEn && nuevo.validadaEn !== c.validadaEn) throw new StoreError("Esa foto ya está validada.", 409);
       capturas.set(id, nuevo);
       return copia(nuevo);
+    },
+    async validarCaptura(projectId, id, quien, nota) {
+      const c = capturas.get(id);
+      if (!c || c.projectId !== projectId || c.estado !== "lista" || c.validadaEn) return null;
+      const t = ahora();
+      const nuevo = { ...c, validadaEn: t, validadaPorNombre: quien.nombre, validacionNota: nota, actualizado: t, actualizadoPor: quien.nombre || quien.id };
+      capturas.set(id, nuevo);
+      return copia(nuevo);
+    },
+    async capturasDeResultados(projectId, ids) {
+      return new Map(resultadosGuardados.filter((r) => r.projectId === projectId && ids.includes(r.id)).map((r) => [r.id, r.capturaId]));
     },
     async alinearCaptura(projectId, id, anterior, giro, quien) {
       const c = capturas.get(id);
@@ -1020,10 +1056,17 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
     async validarResultados(projectId, decisiones, quien) {
       let validados = 0;
       let omitidos = 0;
+      let sinFoto = 0;
       for (const d of decisiones) {
         const r = resultadosGuardados.find((x) => x.projectId === projectId && x.id === d.id);
         if (!r || r.decision) {
           omitidos++;
+          continue;
+        }
+        // As the SQL function of bloque 17: only from a validated, ready photo.
+        const foto = capturas.get(r.capturaId);
+        if (!foto || foto.estado !== "lista" || !foto.validadaEn) {
+          sinFoto++;
           continue;
         }
         const t = ahora();
@@ -1033,10 +1076,12 @@ export function memoryStore(archivos: ArchivosI360 = archivosEnMemoria()): I360S
         estadosGuardados.push({ projectId, modelId: r.modelId, guid: r.guid, estado: d.estado, porcentaje, fuente: r.decision === "aceptado" ? "ia_aceptada" : "ia_corregida", puntoId: r.puntoId, capturaId: r.capturaId, validadoEn: t, validadoPorNombre: quien.nombre, nota: d.nota, resultadoId: r.id });
         validados++;
       }
-      return { validados, omitidos };
+      return { validados, omitidos, ...(sinFoto ? { sinFoto } : {}) };
     },
     async registrarEstado(projectId, e, quien) {
-      const guardado = { projectId, modelId: e.modelId, guid: e.guid, estado: e.estado, porcentaje: e.porcentaje, fuente: "manual" as const, puntoId: e.puntoId, capturaId: null, validadoEn: ahora(), validadoPorNombre: quien.nombre, nota: e.nota, resultadoId: null };
+      const foto = capturas.get(e.capturaId);
+      if (!foto || foto.projectId !== projectId || foto.estado !== "lista" || !foto.validadaEn) throw new StoreError("La foto no está validada: el inspector debe validarla primero.", 409);
+      const guardado = { projectId, modelId: e.modelId, guid: e.guid, estado: e.estado, porcentaje: e.porcentaje, fuente: "manual" as const, puntoId: e.puntoId, capturaId: e.capturaId as string | null, validadoEn: ahora(), validadoPorNombre: quien.nombre, nota: e.nota, resultadoId: null };
       estadosGuardados.push(guardado);
       return (({ projectId: _p, nota: _n, resultadoId: _r, ...resto }) => resto)(copia(guardado));
     },

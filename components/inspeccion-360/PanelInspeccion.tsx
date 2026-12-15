@@ -964,6 +964,7 @@ export default function PanelInspeccion({
             api={api}
             punto={elegido}
             puedeEditar={Boolean(estado?.puedeEditar)}
+            esInspector={Boolean(estado?.esInspector)}
             modeloCargado={modelos.has(elegido.modelId)}
             alVolver={() => elegir(null)}
             alIrAlPunto={() => irAlPunto(elegido)}

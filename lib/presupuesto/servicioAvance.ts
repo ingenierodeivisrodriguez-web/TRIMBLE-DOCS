@@ -19,7 +19,7 @@ import {
 } from "./types";
 import { UUID_RE, validarAvance, validarLineaBase } from "./validate";
 import { avanceDeFotos as calcularAvanceFotos, type AvanceFotosResponse, PESOS_EN_EJECUCION, type ValidacionFoto } from "../inspeccion-360/seguimiento";
-import { SIN_INSPECCION } from "../lecturas/inspeccion360";
+import { SIN_INSPECCION, SIN_VALIDACION_FOTOS } from "../lecturas/inspeccion360";
 import { StoreError } from "../propiedades/store";
 
 const MAX_AVANCE_BYTES = 3_500_000;
@@ -163,14 +163,23 @@ export async function avanceDeFotos(ctx: Ctx, fecha: unknown, peso: unknown): Pr
   let validaciones: ValidacionFoto[];
   let fotos: { id: string; tomadaEn: string }[];
   try {
-    [validaciones, fotos] = await Promise.all([lectura.validaciones(ctx.projectId), lectura.fotosListas(ctx.projectId)]);
+    [validaciones, fotos] = await Promise.all([lectura.validaciones(ctx.projectId), lectura.fotosValidadas(ctx.projectId)]);
   } catch (err) {
-    if (err instanceof StoreError && err.message === SIN_INSPECCION) return vacio(SIN_INSPECCION);
+    if (err instanceof StoreError && (err.message === SIN_INSPECCION || err.message === SIN_VALIDACION_FOTOS)) return vacio(err.message);
     throw err;
   }
-  if (!validaciones.length) return vacio("Todavía no hay estados validados en las fotos 360° de este proyecto: analice las fotos con IA en Inspección 360° y acepte o corrija las propuestas.");
-  const elementos = await ctx.store.elementosEjecucion(ctx.projectId);
+  // Owner's rule (14-12-2026): only states validated from a photo the inspector validated count;
+  // states set by hand without a photo, or from a photo not validated, are left out of the cut.
   const fechaCaptura = new Map(fotos.map((f) => [f.id, Date.parse(f.tomadaEn)]));
+  validaciones = validaciones.filter((v) => v.capturaId !== null && fechaCaptura.has(v.capturaId));
+  if (!validaciones.length) {
+    return vacio(
+      fotos.length
+        ? "Todavía no hay estados de elementos validados desde fotos validadas: en Inspección 360° acepte o corrija las propuestas de la IA de una foto ya validada."
+        : "Todavía no hay fotos 360° validadas en este proyecto: en Inspección 360° el inspector valida la foto y luego el estado de sus elementos.",
+    );
+  }
+  const elementos = await ctx.store.elementosEjecucion(ctx.projectId);
   const tareas = calcularAvanceFotos(base.datos, elementos, validaciones, fechaCaptura, fecha as string, p);
   const conPct = tareas.filter((t) => t.pct !== null);
   return {

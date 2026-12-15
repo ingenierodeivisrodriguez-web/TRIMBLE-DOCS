@@ -37,8 +37,12 @@ function captura(id: string, tomadaEn: string, estado: EstadoCaptura = "lista", 
     giroGrados: 0,
     giroPor: null,
     giroEn: null,
+    validadaEn: null,
+    validadaPorNombre: "",
+    validacionNota: "",
     foto: foto === null ? null : ({ id: `f-${id}`, estado: foto, ancho: 8192 } as CapturaVista["foto"]),
     puedeAnular: false,
+    puedeValidar: false,
   };
 }
 

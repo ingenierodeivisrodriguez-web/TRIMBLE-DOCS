@@ -229,6 +229,30 @@ describe("avance de las fotos para un corte de Presupuesto (Fase 3)", () => {
     assert.deepEqual([r.aviso, r.tareas], ["", [{ tareaId: "muro", pct: 87.5, medidos: 2, total: 2, cobertura: 100 }]]);
     await assert.rejects(servicioAvanceFotos(ctx, "07-10-2026", "50"), /Fecha no válida/);
     const sinEstados = { ...ctx, deps: { ...ctx.deps, inspeccion360: () => memoriaInspeccion360() } };
-    assert.match((await servicioAvanceFotos(sinEstados, "2026-10-07", null)).aviso, /Todavía no hay estados validados/);
+    assert.match((await servicioAvanceFotos(sinEstados, "2026-10-07", null)).aviso, /Todavía no hay fotos 360° validadas/);
+  });
+
+  it("el corte solo cuenta estados de fotos validadas: los puestos a mano sin foto y los de fotos sin validar no entran", async () => {
+    const P = "BUJGfcZ3AEI";
+    const store = presupuestoMemoria();
+    await store.crearLineaBase(P, { id: "00000000-0000-4000-8000-000000000001", nombre: "LB", inicio: BASE.inicio, fin: BASE.fin, total: 4000, partidas: 2, datos: BASE }, "Ana");
+    await store.saveElementos(P, "muro", [{ ifcGuid: "A1", modelId: "m1", cantidad: 3, memoria: null }, { ifcGuid: "A2", modelId: "m1", cantidad: 1, memoria: null }], [], "Ana");
+    const estados = [
+      ...d.estados,
+      // Set by hand without a photo: Muro 2 "executed" must not count.
+      validado("A2", "ejecutado_visualmente", null, "2026-10-07T21:00:00-05:00"),
+    ];
+    const conFotos = (fotos: Captura[]) => ({
+      projectId: P,
+      caller: { id: "u", name: "Ana", isAdmin: false } as Caller,
+      store,
+      deps: { callerIn: async () => { throw new Error("no"); }, projectName: async () => "", inspeccion360: () => memoriaInspeccion360({ [P]: { validaciones: estados, fotos: fotos.map((c) => ({ id: c.id, tomadaEn: c.tomadaEn })) } }) },
+    });
+    // c0 and c1 validated: Muro 1 executed (c1) and Muro 2 in progress (c0) → (3 × 100 + 1 × 50) / 4.
+    assert.deepEqual((await servicioAvanceFotos(conFotos([C0, C1]), "2026-10-07", "50")).tareas, [{ tareaId: "muro", pct: 87.5, medidos: 2, total: 2, cobertura: 100 }]);
+    // Photo c1 not validated: only Muro 2 from c0 is measured.
+    assert.deepEqual((await servicioAvanceFotos(conFotos([C0]), "2026-10-07", "50")).tareas, [{ tareaId: "muro", pct: 50, medidos: 1, total: 2, cobertura: 25 }]);
+    // No validated photo at all.
+    assert.match((await servicioAvanceFotos(conFotos([]), "2026-10-07", "50")).aviso, /Todavía no hay fotos 360° validadas/);
   });
 });
