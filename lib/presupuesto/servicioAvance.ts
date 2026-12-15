@@ -28,6 +28,7 @@ import {
   type ValidacionFoto,
 } from "../inspeccion-360/seguimiento";
 import type { LineaBaseDatos } from "./types";
+import { estadosAlDia, type Estados360Response } from "./visorActividad";
 import { SIN_INSPECCION, SIN_VALIDACION_FOTOS } from "../lecturas/inspeccion360";
 import { StoreError } from "../propiedades/store";
 
@@ -211,6 +212,31 @@ export async function avanceDeFotos(ctx: Ctx, fecha: unknown, peso: unknown): Pr
     tareas: conPct,
     aviso: r.aviso || (conPct.length ? "" : `Ninguna tarea tiene elementos con un estado validado en fotos 360° tomadas hasta el ${fechaCorta(r.fecha)}.`),
   };
+}
+
+/**
+ * Programación's 3D panel (redesign, phase 5; only to look at): each element's latest state validated
+ * from a validated photo up to the day, and the 360° points with the elements they see.
+ */
+export async function estados360(ctx: Ctx, fecha: unknown): Promise<Estados360Response> {
+  if (!esFechaIso(fecha)) bad("Fecha no válida.");
+  const f = fecha as string;
+  const lectura = ctx.deps.inspeccion360?.();
+  if (!lectura) return { fecha: f, estados: [], puntos: [], aviso: "Inspección 360° no está disponible en este servidor." };
+  try {
+    const [validaciones, fotos, puntos] = await Promise.all([lectura.validaciones(ctx.projectId), lectura.fotosValidadas(ctx.projectId), lectura.puntos(ctx.projectId)]);
+    const fechaCaptura = new Map(fotos.map((x) => [x.id, Date.parse(x.tomadaEn)]));
+    const estados = estadosAlDia(validaciones, fechaCaptura, f);
+    return {
+      fecha: f,
+      estados,
+      puntos,
+      aviso: estados.length ? "" : fotos.length ? "Todavía no hay estados de elementos validados desde fotos validadas." : "Todavía no hay fotos 360° validadas en este proyecto.",
+    };
+  } catch (err) {
+    if (err instanceof StoreError && (err.message === SIN_INSPECCION || err.message === SIN_VALIDACION_FOTOS)) return { fecha: f, estados: [], puntos: [], aviso: err.message };
+    throw err;
+  }
 }
 
 /**

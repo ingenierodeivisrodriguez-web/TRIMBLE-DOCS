@@ -1441,3 +1441,59 @@
   margin-left: auto;
   color: var(--texto-3);
 }
+
+/* ---------- Programación's 3D panel (redesign, phase 5) ---------- */
+.visorResumen {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 8px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  background: #f7f9fb;
+}
+.visorLeyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.visorLeyenda li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.visorLeyenda i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+}
+.col_ejecutado {
+  background: #1e8a44;
+}
+.col_en_ejecucion {
+  background: #e49325;
+}
+.col_no_iniciado {
+  background: #f5f7fa;
+  border-color: var(--azul) !important;
+}
+.col_sin_validar {
+  background: rgba(120, 170, 210, 0.6);
+}
+.visorPuntos {
+  font-size: 12px;
+  color: var(--texto-2);
+}
+.visorPuntos ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.visorPuntos li {
+  font-variant-numeric: tabular-nums;
+}

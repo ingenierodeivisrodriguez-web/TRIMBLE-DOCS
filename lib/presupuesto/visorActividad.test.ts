@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { ValidacionFoto } from "../inspeccion-360/seguimiento";
+import type { ElementoVinculado } from "./types";
+import { estadosAlDia, vistaActividad, type Punto360 } from "./visorActividad";
+
+const G = (n: number) => `0${String(n).padStart(21, "A")}`;
+const el = (n: number, itemId: string, cantidad: number | null, piso = "P01"): ElementoVinculado => ({ itemId, ifcGuid: G(n), modelId: "m1", cantidad, memoria: { piso } });
+const val = (n: number, estado: ValidacionFoto["estado"], capturaId: string | null, validadoEn = "2026-12-10T10:00:00Z", porcentaje: number | null = null): ValidacionFoto => ({ modelId: "m1", guid: G(n), estado, capturaId, validadoEn, porcentaje });
+
+describe("modelo 3D de la actividad (rediseño de Programación, fase 5)", () => {
+  const fechas = new Map([
+    ["f1", Date.parse("2026-12-01T15:00:00Z")],
+    ["f2", Date.parse("2026-12-12T15:00:00Z")],
+  ]);
+
+  it("el estado de cada elemento es el último validado desde una foto validada hasta el día", () => {
+    const estados = estadosAlDia(
+      [val(1, "en_ejecucion", "f1"), val(1, "ejecutado_visualmente", "f2"), val(2, "en_ejecucion", "f1"), val(3, "ejecutado_visualmente", null), val(4, "no_iniciado", "fx")],
+      fechas,
+      "2026-12-14",
+    );
+    assert.deepEqual(estados.map((e) => [e.guid, e.estado]), [[G(1), "ejecutado_visualmente"], [G(2), "en_ejecucion"]]);
+    // Before the second photo, element 1 was still in progress.
+    assert.equal(estadosAlDia([val(1, "en_ejecucion", "f1"), val(1, "ejecutado_visualmente", "f2")], fechas, "2026-12-05")[0].estado, "en_ejecucion");
+  });
+
+  it("pinta los elementos de sus partidas en su ubicación, con el % validado y los puntos que los ven", () => {
+    const tarea = { id: "a1", tipo: "partida" as const, costo: 100, asignaciones: [{ partida: "mam", pct: 100, costo: 100 }], ubicacion: [{ columna: "piso", valor: "P01" }] };
+    const elementos = [el(1, "mam", 30), el(2, "mam", 10), el(3, "mam", 10), el(4, "mam", 10, "P02"), el(5, "panete", 10)];
+    const estados = estadosAlDia([val(1, "ejecutado_visualmente", "f2"), val(2, "en_ejecucion", "f2", undefined, 60), val(3, "posible_nc", "f2")], fechas, "2026-12-14");
+    const puntos: Punto360[] = [
+      { id: "p1", codigo: "LAB-TR1-P01-APTO03-C01", modelId: "m1", x: 1, y: 2, z: 3, guids: [G(1), G(2), G(5)] },
+      { id: "p2", codigo: "LAB-TR1-P02-APTO03-C01", modelId: "m1", x: 1, y: 2, z: 6, guids: [G(4)] },
+    ];
+    const v = vistaActividad(tarea, elementos, estados, puntos);
+    assert.deepEqual(v.grupos.ejecutado.map((e) => e.ifcGuid), [G(1)]);
+    assert.deepEqual(v.grupos.en_ejecucion.map((e) => e.ifcGuid), [G(2)]);
+    assert.deepEqual(v.grupos.sin_validar.map((e) => e.ifcGuid), [G(3)]);
+    assert.equal(v.total, 3);
+    assert.equal(v.medidos, 2);
+    // By quantity: (30 × 100 % + 10 × 60 %) / 40 = 90 %.
+    assert.equal(v.pct, 90);
+    assert.deepEqual(v.puntos.map((p) => [p.codigo, p.ven]), [["LAB-TR1-P01-APTO03-C01", 2]]);
+  });
+
+  it("una partida del presupuesto es su propia actividad; sin estados validados el % no existe", () => {
+    const v = vistaActividad({ id: "panete", tipo: "partida", costo: 5 }, [el(5, "panete", null), el(6, "panete", null)], [], []);
+    assert.equal(v.total, 2);
+    assert.equal(v.grupos.sin_validar.length, 2);
+    assert.equal(v.pct, null);
+  });
+});

@@ -153,6 +153,8 @@ export interface PresupuestoApi {
   avanceDeFotos(fecha: string, peso: number): Promise<import("../inspeccion-360/seguimiento").AvanceFotosResponse>;
   /** Programación's traffic light at a date (only to look at; never saved). */
   semaforoProgramacion(fecha: string, peso: number): Promise<import("../inspeccion-360/seguimiento").SemaforoProgramacionResponse>;
+  /** Programación's 3D panel: the validated states of the elements at the day and the 360° points. */
+  estados360?(fecha: string): Promise<import("./visorActividad").Estados360Response>;
   guardarElementos(
     itemId: string,
     upsert: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Memoria | null }[],
@@ -259,6 +261,7 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     usarLineaBase: (id) => request<{ lineasBase: LineaBaseResumen[] }>("/avance/lineas-base", send("PUT", { id })).then((r) => r.lineasBase),
     avanceDeFotos: (fecha, peso) => request(`/avance/fotos?fecha=${encodeURIComponent(fecha)}&peso=${peso}`),
     semaforoProgramacion: (fecha, peso) => request(`/avance/semaforo?fecha=${encodeURIComponent(fecha)}&peso=${peso}`),
+    estados360: (fecha) => request(`/avance/estados360?fecha=${encodeURIComponent(fecha)}`),
     resumenEjecucion: (hasta) => request<{ items: EjecucionItem[] }>(`/elementos/ejecucion?hasta=${encodeURIComponent(hasta)}`).then((r) => r.items),
     marcarEjecutados: (marcas, fecha) =>
       inBatches(marcas, MAX_ELEMENTS_PER_REQUEST, (lote) => request<{ marcados: number }>("/elementos/ejecucion", send("PUT", { marcas: lote, fecha })).then((r) => r.marcados)),

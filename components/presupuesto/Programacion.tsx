@@ -8,7 +8,9 @@ import { fecha, fmt } from "../../lib/presupuesto/format";
 import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe } from "../../lib/presupuesto/programacion";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { indicadores, Medidor } from "../../lib/presupuesto/avance";
+import { indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
+import type { Estados360Response } from "../../lib/presupuesto/visorActividad";
+import VisorActividad from "./VisorActividad";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
 import { EdtDialog } from "./Edt";
@@ -129,6 +131,38 @@ export default function Programacion({
     () => (verSemaforo && semaforo && semaforo.tareas.length ? new Map<string, SemaforoTarea>(semaforo.tareas.map((t) => [t.tareaId, t])) : null),
     [verSemaforo, semaforo],
   );
+  // The side panel «Auditoría 3D y Avance 360°» (phase 5): the chosen activity in the 3D viewer.
+  const panelKey = `programacion.panel3d.${projectId}`;
+  const [panelAbierto, setPanelAbiertoState] = useState(() => {
+    try {
+      return typeof localStorage === "undefined" || localStorage.getItem(panelKey) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const setPanelAbierto = (v: boolean) => {
+    setPanelAbiertoState(v);
+    try {
+      localStorage.setItem(panelKey, v ? "1" : "0");
+    } catch {
+      // private mode: not remembered
+    }
+  };
+  const [datos360, setDatos360] = useState<Estados360Response | null>(null);
+  const [total3d, setTotal3d] = useState<number | null>(null);
+  // The viewer opens with the first chosen activity and then stays (switching activities doesn't reload it).
+  const [visorVisto, setVisorVisto] = useState(false);
+  useEffect(() => {
+    if (!panelAbierto || !api.estados360) return;
+    let vivo = true;
+    api
+      .estados360(todayIso())
+      .then((r) => vivo && setDatos360(r))
+      .catch((e) => vivo && setDatos360({ fecha: todayIso(), estados: [], puntos: [], aviso: `No se pudieron leer los estados de Inspección 360°: ${message(e)}` }));
+    return () => {
+      vivo = false;
+    };
+  }, [panelAbierto, api]);
   // «Más columnas»: end, predecessors, crews, rendimiento, metrado and float (remembered per project).
   const masKey = `programacion.masColumnas.${projectId}`;
   const [masColumnas, setMasColumnasState] = useState(() => {
@@ -232,6 +266,12 @@ export default function Programacion({
 
   const dis = !canEdit;
   const avisoSemaforo = verSemaforo ? errorSemaforo || semaforo?.aviso || "" : "";
+  const filaSel = res && selectedId ? res.porId.get(selectedId) : undefined;
+  const actividadSel = useMemo(() => (filaSel && filaSel.tipo === "partida" && !filaSel.vacia ? tareaBaseDe(filaSel) : null), [filaSel]);
+  useEffect(() => {
+    setTotal3d(null);
+    if (actividadSel && panelAbierto) setVisorVisto(true);
+  }, [actividadSel, panelAbierto]);
   const hayAvisos = !!(p.saveError || presupuestoSinGuardar || avisos.length || aviso || av.loadError || (critica && res) || avisoSemaforo || (arrastrado && p.dirty));
 
   return (
@@ -427,6 +467,11 @@ export default function Programacion({
                   +
                 </button>
               </span>
+              {!panelAbierto && (
+                <button type="button" className={m.btn} onClick={() => setPanelAbierto(true)} title="Abrir el panel con la actividad elegida en el modelo 3D">
+                  ◨ Panel 3D
+                </button>
+              )}
               <button type="button" className={critica ? m.activoRojo : m.btn} aria-pressed={critica} onClick={() => setCritica((v) => !v)} disabled={!res} title="Colorear en rojo la ruta crítica">
                 Ruta crítica
               </button>
@@ -556,6 +601,47 @@ export default function Programacion({
             <span className={m.leyendaNota}>Doble clic en una fila abre su ficha · arrastre una barra para mover su inicio, su borde derecho para la duración y su punto ● para enlazarla</span>
           </div>
         </section>
+        {panelAbierto && res && (
+          <aside className={m.inspector} aria-label="Auditoría 3D y Avance 360°">
+            <div className={m.inspCab}>
+              <div style={{ minWidth: 0 }}>
+                <h3>Auditoría 3D y Avance 360°</h3>
+                <p className={m.texto} title={filaSel ? `${filaSel.numero} ${filaSel.descripcion}` : undefined}>
+                  {filaSel ? `${actividadSel ? "Actividad" : "Grupo"} ${filaSel.numero}: ${filaSel.descripcion}` : "Ninguna actividad elegida"}
+                </p>
+              </div>
+              <button type="button" className={m.cerrar} onClick={() => setPanelAbierto(false)} aria-label="Cerrar el panel" title="Cerrar el panel (el Gantt usa todo el ancho)">
+                ×
+              </button>
+            </div>
+            {actividadSel && (
+              <div className={m.subtabs} role="tablist" aria-label="Información de la actividad">
+                <button type="button" role="tab" aria-selected className={m.subtabActiva}>
+                  Modelo 3D{total3d !== null ? ` (${total3d.toLocaleString("es-CO")})` : ""}
+                </button>
+              </div>
+            )}
+            <div className={m.inspCuerpo}>
+              {visorVisto && actividadSel && filaSel && (
+                <VisorActividad
+                  api={api}
+                  projectId={projectId}
+                  tarea={actividadSel}
+                  nombre={`${filaSel.numero} ${filaSel.descripcion}`}
+                  datos360={datos360}
+                  onTotal={setTotal3d}
+                />
+              )}
+              {!actividadSel && (
+                <div className={m.inspNota}>
+                  {filaSel
+                    ? "Es un grupo: elija una de sus actividades para verla en el modelo 3D con el avance validado en Inspección 360°."
+                    : "Elija una actividad en la tabla o en el Gantt para verla en el modelo 3D: en verde lo ejecutado, en ámbar lo que está en ejecución y en blanco lo que no ha empezado, según lo validado en Inspección 360°."}
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
       </main>
 
       {renderDialogo()}

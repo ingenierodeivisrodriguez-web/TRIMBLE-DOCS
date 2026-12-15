@@ -1,6 +1,7 @@
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { esEstado } from "../inspeccion-360/estados";
 import type { ValidacionFoto } from "../inspeccion-360/seguimiento";
+import type { Punto360 } from "../presupuesto/visorActividad";
 import { StoreError } from "../propiedades/store";
 
 /**
@@ -15,6 +16,8 @@ export interface LecturaInspeccion360 {
    * taken (ISO). Only the states validated from these count in a cut (owner's rule, 14-12-2026).
    */
   fotosValidadas(projectId: string): Promise<{ id: string; tomadaEn: string }[]>;
+  /** The active 360° points with where they are and the elements each one sees (Programación's 3D panel). */
+  puntos(projectId: string): Promise<Punto360[]>;
 }
 
 export const SIN_VALIDACION_FOTOS =
@@ -41,14 +44,26 @@ export function supabaseInspeccion360(): LecturaInspeccion360 | null {
       const rows = await db.all<{ id: string; tomada_en: string }>(`/i360_capturas?project_id=${eq(projectId)}&estado=eq.lista&validada_en=not.is.null&select=id,tomada_en&order=id`);
       return rows.map((r) => ({ id: r.id, tomadaEn: r.tomada_en }));
     },
+    async puntos(projectId) {
+      const [ps, els] = await Promise.all([
+        db.all<{ id: string; codigo: string; model_id: string; x: number | string; y: number | string; z: number | string }>(
+          `/i360_puntos?project_id=${eq(projectId)}&estado=eq.activo&select=id,codigo,model_id,x,y,z&order=codigo`,
+        ),
+        db.all<{ punto_id: string; ifc_guid: string }>(`/i360_punto_elementos?project_id=${eq(projectId)}&quitado_en=is.null&select=punto_id,ifc_guid&order=id`),
+      ]);
+      const ven = new Map<string, string[]>();
+      for (const e of els) ven.set(e.punto_id, [...(ven.get(e.punto_id) ?? []), e.ifc_guid]);
+      return ps.map((p) => ({ id: p.id, codigo: p.codigo, modelId: p.model_id, x: Number(p.x), y: Number(p.y), z: Number(p.z), guids: ven.get(p.id) ?? [] }));
+    },
   };
 }
 
 /** Fixed data, for tests and for `next dev` without a database (`fotos`: the validated ones). */
-export function memoriaInspeccion360(datos: Record<string, { validaciones?: ValidacionFoto[]; fotos?: { id: string; tomadaEn: string }[] }> = {}): LecturaInspeccion360 {
+export function memoriaInspeccion360(datos: Record<string, { validaciones?: ValidacionFoto[]; fotos?: { id: string; tomadaEn: string }[]; puntos?: Punto360[] }> = {}): LecturaInspeccion360 {
   return {
     validaciones: async (p) => structuredClone(datos[p]?.validaciones ?? []),
     fotosValidadas: async (p) => structuredClone(datos[p]?.fotos ?? []),
+    puntos: async (p) => structuredClone(datos[p]?.puntos ?? []),
   };
 }
 

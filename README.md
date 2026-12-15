@@ -1629,6 +1629,28 @@ en Inspección 360°).
 
 Reglas en `lib/presupuesto/arrastre.ts` (`moverInicio`, `estirarFin`, con pruebas).
 
+**Fase 5 (publicada): modelo 3D en el panel derecho (sin SQL).** A la derecha del Gantt está el
+panel **«Auditoría 3D y Avance 360°»** (se cierra con × y se vuelve a abrir con «◨ Panel 3D»; se
+recuerda por proyecto). Al elegir una actividad en la tabla o en el Gantt, la pestaña
+**«Modelo 3D (n)»** abre el visor de Trimble con sus elementos (los de sus partidas en su
+ubicación, para las actividades de la EDT) pintados según lo validado en Inspección 360° hasta
+hoy, solo desde fotos validadas:
+
+- **verde** ejecutado, **ámbar** en ejecución, **blanco** sin iniciar, **azul claro
+  transparente** sin estado validado (o pendiente de revisión, posible no conformidad o no
+  verificable);
+- arriba, **«Avance validado: 64.58 % · 24 elementos IFC»** (el % pesado por cantidad, como en
+  el corte), y abajo la cuenta por color;
+- los **puntos 360° que ven la actividad** como íconos azules en el modelo, con su código (C01…)
+  y cuántos de sus elementos ve cada uno;
+- herramientas **Orbitar, Panear, Encuadrar, Aislar** (oculta el resto) y **Rayos X** (el resto
+  en gris transparente).
+
+Es solo para mirar: no guarda nada. El visor abre con la primera actividad elegida y se queda
+abierto al cambiar de actividad. Datos: `GET /api/presupuesto/avance/estados360?fecha=…` (solo
+lectura de `i360_estados`, `i360_capturas`, `i360_puntos` e `i360_punto_elementos`); reglas en
+`lib/presupuesto/visorActividad.ts` (con pruebas); pantalla en `components/presupuesto/VisorActividad.tsx`.
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en
