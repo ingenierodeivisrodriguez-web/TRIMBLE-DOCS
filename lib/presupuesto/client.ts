@@ -124,6 +124,11 @@ export interface PresupuestoApi {
   generarProgramaIA(p: { contexto: string; alcance: string | null; actividades: ActividadProgramaIA[]; niveles?: string[] }): Promise<{ borrador: BorradorProgramaIA; faltantes: string[]; costoCop: number; cupo: EstadoCupo }>;
   /** BIM sequence: the partida the assistant proposes for each type of model element without one. */
   proponerPartidasBimIA(p: { grupos: GrupoBimIA[]; partidas: PartidaBimIA[] }): Promise<{ propuestas: PropuestaPartidaBim[]; costoCop: number; cupo: EstadoCupo }>;
+  /** Programación's «IA Predecesoras»: the assistant reviews the sequence (nothing is saved). */
+  revisarSecuenciaIA?(p: {
+    contexto: string;
+    actividades: import("./ia/secuencia").ActividadSecuenciaIA[];
+  }): Promise<{ sugerencias: import("./ia/secuencia").SugerenciaSecuencia[]; descartadas: number; costoCop: number; cupo: EstadoCupo }>;
   proponerPartidasFaltantesIA?(p: {
     contexto: string;
     tipos: (TipoActividadIA & { tieneIds: string[] })[];
@@ -258,6 +263,7 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     borradoresApuIA: () => request<{ borradores: BorradorApuIA[] }>("/ia/borradores?tarea=apu").then((r) => r.borradores),
     generarProgramaIA: (p) => request("/ia/programa", send("POST", p)),
     proponerPartidasBimIA: (p) => request("/ia/programa/partidas-bim", send("POST", p)),
+    revisarSecuenciaIA: (p) => request("/ia/programa/secuencia", send("POST", p)),
     proponerPartidasFaltantesIA: (p) => request("/ia/programa/partidas-faltantes", send("POST", p)),
     chatIA: (p) => request("/ia/chat", send("POST", p)),
     decidirBorradoresIA: (decisiones) => request("/ia/borradores", send("PUT", { decisiones })),

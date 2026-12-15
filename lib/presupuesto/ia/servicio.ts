@@ -11,6 +11,17 @@ import { MAX_ASIGNACIONES, TipoInsumo, TIPOS_INSUMO } from "../types";
 import { claveLinea, ESQUEMA_APU, leerApu, MAX_CUADRILLA, maxTokensApu, mensajeApu, SISTEMA_APU, VERSION_PROMPT_APU } from "./apu";
 import { ESQUEMA_CHAT, leerChat, mensajeChat, presupuestoComoDatos, SISTEMA_CHAT, VERSION_PROMPT_CHAT } from "./chat";
 import { errorDeIA, RespuestaIA } from "./claude";
+import {
+  ESQUEMA_SECUENCIA,
+  leerSecuencia,
+  MAX_ACTIVIDADES_SECUENCIA_IA,
+  maxTokensSecuencia,
+  mensajeSecuencia,
+  SISTEMA_SECUENCIA,
+  VERSION_PROMPT_SECUENCIA,
+  type ActividadSecuenciaIA,
+  type SugerenciaSecuencia,
+} from "./secuencia";
 import { ESQUEMA_PROGRAMA, leerPrograma, MAX_NIVELES_MODELO, maxTokensPrograma, mensajePrograma, SISTEMA_PROGRAMA, VERSION_PROMPT_PROGRAMA } from "./programa";
 import {
   ESQUEMA_PARTIDAS_BIM,
@@ -844,6 +855,57 @@ export async function proponerPartidasFaltantesIA(ctx: Ctx, body: unknown): Prom
     resumen: (r) => `Partidas faltantes: ${r.reduce((s, x) => s + x.partidas.length, 0)} para ${tipos.length} tipo(s) de actividad`,
   });
   return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
+}
+
+/**
+ * Programación's «IA Predecesoras» (redesign, phase 7): reviews the sequence the schedule has and proposes
+ * links to add or remove and warnings. Nothing is saved: a person accepts each one on the Gantt.
+ */
+export async function revisarSecuenciaIA(ctx: Ctx, body: unknown): Promise<{ sugerencias: SugerenciaSecuencia[]; descartadas: number; costoCop: number; cupo: EstadoCupo }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const contexto = texto(o.contexto, "Descripción del proyecto", MAX_CONTEXTO_IA);
+  if (!Array.isArray(o.actividades) || o.actividades.length < 2) bad("Se necesitan al menos dos actividades para revisar la secuencia.");
+  if (o.actividades.length > MAX_ACTIVIDADES_SECUENCIA_IA) bad(`Máximo ${MAX_ACTIVIDADES_SECUENCIA_IA} actividades por revisión: elija un grupo más pequeño.`);
+  const ids = new Set<string>();
+  const brutas = o.actividades.map((v, i) => {
+    const a = (v ?? {}) as Record<string, unknown>;
+    const what = `Actividad ${i + 1}`;
+    const id = idValido(a.id, what);
+    if (ids.has(id)) bad(`${what}: está repetida.`);
+    ids.add(id);
+    if (a.predecesoras !== undefined && (!Array.isArray(a.predecesoras) || a.predecesoras.length > 20)) bad(`${what}: predecesoras no válidas.`);
+    return { a, what, id };
+  });
+  const actividades = brutas.map(({ a, what, id }): ActividadSecuenciaIA => ({
+    id,
+    nombre: texto(a.nombre, `${what}: nombre`, 300, true),
+    unidad: texto(a.unidad, `${what}: unidad`, 40),
+    duracion: cifra(a.duracion ?? 0, `${what}: duración`, 100_000)!,
+    ruta: texto(a.ruta, `${what}: grupo`, 600),
+    critica: a.critica === true,
+    predecesoras: ((a.predecesoras as unknown[] | undefined) ?? []).flatMap((v) => {
+      const d = (v ?? {}) as Record<string, unknown>;
+      const de = typeof d.id === "string" ? d.id : "";
+      const tipo = d.tipo;
+      if (!ids.has(de) || de === id || (tipo !== "FC" && tipo !== "CC" && tipo !== "FF")) return [];
+      const desfase = typeof d.desfase === "number" && Number.isFinite(d.desfase) ? redondear(d.desfase, 2) : 0;
+      return [{ id: de, tipo, desfase }];
+    }),
+  }));
+  const { resultado, costoCop } = await llamar(ctx, {
+    tarea: "programa",
+    version: VERSION_PROMPT_SECUENCIA,
+    sistema: SISTEMA_SECUENCIA,
+    usuario: mensajeSecuencia(contexto, actividades),
+    esquema: ESQUEMA_SECUENCIA,
+    maxTokens: maxTokensSecuencia(actividades.length),
+    esfuerzo: ESFUERZO,
+    items: actividades.length,
+    leer: (t) => leerSecuencia(t, actividades),
+    resumen: (r) => `Revisión de la secuencia: ${r.sugerencias.length} sugerencia(s) para ${actividades.length} actividades${r.descartadas ? `, ${r.descartadas} descartada(s)` : ""}`,
+  });
+  return { ...resultado, costoCop, cupo: await cupoActual(ctx) };
 }
 
 /** Reference rendimientos: for each partida, the row of the owner's table that is the same work (descriptions only; a person decides). */

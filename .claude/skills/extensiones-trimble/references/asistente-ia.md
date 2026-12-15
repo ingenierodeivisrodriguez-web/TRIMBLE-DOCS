@@ -49,7 +49,7 @@
 
 Versiones de instrucciones (`VERSION_PROMPT_*`, quedan en el registro de uso):
 `edt-co-1`, `insumos-co-2`, `estructura-co-1`, `apu-co-3`, `chat-co-1`,
-`programa-co-1` (hoy `programa-co-2`), `partidas-bim-co-1`, `partidas-faltantes-co-1`, `rendimientos-ref-co-1`. **Súbela cada vez que cambies el texto de unas instrucciones** y
+`programa-co-1` (hoy `programa-co-2`), `partidas-bim-co-1`, `partidas-faltantes-co-1`, `rendimientos-ref-co-1`, `secuencia-co-1` (IA Predecesoras de la programación). **Súbela cada vez que cambies el texto de unas instrucciones** y
 actualiza las pruebas que la verifican.
 
 ## 3. El camino de cada llamada (`llamar<T>()` en `ia/servicio.ts`)

@@ -14,6 +14,8 @@ import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
 import VisorActividad from "./VisorActividad";
 import { ListaCapturas, TarjetaSincronizada, useCapturas360 } from "./Avance360";
+import IaPredecesoras from "./IaPredecesoras";
+import { aplicarSugerencia, type SugerenciaSecuencia } from "../../lib/presupuesto/ia/secuencia";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
 import { EdtDialog } from "./Edt";
@@ -156,7 +158,7 @@ export default function Programacion({
   };
   const [datos360, setDatos360] = useState<Estados360Response | null>(null);
   const [total3d, setTotal3d] = useState<number | null>(null);
-  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas">("modelo");
+  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas" | "ia">("modelo");
   const [vistaSel, setVistaSel] = useState<{ vista: VistaActividad; elementos: ElementoVinculado[] } | null>(null);
   const capturas = useCapturas360(api, vistaSel?.vista ?? null);
   // The viewer opens with the first chosen activity and then stays (switching activities doesn't reload it).
@@ -292,6 +294,15 @@ export default function Programacion({
       metrado: metradoValidado(actividadSel, vistaSel.elementos, datos360?.estados ?? []),
     };
   }, [vistaSel, filaSel, actividadSel, res, prog, datos360]);
+  // «IA Predecesoras»: an accepted suggestion changes the schedule on screen (then «Guardar»).
+  function aplicarSugerenciaIA(s: SugerenciaSecuencia): string | null {
+    if (!prog || !res) return "La programación todavía no está lista.";
+    const r = aplicarSugerencia(tareasDe(prog), res, s);
+    if ("error" in r) return r.error;
+    setProg((x) => conTareas(x, r.tareas));
+    setSelectedId(s.actividad);
+    return null;
+  }
   async function abrirPunto360(titulo: string, elementos: { modelId: string; guid: string }[], modelId: string) {
     if (!api.pedirPunto360 || !abrirVisor) throw new Error("Esto solo funciona dentro de Trimble Connect.");
     await api.pedirPunto360({ titulo, elementos });
@@ -419,7 +430,13 @@ export default function Programacion({
             </button>
           )}
           {canEdit && (
-            <button type="button" className={m.ia} onClick={() => setDialogo({ tipo: "edt", abrirEn: "ia" })} disabled={!res} title="El asistente propone paquetes de trabajo y la secuencia constructiva">
+            <button type="button" className={m.ia} onClick={() => {
+                setPanelAbierto(true);
+                setPestana3d("ia");
+              }}
+              disabled={!res}
+              title="Abre la pestaña IA Predecesoras: el asistente revisa la secuencia constructiva y usted acepta o descarta cada sugerencia"
+            >
               ✦ Asistente IA
             </button>
           )}
@@ -639,16 +656,17 @@ export default function Programacion({
                 ×
               </button>
             </div>
-            {actividadSel && (
-              <div className={m.subtabs} role="tablist" aria-label="Información de la actividad">
+            <div className={m.subtabs} role="tablist" aria-label="Información de la actividad">
                 <button type="button" role="tab" aria-selected={pestana3d === "modelo"} className={pestana3d === "modelo" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("modelo")}>
                   Modelo 3D{total3d !== null ? ` (${total3d.toLocaleString("es-CO")})` : ""}
                 </button>
                 <button type="button" role="tab" aria-selected={pestana3d === "capturas"} className={pestana3d === "capturas" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("capturas")}>
                   Capturas 360°{capturas && !capturas.cargando ? ` (${capturas.capturas.length})` : ""}
                 </button>
+                <button type="button" role="tab" aria-selected={pestana3d === "ia"} className={pestana3d === "ia" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("ia")}>
+                  IA Predecesoras
+                </button>
               </div>
-            )}
             <div className={m.inspCuerpo}>
               {visorVisto && actividadSel && filaSel && (
                 <div hidden={pestana3d !== "modelo"}>
@@ -663,8 +681,20 @@ export default function Programacion({
                   />
                 </div>
               )}
+              {pestana3d === "ia" && (
+                <IaPredecesoras
+                  api={api}
+                  projectId={projectId}
+                  res={res}
+                  canEdit={canEdit}
+                  seleccion={filaSel}
+                  onElegir={setSelectedId}
+                  onAplicar={aplicarSugerenciaIA}
+                  onEdt={() => setDialogo({ tipo: "edt", abrirEn: "ia" })}
+                />
+              )}
               {actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
-              {!actividadSel && (
+              {!actividadSel && pestana3d !== "ia" && (
                 <div className={m.inspNota}>
                   {filaSel
                     ? "Es un grupo: elija una de sus actividades para verla en el modelo 3D con el avance validado en Inspección 360°."
@@ -672,7 +702,7 @@ export default function Programacion({
                 </div>
               )}
             </div>
-            {actividadSel && filaSel && vistaSel && capturas && sinc && (
+            {pestana3d !== "ia" && actividadSel && filaSel && vistaSel && capturas && sinc && (
               <TarjetaSincronizada
                 vista={vistaSel.vista}
                 datos={capturas}

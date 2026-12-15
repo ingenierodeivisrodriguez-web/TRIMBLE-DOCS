@@ -1673,6 +1673,29 @@ Datos: `GET /api/presupuesto/avance/capturas360?puntos=…` (solo lectura de `i3
 `i360_fotos`); reglas `ultimaValidada`, `adelantoDias` y `metradoValidado` en
 `lib/presupuesto/visorActividad.ts` (con pruebas).
 
+**Fase 7 (publicada): IA Predecesoras (sin SQL).** Tercera pestaña del panel derecho; el botón
+**«✦ Asistente IA»** de la barra la abre (los paquetes y la secuencia desde cero siguen en
+«Paquetes y secuencia desde cero…»).
+
+- **«✦ Revisar la secuencia»** manda las actividades (toda la programación, o «Solo el grupo» de
+  la fila elegida; hasta 150) con su duración, su grupo, si están en la ruta crítica y sus
+  predecesoras actuales, y la descripción del proyecto (opcional, la misma del asistente de la
+  EDT). Nunca van precios ni cantidades.
+- La IA responde tres clases de sugerencia, cada una con su motivo en lenguaje de obra:
+  **➕ Agregar enlace** (o **✎ Cambiar enlace**, que muestra «Hoy: CC+4 → propuesta: FC+2»),
+  **➖ Quitar enlace** (solo enlaces que la actividad tiene) y **⚠ Aviso** (un orden dudoso o una
+  cadena crítica apretada, sin cambio). El servidor descarta códigos que no existen, enlaces que
+  ya están igual, repetidos y los que formarían un ciclo, salvo que la misma respuesta quite el
+  enlace al revés (invertir un enlace es un par).
+- **✓ Aceptar** aplica la sugerencia sobre la programación de ahora (si ya cambió, dice por qué no
+  se puede, por ejemplo «Acepte primero la sugerencia de quitar el enlace al revés»);
+  **✕ Descartar** no cambia nada. Lo aceptado queda en pantalla y entra con **Guardar**. Quien
+  solo consulta ve la pestaña pero no pide la revisión.
+
+Reglas en `lib/presupuesto/ia/secuencia.ts` (con pruebas); ruta
+`POST /api/presupuesto/ia/programa/secuencia` (no guarda borradores: la decisión es en la
+pestaña); pantalla en `components/presupuesto/IaPredecesoras.tsx`.
+
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente
   8 h) y se convierte a la jornada del calendario. Escrita a mano se ve en
