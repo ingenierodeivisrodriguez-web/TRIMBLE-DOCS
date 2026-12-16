@@ -130,7 +130,7 @@ export default function PresupuestoApp({
   // The panel's 3D viewer opens the first time its tab is shown and then stays loaded while the panel is open.
   const [bimVisto, setBimVisto] = useState(false);
   /** The last partida chosen: the viewer keeps showing it while a chapter is chosen. */
-  const ultimaPartida = useRef<{ id: string; nombre: string } | null>(null);
+  const ultimaPartida = useRef<{ id: string; nombre: string; unidad: string; manual: boolean } | null>(null);
   const [memoriaPedida, setMemoriaPedida] = useState<{ itemId: string } | null>(null);
   useEffect(() => {
     if (pestana === "bim") setBimVisto(true);
@@ -557,7 +557,7 @@ export default function PresupuestoApp({
   const readOnlyBase = estado.baseNote;
   const dis = !canEdit;
   const partidaSel = selected?.tipo === "partida" ? (selected as ItemPartida) : null;
-  if (partidaSel && filaSel) ultimaPartida.current = { id: partidaSel.id, nombre: `${filaSel.numero} ${partidaSel.descripcion}` };
+  if (partidaSel && filaSel) ultimaPartida.current = { id: partidaSel.id, nombre: `${filaSel.numero} ${partidaSel.descripcion}`, unidad: partidaSel.unidad, manual: partidaSel.modo === "manual" };
   const total = totalSubpresupuesto(calc.cd, pie);
   const nuevoCapitulo = () => setDialogo({ tipo: "titulo" });
 
@@ -981,6 +981,8 @@ export default function PresupuestoApp({
                   projectId={projectId}
                   itemId={ultimaPartida.current.id}
                   nombre={ultimaPartida.current.nombre}
+                  unidad={ultimaPartida.current.unidad}
+                  manual={ultimaPartida.current.manual}
                   canEdit={canEdit}
                   onCambio={() => void s.reloadResumen()}
                 />
@@ -1025,6 +1027,10 @@ export default function PresupuestoApp({
                 metradoModelo={filaSel.metradoModelo}
                 metrado={filaSel.metrado}
                 unidad={partidaSel.unidad}
+                mideCon={s.resumen?.mediciones.find((x) => x.itemId === partidaSel.id && x.campo)?.campoLabel ?? null}
+                delModelo={s.metradoModelo.get(partidaSel.id) ?? null}
+                manual={partidaSel.modo === "manual"}
+                onUsarModelo={canEdit ? () => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, modo: "3d" }))) : undefined}
                 onMemoria={() => setMemoriaPedida({ itemId: partidaSel.id })}
                 onVer3D={
                   abrirVisor

@@ -6,20 +6,31 @@ import type { CameraMode } from "trimble-connect-workspace-api";
 import { buildDataset, type ModelDataset, type ObjectRecord, type RawObject } from "../../lib/graficos/modelData";
 import { readSelection } from "../../lib/propiedades/selection";
 import { medir } from "../../lib/presupuesto/actividadElementos";
+import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "../../lib/presupuesto/medicion";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
-import { modelosDe, planDesvincular, planVincular, type PlanDesvincular } from "../../lib/presupuesto/miniVisor";
-import type { ElementoVinculado } from "../../lib/presupuesto/types";
+import { modelosDe, planDesvincular, planMedir, planVincular, sinCantidad, type PlanDesvincular } from "../../lib/presupuesto/miniVisor";
+import { CONTEO, FORMULA, type ElementoVinculado, type Medicion } from "../../lib/presupuesto/types";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
 import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import m from "./modus.module.css";
 import { ConfirmDialog } from "./SimpleDialogs";
-import { message } from "./ui";
+import { baseInput, message } from "./ui";
 
 /** Trimble blue for the partida's elements. */
 const AZUL = { r: 0, g: 99, b: 163, a: 255 };
 
 type Sel = { modelId: string; objectRuntimeIds?: number[] }[];
+
+/** "Which property measures this partida?", asked before measuring elements. */
+interface Pregunta {
+  titulo: string;
+  texto: string;
+  opciones: { key: string; label: string }[];
+  elegido: string;
+  /** Runs with the chosen key ("" = only link, no quantity). */
+  continuar: (campo: string) => Promise<void>;
+}
 
 /** For the browser test page only: a stand-in for Trimble's viewer (the real one only opens inside Trimble Connect). */
 export const visorDePrueba: { conectar: null | ((alEvento: (evento: string) => void) => Promise<WorkspaceAPI.WorkspaceAPI>) } = { conectar: null };
@@ -34,14 +45,20 @@ export default function MiniVisor({
   projectId,
   itemId,
   nombre,
+  unidad,
+  manual,
   canEdit,
   onCambio,
 }: {
-  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "guardarElementos" | "getResumen" | "getEstado">;
+  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "guardarElementos" | "guardarMedicion" | "getResumen" | "getEstado">;
   projectId: string;
   itemId: string;
   /** "4.1 SUMINISTRO DE CONCRETO", for messages. */
   nombre: string;
+  /** The partida's unit, to suggest how its elements are measured (M3 -> volume…). */
+  unidad: string;
+  /** The partida's quantity is typed (its elements don't set it until it is switched to the model's). */
+  manual: boolean;
   canEdit: boolean;
   /** The partida's elements changed: the table's quantities are read again. */
   onCambio: () => void;
@@ -61,6 +78,7 @@ export default function MiniVisor({
   const [aislado, setAislado] = useState(false);
   const [seleccionados, setSeleccionados] = useState(0);
   const [confirmar, setConfirmar] = useState<PlanDesvincular | null>(null);
+  const [pregunta, setPregunta] = useState<Pregunta | null>(null);
   const aisladoRef = useRef(aislado);
   aisladoRef.current = aislado;
 
@@ -183,6 +201,38 @@ export default function MiniVisor({
     return readSelection(v, sel, (hechos, total) => setEstado(`Leyendo la selección: ${hechos} de ${total}...`), { keepProperties: conPropiedades });
   }
 
+  /** The partida's way of measuring, as saved (null when it has none). */
+  async function medicionActual(): Promise<Medicion | null> {
+    const resumen = await api.getResumen();
+    return resumen.mediciones.find((x) => x.itemId === itemId) ?? null;
+  }
+
+  /** The choices to measure with: count, the elements' numeric properties and, if the partida uses one, its formula. */
+  function opcionesDe(campos: CampoMedible[], actual: Medicion | null, conSoloAsociar: boolean) {
+    const out: { key: string; label: string }[] = [];
+    if (conSoloAsociar) out.push({ key: "", label: "Solo vincular (metrado escrito a mano)" });
+    out.push({ key: CONTEO, label: "Conteo de elementos" });
+    if (actual?.campo === FORMULA && actual.formula) out.push({ key: FORMULA, label: actual.campoLabel });
+    for (const c of campos) out.push({ key: c.key, label: etiquetaCampo(c.key, campos) });
+    return out;
+  }
+
+  async function guardarMedicion(campo: string, campos: CampoMedible[], actual: Medicion | null) {
+    if (actual && actual.campo === campo) return;
+    const unidadCampo = campo === CONTEO ? "und" : campos.find((c) => c.key === campo)?.unit ?? unidad;
+    await api.guardarMedicion({ itemId, campo, campoLabel: etiquetaCampo(campo, campos, actual?.campoLabel), unidad: unidadCampo, formula: campo === FORMULA ? actual?.formula ?? null : null });
+  }
+
+  /** "suman 1.25 m³", for the notes. */
+  function suman(total: number, campo: string, campos: CampoMedible[]) {
+    const u = campo === CONTEO ? "und" : campos.find((c) => c.key === campo)?.unit ?? unidad;
+    return `suman ${total.toLocaleString("es-CO", { maximumFractionDigits: 4 })} ${u}`.trim();
+  }
+
+  function avisoManual() {
+    return manual ? " La partida tiene el metrado escrito a mano: pulse «Usar el metrado del modelo», aquí abajo, para que salga de sus elementos." : "";
+  }
+
   async function vincular() {
     if (!ws.current) return;
     setOcupado(true);
@@ -190,59 +240,151 @@ export default function MiniVisor({
     setError("");
     try {
       const r = await leerSeleccion(true);
+      setEstado("");
       if (!r) return setNota("Seleccione primero en el visor los elementos que quiere vincular a la partida.");
       const plan = planVincular(
         r.elements.map((e) => e.resolution.guid),
         vinculados
       );
-      const partes: string[] = [];
-      if (plan.anadir.length) {
-        // Each new element measured as the partida measures (its field or formula), with its memoria columns.
-        const [resumen, estadoApp] = await Promise.all([api.getResumen(), api.getEstado()]);
-        const medicion = resumen.mediciones.find((x) => x.itemId === itemId) ?? null;
-        const cols = columnasMemoria(estadoApp.config.memoriaColumnas);
-        const quiero = new Set(plan.anadir);
-        const porModelo = new Map<string, { nombre: string; raws: RawObject[]; guids: string[] }>();
-        const modeloDe = new Map<string, string>();
-        for (const e of r.elements) {
-          const g = e.resolution.guid;
-          if (!g || !quiero.has(g) || modeloDe.has(g)) continue;
-          modeloDe.set(g, e.fileId);
-          const x = porModelo.get(e.fileId) ?? { nombre: e.modelName, raws: [], guids: [] };
-          if (e.properties) {
-            x.raws.push(e.properties);
-            x.guids.push(g);
-          }
-          porModelo.set(e.fileId, x);
+      const otros: string[] = [];
+      if (plan.yaEstaban) otros.push(`${plan.yaEstaban} ya estaban vinculados y se dejaron como estaban.`);
+      if (plan.sinGuid) otros.push(`${plan.sinGuid} no tienen IFCGUID y no se pueden vincular.`);
+      if (!plan.anadir.length) return setNota(otros.join(" ") || "No hay elementos nuevos que vincular.");
+      const [actual, estadoApp] = await Promise.all([medicionActual(), api.getEstado()]);
+      const cols = columnasMemoria(estadoApp.config.memoriaColumnas);
+      const quiero = new Set(plan.anadir);
+      const porModelo = new Map<string, { nombre: string; raws: RawObject[]; guids: string[] }>();
+      const modeloDe = new Map<string, string>();
+      for (const e of r.elements) {
+        const g = e.resolution.guid;
+        if (!g || !quiero.has(g) || modeloDe.has(g)) continue;
+        modeloDe.set(g, e.fileId);
+        const x = porModelo.get(e.fileId) ?? { nombre: e.modelName, raws: [], guids: [] };
+        if (e.properties) {
+          x.raws.push(e.properties);
+          x.guids.push(g);
         }
-        const registros = new Map<string, ObjectRecord>();
-        const datasetDe = new Map<string, ModelDataset>();
-        for (const [fileId, x] of porModelo) {
-          const ds = buildDataset(fileId, x.nombre, x.raws);
-          ds.records.forEach((rec, i) => {
-            registros.set(x.guids[i], rec);
-            datasetDe.set(x.guids[i], ds);
-          });
-        }
+        porModelo.set(e.fileId, x);
+      }
+      const registros = new Map<string, ObjectRecord>();
+      const datasetDe = new Map<string, ModelDataset>();
+      const datasets: ModelDataset[] = [];
+      for (const [fileId, x] of porModelo) {
+        const ds = buildDataset(fileId, x.nombre, x.raws);
+        datasets.push(ds);
+        ds.records.forEach((rec, i) => {
+          registros.set(x.guids[i], rec);
+          datasetDe.set(x.guids[i], ds);
+        });
+      }
+      const campos = camposMedibles(datasets);
+
+      // Links the new elements, each measured with the chosen property ("" = no quantity).
+      const guardar = async (campo: string) => {
+        const formula = campo === FORMULA ? actual?.formula ?? null : null;
         const upsert = plan.anadir.map((g) => {
           const ds = datasetDe.get(g);
           return {
             ifcGuid: g,
             modelId: modeloDe.get(g)!,
-            cantidad: medicion ? medir(registros.get(g), medicion.campo, medicion.formula) : null,
+            cantidad: campo ? medir(registros.get(g), campo, formula) : null,
             memoria: ds ? memoriaDe(ds, registros.get(g), cols) : null,
           };
         });
         await api.guardarElementos(itemId, upsert, []);
-        partes.push(`Se vincularon ${upsert.length} elemento(s) a ${nombre}.`);
-      }
-      if (plan.yaEstaban) partes.push(`${plan.yaEstaban} ya estaban vinculados y se dejaron como estaban.`);
-      if (plan.sinGuid) partes.push(`${plan.sinGuid} no tienen IFCGUID y no se pueden vincular.`);
-      setNota(partes.join(" "));
-      if (plan.anadir.length) {
+        if (campo) await guardarMedicion(campo, campos, actual);
+        const partes = [`Se vincularon ${upsert.length} elemento(s) a ${nombre}`];
+        if (campo) {
+          const sin = upsert.filter((u) => u.cantidad === null).length;
+          partes[0] += `, medidos con «${etiquetaCampo(campo, campos, actual?.campoLabel)}»: ${suman(upsert.reduce((t, u) => t + (u.cantidad ?? 0), 0), campo, campos)}.`;
+          if (sin) partes.push(`${sin} no tienen ese dato: cuentan 0.`);
+        } else partes[0] += " sin cantidad: el metrado se sigue escribiendo a mano.";
+        setNota(partes.concat(otros).join(" ") + (campo ? avisoManual() : ""));
         onCambio();
         await mostrarPartida();
-      } else setEstado("");
+      };
+
+      if (actual?.campo) return await guardar(actual.campo);
+      // The partida doesn't say how it is measured yet: ask, suggesting by its unit.
+      const sugerido = sugerirCampo(unidad, campos) ?? "";
+      setPregunta({
+        titulo: "¿Con qué se mide esta partida?",
+        texto: `${nombre} (${unidad || "sin unidad"}) todavía no dice con qué propiedad del modelo se mide. Elíjala para que los ${plan.anadir.length} elemento(s) entren con su cantidad y el metrado salga de ellos.`,
+        opciones: opcionesDe(campos, actual, true),
+        elegido: sugerido,
+        continuar: guardar,
+      });
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** Measures again every linked element that is in the loaded models, with the property chosen. */
+  async function prepararMedir() {
+    const v = ws.current?.viewer;
+    if (!v || !ubicados.size) return;
+    setOcupado(true);
+    setNota("");
+    setError("");
+    try {
+      const sel = [...ubicados].map(([modelId, objectRuntimeIds]) => ({ modelId, objectRuntimeIds }));
+      const r = await readSelection(v, sel, (hechos, total) => setEstado(`Leyendo los elementos de la partida: ${hechos} de ${total}...`), { keepProperties: true });
+      setEstado("");
+      const porModelo = new Map<string, { nombre: string; raws: RawObject[]; guids: string[] }>();
+      for (const e of r.elements) {
+        const g = e.resolution.guid;
+        if (!g || !e.properties) continue;
+        const x = porModelo.get(e.fileId) ?? { nombre: e.modelName, raws: [], guids: [] };
+        x.raws.push(e.properties);
+        x.guids.push(g);
+        porModelo.set(e.fileId, x);
+      }
+      const registros = new Map<string, ObjectRecord>();
+      const datasets: ModelDataset[] = [];
+      for (const [fileId, x] of porModelo) {
+        const ds = buildDataset(fileId, x.nombre, x.raws);
+        datasets.push(ds);
+        ds.records.forEach((rec, i) => registros.set(x.guids[i], rec));
+      }
+      const campos = camposMedibles(datasets);
+      const actual = await medicionActual();
+      const elegido = actual?.campo && (actual.campo !== FORMULA || actual.formula) ? actual.campo : sugerirCampo(unidad, campos) ?? CONTEO;
+      setPregunta({
+        titulo: "Medir los elementos de la partida",
+        texto: `Se medirán de nuevo los ${registros.size} elemento(s) de ${nombre} que están en los modelos cargados, con la propiedad que elija. Los que estén en otros modelos conservan su cantidad.`,
+        opciones: opcionesDe(campos, actual, false),
+        elegido,
+        continuar: async (campo) => {
+          const formula = campo === FORMULA ? actual?.formula ?? null : null;
+          const medidos = new Map<string, number | null>();
+          for (const [g, rec] of registros) medidos.set(g, medir(rec, campo, formula));
+          const plan = planMedir(vinculados, medidos);
+          if (plan.upsert.length) await api.guardarElementos(itemId, plan.upsert, []);
+          await guardarMedicion(campo, campos, actual);
+          const partes = [`Se midieron ${plan.upsert.length} elemento(s) con «${etiquetaCampo(campo, campos, actual?.campoLabel)}»: ${suman(plan.suma, campo, campos)}.`];
+          if (plan.sinDato) partes.push(`${plan.sinDato} no tienen ese dato: cuentan 0.`);
+          if (plan.noEncontrados) partes.push(`${plan.noEncontrados} no están en los modelos cargados y conservan su cantidad.`);
+          setNota(partes.join(" ") + avisoManual());
+          onCambio();
+          await mostrarPartida();
+        },
+      });
+    } catch (err) {
+      setError(message(err));
+      setEstado("");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function responder(p: Pregunta) {
+    setPregunta(null);
+    setOcupado(true);
+    setError("");
+    try {
+      await p.continuar(p.elegido);
     } catch (err) {
       setError(message(err));
     } finally {
@@ -297,6 +439,7 @@ export default function MiniVisor({
   }
 
   const hayElementos = ubicados.size > 0;
+  const faltanCantidades = sinCantidad(vinculados);
   return (
     <div className={m.visorCaja}>
       <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title="Visor 3D de la partida" className={m.visorMarco} allow="fullscreen" />
@@ -326,9 +469,23 @@ export default function MiniVisor({
             <button type="button" className={m.visorBtn} disabled={!listo || ocupado || !vinculados.length} onClick={() => void prepararDesvincular()} title="Quitar de la partida los elementos seleccionados en el visor">
               − Desvincular
             </button>
+            <button
+              type="button"
+              className={faltanCantidades ? m.visorBtnActivo : m.visorBtn}
+              disabled={!listo || ocupado || !hayElementos}
+              onClick={() => void prepararMedir()}
+              title="Medir los elementos vinculados con una propiedad del modelo (volumen, área, longitud…) para que el metrado salga de ellos"
+            >
+              ⚖ Medir con…
+            </button>
           </>
         )}
       </div>
+      {canEdit && listo && faltanCantidades > 0 && (
+        <div className={m.visorNota}>
+          {faltanCantidades === vinculados.length ? "Los" : `${faltanCantidades} de los`} {vinculados.length} elementos vinculados no tienen cantidad, por eso no suman al metrado. Pulse «⚖ Medir con…» y elija la propiedad (por ejemplo, volumen para M3).
+        </div>
+      )}
       {listo && seleccionados > 0 && <div className={m.visorEstado}>{seleccionados.toLocaleString("es-CO")} elemento(s) seleccionados en el visor.</div>}
       {estado && <div className={m.visorEstado}>{estado}</div>}
       {nota && <div className={m.visorNota}>{nota}</div>}
@@ -336,6 +493,21 @@ export default function MiniVisor({
         <div className={m.error} role="alert">
           {error}
         </div>
+      )}
+      {pregunta && (
+        <ConfirmDialog title={pregunta.titulo} confirmLabel={pregunta.elegido ? "Medir y guardar" : "Vincular sin cantidad"} onConfirm={() => void responder(pregunta)} onClose={() => setPregunta(null)}>
+          <p style={{ margin: "0 0 8px" }}>{pregunta.texto}</p>
+          <label style={{ display: "grid", gap: 4 }}>
+            Medir con
+            <select value={pregunta.elegido} onChange={(e) => setPregunta({ ...pregunta, elegido: e.target.value })} aria-label="Propiedad del modelo con la que se mide" style={baseInput}>
+              {pregunta.opciones.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </ConfirmDialog>
       )}
       {confirmar && (
         <ConfirmDialog title="Quitar elementos de la partida" confirmLabel="Quitar" danger onConfirm={() => void desvincular(confirmar)} onClose={() => setConfirmar(null)}>

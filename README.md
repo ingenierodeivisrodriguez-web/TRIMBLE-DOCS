@@ -1205,6 +1205,20 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
     preguntar. Nunca quita elementos marcados como ejecutados (se conserva el
     avance) ni toca los de otras partidas (`planDesvincular`).
   - Después de vincular o desvincular, el metrado de la tabla se recalcula.
+  - **Partida sin forma de medir (corrección del 16-12-2026).** Si la partida
+    todavía no dice con qué se mide, «Vincular» pregunta antes de guardar:
+    sugiere la propiedad según la unidad (M3 → volumen, M2 → área, ML →
+    longitud, UND → conteo) y deja elegir «Solo vincular (metrado escrito a
+    mano)». Antes los elementos entraban sin cantidad y el metrado se quedaba
+    en 0.
+  - **⚖ Medir con…:** mide de nuevo los elementos ya vinculados que están en
+    los modelos cargados, con la propiedad elegida, y la guarda como la forma
+    de medir de la partida. Los que están en otros modelos conservan su
+    cantidad y los ejecutados conservan su fecha (`planMedir`). El botón se
+    resalta, con un aviso debajo, cuando hay elementos vinculados sin cantidad.
+  - Si la partida tiene el metrado escrito a mano, la pestaña muestra cuánto
+    suman sus elementos y el botón **«Usar el metrado del modelo»** (queda
+    pendiente de guardar).
 - **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
   Vincular ni Desvincular.
 - **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar

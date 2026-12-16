@@ -17,11 +17,23 @@ export function PestanaBim({
   metradoModelo,
   metrado,
   unidad,
+  mideCon,
+  delModelo,
+  manual,
+  onUsarModelo,
   onVer3D,
   onMemoria,
 }: {
   elementos: number;
   metradoModelo: MetradoModelo | null;
+  /** The property the partida is measured with ("Volumen (m³)"), or null when it has none. */
+  mideCon?: string | null;
+  /** What its elements add up to in the model, even while the quantity is typed. */
+  delModelo?: MetradoModelo | null;
+  /** The quantity is typed by hand. */
+  manual?: boolean;
+  /** Switches the partida to the model's quantity (editors only). */
+  onUsarModelo?: () => void;
   metrado: number | null;
   unidad: string;
   /** Opens Trimble Connect's viewer with the elements selected (only inside Trimble Connect). */
@@ -38,10 +50,28 @@ export function PestanaBim({
             Sale del modelo: <b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>, suma de {metradoModelo.elementos} elemento
             {metradoModelo.elementos === 1 ? "" : "s"} ({metradoModelo.campoLabel}).
           </p>
+        ) : elementos > 0 && manual && delModelo ? (
+          <>
+            <p>
+              Se escribe a mano (<b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>). Sus {delModelo.elementos} elemento{delModelo.elementos === 1 ? "" : "s"} del modelo suman{" "}
+              <b className={m.num}>{fmt(delModelo.valor)}</b> ({delModelo.campoLabel}).
+            </p>
+            {onUsarModelo && (
+              <button type="button" className={m.btn} onClick={onUsarModelo}>
+                Usar el metrado del modelo
+              </button>
+            )}
+          </>
+        ) : elementos > 0 && !mideCon ? (
+          <p>
+            Se escribe a mano (<b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>). Sus {elementos} elemento{elementos === 1 ? "" : "s"} del modelo están vinculado
+            {elementos === 1 ? "" : "s"} pero <b>sin cantidad</b>: la partida todavía no dice con qué se mide. Pulse «⚖ Medir con…» en el visor de arriba y elija la propiedad (por
+            ejemplo, volumen para M3); el metrado saldrá de ellos.
+          </p>
         ) : elementos > 0 ? (
           <p>
-            Se escribe a mano (<b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>). La partida tiene {elementos} elemento{elementos === 1 ? "" : "s"} del modelo
-            vinculado{elementos === 1 ? "" : "s"}; para que el metrado salga de ellos, abra la partida (✎) y cambie el origen del metrado.
+            Se escribe a mano (<b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>). Sus {elementos} elemento{elementos === 1 ? "" : "s"} se miden con «{mideCon}» pero
+            todavía no tienen cantidad: pulse «⚖ Medir con…» en el visor de arriba para leerla del modelo.
           </p>
         ) : (
           <p>No tiene elementos del modelo vinculados. Selecciónelos en el visor de arriba y pulse «Vincular».</p>

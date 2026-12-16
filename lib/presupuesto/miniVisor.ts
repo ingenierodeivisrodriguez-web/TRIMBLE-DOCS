@@ -61,3 +61,32 @@ export function modelosDe(elementos: Pick<ElementoVinculado, "modelId">[]): stri
   for (const e of elementos) if (e.modelId) cuenta.set(e.modelId, (cuenta.get(e.modelId) ?? 0) + 1);
   return [...cuenta].sort((a, b) => b[1] - a[1]).map(([id]) => id);
 }
+
+export interface PlanMedir {
+  /** Linked elements found in the loaded models, each with its new quantity (its memoria kept as it was). */
+  upsert: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: ElementoVinculado["memoria"] }[];
+  /** Found, but without the chosen property: they count 0. */
+  sinDato: number;
+  /** Not in the loaded models: they keep the quantity they had. */
+  noEncontrados: number;
+  /** What the measured ones add up to. */
+  suma: number;
+}
+
+/** Measuring the partida's linked elements again with the values read from the model. */
+export function planMedir(vinculados: ElementoVinculado[], medidos: Map<string, number | null>): PlanMedir {
+  const upsert = vinculados
+    .filter((v) => medidos.has(v.ifcGuid))
+    .map((v) => ({ ifcGuid: v.ifcGuid, modelId: v.modelId, cantidad: medidos.get(v.ifcGuid) ?? null, memoria: v.memoria }));
+  return {
+    upsert,
+    sinDato: upsert.filter((u) => u.cantidad === null).length,
+    noEncontrados: vinculados.length - upsert.length,
+    suma: upsert.reduce((s, u) => s + (u.cantidad ?? 0), 0),
+  };
+}
+
+/** Linked elements that have no quantity (the partida can't take its metrado from them). */
+export function sinCantidad(vinculados: Pick<ElementoVinculado, "cantidad">[]): number {
+  return vinculados.filter((v) => v.cantidad === null).length;
+}
