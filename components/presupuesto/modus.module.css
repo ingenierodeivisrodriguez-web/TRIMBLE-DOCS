@@ -1687,3 +1687,31 @@
   flex: 1;
   justify-content: center;
 }
+
+/* ---------- New model version warning above the panel's viewer ---------- */
+.visorAlerta {
+  font-size: 12px;
+  padding: 8px 10px;
+  border: 2px solid #e49325;
+  border-radius: 4px;
+  background: #fff4e5;
+  color: var(--texto);
+}
+.visorAlertaOk {
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid #1e8a44;
+  border-radius: 4px;
+  background: #eaf6ee;
+  color: var(--texto);
+}
+.visorAlertaLista {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.visorAlertaBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}

@@ -1219,6 +1219,19 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
   - Si la partida tiene el metrado escrito a mano, la pestaña muestra cuánto
     suman sus elementos y el botón **«Usar el metrado del modelo»** (queda
     pendiente de guardar).
+  - **Alerta de versión nueva (17-12-2026).** Al elegir una partida, el visor
+    compara sus elementos con la versión del modelo que cargó: si es más
+    reciente que la última revisada (tabla de la fase 8 de la secuencia BIM),
+    si hay elementos vinculados que ya no están (por ejemplo, muros que se
+    volvieron columnas y tienen otro IFCGUID) o si la cantidad medida con la
+    forma de medir de la partida cambia, sale arriba del visor un aviso
+    naranja con la cantidad guardada y la de esta versión
+    (`revisarPartida`). Ofrece «Quitar los que ya no están» (pregunta antes;
+    los ejecutados se conservan con su cantidad) y «⚖ Actualizar cantidades»,
+    y recuerda vincular los elementos nuevos. Nada se guarda solo. Si la
+    versión es nueva pero la partida no cambia, sale una nota verde. Con más
+    de 3.000 elementos no se vuelve a medir en cada clic (solo se avisan los
+    faltantes).
 - **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
   Vincular ni Desvincular.
 - **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar

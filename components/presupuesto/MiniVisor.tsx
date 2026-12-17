@@ -9,9 +9,11 @@ import { medir } from "../../lib/presupuesto/actividadElementos";
 import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "../../lib/presupuesto/medicion";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
-import { modelosDe, planDesvincular, planMedir, planVincular, sinCantidad, type PlanDesvincular } from "../../lib/presupuesto/miniVisor";
+import { modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
+import { fmt } from "../../lib/presupuesto/format";
+import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
 import { CONTEO, FORMULA, type ElementoVinculado, type Medicion } from "../../lib/presupuesto/types";
-import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
+import { MapaGuids, selector, type Ubicados } from "../../lib/presupuesto/viewerMap";
 import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import m from "./modus.module.css";
 import { ConfirmDialog } from "./SimpleDialogs";
@@ -21,6 +23,9 @@ import { baseInput, message } from "./ui";
 const AZUL = { r: 0, g: 99, b: 163, a: 255 };
 
 type Sel = { modelId: string; objectRuntimeIds?: number[] }[];
+
+/** Above this many elements the quantity isn't re-measured on every click (it would be slow). */
+const MAX_COMPARAR = 3000;
 
 /** "Which property measures this partida?", asked before measuring elements. */
 interface Pregunta {
@@ -50,7 +55,7 @@ export default function MiniVisor({
   canEdit,
   onCambio,
 }: {
-  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "guardarElementos" | "guardarMedicion" | "getResumen" | "getEstado">;
+  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "guardarElementos" | "guardarMedicion" | "getResumen" | "getEstado" | "revisionModelos">;
   projectId: string;
   itemId: string;
   /** "4.1 SUMINISTRO DE CONCRETO", for messages. */
@@ -79,6 +84,9 @@ export default function MiniVisor({
   const [seleccionados, setSeleccionados] = useState(0);
   const [confirmar, setConfirmar] = useState<PlanDesvincular | null>(null);
   const [pregunta, setPregunta] = useState<Pregunta | null>(null);
+  const [revision, setRevision] = useState<(RevisionPartida & { unidad: string }) | null>(null);
+  const [quitarFaltan, setQuitarFaltan] = useState(false);
+  const revisiones = useRef(new Map<string, RevisionModelo[]>());
   const aisladoRef = useRef(aislado);
   aisladoRef.current = aislado;
 
@@ -125,6 +133,7 @@ export default function MiniVisor({
     const vigente = () => id === seq.current;
     setError("");
     setUbicados(new Map());
+    setRevision(null);
     try {
       setEstado("Buscando los elementos de la partida...");
       const vinc = await api.elementosDe({ itemIds: [itemId] });
@@ -148,6 +157,7 @@ export default function MiniVisor({
         `${ub.encontrados.toLocaleString("es-CO")} de ${vinc.length.toLocaleString("es-CO")} elementos en azul.` +
           (faltan ? ` ${faltan.toLocaleString("es-CO")} no están en los modelos de esta versión.` : "")
       );
+      await revisar(vinc, ub, vigente);
     } catch (err) {
       if (!vigente()) return;
       setError(message(err));
@@ -322,6 +332,88 @@ export default function MiniVisor({
   }
 
   /** Measures again every linked element that is in the loaded models, with the property chosen. */
+  /** The properties of the located elements, as records by IFCGUID (to measure them). */
+  async function leerRegistros(porUbicar: Map<string, number[]>, onProgress: (hechos: number, total: number) => void) {
+    const v = ws.current!.viewer;
+    const sel = [...porUbicar].map(([modelId, objectRuntimeIds]) => ({ modelId, objectRuntimeIds }));
+    const r = await readSelection(v, sel, onProgress, { keepProperties: true });
+    const porModelo = new Map<string, { nombre: string; raws: RawObject[]; guids: string[] }>();
+    for (const e of r.elements) {
+      const g = e.resolution.guid;
+      if (!g || !e.properties) continue;
+      const x = porModelo.get(e.fileId) ?? { nombre: e.modelName, raws: [], guids: [] };
+      x.raws.push(e.properties);
+      x.guids.push(g);
+      porModelo.set(e.fileId, x);
+    }
+    const registros = new Map<string, ObjectRecord>();
+    const datasets: ModelDataset[] = [];
+    for (const [fileId, x] of porModelo) {
+      const ds = buildDataset(fileId, x.nombre, x.raws);
+      datasets.push(ds);
+      ds.records.forEach((rec, i) => registros.set(x.guids[i], rec));
+    }
+    return { registros, datasets };
+  }
+
+  /**
+   * The partida against the model version just loaded: a newer version than the
+   * one reviewed, linked elements that are gone, a quantity that changes. Only
+   * shown (advisory): nothing is saved until a person acts.
+   */
+  async function revisar(vinc: ElementoVinculado[], ub: Ubicados, vigente: () => boolean) {
+    const v = ws.current?.viewer;
+    if (!v) return;
+    try {
+      const specs = ((await v.getModels("loaded").catch(() => [])) ?? []) as { id: string; name?: string; versionId?: string }[];
+      const ids = modelosDe(vinc);
+      const modelos = ids.flatMap((id) => {
+        const s = specs.find((x) => x.id === id || x.versionId === id);
+        return s ? [{ fileId: id, versionId: s.versionId ?? "", nombre: s.name || id }] : [];
+      });
+      const cargados = new Set(modelos.map((x) => x.fileId));
+      let nuevas: string[] = [];
+      if (api.revisionModelos && modelos.length) {
+        const clave = ids.join(",");
+        let revs = revisiones.current.get(clave);
+        if (!revs) {
+          revs = (await api.revisionModelos(ids).catch(() => null))?.revisiones;
+          if (revs) revisiones.current.set(clave, revs);
+        }
+        if (revs) nuevas = estadoVersiones(modelos, revs).filter((e) => e.cambio === "nueva").map((e) => e.nombre);
+      }
+      const med = await medicionActual();
+      let medidos: Map<string, number | null> | null = null;
+      if (med?.campo && (med.campo !== FORMULA || med.formula) && ub.encontrados > 0 && ub.encontrados <= MAX_COMPARAR) {
+        const { registros } = await leerRegistros(ub.porModelo, () => undefined);
+        medidos = new Map();
+        for (const [g, rec] of registros) medidos.set(g, medir(rec, med.campo, med.campo === FORMULA ? med.formula ?? null : null));
+      }
+      if (!vigente()) return;
+      const r = revisarPartida(vinc, cargados, new Set(ub.ubicacion.keys()), medidos, nuevas);
+      setRevision({ ...r, unidad: med?.campo === CONTEO ? "und" : med?.unidad || unidad });
+    } catch {
+      // The check is only a warning: the viewer keeps working without it.
+    }
+  }
+
+  /** Removes the linked elements that the loaded version no longer has (never the built ones). */
+  async function quitarFaltantes(guids: string[]) {
+    setQuitarFaltan(false);
+    setOcupado(true);
+    setNota("");
+    try {
+      await api.guardarElementos(itemId, [], guids);
+      setNota(`Se quitaron ${guids.length} elemento(s) que ya no están en el modelo.` + avisoManual());
+      onCambio();
+      await mostrarPartida();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   async function prepararMedir() {
     const v = ws.current?.viewer;
     if (!v || !ubicados.size) return;
@@ -329,25 +421,8 @@ export default function MiniVisor({
     setNota("");
     setError("");
     try {
-      const sel = [...ubicados].map(([modelId, objectRuntimeIds]) => ({ modelId, objectRuntimeIds }));
-      const r = await readSelection(v, sel, (hechos, total) => setEstado(`Leyendo los elementos de la partida: ${hechos} de ${total}...`), { keepProperties: true });
+      const { registros, datasets } = await leerRegistros(ubicados, (hechos, total) => setEstado(`Leyendo los elementos de la partida: ${hechos} de ${total}...`));
       setEstado("");
-      const porModelo = new Map<string, { nombre: string; raws: RawObject[]; guids: string[] }>();
-      for (const e of r.elements) {
-        const g = e.resolution.guid;
-        if (!g || !e.properties) continue;
-        const x = porModelo.get(e.fileId) ?? { nombre: e.modelName, raws: [], guids: [] };
-        x.raws.push(e.properties);
-        x.guids.push(g);
-        porModelo.set(e.fileId, x);
-      }
-      const registros = new Map<string, ObjectRecord>();
-      const datasets: ModelDataset[] = [];
-      for (const [fileId, x] of porModelo) {
-        const ds = buildDataset(fileId, x.nombre, x.raws);
-        datasets.push(ds);
-        ds.records.forEach((rec, i) => registros.set(x.guids[i], rec));
-      }
       const campos = camposMedibles(datasets);
       const actual = await medicionActual();
       const elegido = actual?.campo && (actual.campo !== FORMULA || actual.formula) ? actual.campo : sugerirCampo(unidad, campos) ?? CONTEO;
@@ -442,6 +517,55 @@ export default function MiniVisor({
   const faltanCantidades = sinCantidad(vinculados);
   return (
     <div className={m.visorCaja}>
+      {revision && (revision.cambia || revision.versionesNuevas.length > 0) && (
+        <div className={revision.cambia ? m.visorAlerta : m.visorAlertaOk} role={revision.cambia ? "alert" : "status"}>
+          {revision.cambia ? (
+            <>
+              <b>
+                ⚠ Alerta:{" "}
+                {revision.versionesNuevas.length
+                  ? `hay una versión más reciente de ${revision.versionesNuevas.join(", ")} que la revisada y `
+                  : "los elementos del modelo no coinciden con lo guardado y "}
+                las cantidades de esta partida cambian. Revísela antes de usar el metrado.
+              </b>
+              <ul className={m.visorAlertaLista}>
+                {revision.faltan.length + revision.faltanConAvance > 0 && (
+                  <li>
+                    {(revision.faltan.length + revision.faltanConAvance).toLocaleString("es-CO")} elemento(s) vinculados ya no están en esta versión: pudieron cambiar de tipo
+                    (por ejemplo, muros convertidos en columnas) y tener otro IFCGUID.
+                    {revision.faltanConAvance > 0 && ` De ellos, ${revision.faltanConAvance === 1 ? "1 ya está ejecutado y se conserva" : `${revision.faltanConAvance} ya están ejecutados y se conservan`}.`}
+                  </li>
+                )}
+                {revision.difiere && revision.actual !== null && (
+                  <li>
+                    Cantidad guardada <b>{fmt(revision.guardada)} {revision.unidad}</b> → en esta versión <b>{fmt(revision.actual)} {revision.unidad}</b>.
+                  </li>
+                )}
+                {canEdit && <li>Si el trabajo ahora está en elementos nuevos (por ejemplo, las columnas), selecciónelos en el visor y pulse «＋ Vincular».</li>}
+              </ul>
+              {canEdit && (
+                <div className={m.visorAlertaBtns}>
+                  {revision.faltan.length > 0 && (
+                    <button type="button" className={m.visorBtn} disabled={ocupado} onClick={() => setQuitarFaltan(true)}>
+                      {revision.faltan.length === 1 ? "Quitar el que ya no está" : `Quitar los ${revision.faltan.length.toLocaleString("es-CO")} que ya no están`}
+                    </button>
+                  )}
+                  {revision.difiere && (
+                    <button type="button" className={m.visorBtnActivo} disabled={ocupado || !hayElementos} onClick={() => void prepararMedir()}>
+                      ⚖ Actualizar cantidades
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              Versión nueva de {revision.versionesNuevas.join(", ")}: los elementos y la cantidad de esta partida no cambian.
+              {revision.faltanConAvance > 0 && ` ${revision.faltanConAvance} elemento(s) ejecutados ya no están en el modelo y se conservan con su cantidad.`}
+            </>
+          )}
+        </div>
+      )}
       <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title="Visor 3D de la partida" className={m.visorMarco} allow="fullscreen" />
       <div className={m.visorHerr} role="toolbar" aria-label="Herramientas del visor">
         <button type="button" className={m.visorBtn} disabled={!listo} onClick={() => void orbitar()} title="Girar el modelo arrastrando con el mouse">
@@ -507,6 +631,12 @@ export default function MiniVisor({
               ))}
             </select>
           </label>
+        </ConfirmDialog>
+      )}
+      {quitarFaltan && revision && (
+        <ConfirmDialog title="Quitar elementos que ya no están" confirmLabel="Quitar" danger onConfirm={() => void quitarFaltantes(revision.faltan)} onClose={() => setQuitarFaltan(false)}>
+          ¿Quitar de <b>{nombre}</b> los {revision.faltan.length} elemento(s) que ya no están en la versión cargada del modelo? Si el metrado sale del modelo, bajará.
+          {revision.faltanConAvance > 0 && ` Los ejecutados (${revision.faltanConAvance}) se conservan.`}
         </ConfirmDialog>
       )}
       {confirmar && (

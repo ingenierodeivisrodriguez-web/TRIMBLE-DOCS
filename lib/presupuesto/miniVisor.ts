@@ -90,3 +90,63 @@ export function planMedir(vinculados: ElementoVinculado[], medidos: Map<string, 
 export function sinCantidad(vinculados: Pick<ElementoVinculado, "cantidad">[]): number {
   return vinculados.filter((v) => v.cantidad === null).length;
 }
+
+export interface RevisionPartida {
+  /** The partida's models whose loaded version isn't the last one reviewed. */
+  versionesNuevas: string[];
+  /** Linked elements missing from the loaded version, without progress (they can be removed). */
+  faltan: string[];
+  /** Missing elements already built: they are kept, with their quantity. */
+  faltanConAvance: number;
+  /** What the stored quantities add up to. */
+  guardada: number;
+  /** What they add up to in the loaded version (missing ones count 0, built ones keep theirs); null when not measured. */
+  actual: number | null;
+  /** The measured quantity differs from the stored one. */
+  difiere: boolean;
+  /** The elements or the quantity differ from what is stored. */
+  cambia: boolean;
+}
+
+/**
+ * The partida against the model version loaded in the viewer: linked elements
+ * that are gone (e.g. walls remodelled as columns get new IFCGUIDs) and the
+ * quantity its elements add up to now. Nothing is saved: a person decides.
+ */
+export function revisarPartida(
+  vinculados: Pick<ElementoVinculado, "ifcGuid" | "modelId" | "cantidad" | "ejecutado">[],
+  cargados: Set<string>,
+  encontrados: Set<string>,
+  medidos: Map<string, number | null> | null,
+  versionesNuevas: string[]
+): RevisionPartida {
+  const faltan: string[] = [];
+  let faltanConAvance = 0;
+  let guardada = 0;
+  let actual = 0;
+  for (const v of vinculados) {
+    guardada += v.cantidad ?? 0;
+    if (!cargados.has(v.modelId)) {
+      actual += v.cantidad ?? 0; // model not loaded: nothing to compare
+      continue;
+    }
+    if (!encontrados.has(v.ifcGuid)) {
+      if (v.ejecutado) {
+        faltanConAvance++;
+        actual += v.cantidad ?? 0; // kept on purpose: not something to fix here
+      } else faltan.push(v.ifcGuid);
+      continue;
+    }
+    actual += medidos ? (medidos.get(v.ifcGuid) ?? 0) : (v.cantidad ?? 0);
+  }
+  const difiere = medidos !== null && Math.abs(actual - guardada) > Math.max(1e-6, Math.abs(guardada) * 1e-4);
+  return {
+    versionesNuevas,
+    faltan,
+    faltanConAvance,
+    guardada,
+    actual: medidos ? actual : null,
+    difiere,
+    cambia: faltan.length > 0 || difiere,
+  };
+}
