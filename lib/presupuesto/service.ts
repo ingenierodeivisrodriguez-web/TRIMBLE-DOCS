@@ -598,7 +598,7 @@ async function requirePartidaGuardada(ctx: Ctx, itemId: unknown): Promise<string
 
 export async function guardarElementos(ctx: Ctx, body: unknown): Promise<{ ok: true; historial: boolean }> {
   await requireEdit(ctx);
-  const o = (body ?? {}) as { itemId?: unknown; upsert?: unknown; remove?: unknown };
+  const o = (body ?? {}) as { itemId?: unknown; upsert?: unknown; remove?: unknown; motivo?: unknown };
   const itemId = await requirePartidaGuardada(ctx, o.itemId);
   const nombre = await nombrePartidaGuardada(ctx, itemId);
   const upsertRaw = o.upsert ?? [];
@@ -614,7 +614,7 @@ export async function guardarElementos(ctx: Ctx, body: unknown): Promise<{ ok: t
   });
   const remove = stringList(o.remove, "Quitar", isIfcGuid);
   await ctx.store.saveElementos(ctx.projectId, itemId, upsert, remove, ctx.caller.name);
-  const historial = await registrarHistorial(ctx, cambioElementos(itemId, nombre, upsert.length, remove.length), null, null);
+  const historial = await registrarHistorial(ctx, cambioElementos(itemId, nombre, upsert.length, remove.length), motivoLimpio(o.motivo), null);
   return { ok: true, historial };
 }
 

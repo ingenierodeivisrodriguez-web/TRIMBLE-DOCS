@@ -171,7 +171,9 @@ export interface PresupuestoApi {
   guardarElementos(
     itemId: string,
     upsert: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Memoria | null }[],
-    remove: string[]
+    remove: string[],
+    /** Why they are removed (kept in the history). */
+    motivo?: string
   ): Promise<void>;
   guardarMedicion(medicion: Medicion): Promise<void>;
   /** The model elements of some activities, or the activities of some elements (several requests when there are many). */
@@ -294,10 +296,10 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
       for (let i = 0; i < guids.length; i += MAX_ELEMENTS_PER_REQUEST) await ask({ ifcGuids: guids.slice(i, i + MAX_ELEMENTS_PER_REQUEST) });
       return out;
     },
-    async guardarElementos(itemId, upsert, remove) {
+    async guardarElementos(itemId, upsert, remove, motivo) {
       const n = MAX_ELEMENTS_PER_REQUEST;
       for (let i = 0; i < Math.max(upsert.length, remove.length); i += n) {
-        await request("/elementos", send("PUT", { itemId, upsert: upsert.slice(i, i + n), remove: remove.slice(i, i + n) }));
+        await request("/elementos", send("PUT", { itemId, upsert: upsert.slice(i, i + n), remove: remove.slice(i, i + n), motivo }));
       }
     },
     async guardarMedicion(medicion) {

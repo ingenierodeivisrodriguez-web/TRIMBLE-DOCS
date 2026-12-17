@@ -1,12 +1,14 @@
 "use client";
 
-import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import { redondear } from "../../lib/presupuesto/calc";
 import { fmt } from "../../lib/presupuesto/format";
 import { OrdenMemoria, ordenarMemoria, porUbicacion, siguienteOrden } from "../../lib/presupuesto/memoria";
 import type { ColumnaMemoria, ElementoVinculado } from "../../lib/presupuesto/types";
-import { C, message } from "./ui";
+import type { EstadoElemento } from "../../lib/presupuesto/miniVisor";
+import m from "./modus.module.css";
+import { message } from "./ui";
 
 const HEAD = 36;
 const THEAD = 30;
@@ -82,11 +84,15 @@ export default function MemoriaCantidad({
   };
   const [elementos, setElementos] = useState<ElementoVinculado[] | null>(null);
   const [error, setError] = useState("");
+  // Bumped when the panel's viewer re-checks this partida (after linking, removing or measuring).
+  const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
-    let cancelled = false;
     setElementos(null);
     setError("");
+  }, [itemId]);
+  useEffect(() => {
+    let cancelled = false;
     load(itemId).then(
       (list) => !cancelled && setElementos(list),
       (err) => !cancelled && setError(message(err))
@@ -94,25 +100,43 @@ export default function MemoriaCantidad({
     return () => {
       cancelled = true;
     };
-  }, [itemId, load]);
+  }, [itemId, load, recarga]);
 
   // Sorted by the column the user clicked (a second click reverses it, a third goes back to the default order).
   const [orden, setOrden] = useState<OrdenMemoria | null>(null);
   useEffect(() => setOrden(null), [itemId]);
   const filas = useMemo(() => ordenarMemoria(porUbicacion(elementos ?? [], columnas), columnas, orden), [elementos, columnas, orden]);
 
+  // Each element against the loaded model version (sent by the panel's viewer when it checks the partida).
+  const [estados, setEstados] = useState<Map<string, EstadoElemento> | null>(() => canal?.estados(itemId) ?? null);
+  useEffect(() => {
+    if (!canal) return;
+    setEstados(canal.estados(itemId));
+    return canal.suscribirEstados((id) => {
+      if (id !== itemId) return;
+      setEstados(canal.estados(itemId));
+      setRecarga((n) => n + 1);
+    });
+  }, [canal, itemId]);
+  const [tip, setTip] = useState<{ texto: string; x: number; y: number } | null>(null);
+  const mostrarTip = (texto: string, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setTip({ texto, x: r.left + r.width / 2, y: r.bottom + 6 });
+  };
+  const conEstado = !!canal;
+
   const cabecera = (por: string, texto: string, title?: string) => {
     const activo = orden?.por === por ? orden.dir : null;
     return (
-      <th key={por} style={th} title={title} aria-sort={activo === "asc" ? "ascending" : activo === "desc" ? "descending" : "none"}>
+      <th key={por} className={m.memTh} title={title} aria-sort={activo === "asc" ? "ascending" : activo === "desc" ? "descending" : "none"}>
         <button
           type="button"
           onClick={() => setOrden((o) => siguienteOrden(o, por))}
-          style={sortBtn}
+          className={m.memOrden}
           title={`Ordenar por ${texto}: clic para ascendente, otro para descendente, otro para quitar el orden`}
         >
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{texto}</span>
-          <span aria-hidden style={{ fontSize: 10, width: 10, flexShrink: 0, color: activo ? "var(--tc-blue-700)" : "#b8bec7" }}>
+          <span className={m.memCorta}>{texto}</span>
+          <span aria-hidden className={activo ? m.memFlechaActiva : m.memFlecha}>
             {activo === "asc" ? "▲" : activo === "desc" ? "▼" : "↕"}
           </span>
         </button>
@@ -123,56 +147,102 @@ export default function MemoriaCantidad({
   const valorTotal = filas.reduce((sum, e) => sum + redondear((e.cantidad ?? 0) * cu, 2), 0);
   const sinDatos = filas.filter((e) => !e.memoria || !columnas.some((c) => c.fuente !== "ifcguid" && e.memoria?.[c.id])).length;
   const difiere = filas.length > 0 && Math.abs(cantidadTotal - metrado) > 0.005;
-  const columnasConDatos = columnas.length;
-  const vacias = Math.max(0, columnasConDatos);
+  const columnasTotal = columnas.length + 4 + (onVer ? 1 : 0) + (conEstado ? 1 : 0);
+  // The «Estado» column goes right after the IFCGUID (or after # when there is none).
+  const trasGuid = columnas.findIndex((c) => c.fuente === "ifcguid");
 
   const hayColumnasDelModelo = columnas.some((c) => c.fuente === "modelo");
+  const alertas = estados ? filas.filter((e) => { const x = estados.get(e.ifcGuid)?.estado; return x === "falta" || x === "modificado"; }).length : 0;
   const nota = difiere
     ? `La suma de los elementos (${fmt(cantidadTotal)}) difiere del metrado de la partida (${fmt(metrado)}${metradoModelo ? "" : ", manual"}).`
-    : hayColumnasDelModelo && filas.length > 0 && sinDatos === filas.length
-      ? "Sin datos del modelo en estas columnas: en el visor 3D (panel Presupuesto → ⚙ Columnas) usa «Actualizar la memoria de todas las partidas»."
-      : sinDatos > 0
-        ? `${sinDatos} elemento(s) sin datos en estas columnas.`
-        : "";
+    : alertas > 0
+      ? `${alertas} elemento(s) con alerta frente a la versión cargada del modelo.`
+      : hayColumnasDelModelo && filas.length > 0 && sinDatos === filas.length
+        ? "Sin datos del modelo en estas columnas: en el visor 3D (panel Presupuesto → ⚙ Columnas) usa «Actualizar la memoria de todas las partidas»."
+        : sinDatos > 0
+          ? `${sinDatos} elemento(s) sin datos en estas columnas.`
+          : "";
+
+  const celdaEstado = (e: ElementoVinculado) => {
+    const x = estados?.get(e.ifcGuid);
+    if (!x) {
+      return (
+        <td key="@estado" className={m.memTd}>
+          <span className={m.memSinRevisar} title="Se revisa al mostrar la partida en «Modelo BIM» del panel.">—</span>
+        </td>
+      );
+    }
+    if (x.estado === "ok") {
+      return (
+        <td key="@estado" className={m.memTd}>
+          <span className={m.memOk}>✓ Ok</span>
+        </td>
+      );
+    }
+    const texto = x.motivos.join(" ");
+    return (
+      <td key="@estado" className={m.memTd}>
+        <span
+          className={m.memAlerta}
+          tabIndex={0}
+          role="img"
+          aria-label={`Alerta: ${texto}`}
+          onMouseEnter={(ev) => mostrarTip(texto, ev.currentTarget)}
+          onMouseLeave={() => setTip(null)}
+          onFocus={(ev) => mostrarTip(texto, ev.currentTarget)}
+          onBlur={() => setTip(null)}
+        >
+          ⚠ {x.estado === "falta" ? "No en modelo" : "Modificado"}
+        </span>
+      </td>
+    );
+  };
 
   return (
-    <div style={{ height: alturaMemoria(Math.max(elementos?.length ?? 0, 0)), padding: "4px 8px 6px 70px", boxSizing: "border-box", background: "#f2f5fa" }}>
-      <div role="region" aria-label={`Memoria de cantidades de ${titulo}`} style={box} onMouseDown={(e) => e.stopPropagation()}>
-        <div style={{ height: HEAD, display: "flex", alignItems: "center", gap: 8, padding: "0 10px", background: "#e4ebf5", borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
-          <strong style={{ fontSize: 13.5 }}>Memoria de cantidades</strong>
-          <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+    <div className={m.memMarco} style={{ height: alturaMemoria(Math.max(elementos?.length ?? 0, 0)) }}>
+      <div role="region" aria-label={`Memoria de cantidades de ${titulo}`} className={m.memCaja} onMouseDown={(e) => e.stopPropagation()}>
+        <div className={m.memCabeza}>
+          <strong className={m.memTitulo}>Memoria de cantidades</strong>
+          <span className={m.memSub}>
             {titulo} · PU {fmt(cu)}
             {unidad ? ` / ${unidad}` : ""}
           </span>
           {onVer && filas.length > 0 && (
-            <button type="button" onClick={() => onVer(filas)} style={verBtn} title="Abre el visor 3D con todos estos elementos seleccionados">
+            <button type="button" onClick={() => onVer(filas)} className={m.memVer} title="Abre el visor 3D con todos estos elementos seleccionados">
               Ver todos en 3D
             </button>
           )}
-          <button type="button" onClick={onClose} aria-label="Cerrar la memoria" style={{ border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontFamily: "inherit" }}>
+          <button type="button" onClick={onClose} aria-label="Cerrar la memoria" className={m.memCerrar}>
             ✕
           </button>
         </div>
-        <div ref={cuerpo} style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-          <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13, tableLayout: "fixed" }}>
+        <div ref={cuerpo} className={m.memCuerpo} onScroll={() => setTip(null)}>
+          <table className={m.memTabla}>
             <colgroup>
-              <col style={{ width: 44 }} />
-              {columnas.map((c) => (
-                <col key={c.id} />
-              ))}
-              <col style={{ width: 118 }} />
-              <col style={{ width: 118 }} />
-              <col style={{ width: 138 }} />
-              {onVer && <col style={{ width: 78 }} />}
+              <col className={m.memColN} />
+              {columnas.map((c, k) => [<col key={c.id} />, conEstado && k === trasGuid ? <col key="@estado" className={m.memColEstado} /> : null])}
+              {conEstado && trasGuid < 0 && <col className={m.memColEstado} />}
+              <col className={m.memColCant} />
+              <col className={m.memColCant} />
+              <col className={m.memColValor} />
+              {onVer && <col className={m.memColVer} />}
             </colgroup>
             <thead>
-              <tr style={{ position: "sticky", top: 0, background: "#f3f4f6", height: THEAD }}>
-                <th style={th}>#</th>
-                {columnas.map((c) => cabecera(c.id, c.label, c.fuente === "propiedad" ? "Atributo de Propiedades" : c.fuente === "ifcguid" ? "IFCGUID del elemento" : "Propiedad del modelo"))}
+              <tr className={m.memFilaCabeza}>
+                <th className={m.memTh}>#</th>
+                {conEstado && trasGuid < 0 && <th className={m.memTh}>Estado</th>}
+                {columnas.map((c, k) => [
+                  cabecera(c.id, c.label, c.fuente === "propiedad" ? "Atributo de Propiedades" : c.fuente === "ifcguid" ? "IFCGUID del elemento" : "Propiedad del modelo"),
+                  conEstado && k === trasGuid ? (
+                    <th key="@estado" className={m.memTh} title="El elemento frente a la versión del modelo cargada en el visor del panel">
+                      Estado
+                    </th>
+                  ) : null,
+                ])}
                 {cabecera("@cantidad", `Cantidad${unidad ? ` (${unidad})` : ""}`)}
-                <th style={th}>PU</th>
+                <th className={m.memTh}>PU</th>
                 {cabecera("@valor", "Valor")}
-                {onVer && <th style={th}>3D</th>}
+                {onVer && <th className={m.memTh}>3D</th>}
               </tr>
             </thead>
             <tbody>
@@ -180,28 +250,30 @@ export default function MemoriaCantidad({
                 <tr
                   key={e.ifcGuid}
                   data-guid={e.ifcGuid}
-                  style={marcadas.has(e.ifcGuid) ? filaMarcada : canal ? filaElegible : { height: ROWH }}
+                  className={marcadas.has(e.ifcGuid) ? m.memFilaMarcada : canal ? m.memFilaElegible : m.memFila}
                   aria-selected={canal ? marcadas.has(e.ifcGuid) : undefined}
                   tabIndex={canal ? 0 : undefined}
                   title={canal ? "Clic para seleccionar este elemento en el visor 3D del panel" : undefined}
                   onClick={canal ? (ev) => !(ev.target as HTMLElement).closest("button") && elegir(e.ifcGuid) : undefined}
                   onKeyDown={canal ? (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.target as HTMLElement).tagName === "TR" && (ev.preventDefault(), elegir(e.ifcGuid)) : undefined}
                 >
-                  <td style={{ ...td, textAlign: "right", color: "var(--tc-gray-500)", ...(marcadas.has(e.ifcGuid) ? { boxShadow: "inset 3px 0 0 #0063A3" } : null) }}>{i + 1}</td>
-                  {columnas.map((c) => {
+                  <td className={m.memTdN}>{i + 1}</td>
+                  {conEstado && trasGuid < 0 && celdaEstado(e)}
+                  {columnas.map((c, k) => {
                     const v = c.fuente === "ifcguid" ? e.ifcGuid : e.memoria?.[c.id];
-                    return (
-                      <td key={c.id} style={{ ...td, ...ellipsis }} title={v || undefined}>
-                        {v || <span style={{ color: "#b8bec7" }}>—</span>}
-                      </td>
-                    );
+                    return [
+                      <td key={c.id} className={m.memTdTexto} title={v || undefined}>
+                        {v || <span className={m.memVacio}>—</span>}
+                      </td>,
+                      conEstado && k === trasGuid ? celdaEstado(e) : null,
+                    ];
                   })}
-                  <td style={tdNum}>{e.cantidad === null ? "—" : fmt(e.cantidad)}</td>
-                  <td style={tdNum}>{fmt(cu)}</td>
-                  <td style={{ ...tdNum, fontWeight: 600 }}>{e.cantidad === null ? "—" : fmt(redondear(e.cantidad * cu, 2))}</td>
+                  <td className={m.memTdNum}>{e.cantidad === null ? "—" : fmt(e.cantidad)}</td>
+                  <td className={m.memTdNum}>{fmt(cu)}</td>
+                  <td className={m.memTdValor}>{e.cantidad === null ? "—" : fmt(redondear(e.cantidad * cu, 2))}</td>
                   {onVer && (
-                    <td style={{ ...td, textAlign: "center" }}>
-                      <button type="button" onClick={() => onVer([e])} style={verBtn} title="Ver este elemento en el modelo 3D" aria-label={`Ver el elemento ${i + 1} en 3D`}>
+                    <td className={m.memTdCentro}>
+                      <button type="button" onClick={() => onVer([e])} className={m.memVer} title="Ver este elemento en el modelo 3D" aria-label={`Ver el elemento ${i + 1} en 3D`}>
                         Ver 3D
                       </button>
                     </td>
@@ -210,21 +282,21 @@ export default function MemoriaCantidad({
               ))}
               {elementos === null && !error && (
                 <tr>
-                  <td colSpan={vacias + 4 + (onVer ? 1 : 0)} style={{ ...td, color: "var(--tc-gray-500)", padding: 12 }}>
+                  <td colSpan={columnasTotal} className={m.memMensaje}>
                     Cargando...
                   </td>
                 </tr>
               )}
               {error && (
                 <tr>
-                  <td colSpan={vacias + 4 + (onVer ? 1 : 0)} style={{ ...td, color: "#8a1c14", padding: 12 }}>
+                  <td colSpan={columnasTotal} className={m.memError}>
                     {error}
                   </td>
                 </tr>
               )}
               {elementos && filas.length === 0 && (
                 <tr>
-                  <td colSpan={vacias + 4 + (onVer ? 1 : 0)} style={{ ...td, color: "var(--tc-gray-500)", padding: 12 }}>
+                  <td colSpan={columnasTotal} className={m.memMensaje}>
                     Esta partida no tiene elementos asociados.
                   </td>
                 </tr>
@@ -232,36 +304,27 @@ export default function MemoriaCantidad({
             </tbody>
           </table>
         </div>
-        <div style={{ height: FOOT, display: "flex", alignItems: "center", gap: 12, padding: "0 10px", borderTop: `1px solid ${C.border}`, background: "#fafbfc", flexShrink: 0, fontSize: 13 }}>
+        <div className={m.memPie}>
           <strong>Total · {filas.length.toLocaleString("es")} elemento(s)</strong>
-          {nota && <span style={{ color: "#7a5300", fontSize: 12, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={nota}>{nota}</span>}
-          {!nota && <span style={{ flex: 1 }} />}
-          <strong style={{ fontVariantNumeric: "tabular-nums" }}>
+          {nota ? (
+            <span className={m.memNota} title={nota}>
+              {nota}
+            </span>
+          ) : (
+            <span className={m.memEspacio} />
+          )}
+          <strong className={m.memNum}>
             {fmt(cantidadTotal)}
             {unidad ? ` ${unidad}` : ""}
           </strong>
-          <strong style={{ fontVariantNumeric: "tabular-nums", minWidth: 120, textAlign: "right" }}>{fmt(redondear(valorTotal, 2))}</strong>
+          <strong className={m.memNumValor}>{fmt(redondear(valorTotal, 2))}</strong>
         </div>
       </div>
+      {tip && (
+        <div role="tooltip" className={m.memTip} style={{ left: tip.x, top: tip.y }}>
+          ⚠ {tip.texto}
+        </div>
+      )}
     </div>
   );
 }
-
-const box: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  height: "100%",
-  background: "#fff",
-  border: "1px solid #aebbd3",
-  borderLeft: "4px solid var(--tc-blue-600)",
-  boxSizing: "border-box",
-  overflow: "hidden",
-};
-const th: CSSProperties = { padding: "5px 8px", fontWeight: 600, borderBottom: `1px solid ${C.border}`, borderRight: `1px solid ${C.grid}`, textAlign: "center", background: "#f3f4f6" };
-const sortBtn: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", gap: 4, width: "100%", border: "none", background: "transparent", padding: 0, font: "inherit", fontWeight: 600, color: "inherit", cursor: "pointer" };
-const td: CSSProperties = { padding: "3px 8px", borderBottom: `1px solid ${C.grid}`, borderRight: `1px solid ${C.grid}` };
-const tdNum: CSSProperties = { ...td, textAlign: "right", fontVariantNumeric: "tabular-nums" };
-const verBtn: CSSProperties = { border: "1px solid var(--tc-blue-500)", background: "#fff", color: "var(--tc-blue-700)", borderRadius: 4, padding: "1px 8px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
-const ellipsis: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-const filaElegible: CSSProperties = { height: ROWH, cursor: "pointer" };
-const filaMarcada: CSSProperties = { height: ROWH, cursor: "pointer", background: "#EBF5FC" };

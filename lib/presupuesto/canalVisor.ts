@@ -2,6 +2,8 @@
 // and the 3D viewer of the side panel. The table asks for elements; the viewer
 // reports what the person picked in it. A selection the table caused comes back
 // from the viewer as an event: it is recognised and dropped, so nothing loops.
+// The viewer also hands over each element's state against the loaded version.
+import type { EstadoElemento } from "./miniVisor";
 
 export type OrigenSeleccion = "tabla" | "visor";
 
@@ -26,6 +28,10 @@ export interface CanalVisor {
   desdeVisor(itemId: string, guids: string[]): void;
   actual(): SeleccionVisor | null;
   suscribir(fn: (s: SeleccionVisor | null) => void): () => void;
+  /** Each element's state against the loaded version (from the viewer's check of the partida). */
+  publicarEstados(itemId: string, estados: Map<string, EstadoElemento>): void;
+  estados(itemId: string): Map<string, EstadoElemento> | null;
+  suscribirEstados(fn: (itemId: string) => void): () => void;
 }
 
 const mismos = (a: string[], b: string[]) => a.length === b.length && a.every((g) => b.includes(g));
@@ -35,6 +41,8 @@ export function crearCanalVisor(): CanalVisor {
   let pendiente: { itemId: string; guids: string[] } | null = null;
   let actual: SeleccionVisor | null = null;
   const subs = new Set<(s: SeleccionVisor | null) => void>();
+  const estados = new Map<string, Map<string, EstadoElemento>>();
+  const subsEstados = new Set<(itemId: string) => void>();
   const publicar = (s: SeleccionVisor | null) => {
     actual = s;
     for (const fn of subs) fn(s);
@@ -65,6 +73,15 @@ export function crearCanalVisor(): CanalVisor {
       publicar({ itemId, guids, origen: "visor" });
     },
     actual: () => actual,
+    publicarEstados(itemId, e) {
+      estados.set(itemId, e);
+      for (const fn of subsEstados) fn(itemId);
+    },
+    estados: (itemId) => estados.get(itemId) ?? null,
+    suscribirEstados(fn) {
+      subsEstados.add(fn);
+      return () => void subsEstados.delete(fn);
+    },
     suscribir(fn) {
       subs.add(fn);
       return () => void subs.delete(fn);

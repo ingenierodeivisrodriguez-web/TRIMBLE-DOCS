@@ -361,6 +361,16 @@ describe("historial de cambios (rediseño, fase 5)", () => {
     assert.match(registros[1].descripcion, /CONCRETO EN COLUMNAS/);
   });
 
+  it("quitar elementos que ya no están en el modelo guarda el motivo en el historial", async () => {
+    const store = memoryStore();
+    await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
+    await guardarElementos(ctx(store, admin), { itemId: "p1", upsert: [{ ifcGuid: G1, modelId: "m1", cantidad: 2 }] });
+    await guardarElementos(ctx(store, admin), { itemId: "p1", remove: [G1], motivo: "  Muros cambiados a columnas en la versión nueva " });
+    const { registros } = await getHistorial(ctx(store, admin), "p1");
+    assert.equal(registros[0].accion, "desvinculo");
+    assert.equal(registros[0].motivo, "Muros cambiados a columnas en la versión nueva");
+  });
+
   it("un guardado en conflicto no deja historial", async () => {
     const store = memoryStore();
     await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });

@@ -44,3 +44,13 @@ test("lo elegido en el visor llega a la tabla, y vaciar la selección también",
   canal.desdeVisor("p1", ["D"]);
   assert.equal(avisos.length, 2);
 });
+
+test("el estado de cada elemento que revisó el visor llega a la memoria de esa partida", () => {
+  const canal = crearCanalVisor();
+  const avisos: string[] = [];
+  canal.suscribirEstados((id) => avisos.push(id));
+  canal.publicarEstados("p1", new Map([["A", { estado: "falta" as const, motivos: ["No está."] }]]));
+  assert.deepEqual(avisos, ["p1"]);
+  assert.equal(canal.estados("p1")?.get("A")?.estado, "falta");
+  assert.equal(canal.estados("p2"), null);
+});

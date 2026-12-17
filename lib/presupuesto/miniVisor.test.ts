@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cambiosDeDatos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad } from "./miniVisor";
+import { cambiosDeDatos, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad } from "./miniVisor";
 
 test("vincular la selección añade solo los elementos nuevos y no vuelve a medir los que ya estaban", () => {
   const plan = planVincular(["A", "B", "B", null, "C"], [{ ifcGuid: "B" }]);
@@ -112,4 +112,30 @@ test("medir de nuevo también actualiza los datos de la memoria cuando se leen",
   const vinc = [{ itemId: "p", ifcGuid: "A", modelId: "f1", cantidad: 0.9, memoria: { tipo: "IFCWALL" }, ejecutado: null }];
   const plan = planMedir(vinc, new Map([["A", 0.9]]), new Map([["A", { tipo: "IFCCOLUMN" }]]));
   assert.deepEqual(plan.upsert[0].memoria, { tipo: "IFCCOLUMN" });
+});
+
+test("estado de cada elemento en la memoria: no está, cambió su área o su tipo, o está bien", () => {
+  const cols = [{ id: "tipo", label: "Tipo", fuente: "modelo" as const }];
+  const vinc = [
+    { ifcGuid: "A", modelId: "f1", cantidad: 0.9, ejecutado: null, memoria: { tipo: "IFCWALL" } },
+    { ifcGuid: "B", modelId: "f1", cantidad: 0.9, ejecutado: null, memoria: { tipo: "IFCWALL" } },
+    { ifcGuid: "C", modelId: "f1", cantidad: 0.9, ejecutado: "2026-12-01", memoria: null },
+    { ifcGuid: "D", modelId: "f1", cantidad: 0.9, ejecutado: null, memoria: { tipo: "IFCWALL" } },
+    { ifcGuid: "E", modelId: "f2", cantidad: 1, ejecutado: null, memoria: null },
+  ];
+  const estados = estadosDeElementos(
+    vinc,
+    new Set(["f1"]),
+    new Set(["A", "B", "D"]),
+    new Map([["A", 1.15], ["B", 0.9], ["D", 0.9]]),
+    new Map([["A", { tipo: "IFCWALL" }], ["B", { tipo: "IFCCOLUMN" }], ["D", { tipo: "IFCWALL" }]]),
+    cols,
+    { etiqueta: "Cotas · Área (m²)", unidad: "m²" }
+  );
+  assert.deepEqual(estados.get("A"), { estado: "modificado", motivos: ["Propiedad modificada: Área cambió de 0.90 m² a 1.15 m² respecto a lo guardado."] });
+  assert.deepEqual(estados.get("B"), { estado: "modificado", motivos: ["Tipo cambió de IFCWALL a IFCCOLUMN."] });
+  assert.equal(estados.get("C")?.estado, "falta");
+  assert.match(estados.get("C")!.motivos[0], /no encontrado en la versión actual.*se conserva/);
+  assert.deepEqual(estados.get("D"), { estado: "ok", motivos: [] });
+  assert.equal(estados.has("E"), false); // su modelo no está cargado
 });

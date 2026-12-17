@@ -190,3 +190,67 @@ export function cambiosDeDatos(
   }
   return [...out.values()].sort((a, b) => b.elementos - a.elementos);
 }
+
+export interface EstadoElemento {
+  estado: "ok" | "falta" | "modificado";
+  /** Why, in site words (for the memoria's tooltip). */
+  motivos: string[];
+}
+
+/** "Cotas · Área (m²)" -> "Área". */
+function nombreMedida(etiqueta: string): string {
+  return (etiqueta.split("·").pop() ?? etiqueta).replace(/\s*\(.*\)\s*$/, "").trim() || "La cantidad";
+}
+
+const numero = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/**
+ * Each linked element against the loaded version, for the memoria's «Estado»
+ * column: gone, changed (its quantity or its saved model data) or OK. Elements
+ * of models that aren't loaded get no entry (they weren't checked).
+ */
+export function estadosDeElementos(
+  vinculados: Pick<ElementoVinculado, "ifcGuid" | "modelId" | "cantidad" | "ejecutado" | "memoria">[],
+  cargados: Set<string>,
+  encontrados: Set<string>,
+  medidos: Map<string, number | null> | null,
+  ahora: Map<string, Memoria | null> | null,
+  columnas: Pick<ColumnaMemoria, "id" | "label" | "fuente">[],
+  medida: { etiqueta: string; unidad: string } | null
+): Map<string, EstadoElemento> {
+  const out = new Map<string, EstadoElemento>();
+  for (const v of vinculados) {
+    if (!cargados.has(v.modelId)) continue;
+    if (!encontrados.has(v.ifcGuid)) {
+      out.set(v.ifcGuid, {
+        estado: "falta",
+        motivos: ["Elemento no encontrado en la versión actual del modelo BIM." + (v.ejecutado ? " Está ejecutado: se conserva con su cantidad." : "")],
+      });
+      continue;
+    }
+    const motivos: string[] = [];
+    if (medidos && medida && medidos.has(v.ifcGuid)) {
+      const nuevo = medidos.get(v.ifcGuid) ?? 0;
+      const antes = v.cantidad;
+      if (antes === null || Math.abs(nuevo - antes) > Math.max(1e-6, Math.abs(antes) * 1e-4)) {
+        const u = medida.unidad ? ` ${medida.unidad}` : "";
+        motivos.push(
+          antes === null
+            ? `Sin cantidad guardada: en esta versión mide ${numero(nuevo)}${u}.`
+            : `Propiedad modificada: ${nombreMedida(medida.etiqueta)} cambió de ${numero(antes)}${u} a ${numero(nuevo)}${u} respecto a lo guardado.`
+        );
+      }
+    }
+    const nueva = ahora?.get(v.ifcGuid);
+    if (v.memoria && nueva) {
+      for (const c of columnas) {
+        if (c.fuente !== "modelo") continue;
+        const a = v.memoria[c.id] ?? "";
+        const b = nueva[c.id] ?? "";
+        if (a && b && a !== b) motivos.push(`${c.label} cambió de ${a} a ${b}.`);
+      }
+    }
+    out.set(v.ifcGuid, { estado: motivos.length ? "modificado" : "ok", motivos });
+  }
+  return out;
+}

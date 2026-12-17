@@ -1245,6 +1245,19 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
     fila en azul claro y la trae a la vista. `lib/presupuesto/canalVisor.ts`
     reconoce el eco del visor de lo que pidió la tabla, así no hay bucles.
     «Ver 3D» sigue abriendo el visor completo de Trimble.
+  - **Estado de cada elemento en la memoria (17-12-2026, fase 2 de 3).** Junto
+    al IFCGUID, la columna «Estado» dice cómo está cada elemento frente a la
+    versión del modelo cargada en el visor del panel: «✓ Ok», «⚠ No en modelo»
+    (ya no está) o «⚠ Modificado» (cambió su cantidad o un dato del modelo,
+    como Tipo o Nivel). Al pasar el cursor o llegar con el teclado, un aviso
+    dice el motivo («Área cambió de 0.90 m² a 1.15 m² respecto a lo
+    guardado»). Usa la misma comparación del aviso naranja del panel
+    (`estadosDeElementos` en `lib/presupuesto/miniVisor.ts`); «—» es que la
+    partida aún no se revisó en «Modelo BIM». Al quitar elementos (los que ya
+    no están, o «Desvincular») se puede escribir un motivo, que queda en el
+    Historial; los ejecutados nunca se quitan. Después de vincular, quitar o
+    medir, la memoria se recarga sola. La memoria pasó a la hoja de estilos
+    Modus (`modus.module.css`).
 - **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
   Vincular ni Desvincular.
 - **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar

@@ -10,10 +10,10 @@ import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
-import { cambiosDeDatos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
+import { cambiosDeDatos, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
 import { fmt } from "../../lib/presupuesto/format";
 import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
-import { CONTEO, FORMULA, type ElementoVinculado, type Medicion, type Memoria } from "../../lib/presupuesto/types";
+import { CONTEO, FORMULA, type ColumnaMemoria, type ElementoVinculado, type Medicion, type Memoria } from "../../lib/presupuesto/types";
 import { MapaGuids, selector, type Ubicados } from "../../lib/presupuesto/viewerMap";
 import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import m from "./modus.module.css";
@@ -90,6 +90,7 @@ export default function MiniVisor({
   const [pregunta, setPregunta] = useState<Pregunta | null>(null);
   const [revision, setRevision] = useState<(RevisionPartida & { unidad: string }) | null>(null);
   const [quitarFaltan, setQuitarFaltan] = useState(false);
+  const [motivo, setMotivo] = useState("");
   const revisiones = useRef(new Map<string, RevisionModelo[]>());
   // Where each of the partida's elements is in the viewer, both ways (for the memoria's selection).
   const ubicacionRef = useRef<Ubicados["ubicacion"]>(new Map());
@@ -439,9 +440,13 @@ export default function MiniVisor({
       const med = await medicionActual();
       let medidos: Map<string, number | null> | null = null;
       let datos: ReturnType<typeof cambiosDeDatos> = [];
+      let memorias: Map<string, Memoria | null> | null = null;
+      let columnas: ColumnaMemoria[] = [];
       if (ub.encontrados > 0 && ub.encontrados <= MAX_COMPARAR) {
         const { registros, datasetDe } = await leerRegistros(ub.porModelo, () => undefined);
         const { cols, out } = await memoriasActuales(registros, datasetDe);
+        memorias = out;
+        columnas = cols;
         datos = cambiosDeDatos(vinc, out, cols);
         if (med?.campo && (med.campo !== FORMULA || med.formula)) {
           medidos = new Map();
@@ -449,8 +454,14 @@ export default function MiniVisor({
         }
       }
       if (!vigente()) return;
-      const r = revisarPartida(vinc, cargados, new Set(ub.ubicacion.keys()), medidos, nuevas, datos);
-      setRevision({ ...r, unidad: med?.campo === CONTEO ? "und" : med?.unidad || unidad });
+      const encontrados = new Set(ub.ubicacion.keys());
+      const r = revisarPartida(vinc, cargados, encontrados, medidos, nuevas, datos);
+      const unidadMed = med?.campo === CONTEO ? "und" : med?.unidad || unidad;
+      setRevision({ ...r, unidad: unidadMed });
+      canal?.publicarEstados(
+        itemId,
+        estadosDeElementos(vinc, cargados, encontrados, medidos, memorias, columnas, med?.campo ? { etiqueta: med.campoLabel, unidad: unidadMed } : null)
+      );
     } catch {
       // The check is only a warning: the viewer keeps working without it.
     }
@@ -462,8 +473,9 @@ export default function MiniVisor({
     setOcupado(true);
     setNota("");
     try {
-      await api.guardarElementos(itemId, [], guids);
-      setNota(`Se quitaron ${guids.length} elemento(s) que ya no están en el modelo.` + avisoManual());
+      await api.guardarElementos(itemId, [], guids, motivo.trim() || "Ya no están en la versión cargada del modelo.");
+      setMotivo("");
+      setNota(`Se quitaron ${guids.length} elemento(s) que ya no están en el modelo. Quedó en el Historial.` + avisoManual());
       onCambio();
       await mostrarPartida();
     } catch (err) {
@@ -558,7 +570,8 @@ export default function MiniVisor({
     setConfirmar(null);
     setOcupado(true);
     try {
-      await api.guardarElementos(itemId, [], plan.quitar);
+      await api.guardarElementos(itemId, [], plan.quitar, motivo.trim() || undefined);
+      setMotivo("");
       setNota(`Se quitaron ${plan.quitar.length} elemento(s) de ${nombre}.`);
       onCambio();
       await mostrarPartida();
@@ -702,6 +715,10 @@ export default function MiniVisor({
         <ConfirmDialog title="Quitar elementos que ya no están" confirmLabel="Quitar" danger onConfirm={() => void quitarFaltantes(revision.faltan)} onClose={() => setQuitarFaltan(false)}>
           ¿Quitar de <b>{nombre}</b> los {revision.faltan.length} elemento(s) que ya no están en la versión cargada del modelo? Si el metrado sale del modelo, bajará.
           {revision.faltanConAvance > 0 && ` Los ejecutados (${revision.faltanConAvance}) se conservan.`}
+          <label className={m.visorMotivo}>
+            Motivo (queda en el Historial)
+            <input value={motivo} maxLength={300} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: los muros pasaron a columnas en la versión nueva" />
+          </label>
         </ConfirmDialog>
       )}
       {confirmar && (
@@ -709,6 +726,10 @@ export default function MiniVisor({
           ¿Quitar {confirmar.quitar.length} elemento(s) de <b>{nombre}</b>? Si el metrado sale del modelo, bajará.
           {confirmar.conAvance > 0 && ` ${confirmar.conAvance} elemento(s) seleccionados ya están ejecutados y se conservan.`}
           {confirmar.ajenos > 0 && ` ${confirmar.ajenos} no son de esta partida y no se tocan.`}
+          <label className={m.visorMotivo}>
+            Motivo (opcional, queda en el Historial)
+            <input value={motivo} maxLength={300} onChange={(e) => setMotivo(e.target.value)} />
+          </label>
         </ConfirmDialog>
       )}
     </div>
