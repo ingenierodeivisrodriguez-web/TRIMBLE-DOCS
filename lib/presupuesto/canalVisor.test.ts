@@ -54,3 +54,15 @@ test("el estado de cada elemento que revisó el visor llega a la memoria de esa 
   assert.equal(canal.estados("p1")?.get("A")?.estado, "falta");
   assert.equal(canal.estados("p2"), null);
 });
+
+test("«Propiedades» lee el elemento elegido en el visor del panel y se entera de cada cambio de selección", async () => {
+  const canal = crearCanalVisor();
+  let avisos = 0;
+  canal.suscribirSeleccion(() => avisos++);
+  assert.equal(canal.leerPropiedades(), null); // el visor del panel no está abierto
+  const ficha = { nombre: "Columna C-12", clase: "IfcColumn", modelo: "Estructura.ifc", ifcGuid: null, grupos: [] };
+  canal.registrar({ itemId: "p1", seleccionar: async () => {}, propiedades: async () => ficha });
+  canal.avisarSeleccion();
+  assert.equal(avisos, 2);
+  assert.deepEqual(await canal.leerPropiedades(), ficha);
+});

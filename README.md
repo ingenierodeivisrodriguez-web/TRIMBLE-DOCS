@@ -1258,6 +1258,17 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
     Historial; los ejecutados nunca se quitan. Después de vincular, quitar o
     medir, la memoria se recarga sola. La memoria pasó a la hoja de estilos
     Modus (`modus.module.css`).
+  - **Botón «☰ Propiedades» (17-12-2026, fase 3 de 3).** En la tarjeta Metrado
+    de «Modelo BIM», junto a «Memoria de cantidades». Activo (azul claro),
+    muestra todos los grupos de propiedades del elemento elegido en la
+    memoria o en el visor del panel (también uno que no sea de la partida),
+    leídos de la versión cargada: unidades (m, m², m³), fechas DD-MM-AAAA y
+    el buscador «Filtrar parámetro…» (sin importar tildes; si coincide el
+    nombre del grupo, queda completo). Estados: cargando (barras grises), sin
+    elemento elegido, error de lectura del modelo. Es solo lectura para
+    todos, también para quien solo consulta: nunca escribe en los Property
+    Sets de Trimble. Lógica en `lib/presupuesto/propiedadesElemento.ts`;
+    el visor la entrega por `canalVisor`.
 - **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
   Vincular ni Desvincular.
 - **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar

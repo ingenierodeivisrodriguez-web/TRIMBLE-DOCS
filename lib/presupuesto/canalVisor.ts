@@ -4,6 +4,7 @@
 // from the viewer as an event: it is recognised and dropped, so nothing loops.
 // The viewer also hands over each element's state against the loaded version.
 import type { EstadoElemento } from "./miniVisor";
+import type { FichaElemento } from "./propiedadesElemento";
 
 export type OrigenSeleccion = "tabla" | "visor";
 
@@ -17,6 +18,8 @@ export interface SeleccionVisor {
 export interface ControlVisor {
   itemId: string;
   seleccionar(guids: string[]): Promise<void>;
+  /** The properties of the first element picked in the viewer (any element), or null when nothing is picked. */
+  propiedades?(): Promise<FichaElemento | null>;
 }
 
 export interface CanalVisor {
@@ -32,6 +35,11 @@ export interface CanalVisor {
   publicarEstados(itemId: string, estados: Map<string, EstadoElemento>): void;
   estados(itemId: string): Map<string, EstadoElemento> | null;
   suscribirEstados(fn: (itemId: string) => void): () => void;
+  /** The viewer's selection changed (any element) or the viewer started or stopped showing a partida. */
+  avisarSeleccion(): void;
+  suscribirSeleccion(fn: () => void): () => void;
+  /** Reads the picked element's properties; null when the panel's viewer isn't open on a partida. */
+  leerPropiedades(): Promise<FichaElemento | null> | null;
 }
 
 const mismos = (a: string[], b: string[]) => a.length === b.length && a.every((g) => b.includes(g));
@@ -43,6 +51,10 @@ export function crearCanalVisor(): CanalVisor {
   const subs = new Set<(s: SeleccionVisor | null) => void>();
   const estados = new Map<string, Map<string, EstadoElemento>>();
   const subsEstados = new Set<(itemId: string) => void>();
+  const subsSeleccion = new Set<() => void>();
+  const avisar = () => {
+    for (const fn of subsSeleccion) fn();
+  };
   const publicar = (s: SeleccionVisor | null) => {
     actual = s;
     for (const fn of subs) fn(s);
@@ -50,6 +62,7 @@ export function crearCanalVisor(): CanalVisor {
   return {
     registrar(c) {
       control = c;
+      avisar();
       if (c && pendiente?.itemId === c.itemId) {
         const guids = pendiente.guids;
         pendiente = null;
@@ -73,6 +86,12 @@ export function crearCanalVisor(): CanalVisor {
       publicar({ itemId, guids, origen: "visor" });
     },
     actual: () => actual,
+    avisarSeleccion: avisar,
+    suscribirSeleccion(fn) {
+      subsSeleccion.add(fn);
+      return () => void subsSeleccion.delete(fn);
+    },
+    leerPropiedades: () => (control?.propiedades ? control.propiedades() : null),
     publicarEstados(itemId, e) {
       estados.set(itemId, e);
       for (const fn of subsEstados) fn(itemId);

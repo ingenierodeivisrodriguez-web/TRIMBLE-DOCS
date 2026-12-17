@@ -8,6 +8,8 @@ import { pendienteDe, reemplaza } from "../../lib/presupuesto/ia/especificacionP
 import type { BorradorIA, EstadoIAResponse, PartidaEdtIA } from "../../lib/presupuesto/ia/tipos";
 import type { MetradoModelo } from "../../lib/presupuesto/calc";
 import type { Edt } from "../../lib/presupuesto/types";
+import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
+import PanelPropiedades from "./PanelPropiedades";
 import m from "./modus.module.css";
 import { message } from "./ui";
 
@@ -23,6 +25,7 @@ export function PestanaBim({
   onUsarModelo,
   onVer3D,
   onMemoria,
+  canal,
 }: {
   elementos: number;
   metradoModelo: MetradoModelo | null;
@@ -40,7 +43,10 @@ export function PestanaBim({
   onVer3D?: () => void;
   /** Opens the partida's memoria de cantidades under its row in the table. */
   onMemoria?: () => void;
+  /** The panel's viewer, for the «Propiedades» card. */
+  canal?: CanalVisor;
 }) {
+  const [verPropiedades, setVerPropiedades] = useState(false);
   return (
     <>
       <div className={m.inspBloque}>
@@ -77,20 +83,32 @@ export function PestanaBim({
           <p>No tiene elementos del modelo vinculados. Selecciónelos en el visor de arriba y pulse «Vincular».</p>
         )}
       </div>
-      {elementos > 0 && (
+      {(elementos > 0 || canal) && (
         <div className={m.inspBotones}>
-          {onMemoria && (
+          {elementos > 0 && onMemoria && (
             <button type="button" className={m.btn} onClick={onMemoria} title="Cada elemento con su cantidad, debajo de la partida en la tabla">
               Memoria de cantidades
             </button>
           )}
-          {onVer3D && (
+          {elementos > 0 && onVer3D && (
             <button type="button" className={m.btn} onClick={onVer3D} title="Abre el visor completo de Trimble Connect con estos elementos seleccionados">
               Abrir en el visor de Trimble
             </button>
           )}
+          {canal && (
+            <button
+              type="button"
+              className={verPropiedades ? m.btnActivo : m.btn}
+              aria-pressed={verPropiedades}
+              onClick={() => setVerPropiedades((v) => !v)}
+              title="Todas las propiedades del elemento elegido en la memoria o en el visor (solo lectura)"
+            >
+              ☰ Propiedades
+            </button>
+          )}
         </div>
       )}
+      {canal && verPropiedades && <PanelPropiedades canal={canal} />}
     </>
   );
 }

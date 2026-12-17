@@ -1037,6 +1037,7 @@ export default function PresupuestoApp({
                 manual={partidaSel.modo === "manual"}
                 onUsarModelo={canEdit ? () => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, modo: "3d" }))) : undefined}
                 onMemoria={() => setMemoriaPedida({ itemId: partidaSel.id })}
+                canal={canalVisor}
                 onVer3D={
                   abrirVisor
                     ? async () => {

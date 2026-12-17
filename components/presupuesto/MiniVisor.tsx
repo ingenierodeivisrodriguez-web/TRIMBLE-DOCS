@@ -12,6 +12,7 @@ import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import { cambiosDeDatos, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
 import { fmt } from "../../lib/presupuesto/format";
+import { fichaDeElemento, type FichaElemento } from "../../lib/presupuesto/propiedadesElemento";
 import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
 import { CONTEO, FORMULA, type ColumnaMemoria, type ElementoVinculado, type Medicion, type Memoria } from "../../lib/presupuesto/types";
 import { MapaGuids, selector, type Ubicados } from "../../lib/presupuesto/viewerMap";
@@ -107,6 +108,7 @@ export default function MiniVisor({
   async function contarSeleccion() {
     const sel = ((await ws.current?.viewer.getSelection().catch(() => [])) ?? []) as Sel;
     setSeleccionados(sel.reduce((s, g) => s + (g.objectRuntimeIds?.length ?? 0), 0));
+    canal?.avisarSeleccion();
     if (!canal || !guidDe.current.size) return;
     const guids: string[] = [];
     for (const g of sel) for (const rt of g.objectRuntimeIds ?? []) {
@@ -129,6 +131,20 @@ export default function MiniVisor({
     const s = selector(porModelo);
     await v.setSelection(s, "set").catch(() => undefined);
     if (porModelo.size) await v.setCamera(s, { animationTime: 400 }).catch(() => undefined);
+  }
+
+  /** The properties of the first element picked in the viewer (read-only: nothing is written to Trimble). */
+  async function propiedadesSeleccion(): Promise<FichaElemento | null> {
+    const v = ws.current?.viewer;
+    if (!v) return null;
+    const sel = ((await v.getSelection()) ?? []) as Sel;
+    const g = sel.find((x) => x.objectRuntimeIds?.length);
+    if (!g) return null;
+    const rt = g.objectRuntimeIds![0];
+    const r = await readSelection(v, [{ modelId: g.modelId, objectRuntimeIds: [rt] }], undefined, { keepProperties: true });
+    const e = r.elements[0];
+    if (!e?.properties) throw new Error("El visor no entregó las propiedades del elemento.");
+    return fichaDeElemento(e.properties, e.modelName, e.resolution.guid ?? guidDe.current.get(`${g.modelId}|${rt}`) ?? null);
   }
 
   useEffect(() => () => canal?.registrar(null), [canal]);
@@ -191,7 +207,7 @@ export default function MiniVisor({
       ubicacionRef.current = ub.ubicacion;
       guidDe.current = new Map([...ub.ubicacion].map(([g, u]) => [`${u.viewerModelId}|${u.runtimeId}`, g]));
       await pintar(ub.porModelo, true);
-      canal?.registrar({ itemId, seleccionar: seleccionarGuids });
+      canal?.registrar({ itemId, seleccionar: seleccionarGuids, propiedades: propiedadesSeleccion });
       const faltan = ub.noEncontrados + ub.sinModelo;
       setEstado(
         `${ub.encontrados.toLocaleString("es-CO")} de ${vinc.length.toLocaleString("es-CO")} elementos en azul.` +
