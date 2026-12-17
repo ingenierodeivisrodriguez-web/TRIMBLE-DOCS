@@ -2184,6 +2184,13 @@ versión nueva o la primera muestra, sin cambiar nada (lógica en
    paso 5 «Cantidades».
 3. **Actividades cuyo reparto cambiaría** (% antes y con esta versión, por
    partida); se aplica en el paso 2 o en la ficha de la actividad.
+4. **Partidas con elementos que cambiaron de datos con el mismo IFCGUID**
+   (17-12-2026): la memoria guardada al vincular (Tipo, Nivel…) frente a lo
+   que dice esta versión, por ejemplo «2 elemento(s) Tipo: IfcWall →
+   IfcColumn». Es la misma regla del aviso naranja del panel del Presupuesto
+   (`cambiosDeDatosPorPartida`); se corrige allí con «⚖ Actualizar cantidades
+   y datos» o desvinculando. Cuenta como cambio: la versión ya no se registra
+   sola como revisada, y el resumen guarda cuántas partidas («datos»).
 
 «Dar por revisada esta versión» la registra con un resumen de lo que había.
 Una versión que no cambia nada se registra sola como revisada (si quien la abre

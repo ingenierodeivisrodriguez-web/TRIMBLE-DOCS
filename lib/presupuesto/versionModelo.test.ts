@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cambiosDeReparto, estadoVersiones, faltantesEnModelo, ultimasRevisiones } from "./versionModelo";
+import { cambiosDeDatosPorPartida, cambiosDeReparto, estadoVersiones, faltantesEnModelo, ultimasRevisiones } from "./versionModelo";
 
 const G = (n: number) => `0000000000000000000000`.slice(0, 21) + String.fromCharCode(65 + n);
 
@@ -82,4 +82,27 @@ describe("versión nueva del modelo", () => {
       ]
     );
   });
+});
+
+it("la versión nueva también avisa las partidas cuyos elementos cambiaron de tipo con el mismo IFCGUID", () => {
+  const cols = [{ id: "tipo", label: "Tipo", fuente: "modelo" as const }];
+  const elementos = [
+    { itemId: "p24", ifcGuid: "A", memoria: { tipo: "IFCWALL" } },
+    { itemId: "p24", ifcGuid: "B", memoria: { tipo: "IFCWALL" } },
+    { itemId: "p24", ifcGuid: "C", memoria: { tipo: "IFCWALL" } },
+    { itemId: "p30", ifcGuid: "D", memoria: { tipo: "IFCSLAB" } },
+    { itemId: "p31", ifcGuid: "E", memoria: null },
+  ];
+  const ahora = new Map([
+    ["A", { tipo: "IFCCOLUMN" }],
+    ["B", { tipo: "IFCCOLUMN" }],
+    ["C", { tipo: "IFCWALL" }],
+    ["D", { tipo: "IFCSLAB" }],
+    ["E", { tipo: "IFCBEAM" }],
+  ]);
+  const r = cambiosDeDatosPorPartida(elementos, ahora, cols);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].itemId, "p24");
+  assert.deepEqual(r[0].cambios, [{ columna: "Tipo", antes: "IFCWALL", ahora: "IFCCOLUMN", elementos: 2 }]);
+  assert.deepEqual(r[0].guids, ["A", "B"]);
 });

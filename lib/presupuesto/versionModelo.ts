@@ -4,7 +4,8 @@
 // activity shares that would change). Nothing is recalculated on its own: a
 // person removes the dead links, updates the quantities and re-splits.
 import { partesDeActividades, type EnlacePartida } from "./partidasActividad";
-import type { Actividad, ElementoActividad } from "./types";
+import { cambiosDeDatos, type CambioDato } from "./miniVisor";
+import type { Actividad, ColumnaMemoria, ElementoActividad, ElementoVinculado, Memoria } from "./types";
 
 export interface RevisionModelo {
   modelId: string;
@@ -147,3 +148,33 @@ export function cambiosDeReparto(
 
 /** The short form of a version id shown to people. */
 export const versionCorta = (v: string) => (v ? (v.length > 10 ? `…${v.slice(-8)}` : v) : "sin dato");
+
+export interface DatosPartida {
+  itemId: string;
+  cambios: CambioDato[];
+  /** The elements whose saved data reads differently now (to see them in the viewer). */
+  guids: string[];
+}
+
+/**
+ * Partidas whose linked elements keep their IFCGUID but changed data in the
+ * new version (a wall exported now as a column): the memoria's model columns
+ * saved at linking against what the loaded version says. Same rule as the
+ * budget panel's warning, so both say the same.
+ */
+export function cambiosDeDatosPorPartida(
+  elementos: Pick<ElementoVinculado, "itemId" | "ifcGuid" | "memoria">[],
+  ahora: Map<string, Memoria | null>,
+  columnas: Pick<ColumnaMemoria, "id" | "label" | "fuente">[]
+): DatosPartida[] {
+  const porPartida = new Map<string, Pick<ElementoVinculado, "itemId" | "ifcGuid" | "memoria">[]>();
+  for (const e of elementos) porPartida.set(e.itemId, [...(porPartida.get(e.itemId) ?? []), e]);
+  const out: DatosPartida[] = [];
+  for (const [itemId, vinc] of porPartida) {
+    const cambios = cambiosDeDatos(vinc, ahora, columnas);
+    if (!cambios.length) continue;
+    const guids = vinc.filter((v) => cambiosDeDatos([v], ahora, columnas).length > 0).map((v) => v.ifcGuid);
+    out.push({ itemId, cambios, guids });
+  }
+  return out;
+}

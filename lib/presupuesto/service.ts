@@ -694,7 +694,7 @@ export async function marcarModeloRevisado(ctx: Ctx, body: unknown): Promise<{ o
   if (typeof o.versionId !== "string" || !MODEL_ID(o.versionId)) bad("Falta la versión del modelo.");
   const resumen: Record<string, number> = {};
   const r = (o.resumen ?? {}) as Record<string, unknown>;
-  for (const k of ["faltanPartidas", "faltanActividades", "cantidades", "reparto"]) {
+  for (const k of ["faltanPartidas", "faltanActividades", "cantidades", "reparto", "datos"]) {
     const v = r[k];
     if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1e7) resumen[k] = v;
   }

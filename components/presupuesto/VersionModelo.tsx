@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cantidadesDelModelo } from "../../lib/presupuesto/cantidadesBim";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fecha, fmt } from "../../lib/presupuesto/format";
-import { CONTEO, type Actividad, type ElementoActividad, type ElementoVinculado, type Medicion } from "../../lib/presupuesto/types";
-import { cambiosDeReparto, estadoVersiones, faltantesEnModelo, versionCorta, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
+import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
+import { CONTEO, type Actividad, type ColumnaMemoria, type ElementoActividad, type ElementoVinculado, type Medicion, type Memoria } from "../../lib/presupuesto/types";
+import { cambiosDeDatosPorPartida, cambiosDeReparto, estadoVersiones, faltantesEnModelo, versionCorta, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
 import type { PartidaDelPresupuesto } from "./SecuenciaBim";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
@@ -37,7 +38,13 @@ export default function VersionModelo({
 }) {
   const versiones = useMemo(() => leido.versiones ?? [], [leido.versiones]);
   const clave = versiones.map((v) => `${v.fileId}@${v.versionId}`).join(",");
-  const [datos, setDatos] = useState<{ revisiones: RevisionModelo[]; elementos: ElementoVinculado[]; actividades: ElementoActividad[]; mediciones: Medicion[] } | null>(null);
+  const [datos, setDatos] = useState<{
+    revisiones: RevisionModelo[];
+    elementos: ElementoVinculado[];
+    actividades: ElementoActividad[];
+    mediciones: Medicion[];
+    columnas: ColumnaMemoria[];
+  } | null>(null);
   const [quitar, setQuitar] = useState<Set<string>>(new Set());
   const [confirmar, setConfirmar] = useState(false);
   const [ocupado, setOcupado] = useState("");
@@ -47,8 +54,8 @@ export default function VersionModelo({
   async function cargar() {
     if (!api.revisionModelos || !versiones.length) return;
     try {
-      const [r, resumen] = await Promise.all([api.revisionModelos(versiones.map((v) => v.fileId)), api.getResumen()]);
-      setDatos({ ...r, mediciones: resumen.mediciones });
+      const [r, resumen, estado] = await Promise.all([api.revisionModelos(versiones.map((v) => v.fileId)), api.getResumen(), api.getEstado()]);
+      setDatos({ ...r, mediciones: resumen.mediciones, columnas: columnasMemoria(estado.config.memoriaColumnas) });
     } catch (err) {
       setNota({ kind: "error", texto: message(err) });
     }
@@ -71,9 +78,18 @@ export default function VersionModelo({
     for (const c of cantidades) for (const v of c.valores) nuevas.set(`${c.itemId}|${v.ifcGuid}`, v.cantidad);
     const porConteo = new Set(datos.mediciones.filter((m) => m.campo === CONTEO).map((m) => m.itemId));
     const reparto = cambiosDeReparto(actividades, datos.actividades, datos.elementos, faltan, nuevas, (id) => porConteo.has(id));
+    // Same IFCGUID, other data (a wall exported now as a column): the memoria saved at linking vs. this version.
+    const datasetDe = new Map(leido.datasets.flatMap((ds) => ds.records.map((rec) => [rec, ds] as const)));
+    const ahora = new Map<string, Memoria | null>();
+    for (const e of datos.elementos) {
+      const rec = leido.registros.get(e.ifcGuid);
+      const ds = rec && datasetDe.get(rec);
+      if (rec && ds) ahora.set(e.ifcGuid, memoriaDe(ds, rec, datos.columnas));
+    }
+    const cambianDatos = cambiosDeDatosPorPartida(datos.elementos, ahora, datos.columnas);
     const porRevisar = estados.filter((e) => e.cambio === "nueva" || e.cambio === "primera");
-    const hayCambios = faltan.elementos > 0 || cambianCantidad.length > 0 || reparto.length > 0;
-    return { estados, faltan, cambianCantidad, reparto, porRevisar, hayCambios };
+    const hayCambios = faltan.elementos > 0 || cambianCantidad.length > 0 || reparto.length > 0 || cambianDatos.length > 0;
+    return { estados, faltan, cambianCantidad, reparto, cambianDatos, porRevisar, hayCambios };
   }, [datos, versiones, leido, partidasPresupuesto, actividades]);
 
   const partida = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, p])), [partidasPresupuesto]);
@@ -94,6 +110,7 @@ export default function VersionModelo({
       faltanActividades: calculo.faltan.actividades.reduce((s, f) => s + f.guids.length, 0),
       cantidades: calculo.cambianCantidad.length,
       reparto: calculo.reparto.length,
+      datos: calculo.cambianDatos.length,
     };
     setOcupado("Guardando…");
     try {
@@ -178,7 +195,7 @@ export default function VersionModelo({
     );
   }
 
-  const { estados, faltan, cambianCantidad, reparto, porRevisar, hayCambios } = calculo;
+  const { estados, faltan, cambianCantidad, reparto, cambianDatos, porRevisar, hayCambios } = calculo;
   const conAvance = faltan.partidas.reduce((s, f) => s + f.conAvance.length, 0);
   const marcadosQuitar = grupos.filter((g) => quitar.has(g.k)).reduce((s, g) => s + g.guids.length, 0);
 
@@ -326,6 +343,34 @@ export default function VersionModelo({
               {reparto.length > 30 && <div style={{ fontSize: 13 }}>… y {reparto.length - 30} más</div>}
               <span style={{ fontSize: 13, color: "var(--tc-gray-500)" }}>
                 Se aplica en el paso 2 «Partidas de las actividades» (o en la ficha, «Repartir esta partida por sus elementos»), después de quitar los vínculos y actualizar las cantidades.
+              </span>
+            </div>
+          )}
+
+          {cambianDatos.length > 0 && (
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>
+                4. {cambianDatos.length} partida(s) tienen elementos que cambiaron de datos con el mismo IFCGUID
+              </div>
+              <ul style={{ margin: "2px 0", paddingLeft: 18, fontSize: 13 }}>
+                {cambianDatos.slice(0, 15).map((d) => (
+                  <li key={d.itemId}>
+                    <button
+                      type="button"
+                      onClick={() => onSeleccionar(d.guids)}
+                      style={{ border: "none", background: "none", color: C.header, cursor: "pointer", padding: 0, font: "inherit", textAlign: "left" }}
+                      title="Ver esos elementos en el visor"
+                    >
+                      {nombrePartida(d.itemId)}
+                    </button>
+                    : {d.cambios.map((c) => `${c.elementos} elemento(s) ${c.columna}: ${c.antes} → ${c.ahora}`).join(" · ")}
+                  </li>
+                ))}
+                {cambianDatos.length > 15 && <li>… y {cambianDatos.length - 15} más</li>}
+              </ul>
+              <span style={{ fontSize: 13, color: "var(--tc-gray-500)" }}>
+                Por ejemplo, muros que ahora son columnas: revise si siguen siendo de esa partida. En el Presupuesto, «Modelo BIM» del panel → «⚖ Actualizar cantidades y datos» guarda los datos nuevos, o
+                desvincúlelos y vincule los correctos.
               </span>
             </div>
           )}
