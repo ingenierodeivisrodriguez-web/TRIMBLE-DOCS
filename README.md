@@ -1237,6 +1237,14 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
     puede conservar su IFCGUID y cambiar, por ejemplo un muro exportado ahora
     como columna («Tipo: IFCWALL → IFCCOLUMN»). «⚖ Actualizar cantidades y
     datos» vuelve a medir y guarda también la memoria con los datos nuevos.
+  - **Memoria de cantidades ↔ visor del panel (17-12-2026, fase 1 de 3).**
+    Con la memoria abierta, pulsar una fila (o Enter sobre ella) selecciona
+    ese elemento en el visor del panel y acerca la vista; si el panel muestra
+    otra partida, pasa a «Modelo BIM» de esta y selecciona el elemento cuando
+    termina de cargar. Elegir en el visor un elemento de la partida marca su
+    fila en azul claro y la trae a la vista. `lib/presupuesto/canalVisor.ts`
+    reconoce el eco del visor de lo que pidió la tabla, así no hay bucles.
+    «Ver 3D» sigue abriendo el visor completo de Trimble.
 - **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
   Vincular ni Desvincular.
 - **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar

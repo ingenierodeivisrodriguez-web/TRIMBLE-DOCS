@@ -1,6 +1,7 @@
 "use client";
 
-import { CSSProperties, useEffect, useMemo, useState } from "react";
+import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import { redondear } from "../../lib/presupuesto/calc";
 import { fmt } from "../../lib/presupuesto/format";
 import { OrdenMemoria, ordenarMemoria, porUbicacion, siguienteOrden } from "../../lib/presupuesto/memoria";
@@ -34,6 +35,8 @@ export default function MemoriaCantidad({
   load,
   onVer,
   onClose,
+  canal,
+  onAbrirModelo,
 }: {
   itemId: string;
   titulo: string;
@@ -49,7 +52,34 @@ export default function MemoriaCantidad({
   /** Shows these elements in the 3D viewer. */
   onVer?: (elementos: ElementoVinculado[]) => void;
   onClose: () => void;
+  /** Two-way selection with the side panel's 3D viewer. */
+  canal?: CanalVisor;
+  /** Shows the partida in the panel's «Modelo BIM» tab (when it shows another one). */
+  onAbrirModelo?: () => void;
 }) {
+  // Rows picked here or in the panel's viewer.
+  const [marcadas, setMarcadas] = useState<Set<string>>(() => {
+    const a = canal?.actual();
+    return new Set(a && a.itemId === itemId ? a.guids : []);
+  });
+  const cuerpo = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!canal) return;
+    return canal.suscribir((sel) => {
+      if (!sel || sel.itemId !== itemId) return setMarcadas(new Set());
+      setMarcadas(new Set(sel.guids));
+      if (sel.origen !== "visor" || !sel.guids.length) return;
+      // Brings the first picked row into view (only when the pick came from the viewer).
+      requestAnimationFrame(() => {
+        const fila = cuerpo.current?.querySelector<HTMLElement>(`tr[data-guid="${CSS.escape(sel.guids[0])}"]`);
+        fila?.scrollIntoView({ block: "nearest" });
+      });
+    });
+  }, [canal, itemId]);
+  const elegir = (guid: string) => {
+    if (!canal) return;
+    if (!canal.pedir(itemId, [guid])) onAbrirModelo?.();
+  };
   const [elementos, setElementos] = useState<ElementoVinculado[] | null>(null);
   const [error, setError] = useState("");
 
@@ -123,7 +153,7 @@ export default function MemoriaCantidad({
             ✕
           </button>
         </div>
-        <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <div ref={cuerpo} style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13, tableLayout: "fixed" }}>
             <colgroup>
               <col style={{ width: 44 }} />
@@ -147,8 +177,17 @@ export default function MemoriaCantidad({
             </thead>
             <tbody>
               {filas.map((e, i) => (
-                <tr key={e.ifcGuid} style={{ height: ROWH }}>
-                  <td style={{ ...td, textAlign: "right", color: "var(--tc-gray-500)" }}>{i + 1}</td>
+                <tr
+                  key={e.ifcGuid}
+                  data-guid={e.ifcGuid}
+                  style={marcadas.has(e.ifcGuid) ? filaMarcada : canal ? filaElegible : { height: ROWH }}
+                  aria-selected={canal ? marcadas.has(e.ifcGuid) : undefined}
+                  tabIndex={canal ? 0 : undefined}
+                  title={canal ? "Clic para seleccionar este elemento en el visor 3D del panel" : undefined}
+                  onClick={canal ? (ev) => !(ev.target as HTMLElement).closest("button") && elegir(e.ifcGuid) : undefined}
+                  onKeyDown={canal ? (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.target as HTMLElement).tagName === "TR" && (ev.preventDefault(), elegir(e.ifcGuid)) : undefined}
+                >
+                  <td style={{ ...td, textAlign: "right", color: "var(--tc-gray-500)", ...(marcadas.has(e.ifcGuid) ? { boxShadow: "inset 3px 0 0 #0063A3" } : null) }}>{i + 1}</td>
                   {columnas.map((c) => {
                     const v = c.fuente === "ifcguid" ? e.ifcGuid : e.memoria?.[c.id];
                     return (
@@ -224,3 +263,5 @@ const td: CSSProperties = { padding: "3px 8px", borderBottom: `1px solid ${C.gri
 const tdNum: CSSProperties = { ...td, textAlign: "right", fontVariantNumeric: "tabular-nums" };
 const verBtn: CSSProperties = { border: "1px solid var(--tc-blue-500)", background: "#fff", color: "var(--tc-blue-700)", borderRadius: 4, padding: "1px 8px", fontSize: 12, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
 const ellipsis: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const filaElegible: CSSProperties = { height: ROWH, cursor: "pointer" };
+const filaMarcada: CSSProperties = { height: ROWH, cursor: "pointer", background: "#EBF5FC" };

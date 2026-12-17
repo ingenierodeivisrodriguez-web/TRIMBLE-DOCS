@@ -9,6 +9,7 @@ import { medir } from "../../lib/presupuesto/actividadElementos";
 import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "../../lib/presupuesto/medicion";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
+import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import { cambiosDeDatos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
 import { fmt } from "../../lib/presupuesto/format";
 import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
@@ -54,6 +55,7 @@ export default function MiniVisor({
   manual,
   canEdit,
   onCambio,
+  canal,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "guardarElementos" | "guardarMedicion" | "getResumen" | "getEstado" | "revisionModelos">;
   projectId: string;
@@ -67,6 +69,8 @@ export default function MiniVisor({
   canEdit: boolean;
   /** The partida's elements changed: the table's quantities are read again. */
   onCambio: () => void;
+  /** Two-way selection with the memoria de cantidades open in the table. */
+  canal?: CanalVisor;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -87,6 +91,11 @@ export default function MiniVisor({
   const [revision, setRevision] = useState<(RevisionPartida & { unidad: string }) | null>(null);
   const [quitarFaltan, setQuitarFaltan] = useState(false);
   const revisiones = useRef(new Map<string, RevisionModelo[]>());
+  // Where each of the partida's elements is in the viewer, both ways (for the memoria's selection).
+  const ubicacionRef = useRef<Ubicados["ubicacion"]>(new Map());
+  const guidDe = useRef(new Map<string, string>());
+  const itemIdRef = useRef(itemId);
+  itemIdRef.current = itemId;
   const aisladoRef = useRef(aislado);
   aisladoRef.current = aislado;
 
@@ -97,7 +106,31 @@ export default function MiniVisor({
   async function contarSeleccion() {
     const sel = ((await ws.current?.viewer.getSelection().catch(() => [])) ?? []) as Sel;
     setSeleccionados(sel.reduce((s, g) => s + (g.objectRuntimeIds?.length ?? 0), 0));
+    if (!canal || !guidDe.current.size) return;
+    const guids: string[] = [];
+    for (const g of sel) for (const rt of g.objectRuntimeIds ?? []) {
+      const guid = guidDe.current.get(`${g.modelId}|${rt}`);
+      if (guid) guids.push(guid);
+    }
+    canal.desdeVisor(itemIdRef.current, guids);
   }
+
+  /** Selects these elements of the partida in the viewer and frames them (asked by the memoria). */
+  async function seleccionarGuids(guids: string[]) {
+    const v = ws.current?.viewer;
+    if (!v) return;
+    const porModelo = new Map<string, number[]>();
+    for (const g of guids) {
+      const u = ubicacionRef.current.get(g);
+      if (!u) continue;
+      porModelo.set(u.viewerModelId, [...(porModelo.get(u.viewerModelId) ?? []), u.runtimeId]);
+    }
+    const s = selector(porModelo);
+    await v.setSelection(s, "set").catch(() => undefined);
+    if (porModelo.size) await v.setCamera(s, { animationTime: 400 }).catch(() => undefined);
+  }
+
+  useEffect(() => () => canal?.registrar(null), [canal]);
 
   /** When the embedded page loads: connect, hand over the session, open the project, hide Trimble's bars. */
   async function conectar() {
@@ -134,6 +167,9 @@ export default function MiniVisor({
     setError("");
     setUbicados(new Map());
     setRevision(null);
+    canal?.registrar(null);
+    ubicacionRef.current = new Map();
+    guidDe.current = new Map();
     try {
       setEstado("Buscando los elementos de la partida...");
       const vinc = await api.elementosDe({ itemIds: [itemId] });
@@ -151,7 +187,10 @@ export default function MiniVisor({
       const ub = await mapa.current.ubicar(v, vinc, (t) => vigente() && setEstado(t));
       if (!vigente()) return;
       setUbicados(ub.porModelo);
+      ubicacionRef.current = ub.ubicacion;
+      guidDe.current = new Map([...ub.ubicacion].map(([g, u]) => [`${u.viewerModelId}|${u.runtimeId}`, g]));
       await pintar(ub.porModelo, true);
+      canal?.registrar({ itemId, seleccionar: seleccionarGuids });
       const faltan = ub.noEncontrados + ub.sinModelo;
       setEstado(
         `${ub.encontrados.toLocaleString("es-CO")} de ${vinc.length.toLocaleString("es-CO")} elementos en azul.` +

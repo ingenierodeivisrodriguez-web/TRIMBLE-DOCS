@@ -8,6 +8,7 @@ import { RUBRO_NOMBRES } from "../../lib/presupuesto/types";
 import { chipVinculo, rubrosVisibles } from "../../lib/presupuesto/tablaVista";
 import m from "./modus.module.css";
 import MemoriaCantidad, { alturaMemoria } from "./MemoriaCantidad";
+import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import type { ColumnaMemoria, ElementoVinculado } from "../../lib/presupuesto/types";
 import { NumInput, Salida, TextCommit, useVirtual } from "./ui";
 
@@ -65,6 +66,7 @@ export default function BudgetGrid({
   onAbrirApu,
   onAbrirModelo,
   memoriaPedida,
+  canalVisor,
   pendientes = null,
 }: {
   calculado: SubpresupuestoCalculado;
@@ -93,6 +95,8 @@ export default function BudgetGrid({
   onAbrirApu?: (itemId: string) => void;
   /** Opens the partida's model elements (a click on its 3D chip); without it the chip opens the memoria. */
   onAbrirModelo?: (itemId: string) => void;
+  /** Two-way selection between the open memoria and the panel's 3D viewer. */
+  canalVisor?: CanalVisor;
   /** Opens the memoria de cantidades of a partida from outside (a new object each time). */
   memoriaPedida?: { itemId: string } | null;
   /** Shows only these pending partidas (with their chapters), each with its reasons. */
@@ -211,6 +215,8 @@ export default function BudgetGrid({
                 load={loadMemoria}
                 onVer={onVer3D ? (els) => onVer3D(f.item.id, els) : undefined}
                 onClose={() => setMemoriaId(null)}
+                canal={canalVisor}
+                onAbrirModelo={onAbrirModelo ? () => onAbrirModelo(f.item.id) : undefined}
               />
             ) : null;
           const clase = titulo ? (selected ? `${m.capitulo} ${m.seleccionada}` : m.capitulo) : selected ? m.seleccionada : m.fila;

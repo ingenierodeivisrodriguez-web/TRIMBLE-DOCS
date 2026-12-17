@@ -34,6 +34,7 @@ import Inspector, { type PestanaInspector } from "./Inspector";
 import { PestanaBim, PestanaEspecificacion, PestanaHistorial } from "./PestanasInspector";
 import ConflictoGuardado from "./ConflictoGuardado";
 import { revisarSubpresupuesto } from "../../lib/presupuesto/revision";
+import { crearCanalVisor } from "../../lib/presupuesto/canalVisor";
 import MiniVisor from "./MiniVisor";
 import { partidasParaEdt } from "../../lib/presupuesto/ia/edt";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
@@ -132,6 +133,8 @@ export default function PresupuestoApp({
   /** The last partida chosen: the viewer keeps showing it while a chapter is chosen. */
   const ultimaPartida = useRef<{ id: string; nombre: string; unidad: string; manual: boolean } | null>(null);
   const [memoriaPedida, setMemoriaPedida] = useState<{ itemId: string } | null>(null);
+  // Two-way selection between the memoria de cantidades and the panel's viewer.
+  const canalVisor = useMemo(crearCanalVisor, []);
   useEffect(() => {
     if (pestana === "bim") setBimVisto(true);
   }, [pestana]);
@@ -893,6 +896,7 @@ export default function PresupuestoApp({
             pendientes={filtrando ? revision!.pendientes : null}
             onAbrirModelo={(id) => abrirPestana(id, "bim")}
             memoriaPedida={memoriaPedida}
+            canalVisor={canalVisor}
             vacio={
               <div className={m.vacio}>
                 <svg viewBox="0 0 88 64" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
@@ -985,6 +989,7 @@ export default function PresupuestoApp({
                   manual={ultimaPartida.current.manual}
                   canEdit={canEdit}
                   onCambio={() => void s.reloadResumen()}
+                  canal={canalVisor}
                 />
               </div>
             )}

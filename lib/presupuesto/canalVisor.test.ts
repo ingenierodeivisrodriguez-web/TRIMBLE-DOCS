@@ -1,0 +1,46 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { crearCanalVisor, type SeleccionVisor } from "./canalVisor";
+
+test("la fila elegida en la memoria se selecciona en el visor que muestra la partida", () => {
+  const canal = crearCanalVisor();
+  const pedidos: string[][] = [];
+  canal.registrar({ itemId: "p1", seleccionar: async (g) => void pedidos.push(g) });
+  assert.equal(canal.pedir("p1", ["A"]), true);
+  assert.deepEqual(pedidos, [["A"]]);
+});
+
+test("si el visor muestra otra partida, la selección espera a que cargue la pedida", () => {
+  const canal = crearCanalVisor();
+  const pedidos: string[][] = [];
+  canal.registrar({ itemId: "p2", seleccionar: async (g) => void pedidos.push(g) });
+  assert.equal(canal.pedir("p1", ["A"]), false);
+  assert.equal(pedidos.length, 0);
+  canal.registrar({ itemId: "p1", seleccionar: async (g) => void pedidos.push(g) });
+  assert.deepEqual(pedidos, [["A"]]);
+  canal.registrar({ itemId: "p1", seleccionar: async (g) => void pedidos.push(g) });
+  assert.equal(pedidos.length, 1); // used once
+});
+
+test("el eco del visor de lo que pidió la tabla no vuelve a avisar (sin bucles)", () => {
+  const canal = crearCanalVisor();
+  const avisos: (SeleccionVisor | null)[] = [];
+  canal.suscribir((s) => avisos.push(s));
+  canal.registrar({ itemId: "p1", seleccionar: async () => undefined });
+  canal.pedir("p1", ["A"]);
+  canal.desdeVisor("p1", ["A"]);
+  assert.equal(avisos.length, 1);
+  assert.equal(avisos[0]?.origen, "tabla");
+});
+
+test("lo elegido en el visor llega a la tabla, y vaciar la selección también", () => {
+  const canal = crearCanalVisor();
+  const avisos: (SeleccionVisor | null)[] = [];
+  const quitar = canal.suscribir((s) => avisos.push(s));
+  canal.desdeVisor("p1", ["B", "C"]);
+  canal.desdeVisor("p1", []);
+  assert.deepEqual(avisos.map((a) => [a?.origen, a?.guids.join()]), [["visor", "B,C"], ["visor", ""]]);
+  quitar();
+  canal.desdeVisor("p1", ["D"]);
+  assert.equal(avisos.length, 2);
+});
