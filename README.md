@@ -1232,6 +1232,11 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
     versión es nueva pero la partida no cambia, sale una nota verde. Con más
     de 3.000 elementos no se vuelve a medir en cada clic (solo se avisan los
     faltantes).
+    También compara los datos del modelo guardados en la memoria (Tipo,
+    Level…) con los de la versión cargada (`cambiosDeDatos`): un elemento
+    puede conservar su IFCGUID y cambiar, por ejemplo un muro exportado ahora
+    como columna («Tipo: IFCWALL → IFCCOLUMN»). «⚖ Actualizar cantidades y
+    datos» vuelve a medir y guarda también la memoria con los datos nuevos.
 - **Solo consulta.** Se puede mirar, encuadrar y aislar; no aparecen
   Vincular ni Desvincular.
 - **Prueba.** El visor real solo abre dentro de Trimble Connect. Para probar

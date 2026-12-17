@@ -1,6 +1,6 @@
 // Rules of the 3D viewer inside the budget's side panel (redesign, phase 3):
 // what linking or unlinking the viewer's selection does to one partida.
-import type { ElementoVinculado } from "./types";
+import type { ColumnaMemoria, ElementoVinculado, Memoria } from "./types";
 
 export interface PlanVincular {
   /** Selected elements not linked to the partida yet: these get linked. */
@@ -74,10 +74,10 @@ export interface PlanMedir {
 }
 
 /** Measuring the partida's linked elements again with the values read from the model. */
-export function planMedir(vinculados: ElementoVinculado[], medidos: Map<string, number | null>): PlanMedir {
+export function planMedir(vinculados: ElementoVinculado[], medidos: Map<string, number | null>, memorias?: Map<string, Memoria | null>): PlanMedir {
   const upsert = vinculados
     .filter((v) => medidos.has(v.ifcGuid))
-    .map((v) => ({ ifcGuid: v.ifcGuid, modelId: v.modelId, cantidad: medidos.get(v.ifcGuid) ?? null, memoria: v.memoria }));
+    .map((v) => ({ ifcGuid: v.ifcGuid, modelId: v.modelId, cantidad: medidos.get(v.ifcGuid) ?? null, memoria: memorias?.get(v.ifcGuid) ?? v.memoria }));
   return {
     upsert,
     sinDato: upsert.filter((u) => u.cantidad === null).length,
@@ -102,6 +102,8 @@ export interface RevisionPartida {
   guardada: number;
   /** What they add up to in the loaded version (missing ones count 0, built ones keep theirs); null when not measured. */
   actual: number | null;
+  /** Model data of the memoria that changed (e.g. Tipo IFCWALL -> IFCCOLUMN with the same IFCGUID). */
+  datos: CambioDato[];
   /** The measured quantity differs from the stored one. */
   difiere: boolean;
   /** The elements or the quantity differ from what is stored. */
@@ -118,7 +120,8 @@ export function revisarPartida(
   cargados: Set<string>,
   encontrados: Set<string>,
   medidos: Map<string, number | null> | null,
-  versionesNuevas: string[]
+  versionesNuevas: string[],
+  datos: CambioDato[] = []
 ): RevisionPartida {
   const faltan: string[] = [];
   let faltanConAvance = 0;
@@ -146,7 +149,44 @@ export function revisarPartida(
     faltanConAvance,
     guardada,
     actual: medidos ? actual : null,
+    datos,
     difiere,
-    cambia: faltan.length > 0 || difiere,
+    cambia: faltan.length > 0 || difiere || datos.length > 0,
   };
+}
+
+export interface CambioDato {
+  columna: string;
+  antes: string;
+  ahora: string;
+  elementos: number;
+}
+
+/**
+ * The memoria's model data (Tipo, Level…) saved when the element was linked,
+ * against what the loaded version says now. An element can keep its IFCGUID
+ * and still change: a wall exported now as a column. Only values that were
+ * saved and now read differently count (a column added later is not a change).
+ */
+export function cambiosDeDatos(
+  vinculados: Pick<ElementoVinculado, "ifcGuid" | "memoria">[],
+  ahora: Map<string, Memoria | null>,
+  columnas: Pick<ColumnaMemoria, "id" | "label" | "fuente">[]
+): CambioDato[] {
+  const out = new Map<string, CambioDato>();
+  for (const v of vinculados) {
+    const nueva = ahora.get(v.ifcGuid);
+    if (!v.memoria || !nueva) continue;
+    for (const c of columnas) {
+      if (c.fuente !== "modelo") continue;
+      const antes = v.memoria[c.id] ?? "";
+      const despues = nueva[c.id] ?? "";
+      if (!antes || !despues || antes === despues) continue;
+      const k = `${c.id}|${antes}|${despues}`;
+      const x = out.get(k) ?? { columna: c.label, antes, ahora: despues, elementos: 0 };
+      x.elementos++;
+      out.set(k, x);
+    }
+  }
+  return [...out.values()].sort((a, b) => b.elementos - a.elementos);
 }

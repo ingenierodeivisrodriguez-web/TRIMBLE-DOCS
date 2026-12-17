@@ -9,10 +9,10 @@ import { medir } from "../../lib/presupuesto/actividadElementos";
 import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "../../lib/presupuesto/medicion";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
-import { modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
+import { cambiosDeDatos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
 import { fmt } from "../../lib/presupuesto/format";
 import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
-import { CONTEO, FORMULA, type ElementoVinculado, type Medicion } from "../../lib/presupuesto/types";
+import { CONTEO, FORMULA, type ElementoVinculado, type Medicion, type Memoria } from "../../lib/presupuesto/types";
 import { MapaGuids, selector, type Ubicados } from "../../lib/presupuesto/viewerMap";
 import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import m from "./modus.module.css";
@@ -347,13 +347,28 @@ export default function MiniVisor({
       porModelo.set(e.fileId, x);
     }
     const registros = new Map<string, ObjectRecord>();
+    const datasetDe = new Map<string, ModelDataset>();
     const datasets: ModelDataset[] = [];
     for (const [fileId, x] of porModelo) {
       const ds = buildDataset(fileId, x.nombre, x.raws);
       datasets.push(ds);
-      ds.records.forEach((rec, i) => registros.set(x.guids[i], rec));
+      ds.records.forEach((rec, i) => {
+        registros.set(x.guids[i], rec);
+        datasetDe.set(x.guids[i], ds);
+      });
     }
-    return { registros, datasets };
+    return { registros, datasets, datasetDe };
+  }
+
+  /** The memoria's model data as the loaded version gives it, by IFCGUID. */
+  async function memoriasActuales(registros: Map<string, ObjectRecord>, datasetDe: Map<string, ModelDataset>) {
+    const cols = columnasMemoria((await api.getEstado()).config.memoriaColumnas);
+    const out = new Map<string, Memoria | null>();
+    for (const [g, rec] of registros) {
+      const ds = datasetDe.get(g);
+      if (ds) out.set(g, memoriaDe(ds, rec, cols));
+    }
+    return { cols, out };
   }
 
   /**
@@ -384,13 +399,18 @@ export default function MiniVisor({
       }
       const med = await medicionActual();
       let medidos: Map<string, number | null> | null = null;
-      if (med?.campo && (med.campo !== FORMULA || med.formula) && ub.encontrados > 0 && ub.encontrados <= MAX_COMPARAR) {
-        const { registros } = await leerRegistros(ub.porModelo, () => undefined);
-        medidos = new Map();
-        for (const [g, rec] of registros) medidos.set(g, medir(rec, med.campo, med.campo === FORMULA ? med.formula ?? null : null));
+      let datos: ReturnType<typeof cambiosDeDatos> = [];
+      if (ub.encontrados > 0 && ub.encontrados <= MAX_COMPARAR) {
+        const { registros, datasetDe } = await leerRegistros(ub.porModelo, () => undefined);
+        const { cols, out } = await memoriasActuales(registros, datasetDe);
+        datos = cambiosDeDatos(vinc, out, cols);
+        if (med?.campo && (med.campo !== FORMULA || med.formula)) {
+          medidos = new Map();
+          for (const [g, rec] of registros) medidos.set(g, medir(rec, med.campo, med.campo === FORMULA ? med.formula ?? null : null));
+        }
       }
       if (!vigente()) return;
-      const r = revisarPartida(vinc, cargados, new Set(ub.ubicacion.keys()), medidos, nuevas);
+      const r = revisarPartida(vinc, cargados, new Set(ub.ubicacion.keys()), medidos, nuevas, datos);
       setRevision({ ...r, unidad: med?.campo === CONTEO ? "und" : med?.unidad || unidad });
     } catch {
       // The check is only a warning: the viewer keeps working without it.
@@ -421,8 +441,9 @@ export default function MiniVisor({
     setNota("");
     setError("");
     try {
-      const { registros, datasets } = await leerRegistros(ubicados, (hechos, total) => setEstado(`Leyendo los elementos de la partida: ${hechos} de ${total}...`));
+      const { registros, datasets, datasetDe } = await leerRegistros(ubicados, (hechos, total) => setEstado(`Leyendo los elementos de la partida: ${hechos} de ${total}...`));
       setEstado("");
+      const memorias = (await memoriasActuales(registros, datasetDe)).out;
       const campos = camposMedibles(datasets);
       const actual = await medicionActual();
       const elegido = actual?.campo && (actual.campo !== FORMULA || actual.formula) ? actual.campo : sugerirCampo(unidad, campos) ?? CONTEO;
@@ -435,7 +456,7 @@ export default function MiniVisor({
           const formula = campo === FORMULA ? actual?.formula ?? null : null;
           const medidos = new Map<string, number | null>();
           for (const [g, rec] of registros) medidos.set(g, medir(rec, campo, formula));
-          const plan = planMedir(vinculados, medidos);
+          const plan = planMedir(vinculados, medidos, memorias);
           if (plan.upsert.length) await api.guardarElementos(itemId, plan.upsert, []);
           await guardarMedicion(campo, campos, actual);
           const partes = [`Se midieron ${plan.upsert.length} elemento(s) con «${etiquetaCampo(campo, campos, actual?.campoLabel)}»: ${suman(plan.suma, campo, campos)}.`];
@@ -524,9 +545,9 @@ export default function MiniVisor({
               <b>
                 ⚠ Alerta:{" "}
                 {revision.versionesNuevas.length
-                  ? `hay una versión más reciente de ${revision.versionesNuevas.join(", ")} que la revisada y `
-                  : "los elementos del modelo no coinciden con lo guardado y "}
-                las cantidades de esta partida cambian. Revísela antes de usar el metrado.
+                  ? `hay una versión más reciente de ${revision.versionesNuevas.join(", ")} que la revisada y los elementos de esta partida cambiaron.`
+                  : "los elementos de esta partida cambiaron en el modelo y no coinciden con lo guardado."}{" "}
+                Revise que la partida y su metrado sigan correspondiendo.
               </b>
               <ul className={m.visorAlertaLista}>
                 {revision.faltan.length + revision.faltanConAvance > 0 && (
@@ -536,6 +557,11 @@ export default function MiniVisor({
                     {revision.faltanConAvance > 0 && ` De ellos, ${revision.faltanConAvance === 1 ? "1 ya está ejecutado y se conserva" : `${revision.faltanConAvance} ya están ejecutados y se conservan`}.`}
                   </li>
                 )}
+                {revision.datos.map((d) => (
+                  <li key={`${d.columna}|${d.antes}|${d.ahora}`}>
+                    {d.elementos.toLocaleString("es-CO")} elemento(s) cambiaron {d.columna}: <b>{d.antes}</b> → <b>{d.ahora}</b> (mismo IFCGUID).
+                  </li>
+                ))}
                 {revision.difiere && revision.actual !== null && (
                   <li>
                     Cantidad guardada <b>{fmt(revision.guardada)} {revision.unidad}</b> → en esta versión <b>{fmt(revision.actual)} {revision.unidad}</b>.
@@ -550,9 +576,9 @@ export default function MiniVisor({
                       {revision.faltan.length === 1 ? "Quitar el que ya no está" : `Quitar los ${revision.faltan.length.toLocaleString("es-CO")} que ya no están`}
                     </button>
                   )}
-                  {revision.difiere && (
+                  {(revision.difiere || revision.datos.length > 0) && (
                     <button type="button" className={m.visorBtnActivo} disabled={ocupado || !hayElementos} onClick={() => void prepararMedir()}>
-                      ⚖ Actualizar cantidades
+                      ⚖ Actualizar cantidades y datos
                     </button>
                   )}
                 </div>

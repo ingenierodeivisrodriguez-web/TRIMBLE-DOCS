@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad } from "./miniVisor";
+import { cambiosDeDatos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad } from "./miniVisor";
 
 test("vincular la selección añade solo los elementos nuevos y no vuelve a medir los que ya estaban", () => {
   const plan = planVincular(["A", "B", "B", null, "C"], [{ ifcGuid: "B" }]);
@@ -78,4 +78,38 @@ test("un elemento ejecutado que ya no está se conserva y no deja la alerta ence
   const r = revisarPartida(vinc, new Set(["f1"]), new Set(["C1"]), new Map([["C1", 0.6]]), ["Estructura.ifc"]);
   assert.equal(r.faltanConAvance, 1);
   assert.equal(r.cambia, false);
+});
+
+test("mismo IFCGUID pero el muro ahora es columna: se avisa el cambio de tipo", () => {
+  const cols = [
+    { id: "tipo", label: "Tipo", fuente: "modelo" as const },
+    { id: "nivel", label: "Level", fuente: "modelo" as const },
+    { id: "zona", label: "Zona", fuente: "propiedad" as const },
+  ];
+  const vinc = [
+    { ifcGuid: "A", memoria: { tipo: "IFCWALL", nivel: "Piso 1", zona: "Z1" } },
+    { ifcGuid: "B", memoria: { tipo: "IFCWALL", nivel: "Piso 2", zona: "" } },
+    { ifcGuid: "C", memoria: { tipo: "", nivel: "Piso 3", zona: "" } },
+    { ifcGuid: "D", memoria: null },
+  ];
+  const ahora = new Map([
+    ["A", { tipo: "IFCCOLUMN", nivel: "Piso 1", zona: "Z9" }],
+    ["B", { tipo: "IFCCOLUMN", nivel: "Piso 2", zona: "" }],
+    ["C", { tipo: "IFCCOLUMN", nivel: "Piso 3", zona: "" }],
+    ["D", { tipo: "IFCCOLUMN", nivel: "Piso 4", zona: "" }],
+  ]);
+  const cambios = cambiosDeDatos(vinc, ahora, cols);
+  assert.deepEqual(cambios, [{ columna: "Tipo", antes: "IFCWALL", ahora: "IFCCOLUMN", elementos: 2 }]);
+  const r = revisarPartida(
+    [{ ifcGuid: "A", modelId: "f1", cantidad: 0.9, ejecutado: null }],
+    new Set(["f1"]), new Set(["A"]), new Map([["A", 0.9]]), [], cambios
+  );
+  assert.equal(r.difiere, false);
+  assert.equal(r.cambia, true);
+});
+
+test("medir de nuevo también actualiza los datos de la memoria cuando se leen", () => {
+  const vinc = [{ itemId: "p", ifcGuid: "A", modelId: "f1", cantidad: 0.9, memoria: { tipo: "IFCWALL" }, ejecutado: null }];
+  const plan = planMedir(vinc, new Map([["A", 0.9]]), new Map([["A", { tipo: "IFCCOLUMN" }]]));
+  assert.deepEqual(plan.upsert[0].memoria, { tipo: "IFCCOLUMN" });
 });
