@@ -527,6 +527,17 @@ export interface Asignacion {
   pct: number;
 }
 
+/** A partida taken out of an activity: kept with who, when and why (never silently). */
+export interface RetiroPartida {
+  partida: string;
+  /** The % the activity had of it. */
+  pct: number;
+  motivo: string;
+  /** YYYY-MM-DD */
+  fecha: string;
+  por: string;
+}
+
 /** A task of the schedule: what is done, of which partidas, in which work package. */
 export interface Actividad extends TareaProgramada {
   id: string;
@@ -535,7 +546,12 @@ export interface Actividad extends TareaProgramada {
   nombre: string;
   /** None: an activity without cost (a milestone, curing, a permit...). */
   asignaciones: Asignacion[];
+  /** Partidas taken out of it with the package editor, newest last. */
+  retiros?: RetiroPartida[];
 }
+
+export const MAX_RETIROS = 100;
+export const MAX_MOTIVO_RETIRO = 300;
 
 /** A location filter with this value takes the elements that have no value in that column. */
 export const SIN_DATO_UBICACION = "(sin dato)";

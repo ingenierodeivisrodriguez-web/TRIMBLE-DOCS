@@ -5,7 +5,10 @@ import type { Resolver, SubpresupuestoCalculado } from "../../lib/presupuesto/ca
 import { fechaCorta } from "../../lib/presupuesto/calendario";
 import { exportarExcel, nombreSeguro } from "../../lib/presupuesto/excel";
 import { fecha, fmt } from "../../lib/presupuesto/format";
-import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe } from "../../lib/presupuesto/programacion";
+import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe, textoPredecesoras } from "../../lib/presupuesto/programacion";
+import { aplicarPaquete, partidasQuitadas, repartoActividad } from "../../lib/presupuesto/paquete";
+import { EditorPaquete, ifcDe, ResumenPaquete, TablaImpacto, useElementosPartidas, type BorradorPaquete } from "./PaqueteEdt";
+import type { Actividad } from "../../lib/presupuesto/types";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
 import { asignacionesDe, indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
@@ -324,6 +327,68 @@ export default function Programacion({
     setVistaSel(null);
     if (actividadSel && panelAbierto) setVisorVisto(true);
   }, [actividadSel, panelAbierto]);
+
+  // «Paquete EDT»: the chosen EDT activity (the drawing's package), its budget impact and its editor.
+  const [editor, setEditor] = useState<{ original: Actividad; b: BorradorPaquete } | null>(null);
+  const [errorEditor, setErrorEditor] = useState("");
+  const [guardandoPaq, setGuardandoPaq] = useState(false);
+  const actividadEdt = useMemo(() => (res?.modo === "edt" && selectedId ? (prog?.actividades ?? []).find((a) => a.id === selectedId) ?? null : null), [res, prog, selectedId]);
+  const filaDe = useMemo(() => (id: string) => res?.porId.get(id)?.fila, [res]);
+  const previaEditor = useMemo(() => {
+    if (!editor || !prog || !res) return null;
+    const leido = editor.b.predecesoras.trim() ? leerPredecesoras(editor.b.predecesoras, res, editor.original.id, tareasDe(prog)) : { deps: [] };
+    const act: Actividad = { ...editor.b.actividad };
+    if (!("error" in leido)) {
+      if (leido.deps.length) act.predecesoras = leido.deps;
+      else delete act.predecesoras;
+    }
+    let fin: string | null = null;
+    let estimacion: number | null = null;
+    try {
+      const r = programar(doc, calculados, { ...prog, actividades: (prog.actividades ?? []).map((a) => (a.id === act.id ? act : a)) });
+      const fila = r.porId.get(act.id);
+      fin = fila?.fin ?? null;
+      estimacion = fila?.estimacion ?? null;
+    } catch {
+      fin = null;
+    }
+    return { act, error: "error" in leido ? leido.error : "", fin, estimacion };
+  }, [editor, prog, res, doc, calculados]);
+  const paqueteVisto = editor ? previaEditor?.act ?? editor.b.actividad : actividadEdt;
+  const repartoVisto = useMemo(() => (paqueteVisto && prog ? repartoActividad(paqueteVisto, prog.actividades ?? [], infoPartidas) : null), [paqueteVisto, prog, infoPartidas]);
+  const quitadasVistas = editor && paqueteVisto ? partidasQuitadas(editor.original, paqueteVisto).map((q) => ({ ...q, info: infoPartidas.get(q.partida) ?? null })) : [];
+  const idsIfc = useMemo(
+    () => [...new Set([...(paqueteVisto?.asignaciones ?? []), ...(editor?.original.asignaciones ?? [])].map((x) => x.partida))],
+    [paqueteVisto, editor]
+  );
+  const elementosPaq = useElementosPartidas(api, idsIfc);
+  const ubicacionPaq = paqueteVisto ? res?.porId.get(paqueteVisto.id)?.ubicacion : undefined;
+  const ifcPaq = (partida: string) => ifcDe(elementosPaq, partida, ubicacionPaq);
+  function abrirEditor(a: Actividad) {
+    setErrorEditor("");
+    setAsistente(false);
+    setPanelAbierto(true);
+    setEditor({ original: a, b: { actividad: structuredClone(a), motivos: {}, predecesoras: textoPredecesoras(a.predecesoras ?? [], filaDe) } });
+  }
+  async function aplicarEditor() {
+    if (!editor || !prog || !previaEditor) return;
+    if (previaEditor.error) {
+      setErrorEditor(previaEditor.error);
+      return;
+    }
+    const r = aplicarPaquete(prog, { ...previaEditor.act, nombre: previaEditor.act.nombre.trim() }, editor.b.motivos, "", todayIso());
+    if ("error" in r) {
+      setErrorEditor(r.error);
+      return;
+    }
+    setErrorEditor("");
+    setProg(() => r.prog);
+    setGuardandoPaq(true);
+    const ok = await p.save();
+    setGuardandoPaq(false);
+    if (ok) setEditor(null);
+    else setErrorEditor("No se guardó: lea el aviso de arriba. Sus cambios siguen en pantalla.");
+  }
   const alVista = useMemo(() => (vista: VistaActividad, elementos: ElementoVinculado[]) => setVistaSel({ vista, elementos }), []);
   // The synced card's figures: ahead/behind today against the schedule, and the validated quantity.
   const sinc = useMemo(() => {
@@ -550,7 +615,7 @@ export default function Programacion({
               ✦ Asistente IA{pendientesIa ? ` · ${pendientesIa}` : ""}
             </button>
           )}
-          {canEdit && (
+          {canEdit && !editor && (
             <button type="button" className={m.primario} onClick={() => p.save()} disabled={dis || !p.dirty || p.saving} title="Guardar la programación (Ctrl+S)">
               {p.saving ? "Guardando..." : "Guardar"}
             </button>
@@ -596,6 +661,7 @@ export default function Programacion({
       )}
 
       <main className={m.cuerpo}>
+        <div className={m.columnaIzq}>
         <section className={m.tarjeta} aria-label="EDT (WBS) y Gantt">
           <div className={m.tarjetaCab}>
             <h2>{res?.modo === "edt" ? "EDT (WBS) y Gantt" : "Partidas y Gantt"}</h2>
@@ -809,12 +875,56 @@ export default function Programacion({
             {fantasmas.size > 0 && <span><i className={m.leyIa} />Propuesta de la IA sin aplicar</span>}
             <span><i className={m.leyNoLaborable} />No laborable</span>
             <span><i className={m.leyFestivo} />Festivo</span>
-            <span><i className={m.leyHoy} />Hoy</span>
+            <span><i className={m.leyHoy} />Hoy: {fechaCorta(todayIso())}</span>
             <span className={m.leyendaNota}>Doble clic en una fila abre su ficha · arrastre una barra para mover su inicio, su borde derecho para la duración y su punto ● para enlazarla</span>
           </div>
         </section>
+        {paqueteVisto && repartoVisto && res && (
+          <TablaImpacto
+            numero={res.porId.get(paqueteVisto.id)?.numero ?? ""}
+            filas={repartoVisto.filas}
+            total={repartoVisto.total}
+            antes={editor ? { pct: new Map(editor.original.asignaciones.map((x) => [x.partida, x.pct])), total: repartoActividad(editor.original, prog?.actividades ?? [], infoPartidas).total } : undefined}
+            quitadas={quitadasVistas}
+            ifc={ifcPaq}
+          />
+        )}
+        </div>
         {panelAbierto && res && (
-          <aside className={m.inspector} aria-label={asistente ? "Asistente IA" : "Auditoría 3D y Avance 360°"}>
+          <aside className={m.inspector} aria-label={editor ? "Editar paquete EDT" : asistente ? "Asistente IA" : "Auditoría 3D y Avance 360°"}>
+            {editor && previaEditor ? (
+              <>
+                <div className={m.inspCab}>
+                  <div style={{ minWidth: 0 }}>
+                    <h3>Editar paquete EDT {res.porId.get(editor.original.id)?.numero}</h3>
+                    <p className={m.texto}>{res.porId.get(editor.original.id)?.ancestros.map((id) => res.porId.get(id)?.descripcion).filter(Boolean).join(" · ")}</p>
+                  </div>
+                  <button type="button" className={m.cerrar} onClick={() => setEditor(null)} aria-label="Cerrar el editor sin aplicar" title="Cerrar sin aplicar" disabled={guardandoPaq}>
+                    ×
+                  </button>
+                </div>
+                <div className={m.inspCuerpo}>
+                  <EditorPaquete
+                    original={editor.original}
+                    borrador={editor.b}
+                    setBorrador={(c) => setEditor((e) => (e ? { ...e, b: c(e.b) } : e))}
+                    actividades={prog?.actividades ?? []}
+                    partidas={infoPartidas}
+                    ifc={ifcPaq}
+                    fin={previaEditor.fin}
+                    estimacion={previaEditor.estimacion}
+                    errorPredecesoras={previaEditor.error}
+                    error={errorEditor}
+                    guardando={guardandoPaq}
+                    pendientesAntes={p.dirty}
+                    vistaPrevia={null}
+                    onAplicar={aplicarEditor}
+                    onCancelar={() => setEditor(null)}
+                  />
+                </div>
+              </>
+            ) : (
+            <>
             <div className={m.inspCab}>
               <div style={{ minWidth: 0 }}>
                 <h3 className={asistente ? m.iaTitulo : undefined}>{asistente ? "✦ Asistente IA" : "Auditoría 3D y Avance 360°"}</h3>
@@ -896,6 +1006,19 @@ export default function Programacion({
                   }
                 />
               )}
+              {!asistente && pestana3d === "modelo" && actividadEdt && repartoVisto && filaSel && (
+                <ResumenPaquete
+                  filas={repartoVisto.filas}
+                  total={repartoVisto.total}
+                  avance360={semaforoMapa?.get(actividadEdt.id)?.pct}
+                  duracion={filaSel.duracion}
+                  inicio={filaSel.inicio}
+                  fin={filaSel.fin}
+                  predecesoras={textoPredecesoras(filaSel.predecesoras, filaDe)}
+                  canEdit={canEdit}
+                  onEditar={() => abrirEditor(actividadEdt)}
+                />
+              )}
               {!asistente && actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
               {!actividadSel && !asistente && (
                 <div className={m.inspNota}>
@@ -916,6 +1039,8 @@ export default function Programacion({
                 nombre={`${filaSel.numero} ${filaSel.descripcion}`}
                 onAbrirPunto={api.pedirPunto360 && abrirVisor ? abrirPunto360 : null}
               />
+            )}
+            </>
             )}
           </aside>
         )}

@@ -44,6 +44,18 @@ describe("modelo 3D de la actividad (rediseño de Programación, fase 5)", () =>
     assert.deepEqual(v.puntos.map((p) => [p.codigo, p.ven]), [["LAB-TR1-P01-APTO03-C01", 2]]);
   });
 
+  it("con dos partidas el avance pesa por el monto de cada una, no por cantidades de unidades distintas", () => {
+    const tarea = { id: "a1", tipo: "partida" as const, costo: 400, asignaciones: [{ partida: "piso", pct: 100, costo: 300 }, { partida: "guarda", pct: 100, costo: 100 }] };
+    const el = (g: string, itemId: string, cantidad: number) => ({ ifcGuid: g, modelId: "m", itemId, cantidad, memoria: {}, ejecutado: null }) as unknown as ElementoVinculado;
+    const v = vistaActividad(tarea, [el("g1", "piso", 10), el("g2", "piso", 10), el("g3", "guarda", 500)], [
+      { guid: "g1", modelId: "m", estado: "ejecutado_visualmente", porcentaje: null },
+      { guid: "g2", modelId: "m", estado: "no_iniciado", porcentaje: null },
+      { guid: "g3", modelId: "m", estado: "ejecutado_visualmente", porcentaje: null },
+    ], []);
+    // piso: half done → 150 of 300; guarda: done → 100 of 100; (150 + 100) / 400 = 62.5 %.
+    assert.equal(v.pct, 62.5);
+  });
+
   it("una partida del presupuesto es su propia actividad; sin estados validados el % no existe", () => {
     const v = vistaActividad({ id: "panete", tipo: "partida", costo: 5 }, [el(5, "panete", null), el(6, "panete", null)], [], []);
     assert.equal(v.total, 2);

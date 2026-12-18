@@ -10,6 +10,9 @@ import {
   Asignacion,
   FiltroUbicacion,
   MAX_ASIGNACIONES,
+  MAX_RETIROS,
+  MAX_MOTIVO_RETIRO,
+  RetiroPartida,
   MAX_FILTROS_UBICACION,
   MAX_NODOS_EDT,
   TIPOS_NODO_EDT,
@@ -445,12 +448,23 @@ function validarActividad(value: unknown, n: number): Actividad {
     if (pct > 100) fail(`${what}: una actividad no puede hacer más del 100 % de una partida.`);
     return { partida, pct };
   });
+  const retiros: RetiroPartida[] = list(o.retiros ?? [], `${what}: partidas quitadas`, MAX_RETIROS).map((v) => {
+    const r = obj(v, `${what}: partida quitada`);
+    return {
+      partida: id(r.partida, `${what}: partida quitada`),
+      pct: Math.round(num(r.pct, `${what}: % de la partida quitada`) * 10000) / 10000,
+      motivo: text(r.motivo, `${what}: motivo para quitar la partida`, MAX_MOTIVO_RETIRO, true),
+      fecha: fechaIso(r.fecha, `${what}: fecha en que se quitó la partida`),
+      por: text(r.por, `${what}: quién quitó la partida`, MAX_TEXT),
+    };
+  });
   return {
     ...(validarTarea(o, what) ?? {}),
     id: id(o.id, what),
     nodo: id(o.nodo, `${what}: paquete`),
     nombre: text(o.nombre, `${what}: nombre`, MAX_TEXT, true),
     asignaciones,
+    ...(retiros.length ? { retiros } : {}),
   };
 }
 

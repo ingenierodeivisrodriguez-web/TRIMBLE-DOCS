@@ -1880,6 +1880,42 @@ BIM» (`components/presupuesto/leerModelo.ts`).
 - **Excel**: la programación, el calendario valorizado, el de insumos y la
   curva S en un libro; cada ventana exporta también lo suyo.
 
+#### Paquete EDT: reparto de partidas por porcentaje (fases 1 a 3, sin SQL)
+
+Cada actividad de la EDT propia es un «paquete»: hace un % de una o varias partidas del
+presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla del 100 %.
+
+- **Tabla «Impacto en el presupuesto»** en su propia tarjeta debajo del Gantt (separada unos
+  3 mm): al elegir una actividad muestra cada partida con su cantidad total, el % del paquete,
+  la cantidad que le toca, el monto, el **saldo** (lo que queda libre para otros paquetes) y los
+  elementos IFC de la partida en la ubicación del paquete. Sin columnas de fechas: las fechas
+  están en la EDT y en el panel.
+- **Resumen del paquete** en el panel derecho (ahora de 380 px), bajo el visor: presupuesto
+  asignado, avance 360° (pesado por monto), duración con sus fechas, predecesoras y la barra de
+  cómo se reparte el monto; con «✎ Editar paquete» para quien edita.
+- **Editor del paquete** (ocupa el panel): nombre, duración en días hábiles (vacía = estimada),
+  «no comenzar antes de», fin calculado con el calendario (salta domingos y festivos) y varias
+  predecesoras escritas como en el Gantt (`12CC+4; 15`). Cada partida en dos líneas con su %
+  a la derecha y «Disp: % · monto · IFC»; al agregar una partida se propone todo su saldo
+  libre. La tabla de abajo se recalcula mientras se edita y marca las filas «Sin aplicar».
+- **Quitar una partida exige motivo** (borde rojo): queda en la actividad (`retiros`) con el
+  % que tenía, la fecha y quién la quitó (el servidor pone el nombre de quien guarda).
+- **«Aplicar y sincronizar» guarda directo** con la versión de la programación; mientras el
+  editor está abierto no aparece el «Guardar» de arriba. Si otra persona guardó antes, sale el
+  aviso de conflicto y nada se sobrescribe. Si había otros cambios sin guardar (barras
+  arrastradas), el editor avisa que se guardan junto con el paquete.
+- **Regla del 100 %**: el editor no deja aplicar si alguna partida pasa de 100 % contando los
+  otros paquetes, y el servidor rechaza un guardado que suba una partida por encima de 100 %.
+  Las programaciones viejas que ya pasaban de 100 % se pueden seguir guardando mientras ninguna
+  partida suba más (`lib/presupuesto/paquete.ts`).
+- **Avance 360° pesado por monto**: en el panel, cada partida de la actividad pesa por su monto
+  en ella y, dentro de cada partida, cada elemento por su cantidad (m² y ML no se suman). Es la
+  misma regla del semáforo del Gantt; el corte de avance no cambia.
+- La leyenda del Gantt muestra «Hoy: DD-MM-AAAA». Quien solo consulta ve la tabla y el resumen,
+  pero no «Editar paquete».
+- Pendiente (fases 4 y 5 del plan): anular un paquete con motivo y su historial, y la vista
+  previa 3D del paquete en el editor.
+
 ### EDT de la programación: entregables, actividades y su enlace con el presupuesto
 
 Como pide el PMI, cada estructura tiene su uso y aquí quedan **enlazadas, no

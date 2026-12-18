@@ -535,7 +535,7 @@
 
 /* ---------- side panel (phase 2) ---------- */
 .inspector {
-  flex: 0 0 clamp(390px, 30vw, 560px);
+  flex: 0 0 380px;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -2242,4 +2242,443 @@
 .iaFilaPartida {
   grid-column: 1 / -1;
   color: var(--texto) !important;
+}
+
+/* ---------- Paquete EDT: impact card, package summary and editor ---------- */
+.columnaIzq {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px; /* ~3 mm between the EDT card and the impact card */
+}
+.impacto {
+  flex: 0 1 auto;
+  max-height: 38%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.impactoCab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--borde-suave);
+  background: #fbfbfd;
+}
+.impactoCab h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.impactoSub {
+  font-size: 11px;
+  color: var(--texto-3);
+}
+.impactoTotal {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.impactoTotal s {
+  color: var(--texto-3);
+  margin-right: 4px;
+}
+.impactoScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.impactoTabla {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 11.5px;
+}
+.impactoTabla th {
+  position: sticky;
+  top: 0;
+  background: #fff;
+  text-align: left;
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--texto-3);
+  height: 26px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--borde);
+  white-space: nowrap;
+}
+.impactoTabla td {
+  height: 27px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--borde-suave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.impactoTabla s {
+  color: var(--texto-3);
+}
+.impactoTabla .der,
+.der {
+  text-align: right;
+}
+.cItem {
+  width: 44px;
+}
+.cUnd {
+  width: 44px;
+}
+.cNum {
+  width: 82px;
+}
+.cPctAncho {
+  width: 118px;
+}
+.cMonto {
+  width: 112px;
+}
+.cSaldo {
+  width: 70px;
+}
+.cIfc {
+  width: 62px;
+}
+.impactoPend td {
+  background: #fffaeb;
+}
+.impactoQuitada td {
+  background: #fdf3f4;
+  color: var(--texto-3);
+}
+.impactoTotalFila td {
+  background: var(--gris-capitulo);
+  font-weight: 700;
+  border-bottom: none;
+}
+.tagAmbar,
+.tagRojo {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 600;
+  border-radius: 3px;
+  padding: 1px 5px;
+  margin-left: 5px;
+  vertical-align: 1px;
+}
+.tagAmbar {
+  background: #fff1d6;
+  color: #8a5300;
+}
+.tagRojo {
+  background: #fde3e5;
+  color: #a3121b;
+}
+.chipIfc {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid #b7d6ec;
+  border-radius: 4px;
+  background: #eef6fc;
+  color: var(--azul);
+  font-size: 10px;
+}
+.gris {
+  color: var(--texto-3);
+}
+.verde {
+  color: #17672f;
+}
+.azul {
+  color: var(--azul);
+}
+
+.paqResumen {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.paqDatos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  font-size: 11.5px;
+}
+.paqDatos > div {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--borde-suave);
+  border-right: 1px solid var(--borde-suave);
+}
+.paqDatos > div:nth-child(2n) {
+  border-right: none;
+}
+.paqDatos > div:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+.paqDatos small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--texto-3);
+}
+.paqDatos b {
+  font-size: 12.5px;
+}
+.paqReparto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--texto-2);
+}
+.paqBarra {
+  display: flex;
+  height: 9px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #eceef3;
+}
+.paqBarra i {
+  display: block;
+  height: 100%;
+}
+.paqAcciones {
+  display: flex;
+  gap: 8px;
+}
+
+.paqCampos {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px 8px;
+  font-size: 12px;
+}
+.paqCampos label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.paqCampos label > span:first-child {
+  font-size: 10.5px;
+  color: var(--texto-3);
+}
+.paqCampoAncho {
+  grid-column: 1 / -1;
+}
+.paqInput {
+  height: 27px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+  background: #fff;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.paqCalc {
+  background: var(--azul-claro);
+  border-color: #b7d6ec;
+  color: var(--azul);
+  font-weight: 600;
+}
+.paqInputError {
+  border: 1px solid #da212c !important;
+  border-radius: 4px;
+  height: 25px;
+  padding: 0 7px;
+  font: inherit;
+  font-size: 11.5px;
+}
+.paqSec {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--borde-suave);
+}
+.paqSec h4 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.paqBuscar {
+  margin-left: auto;
+  width: 190px;
+  height: 26px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11.5px;
+}
+.paqOpciones {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  margin-top: 4px;
+  max-height: 150px;
+  overflow: auto;
+}
+.paqOpciones button {
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--borde-suave);
+  background: #fff;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.paqOpciones button:hover {
+  background: var(--azul-claro);
+}
+.paqLista {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+.paqPartida {
+  display: grid;
+  grid-template-columns: 16px 1fr 84px;
+  gap: 1px 8px;
+  align-items: center;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+.paqPartida input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--azul);
+}
+.paqNom {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paqPct {
+  grid-row: 1 / 3;
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  justify-content: flex-end;
+}
+.paqPct small {
+  color: var(--texto-3);
+}
+.paqDisp {
+  grid-column: 2;
+  font-size: 11px;
+  color: #6a6e79;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paqExcede {
+  border-color: #f2a5aa;
+}
+.paqQuitada {
+  border-color: #f2b8bc;
+}
+.paqQuitada .paqNom {
+  font-weight: 400;
+  color: var(--texto-3);
+}
+.paqMotivo {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 3px;
+}
+.paqMotivo span {
+  font-size: 10px;
+  color: #a3121b;
+}
+.paqRegla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  background: var(--fondo);
+  border-radius: 4px;
+  padding: 7px 9px;
+  margin-top: 8px;
+}
+.paqReglaMal {
+  background: #fdecee;
+  color: #a3121b;
+}
+.paqReglaIcono {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1e8a44;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+}
+.paqReglaMal .paqReglaIcono {
+  background: #da212c;
+}
+.paqReglaTotal {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.paqPie {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.paqNota {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--texto-3);
+  text-align: right;
+}
+.paqVista {
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  margin-top: 8px;
+}
+.paqVista summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.paqVistaChip {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--azul);
+  background: var(--azul-claro);
+  border-radius: 4px;
+  padding: 1px 6px;
 }

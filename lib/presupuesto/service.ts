@@ -34,10 +34,12 @@ import {
   Programacion,
   ProgramacionResponse,
   ResumenElementos,
+  RetiroPartida,
 } from "./types";
 import { idsDePartidas, UUID_RE, validarCamposModelo, validarProgramacion, validarColumnasMemoria, validarDocumento, validarInsumo, validarPartida } from "./validate";
 import { claveRef, MAX_FUENTE_REF, type FilaRef, type FilaRefGuardada } from "./rendimientosRef";
 import type { RevisionModelo } from "./versionModelo";
+import { excesosRegla100 } from "./paquete";
 import { cambioElementos, cambiosDocumento, insumosDePartida, motivoLimpio, type EntradaHistorial, type RegistroHistorial } from "./historial";
 
 /** What the service needs from Trimble Connect besides the caller of the current project. */
@@ -444,6 +446,17 @@ export async function guardarProgramacion(ctx: Ctx, body: unknown): Promise<{ ve
   if (!Number.isInteger(o.version) || (o.version as number) < 0) bad("Falta la versión de la programación.");
   const programacion = validarProgramacion(o.programacion);
   if (JSON.stringify(programacion).length > MAX_PROGRAMACION_BYTES) bad("La programación es demasiado grande para guardarla de una vez.");
+  const previo = await ctx.store.getProgramacion(ctx.projectId);
+  const antes = previo ? (previo.data as Programacion) : null;
+  const excesos = excesosRegla100(antes, programacion);
+  if (excesos.length) {
+    const cuantas = excesos.length === 1 ? "una partida quedaría" : `${excesos.length} partidas quedarían`;
+    bad(`Regla del 100 %: ${cuantas} por encima de 100 % (hasta ${Math.max(...excesos.map((e) => e.pct))} %). Bájele el % en algún paquete antes de guardar.`);
+  }
+  // Who took a partida out is whoever saves it now, not what the browser says.
+  const clave = (a: string, r: RetiroPartida) => `${a}|${r.partida}|${r.fecha}|${r.motivo}`;
+  const yaEstaban = new Set((antes?.actividades ?? []).flatMap((a) => (a.retiros ?? []).map((r) => clave(a.id, r))));
+  for (const a of programacion.actividades ?? []) for (const r of a.retiros ?? []) if (!yaEstaban.has(clave(a.id, r))) r.por = ctx.caller.name;
   const result = await ctx.store.saveProgramacion(ctx.projectId, programacion, o.version as number, ctx.caller.name);
   if (result === "conflict") {
     throw new ServiceError(

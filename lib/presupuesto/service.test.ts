@@ -30,7 +30,7 @@ import {
 } from "./service";
 import { programacionVacia } from "./programacion";
 import { memoryStore, PresupuestoStore } from "./store";
-import type { PresupuestoDoc } from "./types";
+import type { PresupuestoDoc, Programacion } from "./types";
 
 const admin: Caller = { id: "u1", name: "Ana", isAdmin: true };
 const editorPorGrupo: Caller = { id: "u2", name: "Luis", isAdmin: false, memberOfGroups: async (ids) => new Set(ids.filter((i) => i === "g-costos")) };
@@ -376,5 +376,24 @@ describe("historial de cambios (rediseño, fase 5)", () => {
     await guardarDocumento(ctx(store, admin), { doc: docConPartida(), version: 0 });
     await rejects(guardarDocumento(ctx(store, admin), { doc: documentoVacio(), version: 0 }), 409);
     assert.deepEqual((await getHistorial(ctx(store, admin), "p1")).registros, []);
+  });
+});
+
+describe("regla del 100 % y partidas quitadas al guardar la programación", () => {
+  const conReparto = (pcts: number[], retiros?: { partida: string; pct: number; motivo: string; fecha: string; por: string }[]) => ({
+    ...programacionVacia("2026-12-14"),
+    edt: [{ id: "n1", padre: null, nombre: "Piso 01", responsable: "", ubicacion: [] }],
+    actividades: pcts.map((pct, i) => ({ id: `a${i}`, nodo: "n1", nombre: `Paquete ${i}`, asignaciones: [{ partida: "p1", pct }], ...(i === 0 && retiros ? { retiros } : {}) })),
+  });
+
+  it("rechaza subir una partida por encima de 100 % y anota quién quitó una partida", async () => {
+    const store = memoryStore();
+    await guardarProgramacion(ctx(store, admin), { programacion: conReparto([60, 40]), version: 0 });
+    await rejects(guardarProgramacion(ctx(store, admin), { programacion: conReparto([60, 45]), version: 1 }), 400);
+    const retiro = { partida: "p9", pct: 20, motivo: "Se pasa al paquete 1.6", fecha: "2026-12-18", por: "Otro nombre" };
+    await guardarProgramacion(ctx(store, admin), { programacion: conReparto([60, 40], [retiro]), version: 1 });
+    const guardada = (await store.getProgramacion(OBRA))!.data as Programacion;
+    assert.equal(guardada.actividades![0].retiros![0].por, admin.name);
+    assert.equal(guardada.actividades![0].retiros![0].motivo, "Se pasa al paquete 1.6");
   });
 });

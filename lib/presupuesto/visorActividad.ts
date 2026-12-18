@@ -95,13 +95,24 @@ export function vistaActividad(
 ): VistaActividad {
   const grupos: VistaActividad["grupos"] = { ejecutado: [], en_ejecucion: [], no_iniciado: [], sin_validar: [] };
   const estadoDe = new Map(estados.map((e) => [e.guid, e]));
-  const partidas = new Set(asignacionesDe(tarea as TareaBase).map((a) => a.partida));
+  const asignaciones = asignacionesDe(tarea as TareaBase);
+  const costoDe = new Map(asignaciones.map((a) => [a.partida, a.costo > 0 ? a.costo : 1]));
   const vistos = new Set<string>();
   let peso = 0;
   let ganado = 0;
   let medidos = 0;
-  const mios = elementos.filter((e) => partidas.has(e.itemId) && cumpleUbicacion(e.memoria, tarea.ubicacion));
-  const porCantidad = mios.some((e) => (e.cantidad ?? 0) > 0);
+  const mios = elementos.filter((e) => costoDe.has(e.itemId) && cumpleUbicacion(e.memoria, tarea.ubicacion));
+  // Each partida weighs by its cost in the activity (m² and ML can't be added); inside it, each
+  // element by its quantity — the same rule as the Gantt's traffic light.
+  const porPartida = new Map<string, ElementoVinculado[]>();
+  for (const e of mios) porPartida.set(e.itemId, [...(porPartida.get(e.itemId) ?? []), e]);
+  const pesoDe = new Map<ElementoVinculado, number>();
+  for (const [partida, els] of porPartida) {
+    const porCantidad = els.some((e) => (e.cantidad ?? 0) > 0);
+    const w = (e: ElementoVinculado) => (porCantidad ? Math.max(e.cantidad ?? 0, 0) : 1);
+    const total = els.reduce((s, e) => s + w(e), 0);
+    for (const e of els) pesoDe.set(e, total > 0 ? (costoDe.get(partida)! * w(e)) / total : 0);
+  }
   for (const e of mios) {
     if (vistos.has(e.ifcGuid)) continue;
     vistos.add(e.ifcGuid);
@@ -109,7 +120,7 @@ export function vistaActividad(
     grupos[colorDe(est)].push({ ifcGuid: e.ifcGuid, modelId: e.modelId });
     const p = pctDeEstado(est?.estado, pesoEnEjecucion, est?.porcentaje);
     if (p === null) continue;
-    const w = porCantidad ? Math.max(e.cantidad ?? 0, 0) : 1;
+    const w = pesoDe.get(e) ?? 0;
     medidos++;
     peso += w;
     ganado += (w * p) / 100;
