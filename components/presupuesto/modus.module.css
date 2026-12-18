@@ -2682,3 +2682,78 @@
   border-radius: 4px;
   padding: 1px 6px;
 }
+
+/* Package: annul, history, annulled list */
+.paqAnular {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #f2b8bc;
+  border-radius: 4px;
+  background: #fff7f7;
+  font-size: 12px;
+}
+.paqAnular textarea {
+  height: auto;
+  padding: 4px 6px;
+  font: inherit;
+  resize: vertical;
+}
+.paqError {
+  color: #a3121b;
+  font-size: 11px;
+}
+.paqHistorial {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+}
+.paqHistorial li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 2px 6px 8px;
+  border-left: 2px solid var(--borde);
+  border-bottom: 1px solid #eef0f4;
+}
+.paqHistorial li.paqHistRojo {
+  border-left-color: #da212c;
+}
+.paqAnulados {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+.paqAnulados li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+}
+.paqVistaPrevia {
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  margin-top: 8px;
+}
+.paqVistaPrevia > summary {
+  cursor: pointer;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.paqVistaPrevia[open] > summary {
+  border-bottom: 1px solid var(--borde);
+}
+.col_paquete {
+  background: #0063a3;
+}

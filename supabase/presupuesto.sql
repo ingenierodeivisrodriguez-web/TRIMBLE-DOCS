@@ -358,12 +358,13 @@ begin
   if v_version is null then
     raise exception 'version-conflict';
   end if;
-  -- Los elementos de las actividades que ya no están en la programación se sueltan.
+  -- Los elementos de las actividades que ya no están en la programación se sueltan
+  -- (los de un paquete anulado se conservan: se puede reactivar).
   delete from public.presupuesto_actividad_elementos e
    where e.project_id = p_project_id
      and not exists (
        select 1
-         from jsonb_array_elements(coalesce(p_data -> 'actividades', '[]'::jsonb)) a
+         from jsonb_array_elements(coalesce(p_data -> 'actividades', '[]'::jsonb) || coalesce(p_data -> 'anuladas', '[]'::jsonb)) a
         where a ->> 'id' = e.actividad_id);
   return v_version;
 end;

@@ -1401,7 +1401,8 @@ export function memoryStore(): PresupuestoStore {
       if ((programaciones.get(projectId)?.version ?? 0) !== version) return "conflict";
       programaciones.set(projectId, { data: structuredClone(data), version: version + 1, updatedAt: new Date().toISOString(), updatedBy: user });
       // Like the database: the elements of activities no longer in the schedule go.
-      const ids = new Set(((data as { actividades?: { id: string }[] }).actividades ?? []).map((a) => a.id));
+      const d = data as { actividades?: { id: string }[]; anuladas?: { id: string }[] };
+      const ids = new Set([...(d.actividades ?? []), ...(d.anuladas ?? [])].map((a) => a.id));
       for (const [k, e] of elementosActividad) if (e.projectId === projectId && !ids.has(e.actividadId)) elementosActividad.delete(k);
       return version + 1;
     },

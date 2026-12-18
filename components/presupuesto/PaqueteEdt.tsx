@@ -11,8 +11,9 @@ import { coincide, fmt } from "../../lib/presupuesto/format";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { cumpleUbicacion } from "../../lib/presupuesto/avance";
 import { fechaCorta } from "../../lib/presupuesto/calendario";
-import { disponible, partidasQuitadas, repartoActividad, type FilaReparto, type PartidaReparto } from "../../lib/presupuesto/paquete";
-import type { Actividad, ElementoVinculado, FiltroUbicacion } from "../../lib/presupuesto/types";
+import { disponible, historialDe, partidasQuitadas, repartoActividad, type FilaReparto, type PartidaReparto } from "../../lib/presupuesto/paquete";
+import type { Actividad, ActividadAnulada, ElementoVinculado, EventoPaquete, FiltroUbicacion } from "../../lib/presupuesto/types";
+import { Modal } from "./ui";
 
 export type PartidaPaquete = PartidaReparto & { id: string; capitulo: string };
 
@@ -183,6 +184,8 @@ export function ResumenPaquete({
   predecesoras,
   canEdit,
   onEditar,
+  onAnular,
+  bloqueoAnular,
 }: {
   filas: FilaReparto[];
   total: number;
@@ -194,8 +197,28 @@ export function ResumenPaquete({
   predecesoras: string;
   canEdit: boolean;
   onEditar: () => void;
+  /** Annuls the package with this reason; returns an error text or null. */
+  onAnular?: (motivo: string) => Promise<string | null>;
+  /** Why it can't be annulled (it has validated progress), if so. */
+  bloqueoAnular?: string;
 }) {
   const conMonto = filas.filter((f) => f.monto > 0);
+  const [anulando, setAnulando] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [error, setError] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  async function anular() {
+    if (!onAnular || !motivo.trim()) return;
+    setEnviando(true);
+    const e = await onAnular(motivo.trim());
+    setEnviando(false);
+    if (e) setError(e);
+    else {
+      setAnulando(false);
+      setMotivo("");
+      setError("");
+    }
+  }
   return (
     <div className={m.paqResumen}>
       <div className={`${m.paqDatos} ${m.num}`}>
@@ -229,14 +252,146 @@ export function ResumenPaquete({
           <span className={m.gris}>{conMonto.map((f) => `${f.info?.numero} ${f.info?.descripcion} ${fmt((f.monto / total) * 100, 1)} %`).join(" · ")}</span>
         </div>
       )}
-      {canEdit && (
+      {canEdit && !anulando && (
         <div className={m.paqAcciones}>
           <button type="button" className={m.primario} onClick={onEditar}>
             ✎ Editar paquete
           </button>
+          {onAnular && (
+            <button
+              type="button"
+              className={m.btn}
+              disabled={!!bloqueoAnular}
+              onClick={() => setAnulando(true)}
+              title={bloqueoAnular ?? "Saca el paquete de la programación y libera sus porcentajes. No se borra: queda en «Anulados» con el motivo y se puede reactivar."}
+            >
+              Anular paquete…
+            </button>
+          )}
+        </div>
+      )}
+      {canEdit && anulando && (
+        <div className={m.paqAnular} role="group" aria-label="Anular el paquete">
+          <b>Anular el paquete</b>
+          <span className={m.gris}>Sale del Gantt y libera el % de sus partidas. No se borra: queda en «Anulados» con el motivo y se puede reactivar.</span>
+          <textarea
+            className={m.paqInputError}
+            rows={2}
+            maxLength={300}
+            value={motivo}
+            autoFocus
+            onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Motivo de la anulación (obligatorio)"
+            aria-label="Motivo de la anulación"
+          />
+          {error && <span className={m.paqError}>{error}</span>}
+          <div className={m.paqAcciones}>
+            <button type="button" className={m.peligro} disabled={!motivo.trim() || enviando} onClick={() => void anular()}>
+              {enviando ? "Guardando…" : "Anular y guardar"}
+            </button>
+            <button type="button" className={m.btn} disabled={enviando} onClick={() => { setAnulando(false); setError(""); }}>
+              Cancelar
+            </button>
+          </div>
         </div>
       )}
     </div>
+  );
+}
+
+const ACCION_TXT: Record<EventoPaquete["accion"], string> = {
+  agrego: "Agregó",
+  cambio: "Cambió",
+  quito: "Quitó",
+  datos: "Cambió datos",
+  anulo: "Anuló el paquete",
+  reactivo: "Reactivó el paquete",
+};
+
+/** A package's history, newest first: who changed what, when and why. */
+export function HistorialPaquete({ actividad, partidas }: { actividad: Pick<Actividad, "historial" | "retiros">; partidas: ReadonlyMap<string, PartidaReparto> }) {
+  const eventos = historialDe(actividad).slice().reverse();
+  if (!eventos.length) return <div className={m.inspNota}>Este paquete todavía no tiene cambios anotados. Desde ahora queda aquí cada partida que se agregue, cambie o quite, con quién y cuándo.</div>;
+  return (
+    <ol className={m.paqHistorial} aria-label="Historial del paquete">
+      {eventos.map((e, i) => {
+        const p = e.partida ? partidas.get(e.partida) : undefined;
+        const nombre = e.partida ? (p ? `${p.numero} ${p.descripcion}` : "una partida que ya no está en el presupuesto") : "";
+        const pct =
+          e.accion === "cambio" ? ` de ${pctTxt(e.antes ?? 0)} a ${pctTxt(e.despues ?? 0)}` : e.accion === "agrego" ? ` con ${pctTxt(e.despues ?? 0)}` : e.accion === "quito" ? ` (tenía ${pctTxt(e.antes ?? 0)})` : "";
+        return (
+          <li key={i} className={e.accion === "anulo" || e.accion === "quito" ? m.paqHistRojo : undefined}>
+            <span className={`${m.gris} ${m.num}`}>
+              {fechaCorta(e.fecha)} · {e.por || "—"}
+            </span>
+            <span>
+              <b>{ACCION_TXT[e.accion]}</b> {nombre}
+              {pct}
+              {e.texto ? `: ${e.texto}` : ""}
+            </span>
+            {e.motivo && <span className={m.gris}>Motivo: {e.motivo}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The annulled packages, with their reason, and «Reactivar» for whoever edits. */
+export function AnuladosDialog({
+  anuladas,
+  partidas,
+  canEdit,
+  onReactivar,
+  onClose,
+}: {
+  anuladas: readonly ActividadAnulada[];
+  partidas: ReadonlyMap<string, PartidaReparto>;
+  canEdit: boolean;
+  /** Returns an error text or null. */
+  onReactivar: (id: string) => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const [error, setError] = useState<{ id: string; texto: string } | null>(null);
+  const [enviando, setEnviando] = useState("");
+  async function reactivar(id: string) {
+    setEnviando(id);
+    const e = await onReactivar(id);
+    setEnviando("");
+    setError(e ? { id, texto: e } : null);
+  }
+  return (
+    <Modal title={`Paquetes anulados (${anuladas.length})`} onClose={onClose} width={640}>
+      {!anuladas.length ? (
+        <div className={m.inspNota}>No hay paquetes anulados.</div>
+      ) : (
+        <ul className={m.paqAnulados}>
+          {anuladas.map((a) => (
+            <li key={a.id}>
+              <div>
+                <b>{a.nombre}</b>
+                <span className={`${m.gris} ${m.num}`}>
+                  {" "}
+                  · anulado el {fechaCorta(a.anulacion.fecha)} por {a.anulacion.por || "—"}
+                </span>
+              </div>
+              <span>Motivo: {a.anulacion.motivo}</span>
+              <span className={m.gris}>
+                {a.asignaciones.map((x) => `${partidas.get(x.partida)?.numero ?? "?"} ${pctTxt(x.pct)}`).join(" · ") || "sin partidas"}
+              </span>
+              {error?.id === a.id && <span className={m.paqError}>{error.texto}</span>}
+              {canEdit && (
+                <div>
+                  <button type="button" className={m.btn} disabled={!!enviando} onClick={() => void reactivar(a.id)}>
+                    {enviando === a.id ? "Guardando…" : "↺ Reactivar"}
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
   );
 }
 

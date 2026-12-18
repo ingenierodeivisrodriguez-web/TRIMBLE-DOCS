@@ -395,5 +395,12 @@ describe("regla del 100 % y partidas quitadas al guardar la programación", () =
     const guardada = (await store.getProgramacion(OBRA))!.data as Programacion;
     assert.equal(guardada.actividades![0].retiros![0].por, admin.name);
     assert.equal(guardada.actividades![0].retiros![0].motivo, "Se pasa al paquete 1.6");
+    // Annulling a package: whoever saves it is who annulled it.
+    const anulada = { ...guardada.actividades![1], historial: [{ accion: "anulo", fecha: "2026-12-18", por: "X", motivo: "Duplicado" }], anulacion: { motivo: "Duplicado", fecha: "2026-12-18", por: "X", sucesoras: [] } };
+    await guardarProgramacion(ctx(store, admin), { programacion: { ...guardada, actividades: [guardada.actividades![0]], anuladas: [anulada] }, version: 2 });
+    const final = (await store.getProgramacion(OBRA))!.data as Programacion;
+    assert.equal(final.anuladas![0].anulacion.por, admin.name);
+    assert.equal(final.anuladas![0].historial![0].por, admin.name);
+    await rejects(guardarProgramacion(ctx(store, admin), { programacion: { ...final, anuladas: [{ ...final.anuladas![0], anulacion: { ...final.anuladas![0].anulacion, motivo: " " } }] }, version: 3 }), 400);
   });
 });

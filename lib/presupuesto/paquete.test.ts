@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { aplicarPaquete, disponible, excesosRegla100, partidasQuitadas, repartoActividad, type PartidaReparto } from "./paquete";
+import { anularPaquete, aplicarPaquete, disponible, excesosRegla100, historialDe, partidasQuitadas, reactivarPaquete, repartoActividad, type PartidaReparto } from "./paquete";
 import { programacionVacia } from "./programacion";
 import type { Actividad, Programacion } from "./types";
 
@@ -62,7 +62,7 @@ describe("paquete EDT: aplicar el editor", () => {
     assert.ok("error" in sin && sin.error.includes("motivo"));
     const con = aplicarPaquete(base, borrador, { p52: "  Se pasa al paquete 1.6  " }, "Ana", "2026-12-18");
     assert.ok("prog" in con);
-    assert.deepEqual(con.prog.actividades![0].retiros, [{ partida: "p52", pct: 25, motivo: "Se pasa al paquete 1.6", fecha: "2026-12-18", por: "Ana" }]);
+    assert.deepEqual(con.prog.actividades![0].historial, [{ accion: "quito", partida: "p52", antes: 25, motivo: "Se pasa al paquete 1.6", fecha: "2026-12-18", por: "Ana" }]);
     assert.deepEqual(con.prog.actividades![0].asignaciones, [{ partida: "p51", pct: 33.33 }]);
   });
 
@@ -82,7 +82,53 @@ describe("paquete EDT: aplicar el editor", () => {
     const conRetiro = prog([act("a", [["p51", 10]], { retiros: [{ partida: "p52", pct: 5, motivo: "Antes", fecha: "2026-12-01", por: "Luis" }] })]);
     const r = aplicarPaquete(conRetiro, act("a", [["p51", 20]]), {}, "Ana", "2026-12-18");
     assert.ok("prog" in r && r.prog.actividades![0].retiros?.[0].motivo === "Antes");
+    assert.ok("prog" in r && historialDe(r.prog.actividades![0]).map((e) => e.accion).join(",") === "quito,cambio");
     const nuevo = aplicarPaquete(conRetiro, act("z", [["p52", 30]]), {}, "Ana", "2026-12-18");
     assert.ok("prog" in nuevo && nuevo.prog.actividades!.length === 2);
+  });
+});
+
+describe("paquete EDT: historial, anular y reactivar", () => {
+  it("el historial anota partidas agregadas, cambios de % y de fechas", () => {
+    const base = prog([act("a", [["p51", 30]], { duracion: 15 })]);
+    const r = aplicarPaquete(base, act("a", [["p51", 40], ["p52", 20]], { duracion: 12 }), {}, "Ana", "2026-12-18");
+    assert.ok("prog" in r);
+    assert.deepEqual(
+      r.prog.actividades![0].historial!.map((e) => [e.accion, e.partida, e.antes, e.despues, e.texto]),
+      [
+        ["cambio", "p51", 30, 40, undefined],
+        ["agrego", "p52", undefined, 20, undefined],
+        ["datos", undefined, undefined, undefined, "Duración 15 → 12 d"],
+      ]
+    );
+  });
+
+  it("anular saca el paquete, libera sus % y guarda motivo y enlaces; reactivar lo devuelve igual", () => {
+    const base = prog([act("a", [["p51", 60]]), act("b", [["p52", 10]], { predecesoras: [{ id: "a", tipo: "CC", desfase: 4 }] })]);
+    assert.ok("error" in anularPaquete(base, "a", "  ", "Ana", "2026-12-18"));
+    const r = anularPaquete(base, "a", "Paquete duplicado en torre 1", "Ana", "2026-12-18");
+    assert.ok("prog" in r);
+    assert.deepEqual(r.prog.actividades!.map((x) => x.id), ["b"]);
+    assert.equal(r.prog.actividades![0].predecesoras, undefined);
+    assert.equal(disponible(r.prog.actividades!, "p51"), 100);
+    const anulada = r.prog.anuladas![0];
+    assert.equal(anulada.anulacion.motivo, "Paquete duplicado en torre 1");
+    assert.deepEqual(anulada.anulacion.sucesoras, [{ actividad: "b", dep: { id: "a", tipo: "CC", desfase: 4 } }]);
+
+    const v = reactivarPaquete(r.prog, "a", "Luis", "2026-12-19");
+    assert.ok("prog" in v);
+    assert.equal(v.prog.anuladas, undefined);
+    assert.deepEqual(v.prog.actividades!.find((x) => x.id === "b")!.predecesoras, [{ id: "a", tipo: "CC", desfase: 4 }]);
+    assert.deepEqual(historialDe(v.prog.actividades!.find((x) => x.id === "a")!).map((e) => e.accion), ["anulo", "reactivo"]);
+  });
+
+  it("no reactiva si la regla del 100 % no lo permite o si su grupo de la EDT ya no existe", () => {
+    const r = anularPaquete(prog([act("a", [["p51", 60]])]), "a", "Duplicado", "Ana", "2026-12-18");
+    assert.ok("prog" in r);
+    const lleno = { ...r.prog, actividades: [act("c", [["p51", 50]])] };
+    const e1 = reactivarPaquete(lleno, "a", "Ana", "2026-12-19");
+    assert.ok("error" in e1 && e1.error.includes("110"));
+    const e2 = reactivarPaquete({ ...r.prog, edt: [] }, "a", "Ana", "2026-12-19");
+    assert.ok("error" in e2 && e2.error.includes("ya no existe"));
   });
 });

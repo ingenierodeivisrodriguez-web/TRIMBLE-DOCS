@@ -1880,7 +1880,7 @@ BIM» (`components/presupuesto/leerModelo.ts`).
 - **Excel**: la programación, el calendario valorizado, el de insumos y la
   curva S en un libro; cada ventana exporta también lo suyo.
 
-#### Paquete EDT: reparto de partidas por porcentaje (fases 1 a 3, sin SQL)
+#### Paquete EDT: reparto de partidas por porcentaje (5 fases)
 
 Cada actividad de la EDT propia es un «paquete»: hace un % de una o varias partidas del
 presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla del 100 %.
@@ -1898,8 +1898,10 @@ presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla d
   predecesoras escritas como en el Gantt (`12CC+4; 15`). Cada partida en dos líneas con su %
   a la derecha y «Disp: % · monto · IFC»; al agregar una partida se propone todo su saldo
   libre. La tabla de abajo se recalcula mientras se edita y marca las filas «Sin aplicar».
-- **Quitar una partida exige motivo** (borde rojo): queda en la actividad (`retiros`) con el
-  % que tenía, la fecha y quién la quitó (el servidor pone el nombre de quien guarda).
+- **Quitar una partida exige motivo** (borde rojo). Cada cambio del paquete queda en su
+  `historial` (agregó, cambió el %, quitó con motivo, cambió duración/fechas/predecesoras,
+  anuló, reactivó) con la fecha y quién; el servidor pone el nombre de quien guarda. Los
+  `retiros` de la primera versión se siguen mostrando en el historial.
 - **«Aplicar y sincronizar» guarda directo** con la versión de la programación; mientras el
   editor está abierto no aparece el «Guardar» de arriba. Si otra persona guardó antes, sale el
   aviso de conflicto y nada se sobrescribe. Si había otros cambios sin guardar (barras
@@ -1913,8 +1915,22 @@ presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla d
   misma regla del semáforo del Gantt; el corte de avance no cambia.
 - La leyenda del Gantt muestra «Hoy: DD-MM-AAAA». Quien solo consulta ve la tabla y el resumen,
   pero no «Editar paquete».
-- Pendiente (fases 4 y 5 del plan): anular un paquete con motivo y su historial, y la vista
-  previa 3D del paquete en el editor.
+- **Anular paquete…** (fase 4): pide motivo, saca el paquete del Gantt, libera el % de sus
+  partidas y quita los enlaces que otros tenían con él. No se borra: queda en `anuladas` de
+  la programación con el motivo, la fecha, quién y esos enlaces. «Anulados (N)» en la barra
+  lista los anulados y deja **↺ Reactivar**: vuelve con sus partidas y enlaces si su grupo de
+  la EDT existe y la regla del 100 % lo permite. Un paquete con avance validado en 360° no se
+  puede anular. Anular y reactivar guardan de una vez con la versión.
+- **Pestaña «Historial»** del panel (fase 4): los cambios del paquete, el más reciente arriba,
+  con DD-MM-AAAA, quién y motivo.
+- **3D del paquete** (fase 5): con el semáforo apagado, el visor del panel pinta en azul
+  Trimble todos los elementos del paquete (con el semáforo encendido siguen los colores del
+  avance 360°). En el editor, «Vista previa 3D (N elementos IFC)» abre el visor con el
+  paquete en borrador aislado y en azul; el número cambia al marcar o quitar partidas. Nunca
+  se escribe en el modelo.
+- **SQL**: `presupuesto_guardar_programacion` ya no suelta los elementos del modelo ligados a
+  un paquete anulado (se conservan para reactivarlo). Hay que volver a ejecutar
+  `supabase/presupuesto.sql`; sin eso, anular un paquete suelta esos elementos.
 
 ### EDT de la programación: entregables, actividades y su enlace con el presupuesto
 

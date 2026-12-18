@@ -13,6 +13,11 @@ import {
   MAX_RETIROS,
   MAX_MOTIVO_RETIRO,
   RetiroPartida,
+  ACCIONES_PAQUETE,
+  ActividadAnulada,
+  EventoPaquete,
+  MAX_ANULADAS,
+  MAX_HISTORIAL_PAQUETE,
   MAX_FILTROS_UBICACION,
   MAX_NODOS_EDT,
   TIPOS_NODO_EDT,
@@ -458,6 +463,21 @@ function validarActividad(value: unknown, n: number): Actividad {
       por: text(r.por, `${what}: quién quitó la partida`, MAX_TEXT),
     };
   });
+  const historial: EventoPaquete[] = list(o.historial ?? [], `${what}: historial`, MAX_HISTORIAL_PAQUETE).map((v) => {
+    const e = obj(v, `${what}: cambio del historial`);
+    const accion = e.accion as EventoPaquete["accion"];
+    if (!ACCIONES_PAQUETE.includes(accion)) fail(`${what}: tipo de cambio del historial no válido.`);
+    const out: EventoPaquete = { accion, fecha: fechaIso(e.fecha, `${what}: fecha del cambio`), por: text(e.por, `${what}: quién hizo el cambio`, MAX_TEXT) };
+    if (e.partida !== undefined) out.partida = id(e.partida, `${what}: partida del cambio`);
+    if (e.antes !== undefined) out.antes = Math.round(num(e.antes, `${what}: % anterior`) * 10000) / 10000;
+    if (e.despues !== undefined) out.despues = Math.round(num(e.despues, `${what}: % nuevo`) * 10000) / 10000;
+    const motivo = text(e.motivo ?? "", `${what}: motivo del cambio`, MAX_MOTIVO_RETIRO);
+    if ((accion === "quito" || accion === "anulo") && !motivo.trim()) fail(`${what}: quitar una partida o anular el paquete necesita un motivo.`);
+    if (motivo) out.motivo = motivo;
+    const texto = text(e.texto ?? "", `${what}: detalle del cambio`, MAX_MOTIVO_RETIRO);
+    if (texto) out.texto = texto;
+    return out;
+  });
   return {
     ...(validarTarea(o, what) ?? {}),
     id: id(o.id, what),
@@ -465,15 +485,38 @@ function validarActividad(value: unknown, n: number): Actividad {
     nombre: text(o.nombre, `${what}: nombre`, MAX_TEXT, true),
     asignaciones,
     ...(retiros.length ? { retiros } : {}),
+    ...(historial.length ? { historial } : {}),
+  };
+}
+
+function validarAnulada(value: unknown, n: number): ActividadAnulada {
+  const a = validarActividad(value, n);
+  const what = `Paquete anulado ${n}`;
+  const r = obj((value as Record<string, unknown>).anulacion, `${what}: anulación`);
+  const sucesoras = list(r.sucesoras ?? [], `${what}: enlaces`, MAX_ITEMS).map((v) => {
+    const s = obj(v, `${what}: enlace`);
+    const d = obj(s.dep, `${what}: enlace`);
+    if (!TIPOS_DEPENDENCIA.includes(d.tipo as Dependencia["tipo"])) fail(`${what}: tipo de enlace no válido.`);
+    return { actividad: id(s.actividad, `${what}: enlace`), dep: { id: id(d.id, `${what}: enlace`), tipo: d.tipo as Dependencia["tipo"], desfase: redondear2(num(d.desfase ?? 0, `${what}: desfase`, { min: -MAX_DURACION_DIAS })) } };
+  });
+  return {
+    ...a,
+    anulacion: {
+      motivo: text(r.motivo, `${what}: motivo de la anulación`, MAX_MOTIVO_RETIRO, true),
+      fecha: fechaIso(r.fecha, `${what}: fecha de la anulación`),
+      por: text(r.por, `${what}: quién lo anuló`, MAX_TEXT),
+      sucesoras,
+    },
   };
 }
 
 /** The schedule's own EDT: nodes in a tree, activities in existing nodes, ids not repeated. */
-function validarEdtProgramacion(edtRaw: unknown, actividadesRaw: unknown): { edt: NodoEdt[]; actividades: Actividad[] } {
+function validarEdtProgramacion(edtRaw: unknown, actividadesRaw: unknown, anuladasRaw: unknown): { edt: NodoEdt[]; actividades: Actividad[]; anuladas?: ActividadAnulada[] } {
   const edt = list(edtRaw ?? [], "Nodos de la EDT", MAX_NODOS_EDT).map((v, i) => validarNodo(v, i + 1));
   const actividades = list(actividadesRaw ?? [], "Actividades", MAX_ITEMS).map((v, i) => validarActividad(v, i + 1));
+  const anuladas = list(anuladasRaw ?? [], "Paquetes anulados", MAX_ANULADAS).map((v, i) => validarAnulada(v, i + 1));
   const ids = new Set<string>();
-  for (const x of [...edt, ...actividades]) {
+  for (const x of [...edt, ...actividades, ...anuladas]) {
     if (ids.has(x.id)) fail(`El id ${x.id} está repetido en la EDT.`);
     ids.add(x.id);
   }
@@ -488,7 +531,7 @@ function validarEdtProgramacion(edtRaw: unknown, actividadesRaw: unknown): { edt
     }
   }
   for (const a of actividades) if (!nodos.has(a.nodo)) fail(`La actividad «${a.nombre}» está en un paquete que no existe.`);
-  return { edt, actividades };
+  return { edt, actividades, ...(anuladas.length ? { anuladas } : {}) };
 }
 
 export function validarProgramacion(value: unknown): Programacion {
@@ -506,7 +549,7 @@ export function validarProgramacion(value: unknown): Programacion {
     const t = validarTarea(v, `Tarea ${id(k, "Tarea")}`);
     if (t) tareas[k] = t;
   }
-  const conEdt = o.edt !== undefined || o.actividades !== undefined ? validarEdtProgramacion(o.edt, o.actividades) : null;
+  const conEdt = o.edt !== undefined || o.actividades !== undefined ? validarEdtProgramacion(o.edt, o.actividades, o.anuladas) : null;
   return { inicio, finObjetivo, calendario: validarCalendario(o.calendario), redondeo, tareas, ...(conEdt ?? {}) };
 }
 

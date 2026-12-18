@@ -6,12 +6,12 @@ import { fechaCorta } from "../../lib/presupuesto/calendario";
 import { exportarExcel, nombreSeguro } from "../../lib/presupuesto/excel";
 import { fecha, fmt } from "../../lib/presupuesto/format";
 import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe, textoPredecesoras } from "../../lib/presupuesto/programacion";
-import { aplicarPaquete, partidasQuitadas, repartoActividad } from "../../lib/presupuesto/paquete";
-import { EditorPaquete, ifcDe, ResumenPaquete, TablaImpacto, useElementosPartidas, type BorradorPaquete } from "./PaqueteEdt";
+import { anularPaquete, aplicarPaquete, partidasQuitadas, reactivarPaquete, repartoActividad } from "../../lib/presupuesto/paquete";
+import { AnuladosDialog, EditorPaquete, HistorialPaquete, ifcDe, ResumenPaquete, TablaImpacto, useElementosPartidas, type BorradorPaquete } from "./PaqueteEdt";
 import type { Actividad } from "../../lib/presupuesto/types";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { asignacionesDe, indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
+import { asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
@@ -61,6 +61,7 @@ export default function Programacion({
   projectId,
   abrirVisor,
   columnas,
+  usuario = "",
   doc,
   calculados,
   resolver,
@@ -79,6 +80,8 @@ export default function Programacion({
   abrirVisor?: (params: { modelId?: string; versionId?: string }) => Promise<boolean>;
   /** The columns of the memoria de cantidades (where the elements are: the locations). */
   columnas: ColumnaMemoria[];
+  /** Who is using the screen (the server stamps the saved name anyway). */
+  usuario?: string;
   doc: PresupuestoDoc;
   calculados: Map<string, SubpresupuestoCalculado>;
   resolver: Resolver;
@@ -168,7 +171,9 @@ export default function Programacion({
   };
   const [datos360, setDatos360] = useState<Estados360Response | null>(null);
   const [total3d, setTotal3d] = useState<number | null>(null);
-  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas">("modelo");
+  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas" | "historial">("modelo");
+  const [verAnulados, setVerAnulados] = useState(false);
+  const [previa3d, setPrevia3d] = useState(false);
   // The AI assistant: only «Asistente IA» at the top opens it (in the side panel, instead of its tabs).
   const [asistente, setAsistente] = useState(false);
   const [propuestas, setPropuestas] = useState<ItemPropuesta[]>([]);
@@ -364,11 +369,41 @@ export default function Programacion({
   const elementosPaq = useElementosPartidas(api, idsIfc);
   const ubicacionPaq = paqueteVisto ? res?.porId.get(paqueteVisto.id)?.ubicacion : undefined;
   const ifcPaq = (partida: string) => ifcDe(elementosPaq, partida, ubicacionPaq);
+  // What the editor's 3D preview shows: the draft package's partidas in its place.
+  const tareaPrevia = useMemo(() => {
+    if (!editor || !repartoVisto) return null;
+    const asignaciones = repartoVisto.filas.map((x) => ({ partida: x.partida, pct: x.pct, costo: x.monto }));
+    return { id: editor.original.id, tipo: "partida" as const, costo: repartoVisto.total, asignaciones, ...(ubicacionPaq?.length ? { ubicacion: ubicacionPaq } : {}) };
+  }, [editor, repartoVisto, ubicacionPaq]);
+  const ifcPrevia = useMemo(() => {
+    if (!tareaPrevia || !elementosPaq) return null;
+    const guids = new Set<string>();
+    for (const a of tareaPrevia.asignaciones) for (const e of elementosPaq.get(a.partida) ?? []) if (cumpleUbicacion(e.memoria, ubicacionPaq)) guids.add(e.ifcGuid);
+    return guids.size;
+  }, [tareaPrevia, elementosPaq, ubicacionPaq]);
   function abrirEditor(a: Actividad) {
     setErrorEditor("");
     setAsistente(false);
     setPanelAbierto(true);
     setEditor({ original: a, b: { actividad: structuredClone(a), motivos: {}, predecesoras: textoPredecesoras(a.predecesoras ?? [], filaDe) } });
+  }
+  /** Annuls the chosen package with a reason and saves at once; returns an error text or null. */
+  async function anularActual(motivo: string): Promise<string | null> {
+    if (!prog || !actividadEdt) return "Elija un paquete.";
+    const r = anularPaquete(prog, actividadEdt.id, motivo, usuario, todayIso());
+    if ("error" in r) return r.error;
+    setProg(() => r.prog);
+    const ok = await p.save();
+    return ok ? null : "No se guardó: lea el aviso de arriba. El paquete sigue anulado en pantalla hasta que guarde o recargue.";
+  }
+  async function reactivar(id: string): Promise<string | null> {
+    if (!prog) return "La programación no está cargada.";
+    const r = reactivarPaquete(prog, id, usuario, todayIso());
+    if ("error" in r) return r.error;
+    setProg(() => r.prog);
+    const ok = await p.save();
+    if (ok) setSelectedId(id);
+    return ok ? null : "No se guardó: lea el aviso de arriba.";
   }
   async function aplicarEditor() {
     if (!editor || !prog || !previaEditor) return;
@@ -376,7 +411,7 @@ export default function Programacion({
       setErrorEditor(previaEditor.error);
       return;
     }
-    const r = aplicarPaquete(prog, { ...previaEditor.act, nombre: previaEditor.act.nombre.trim() }, editor.b.motivos, "", todayIso());
+    const r = aplicarPaquete(prog, { ...previaEditor.act, nombre: previaEditor.act.nombre.trim() }, editor.b.motivos, usuario, todayIso());
     if ("error" in r) {
       setErrorEditor(r.error);
       return;
@@ -595,6 +630,11 @@ export default function Programacion({
           {canEdit && (
             <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "edt" })} disabled={!res} title="Estructura (EDT): paquetes de trabajo y sus actividades">
               + Paquete EDT
+            </button>
+          )}
+          {(prog?.anuladas?.length ?? 0) > 0 && (
+            <button type="button" className={m.btn} onClick={() => setVerAnulados(true)} title="Paquetes anulados con su motivo; se pueden reactivar">
+              Anulados ({prog!.anuladas!.length})
             </button>
           )}
           {canEdit && (
@@ -917,7 +957,24 @@ export default function Programacion({
                     error={errorEditor}
                     guardando={guardandoPaq}
                     pendientesAntes={p.dirty}
-                    vistaPrevia={null}
+                    vistaPrevia={
+                      tareaPrevia && (
+                        <details className={m.paqVistaPrevia} open={previa3d} onToggle={(e) => setPrevia3d((e.target as HTMLDetailsElement).open)}>
+                          <summary>Vista previa 3D ({ifcPrevia === null ? "…" : ifcPrevia.toLocaleString("es-CO")} elementos IFC)</summary>
+                          {previa3d && (
+                            <VisorActividad
+                              api={api}
+                              projectId={projectId}
+                              tarea={tareaPrevia}
+                              nombre={`Paquete ${editor.b.actividad.nombre}`}
+                              datos360={datos360}
+                              colorUnico
+                              aisladoInicial
+                            />
+                          )}
+                        </details>
+                      )
+                    }
                     onAplicar={aplicarEditor}
                     onCancelar={() => setEditor(null)}
                   />
@@ -953,6 +1010,11 @@ export default function Programacion({
                 <button type="button" role="tab" aria-selected={pestana3d === "capturas"} className={pestana3d === "capturas" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("capturas")}>
                   Capturas 360°{capturas && !capturas.cargando ? ` (${capturas.capturas.length})` : ""}
                 </button>
+                {actividadEdt && (
+                  <button type="button" role="tab" aria-selected={pestana3d === "historial"} className={pestana3d === "historial" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("historial")}>
+                    Historial
+                  </button>
+                )}
               </div>
             )}
             <div className={m.inspCuerpo}>
@@ -968,6 +1030,7 @@ export default function Programacion({
                     onVista={alVista}
                     onVisor={setVisorPanel}
                     recarga={recarga3d}
+                    colorUnico={!!actividadEdt && !verSemaforo}
                   />
                 </div>
               )}
@@ -1017,8 +1080,12 @@ export default function Programacion({
                   predecesoras={textoPredecesoras(filaSel.predecesoras, filaDe)}
                   canEdit={canEdit}
                   onEditar={() => abrirEditor(actividadEdt)}
+                  onAnular={anularActual}
+                  bloqueoAnular={(semaforoMapa?.get(actividadEdt.id)?.pct ?? 0) > 0 ? "Tiene avance validado en Inspección 360°: no se puede anular. Quite sus partidas con el editor si ya no van en este paquete." : undefined}
                 />
               )}
+              {!asistente && pestana3d === "historial" && actividadEdt && <HistorialPaquete actividad={actividadEdt} partidas={infoPartidas} />}
+              {!asistente && pestana3d === "historial" && !actividadEdt && <div className={m.inspNota}>El historial es de los paquetes de la EDT: elija uno.</div>}
               {!asistente && actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
               {!actividadSel && !asistente && (
                 <div className={m.inspNota}>
@@ -1047,6 +1114,9 @@ export default function Programacion({
       </main>
 
       {renderDialogo()}
+      {verAnulados && prog && (
+        <AnuladosDialog anuladas={prog.anuladas ?? []} partidas={infoPartidas} canEdit={canEdit} onReactivar={reactivar} onClose={() => setVerAnulados(false)} />
+      )}
     </div>
   );
 

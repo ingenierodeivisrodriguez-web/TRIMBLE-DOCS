@@ -35,6 +35,7 @@ import {
   ProgramacionResponse,
   ResumenElementos,
   RetiroPartida,
+  EventoPaquete,
 } from "./types";
 import { idsDePartidas, UUID_RE, validarCamposModelo, validarProgramacion, validarColumnasMemoria, validarDocumento, validarInsumo, validarPartida } from "./validate";
 import { claveRef, MAX_FUENTE_REF, type FilaRef, type FilaRefGuardada } from "./rendimientosRef";
@@ -457,6 +458,15 @@ export async function guardarProgramacion(ctx: Ctx, body: unknown): Promise<{ ve
   const clave = (a: string, r: RetiroPartida) => `${a}|${r.partida}|${r.fecha}|${r.motivo}`;
   const yaEstaban = new Set((antes?.actividades ?? []).flatMap((a) => (a.retiros ?? []).map((r) => clave(a.id, r))));
   for (const a of programacion.actividades ?? []) for (const r of a.retiros ?? []) if (!yaEstaban.has(clave(a.id, r))) r.por = ctx.caller.name;
+  // The same for the packages' history and their annulment.
+  const claveEv = (a: string, e: EventoPaquete) => [a, e.accion, e.fecha, e.partida, e.antes, e.despues, e.motivo, e.texto].join("|");
+  const paquetesAntes = [...(antes?.actividades ?? []), ...(antes?.anuladas ?? [])];
+  const eventosAntes = new Set(paquetesAntes.flatMap((a) => (a.historial ?? []).map((e) => claveEv(a.id, e))));
+  for (const a of [...(programacion.actividades ?? []), ...(programacion.anuladas ?? [])]) {
+    for (const e of a.historial ?? []) if (!eventosAntes.has(claveEv(a.id, e))) e.por = ctx.caller.name;
+  }
+  const anuladasAntes = new Set((antes?.anuladas ?? []).map((a) => `${a.id}|${a.anulacion.fecha}|${a.anulacion.motivo}`));
+  for (const a of programacion.anuladas ?? []) if (!anuladasAntes.has(`${a.id}|${a.anulacion.fecha}|${a.anulacion.motivo}`)) a.anulacion.por = ctx.caller.name;
   const result = await ctx.store.saveProgramacion(ctx.projectId, programacion, o.version as number, ctx.caller.name);
   if (result === "conflict") {
     throw new ServiceError(

@@ -543,6 +543,7 @@ export default function PresupuestoApp({
         api={api}
         projectId={projectId}
         columnas={columnasMemoria(estado?.config.memoriaColumnas)}
+        usuario={estado?.user.name ?? ""}
         doc={doc}
         calculados={calculados}
         resolver={resolver}

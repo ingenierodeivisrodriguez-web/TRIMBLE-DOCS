@@ -15,6 +15,7 @@ import m from "./modus.module.css";
 import { fmt } from "../../lib/presupuesto/format";
 import { message } from "./ui";
 
+const AZUL_TRIMBLE = { r: 0, g: 99, b: 163, a: 255 };
 const ORDEN: ColorActividad[] = ["ejecutado", "en_ejecucion", "no_iniciado", "sin_validar"];
 /** The rest of the model in «Rayos X»: grey and see-through, for context. */
 const GRIS = { r: 150, g: 156, b: 166, a: 38 };
@@ -34,6 +35,8 @@ export default function VisorActividad({
   onVista,
   onVisor,
   recarga = 0,
+  colorUnico = false,
+  aisladoInicial = false,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe">;
   projectId: string;
@@ -49,6 +52,10 @@ export default function VisorActividad({
   onVisor?: (v: WorkspaceAPI.WorkspaceAPI["viewer"] | null) => void;
   /** Changes when elements were linked elsewhere: the activity's elements are read again. */
   recarga?: number;
+  /** Paint every element of the activity in Trimble blue instead of by its 360° state. */
+  colorUnico?: boolean;
+  /** Start with the rest of the model hidden. */
+  aisladoInicial?: boolean;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -62,10 +69,10 @@ export default function VisorActividad({
   const [nota, setNota] = useState("");
   const [elementos, setElementos] = useState<ElementoVinculado[] | null>(null);
   const [grupos, setGrupos] = useState<Map<ColorActividad, Map<string, number[]>>>(new Map());
-  const [aislado, setAislado] = useState(false);
+  const [aislado, setAislado] = useState(aisladoInicial);
   const [rayosX, setRayosX] = useState(false);
-  const modos = useRef({ aislado, rayosX });
-  modos.current = { aislado, rayosX };
+  const modos = useRef({ aislado, rayosX, colorUnico });
+  modos.current = { aislado, rayosX, colorUnico };
 
   const partidas = useMemo(() => {
     const a = tarea.asignaciones?.map((x) => x.partida) ?? (tarea.tipo === "partida" ? [tarea.id] : []);
@@ -184,7 +191,8 @@ export default function VisorActividad({
     const s = selector(todos);
     await v.setObjectState(undefined, { color: modos.current.rayosX ? GRIS : "reset", visible: modos.current.aislado ? false : "reset" }).catch(() => undefined);
     if (modos.current.aislado) await v.setObjectState(s, { visible: true }).catch(() => undefined);
-    for (const [c, pm] of porColor) await v.setObjectState(selector(pm), { color: COLOR_ACTIVIDAD[c].rgba }).catch(() => undefined);
+    if (modos.current.colorUnico) await v.setObjectState(s, { color: AZUL_TRIMBLE }).catch(() => undefined);
+    else for (const [c, pm] of porColor) await v.setObjectState(selector(pm), { color: COLOR_ACTIVIDAD[c].rgba }).catch(() => undefined);
     if (encuadrar) await v.setCamera(s, { animationTime: 400 }).catch(() => undefined);
   }
 
@@ -204,7 +212,7 @@ export default function VisorActividad({
   useEffect(() => {
     if (listo && todosUbicados.size) void pintar(grupos, todosUbicados, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aislado, rayosX]);
+  }, [aislado, rayosX, colorUnico]);
 
   async function modoCamara(modo: "rotate" | "pan") {
     await ws.current?.viewer.setCameraMode(modo as CameraMode).catch(() => undefined);
@@ -251,7 +259,15 @@ export default function VisorActividad({
           {error}
         </div>
       )}
-      {vista && vista.total > 0 && (
+      {vista && vista.total > 0 && colorUnico && (
+        <ul className={m.visorLeyenda} aria-label="Colores del modelo">
+          <li title="Todos los elementos de las partidas del paquete, en su ubicación">
+            <i className={m.col_paquete} />
+            Elementos del paquete: <b>{vista.total.toLocaleString("es-CO")}</b>
+          </li>
+        </ul>
+      )}
+      {vista && vista.total > 0 && !colorUnico && (
         <ul className={m.visorLeyenda} aria-label="Colores del modelo">
           {ORDEN.map((c) => (
             <li key={c} title={COLOR_ACTIVIDAD[c].ayuda}>

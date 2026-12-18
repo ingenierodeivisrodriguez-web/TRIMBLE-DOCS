@@ -2,7 +2,7 @@
 // quantity and cost an activity (the drawing's "paquete") takes, the 100 % rule when it is
 // applied, and the reason kept for every partida taken out. Pure: the screen and the server use it.
 import { redondear } from "./calc";
-import type { Actividad, Programacion, RetiroPartida } from "./types";
+import type { Actividad, ActividadAnulada, EventoPaquete, Programacion } from "./types";
 
 const EPS = 1e-6;
 
@@ -109,6 +109,37 @@ export function partidasQuitadas(original: Pick<Actividad, "asignaciones">, borr
   return original.asignaciones.filter((x) => !quedan.has(x.partida)).map((x) => ({ partida: x.partida, pct: x.pct }));
 }
 
+const MAX_HISTORIAL = 200;
+const corto = (t: string) => t.trim().slice(0, 300);
+
+/** What changed between the saved package and the edited one, as history events. */
+export function eventosDeEdicion(original: Actividad | undefined, borrador: Actividad, motivos: Readonly<Record<string, string>>, por: string, hoy: string): EventoPaquete[] {
+  const ev = (e: Omit<EventoPaquete, "fecha" | "por">): EventoPaquete => ({ ...e, fecha: hoy, por });
+  if (!original) return [ev({ accion: "datos", texto: "Creó el paquete" }), ...borrador.asignaciones.map((x) => ev({ accion: "agrego", partida: x.partida, despues: x.pct }))];
+  const out: EventoPaquete[] = [];
+  const antes = new Map(original.asignaciones.map((x) => [x.partida, x.pct]));
+  for (const x of borrador.asignaciones) {
+    const a = antes.get(x.partida);
+    if (a === undefined) out.push(ev({ accion: "agrego", partida: x.partida, despues: x.pct }));
+    else if (Math.abs(a - x.pct) > EPS) out.push(ev({ accion: "cambio", partida: x.partida, antes: a, despues: x.pct }));
+  }
+  for (const q of partidasQuitadas(original, borrador)) out.push(ev({ accion: "quito", partida: q.partida, antes: q.pct, motivo: corto(motivos[q.partida] ?? "") }));
+  const datos: string[] = [];
+  if (original.nombre !== borrador.nombre) datos.push(`Nombre «${original.nombre}» → «${borrador.nombre}»`);
+  if (original.duracion !== borrador.duracion) datos.push(`Duración ${original.duracion ?? "estimada"} → ${borrador.duracion ?? "estimada"} d`);
+  if (original.inicio !== borrador.inicio) datos.push(`No antes de ${original.inicio ?? "—"} → ${borrador.inicio ?? "—"}`);
+  const deps = (a: Actividad) => (a.predecesoras ?? []).map((d) => `${d.id}${d.tipo}${d.desfase}`).join(";");
+  if (deps(original) !== deps(borrador)) datos.push("Cambió las predecesoras");
+  if (datos.length) out.push(ev({ accion: "datos", texto: datos.join(" · ").slice(0, 300) }));
+  return out;
+}
+
+/** A package's history, with the removals saved before the history existed. */
+export function historialDe(a: Pick<Actividad, "historial" | "retiros">): EventoPaquete[] {
+  const viejos = (a.retiros ?? []).map((r): EventoPaquete => ({ accion: "quito", fecha: r.fecha, por: r.por, partida: r.partida, antes: r.pct, motivo: r.motivo }));
+  return [...viejos, ...(a.historial ?? [])];
+}
+
 /**
  * Puts the edited activity in the schedule. Every partida taken out needs a reason, kept in the
  * activity with who and when; no partida may end over 100 % (counting all activities).
@@ -131,9 +162,63 @@ export function aplicarPaquete(
     const total = redondear((otras.get(x.partida)?.pct ?? 0) + x.pct, 4);
     if (total > 100 + EPS) return { error: `Regla del 100 %: con este paquete una partida quedaría en ${total} %. Bájele el % o quítela de otro paquete.` };
   }
-  const nuevos: RetiroPartida[] = quitadas.map((q) => ({ partida: q.partida, pct: q.pct, motivo: motivos[q.partida].trim().slice(0, 300), fecha: hoy, por }));
-  const retiros = [...(borrador.retiros ?? original?.retiros ?? []), ...nuevos].slice(-100);
-  const final: Actividad = { ...borrador, ...(retiros.length ? { retiros } : {}) };
-  if (!retiros.length) delete final.retiros;
+  const historial = [...(original?.historial ?? []), ...eventosDeEdicion(original, borrador, motivos, por, hoy)].slice(-MAX_HISTORIAL);
+  const final: Actividad = { ...borrador, ...(original?.retiros ? { retiros: original.retiros } : {}), ...(historial.length ? { historial } : {}) };
+  if (!original?.retiros) delete final.retiros;
+  if (!historial.length) delete final.historial;
   return { prog: { ...prog, actividades: original ? actividades.map((a) => (a.id === borrador.id ? final : a)) : [...actividades, final] } };
+}
+
+/**
+ * Annuls a package: it leaves the schedule (its % of each partida is freed) but is kept with the
+ * reason, who and when, and the links other packages had to it, to reactivate it as it was.
+ */
+export function anularPaquete(prog: Programacion, id: string, motivo: string, por: string, hoy: string): { prog: Programacion } | { error: string } {
+  const actividades = prog.actividades ?? [];
+  const a = actividades.find((x) => x.id === id);
+  if (!a) return { error: "El paquete ya no está en la programación." };
+  if (!motivo.trim()) return { error: "Escriba el motivo para anular el paquete: queda en el historial." };
+  const sucesoras: { actividad: string; dep: NonNullable<Actividad["predecesoras"]>[number] }[] = [];
+  const resto = actividades
+    .filter((x) => x.id !== id)
+    .map((x) => {
+      const deps = x.predecesoras ?? [];
+      const suyas = deps.filter((d) => d.id === id);
+      if (!suyas.length) return x;
+      for (const dep of suyas) sucesoras.push({ actividad: x.id, dep });
+      const quedan = deps.filter((d) => d.id !== id);
+      const y: Actividad = { ...x, predecesoras: quedan };
+      if (!quedan.length) delete y.predecesoras;
+      return y;
+    });
+  const historial = [...(a.historial ?? []), { accion: "anulo" as const, fecha: hoy, por, motivo: corto(motivo) }].slice(-MAX_HISTORIAL);
+  const anulada: ActividadAnulada = { ...a, historial, anulacion: { motivo: corto(motivo), fecha: hoy, por, sucesoras } };
+  return { prog: { ...prog, actividades: resto, anuladas: [...(prog.anuladas ?? []), anulada] } };
+}
+
+/** Puts an annulled package back, with its partidas and links, if its EDT node exists and the 100 % rule allows it. */
+export function reactivarPaquete(prog: Programacion, id: string, por: string, hoy: string): { prog: Programacion } | { error: string } {
+  const a = (prog.anuladas ?? []).find((x) => x.id === id);
+  if (!a) return { error: "Ese paquete ya no está entre los anulados." };
+  if (!(prog.edt ?? []).some((n) => n.id === a.nodo)) return { error: "El grupo de la EDT donde estaba ese paquete ya no existe: créelo de nuevo antes de reactivarlo." };
+  const actividades = prog.actividades ?? [];
+  const otras = asignadoPorPartida(actividades);
+  for (const x of a.asignaciones) {
+    const total = redondear((otras.get(x.partida)?.pct ?? 0) + x.pct, 4);
+    if (total > 100 + EPS) return { error: `Regla del 100 %: al reactivarlo una partida quedaría en ${total} %. Libere ese % en otro paquete primero.` };
+  }
+  const { anulacion, ...resto } = a;
+  const ids = new Set(actividades.map((x) => x.id));
+  const deps = (resto.predecesoras ?? []).filter((d) => ids.has(d.id));
+  const activa: Actividad = { ...resto, historial: [...(resto.historial ?? []), { accion: "reactivo" as const, fecha: hoy, por }].slice(-MAX_HISTORIAL) };
+  if (deps.length) activa.predecesoras = deps;
+  else delete activa.predecesoras;
+  const conEnlaces = actividades.map((x) => {
+    const vuelven = anulacion.sucesoras.filter((s) => s.actividad === x.id && !(x.predecesoras ?? []).some((d) => d.id === id)).map((s) => s.dep);
+    return vuelven.length ? { ...x, predecesoras: [...(x.predecesoras ?? []), ...vuelven] } : x;
+  });
+  const anuladas = (prog.anuladas ?? []).filter((x) => x.id !== id);
+  const out: Programacion = { ...prog, actividades: [...conEnlaces, activa], anuladas };
+  if (!anuladas.length) delete out.anuladas;
+  return { prog: out };
 }

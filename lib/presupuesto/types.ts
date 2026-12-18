@@ -478,6 +478,8 @@ export interface Programacion {
    */
   edt?: NodoEdt[];
   actividades?: Actividad[];
+  /** Packages annulled with a reason: out of the schedule, kept to reactivate. */
+  anuladas?: ActividadAnulada[];
 }
 
 /** The elements whose column of the memoria de cantidades has this value (e.g. Nivel = PISO 3). */
@@ -546,12 +548,48 @@ export interface Actividad extends TareaProgramada {
   nombre: string;
   /** None: an activity without cost (a milestone, curing, a permit...). */
   asignaciones: Asignacion[];
-  /** Partidas taken out of it with the package editor, newest last. */
+  /** Partidas taken out of it with the package editor, newest last (the first version; now in historial). */
   retiros?: RetiroPartida[];
+  /** What changed in the package, who and when (newest last). */
+  historial?: EventoPaquete[];
+}
+
+export const ACCIONES_PAQUETE = ["agrego", "cambio", "quito", "datos", "anulo", "reactivo"] as const;
+export type AccionPaquete = (typeof ACCIONES_PAQUETE)[number];
+
+/** One change of a package: a partida added, its % changed or taken out, its dates, annulled... */
+export interface EventoPaquete {
+  accion: AccionPaquete;
+  /** YYYY-MM-DD */
+  fecha: string;
+  por: string;
+  partida?: string;
+  /** The partida's % before and after. */
+  antes?: number;
+  despues?: number;
+  /** Required to take a partida out and to annul. */
+  motivo?: string;
+  /** What else changed ("Duración 15 → 12 d"). */
+  texto?: string;
+}
+
+/** Why and when a package was annulled, and the links of others to it (put back if reactivated). */
+export interface Anulacion {
+  motivo: string;
+  fecha: string;
+  por: string;
+  sucesoras: { actividad: string; dep: Dependencia }[];
+}
+
+/** A package taken out of the schedule: never deleted, it can be reactivated. */
+export interface ActividadAnulada extends Actividad {
+  anulacion: Anulacion;
 }
 
 export const MAX_RETIROS = 100;
+export const MAX_HISTORIAL_PAQUETE = 200;
 export const MAX_MOTIVO_RETIRO = 300;
+export const MAX_ANULADAS = 1000;
 
 /** A location filter with this value takes the elements that have no value in that column. */
 export const SIN_DATO_UBICACION = "(sin dato)";
