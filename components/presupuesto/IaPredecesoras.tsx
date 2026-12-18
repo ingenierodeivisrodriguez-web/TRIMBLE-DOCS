@@ -52,6 +52,7 @@ const ETIQUETA_INTENCION: Record<IntencionChatProg, string> = {
   duracion: "Duración y cuadrillas",
   visor: "Visor 3D",
   secuencia: "Secuencia y ruta crítica",
+  edt: "Organizar la EDT",
   ingenieria: "Ingeniería",
 };
 /** A suggestion of the assistant and what the person did with it (kept by the schedule screen: the Gantt draws the pending ones). */
@@ -147,7 +148,8 @@ export default function IaPredecesoras({
   /** Applies an accepted suggestion to the schedule on screen; returns why it can't, or null. */
   onAplicar: (s: SugerenciaSecuencia) => string | null;
   /** Opens the EDT assistant (work packages and the whole sequence from scratch). */
-  onEdt: () => void;
+  /** Opens the assistant's «Proponer paquetes y secuencia» (with the model steps when `modelo`). */
+  onEdt: (modelo?: boolean) => void;
   /** More cards under the suggestions (the model's elements to link, phase 4). */
   extra?: ReactNode;
   /** What is on screen for the chat (no prices). */
@@ -317,7 +319,7 @@ export default function IaPredecesoras({
       if (r.intencion === "partidas" && r.partidas?.length) {
         if (!elegida) nota = "Elija una actividad en la tabla y vuelva a preguntar para vincular partidas.";
         else if (!actividadesEdt || !actividadesEdt.some((a) => a.id === elegida.id))
-          nota = "Para vincular partidas desde aquí, la programación necesita su EDT propia (botón «Estructura EDT»): ahora cada partida es su propia actividad.";
+          nota = "Para vincular partidas desde aquí, la programación necesita su EDT propia (botón «Crear la EDT de la programación…» sobre la tabla): ahora cada partida es su propia actividad.";
         else {
           const { filas, fuera } = filasPropuestaPartidas(r.partidas, partidasPresupuesto, actividadesEdt, elegida.id);
           tarjeta = { actividadId: elegida.id, actividad: elegida.nombre, filas, fuera, marcadas: Object.fromEntries(filas.map((f) => [f.partida, true])), pcts: {}, estado: "pendiente", error: "" };
@@ -449,11 +451,22 @@ export default function IaPredecesoras({
               <option value="todo">Toda la programación</option>
               {grupo && <option value="grupo">Solo el grupo {grupo.nombre}</option>}
             </select>
-            <button type="button" className={m.btn} onClick={onEdt} title="El asistente propone los paquetes de trabajo y la secuencia de una EDT desde cero">
-              Paquetes y secuencia desde cero…
-            </button>
           </div>
         </details>
+      )}
+      {canEdit && (
+        <div className={m.iaEdt}>
+          <b>Organizar la EDT</b>
+          <span>La IA propone en qué grupo va cada paquete (torre, piso, zona) y su secuencia; usted marca lo que acepta.</span>
+          <div className={m.iaFila}>
+            <button type="button" className={m.ia} onClick={() => onEdt()} title="Abre la propuesta de paquetes y secuencia para toda la programación o para el grupo elegido en la tabla">
+              ✦ Proponer paquetes y secuencia…
+            </button>
+            <button type="button" className={m.btn} onClick={() => onEdt(true)} title="La misma propuesta con los pasos del modelo BIM: analizar ubicación, partidas de los paquetes, elementos sin partida, cantidades, simulación 4D y versión del modelo">
+              🏗️ Con el modelo BIM…
+            </button>
+          </div>
+        </div>
       )}
       {muchas && !sinPermiso && (
         <div className={m.error} role="alert">
@@ -852,6 +865,13 @@ export default function IaPredecesoras({
                     </div>
                   );
                 })()}
+                {x.intencion === "edt" && canEdit && (
+                  <div className={m.iaFila}>
+                    <button type="button" className={m.iaAplicar} onClick={() => onEdt()} title="Abre la propuesta de paquetes y secuencia, paquete por paquete, para marcar lo que acepta">
+                      ✦ Abrir la propuesta de paquetes y secuencia
+                    </button>
+                  </div>
+                )}
                 {x.intencion === "secuencia" && !x.revision && !sinPermiso && (
                   <div className={m.iaFila}>
                     <button type="button" className={m.iaAplicar} disabled={!puedePedir} onClick={() => void revisarDesdeChat(x.pregunta, false)} title="Pide la revisión de la secuencia con propuestas que se aplican en el Gantt">

@@ -24,7 +24,9 @@ import { edtDesdePresupuesto } from "../../lib/presupuesto/edtProgramacion";
 import { aplicarSugerencia, textoEnlace, vistaPrevia, type SugerenciaSecuencia } from "../../lib/presupuesto/ia/secuencia";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
-import { EdtDialog, partidasDelPresupuesto } from "./Edt";
+import { CrearEdtDialog, DividirVentana, GrupoPanel, partidasDelPresupuesto, ProgramaIAVentana, ReglaDialog } from "./Edt";
+import BarraEdt from "./BarraEdt";
+import { renombrar as renombrarEdt } from "../../lib/presupuesto/barraEdt";
 import CandidatosBim from "./CandidatosBim";
 import { entradaDesdePantalla, vincularPartidasChat, type EstadoModeloCtx } from "../../lib/presupuesto/ia/chatProgramacion";
 import type { ViewerAPI } from "trimble-connect-workspace-api";
@@ -46,7 +48,8 @@ export type VentanaProgramacion = "calendario" | "valorizado" | "insumos" | "cur
 
 type Dialogo =
   | { tipo: "calendario" | "estimar" | "curva" | "valorizado" | "insumos" | "recargar" | "encima" | "lineaBase" | "avance" | "valorGanado" | "balance" }
-  | { tipo: "edt"; abrirEn?: "regla" | "ia" }
+  | { tipo: "crearEdt" | "regla" | "dividir" }
+  | { tipo: "iaEdt"; actividad?: string | null; modelo?: boolean }
   | { tipo: "tarea"; id: string }
   | { tipo: "enlace"; de: string; a: string };
 
@@ -395,6 +398,11 @@ export default function Programacion({
   const [editor, setEditor] = useState<{ original: Actividad; b: BorradorPaquete } | null>(null);
   const [errorEditor, setErrorEditor] = useState("");
   const [guardandoPaq, setGuardandoPaq] = useState(false);
+  const [renombrando, setRenombrando] = useState<string | null>(null);
+  const [avisoEdt, setAvisoEdt] = useState("");
+  // The chosen group (or the chosen package's group): where new packages, splits and the AI proposal start.
+  const grupoSel = res?.modo === "edt" && selectedId ? (prog?.edt ?? []).find((n) => n.id === selectedId) ?? null : null;
+  const grupoElegido = grupoSel?.id ?? (res?.modo === "edt" && selectedId ? (prog?.actividades ?? []).find((a) => a.id === selectedId)?.nodo ?? null : null);
   const actividadEdt = useMemo(() => (res?.modo === "edt" && selectedId ? (prog?.actividades ?? []).find((a) => a.id === selectedId) ?? null : null), [res, prog, selectedId]);
   const filaDe = useMemo(() => (id: string) => res?.porId.get(id)?.fila, [res]);
   const previaEditor = useMemo(() => {
@@ -453,11 +461,15 @@ export default function Programacion({
     if (!prog || !res) return;
     const nodos = prog.edt ?? [];
     if (res.modo !== "edt" || !nodos.length) {
-      setDialogo({ tipo: "edt" });
+      setDialogo({ tipo: "crearEdt" });
       return;
     }
     const nodo = nodos.find((n) => n.id === selectedId)?.id ?? actividadEdt?.nodo ?? nodos[0].id;
     abrirEditor({ id: globalThis.crypto.randomUUID(), nodo, nombre: "", asignaciones: [] }, true);
+  }
+  /** The toolbar's «Anular paquete…»: the chosen package, saved at once. */
+  async function anularDe(motivo: string): Promise<string | null> {
+    return anularActual(motivo);
   }
   /** Annuls the chosen package with a reason and saves at once; returns an error text or null. */
   async function anularActual(motivo: string): Promise<string | null> {
@@ -521,8 +533,9 @@ export default function Programacion({
   const [seguirPresupuesto, setSeguirPresupuesto] = useState(false);
   const vacia = p.nueva && !p.dirty && !seguirPresupuesto && !prog?.edt;
   function primerPaquete() {
-    setProg((x) => ({ ...x, edt: [{ id: globalThis.crypto.randomUUID(), padre: null, nombre: "PAQUETE 1", responsable: "", ubicacion: [] }], actividades: [] }));
-    setDialogo({ tipo: "edt" });
+    const id = globalThis.crypto.randomUUID();
+    setProg((x) => ({ ...x, edt: [{ id, padre: null, nombre: "GRUPO 1", responsable: "", ubicacion: [] }], actividades: [] }));
+    setSelectedId(id);
   }
   // % done of an activity: the last progress report, or what is validated in 360° photos.
   const avanceDe = useMemo(
@@ -649,9 +662,9 @@ export default function Programacion({
             type="button"
             className={m.chipRegla}
             data-estado={pendientesRegla ? "pendiente" : "completo"}
-            onClick={() => setDialogo({ tipo: "edt", abrirEn: "regla" })}
+            onClick={() => setDialogo({ tipo: "regla" })}
             disabled={!res}
-            title={pendientesRegla ? "Abre la Estructura (EDT) en la regla del 100 % para asignar lo que falta" : "Cada partida del presupuesto está asignada completa a las actividades"}
+            title={pendientesRegla ? "Abre la regla del 100 %: lo que le falta o le sobra a cada partida, y crear paquetes con lo que falta" : "Cada partida del presupuesto está asignada completa a las actividades"}
           >
             {pendientesRegla ? (
               <>
@@ -711,9 +724,6 @@ export default function Programacion({
               title="Crea un paquete en el grupo elegido de la EDT (torre, piso…): nombre, duración, inicio y el % de cada partida, en el panel derecho"
             >
               + Paquete EDT
-            </button>
-            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "edt" })} disabled={!res} title="Estructura de la EDT: grupos (torres, pisos, zonas), dividir por ubicación y la propuesta de la IA">
-              Estructura EDT
             </button>
             </>
           )}
@@ -847,6 +857,34 @@ export default function Programacion({
               </button>
             </div>
           </div>
+          {canEdit && prog && res && (res.modo === "edt" && prog.edt ? (
+            <BarraEdt
+              prog={prog}
+              setProg={setProg}
+              elegido={selectedId}
+              numeroDe={(id) => res.porId.get(id)?.numero ?? ""}
+              onElegir={setSelectedId}
+              onNuevoPaquete={nuevoPaquete}
+              onRenombrar={setRenombrando}
+              onAnular={anularDe}
+              onDividir={() => setDialogo({ tipo: "dividir" })}
+            />
+          ) : !vacia ? (
+            <div className={m.barraEdt}>
+              <span className={m.texto}>La programación sigue el esquema del presupuesto.</span>
+              <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "crearEdt" })} title="Crea la EDT propia de la programación desde el presupuesto: grupos y paquetes que luego se reorganizan con esta barra">
+                Crear la EDT de la programación…
+              </button>
+            </div>
+          ) : null)}
+          {avisoEdt && (
+            <div className={m.barraEdt} role="status">
+              <span className={m.texto}>{avisoEdt}</span>
+              <button type="button" className={m.icono} onClick={() => setAvisoEdt("")} aria-label="Cerrar el aviso">
+                ×
+              </button>
+            </div>
+          )}
       {p.loadError ? (
         <div style={{ padding: 20 }}>
           <Notice kind="error">No se pudo cargar la programación: {p.loadError}</Notice>
@@ -876,7 +914,6 @@ export default function Programacion({
                   className={m.primario}
                   onClick={() => {
                     setProg((x) => edtDesdePresupuesto(doc, x));
-                    setDialogo({ tipo: "edt" });
                   }}
                 >
                   Generar EDT desde Presupuesto
@@ -902,7 +939,7 @@ export default function Programacion({
         <div style={{ padding: 20 }}>
           <Notice kind="info">
             {res.modo === "edt"
-              ? "La EDT todavía no tiene actividades: cree un paquete con «+ Paquete EDT» o arme los grupos con «Estructura EDT»."
+              ? "La EDT todavía no tiene paquetes: cree uno con «+ Paquete», arme los grupos con «+ Grupo» o pida la propuesta al Asistente IA."
               : "El presupuesto no tiene partidas todavía: agrégalas en el presupuesto y vuelve aquí para programarlas."}
           </Notice>
         </div>
@@ -913,6 +950,14 @@ export default function Programacion({
           filas={visibles}
           selectedId={selectedId}
           onSelect={setSelectedId}
+          renombrando={renombrando}
+          onRenombrado={(id, nombre) => {
+            setRenombrando(null);
+            if (nombre === null || !prog) return;
+            const r = renombrarEdt(prog, id, nombre);
+            if ("error" in r) setAvisoEdt(r.error);
+            else setProg(() => r.prog);
+          }}
           collapsed={collapsed}
           onToggle={(id) =>
             setCollapsed((c) => {
@@ -1111,6 +1156,7 @@ export default function Programacion({
               </div>
             )}
             <div className={m.inspCuerpo}>
+              {!asistente && grupoSel && prog && res && <GrupoPanel nodo={grupoSel} prog={prog} setProg={setProg} res={res} columnas={columnas} canEdit={canEdit} />}
               {visorVisto && actividadSel && filaSel && (
                 <div hidden={!asistente && pestana3d !== "modelo"}>
                   <VisorActividad
@@ -1140,7 +1186,7 @@ export default function Programacion({
                   avanceDe={avanceDe}
                   onElegir={setSelectedId}
                   onAplicar={aplicarSugerenciaIA}
-                  onEdt={() => setDialogo({ tipo: "edt", abrirEn: "ia" })}
+                  onEdt={(modelo) => setDialogo({ tipo: "iaEdt", actividad: modelo ? actividadEdt?.id ?? null : null, modelo: !!modelo })}
                   pantalla={pantallaChat}
                   refrescarModelo={leerModeloChat}
                   partidasPresupuesto={partidasChat}
@@ -1314,8 +1360,44 @@ export default function Programacion({
         return res ? <AvanceDialog av={av} res={res} canEdit={canEdit} onClose={close} /> : null;
       case "valorGanado":
         return <ValorGanadoDialog av={av} proyecto={projectName} doc={doc} calculados={calculados} onClose={close} />;
-      case "edt":
-        return res ? <EdtDialog prog={prog} setProg={setProg} res={res} doc={doc} calculados={calculados} canEdit={canEdit} api={api} projectId={projectId} columnas={columnas} onClose={close} abrirEn={dialogo.abrirEn} /> : null;
+      case "crearEdt":
+        return <CrearEdtDialog doc={doc} setProg={setProg} canEdit={canEdit} onClose={close} />;
+      case "regla":
+        return (
+          <ReglaDialog
+            doc={doc}
+            calculados={calculados}
+            prog={prog}
+            setProg={setProg}
+            canEdit={canEdit}
+            onVer={(id) => {
+              setSelectedId(id);
+              setPanelAbierto(true);
+            }}
+            onClose={close}
+          />
+        );
+      case "dividir":
+        return (
+          <DividirVentana
+            prog={prog}
+            setProg={setProg}
+            doc={doc}
+            calculados={calculados}
+            api={api}
+            columnas={columnas}
+            grupo={grupoElegido}
+            onListo={(texto) => {
+              setAvisoEdt(texto);
+              close();
+            }}
+            onClose={close}
+          />
+        );
+      case "iaEdt":
+        return res ? (
+          <ProgramaIAVentana prog={prog} setProg={setProg} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} onClose={close} />
+        ) : null;
       case "balance":
         return res ? <LineaBalanceDialog res={res} avancePct={avancePct} onClose={close} /> : null;
       case "encima":

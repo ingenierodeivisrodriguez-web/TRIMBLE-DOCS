@@ -67,355 +67,198 @@ export function partidasDelPresupuesto(doc: PresupuestoDoc, calculados: Map<stri
   return out;
 }
 
-type Seleccion = { tipo: "nodo" | "actividad"; id: string } | null;
-
 /**
- * The schedule's own EDT: its tree of deliverables and work packages, each
- * activity with the part of each partida it does, the 100 % rule, splitting
- * by location and the assistant's proposals. Changes go to the schedule on
- * screen; they are saved with «Guardar».
+ * Before the schedule has its own EDT: what it is and the button that builds it
+ * from the budget (each title a group, each partida a package of 100 %).
  */
-export function EdtDialog({
+export function CrearEdtDialog({ doc, setProg, canEdit, onClose }: { doc: PresupuestoDoc; setProg: (cambio: (p: Programacion) => Programacion) => void; canEdit: boolean; onClose: () => void }) {
+  return (
+    <Modal title="Crear la EDT de la programación" onClose={onClose} width={860}>
+      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
+        <p style={{ margin: 0 }}>
+          Hoy la programación sigue el presupuesto: cada partida es una tarea. Según el PMI, cada estructura tiene un uso distinto, y aquí quedan enlazadas:
+        </p>
+        <ul style={{ margin: 0, paddingLeft: 20 }}>
+          <li>
+            <strong>Presupuesto (estructura de costos):</strong> cuánto cuesta, por capítulos y partidas con su análisis de precios. No cambia.
+          </li>
+          <li>
+            <strong>EDT de la programación:</strong> qué se entrega, por grupos de entregables y ubicación (torre, piso, zona), con su responsable.
+          </li>
+          <li>
+            <strong>Paquetes:</strong> cómo y cuándo. Cada uno hace un % de una o varias partidas; de ahí salen su cantidad, su duración y su costo. La{" "}
+            <strong>regla del 100 %</strong> cuida que cada partida quede asignada completa.
+          </li>
+        </ul>
+        <p style={{ margin: 0 }}>
+          Se crea a partir del presupuesto: cada título será un grupo y cada partida un paquete del 100 %, con su mismo id, sus enlaces y su duración, así que la
+          línea base, los cortes de avance y las marcas del visor siguen sirviendo. Luego la reorganiza con la barra de la EDT o la divide por pisos.
+        </p>
+        {!canEdit && <Notice kind="info">Solo los administradores y editores del presupuesto cambian la programación.</Notice>}
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            style={{ ...acceptButton, ...(canEdit ? {} : apagado) }}
+            disabled={!canEdit}
+            onClick={() => {
+              setProg((x) => edtDesdePresupuesto(doc, x));
+              onClose();
+            }}
+          >
+            Crear la EDT de la programación
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** «Regla del 100 %» on its own: what each partida lacks or has in excess, and completing it. */
+export function ReglaDialog({
+  doc,
+  calculados,
+  prog,
+  setProg,
+  canEdit,
+  onVer,
+  onClose,
+}: {
+  doc: PresupuestoDoc;
+  calculados: Map<string, SubpresupuestoCalculado>;
+  prog: Programacion;
+  setProg: (cambio: (p: Programacion) => Programacion) => void;
+  canEdit: boolean;
+  onVer: (actividad: string) => void;
+  onClose: () => void;
+}) {
+  const [nota, setNota] = useState("");
+  const regla = useMemo(() => (prog.actividades ? reglaDel100(doc, calculados, prog) : { faltan: [], sobran: [] }), [doc, calculados, prog]);
+  return (
+    <Modal title="Regla del 100 %" onClose={onClose} width={900}>
+      <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12, fontSize: 13.5, overflow: "auto" }}>
+        {nota && <Notice kind="info">{nota}</Notice>}
+        <ReglaDel100
+          regla={regla}
+          canEdit={canEdit}
+          onCompletar={(ids) => {
+            let agregadas = 0;
+            setProg((x) => {
+              const r = completarAsignaciones(doc, calculados, x, ids ?? undefined);
+              agregadas = r.agregadas;
+              return r.prog;
+            });
+            setNota(`${agregadas} paquete(s) creados con lo que faltaba. Revise su grupo y su nombre en la tabla.`);
+          }}
+          onVer={(id) => {
+            onVer(id);
+            onClose();
+          }}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+/** «Dividir por ubicación…» from the EDT toolbar, starting in the chosen group. */
+export function DividirVentana({
+  prog,
+  setProg,
+  doc,
+  calculados,
+  api,
+  columnas,
+  grupo,
+  onListo,
+  onClose,
+}: {
+  prog: Programacion;
+  setProg: (cambio: (p: Programacion) => Programacion) => void;
+  doc: PresupuestoDoc;
+  calculados: Map<string, SubpresupuestoCalculado>;
+  api: PresupuestoApi;
+  columnas: ColumnaMemoria[];
+  grupo: string | null;
+  onListo: (texto: string) => void;
+  onClose: () => void;
+}) {
+  const partidas = useMemo(() => partidasDelPresupuesto(doc, calculados), [doc, calculados]);
+  const actividades = prog.actividades ?? [];
+  const asignadoDe = new Map<string, number>();
+  for (const a of actividades) for (const x of a.asignaciones) asignadoDe.set(x.partida, (asignadoDe.get(x.partida) ?? 0) + x.pct);
+  const dentro = grupo ? descendientes(prog.edt ?? [], grupo) : null;
+  const preseleccion = dentro ? actividades.filter((a) => dentro.has(a.nodo)).flatMap((a) => a.asignaciones.map((x) => x.partida)) : [];
+  return <DividirDialog prog={prog} setProg={setProg} partidas={partidas} asignadoDe={asignadoDe} preseleccion={preseleccion} padreInicial={grupo} api={api} columnas={columnas} onListo={onListo} onClose={onClose} />;
+}
+
+/** The assistant's «Proponer paquetes y secuencia» (and its BIM model steps), opened from the schedule's assistant. */
+export function ProgramaIAVentana({
   prog,
   setProg,
   res,
   doc,
   calculados,
-  canEdit,
   api,
   projectId,
-  columnas,
+  alcance,
+  actividad,
+  conModelo,
   onClose,
-  abrirEn,
 }: {
   prog: Programacion;
   setProg: (cambio: (p: Programacion) => Programacion) => void;
   res: Programado;
   doc: PresupuestoDoc;
   calculados: Map<string, SubpresupuestoCalculado>;
-  canEdit: boolean;
   api: PresupuestoApi;
   projectId: string;
-  columnas: ColumnaMemoria[];
+  alcance: string | null;
+  actividad?: string | null;
+  conModelo?: boolean;
   onClose: () => void;
-  /** Opens on the 100 % rule panel or on the assistant (from the schedule screen). */
-  abrirEn?: "regla" | "ia";
 }) {
-  const [sel, setSel] = useState<Seleccion>(null);
-  const [plegados, setPlegados] = useState<Set<string>>(new Set());
-  const [buscar, setBuscar] = useState("");
-  const [panel, setPanel] = useState<"detalle" | "regla">(abrirEn === "regla" ? "regla" : "detalle");
-  const [ventana, setVentana] = useState<"dividir" | "ia" | null>(abrirEn === "ia" && canEdit ? "ia" : null);
-  /** The activity whose sheet opens with the viewer (null: the assistant opens as usual). */
-  const [fichaDe, setFichaDe] = useState<string | null>(null);
-  const [confirmar, setConfirmar] = useState<{ texto: string; accion: () => void } | null>(null);
-  const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   const partidas = useMemo(() => partidasDelPresupuesto(doc, calculados), [doc, calculados]);
-  const regla = useMemo(() => (prog.actividades ? reglaDel100(doc, calculados, prog) : { faltan: [], sobran: [] }), [doc, calculados, prog]);
+  return <ProgramaIADialog prog={prog} setProg={setProg} res={res} api={api} projectId={projectId} alcanceInicial={alcance} actividadInicial={actividad ?? null} conModelo={conModelo} partidasPresupuesto={partidas} onClose={onClose} />;
+}
 
-  if (!prog.actividades) {
-    return (
-      <Modal title="Estructura de la programación (EDT)" onClose={onClose} width={860}>
-        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
-          <p style={{ margin: 0 }}>
-            Hoy la programación sigue el presupuesto: cada partida es una tarea. Según el PMI, cada estructura tiene un uso distinto, y aquí quedan
-            enlazadas:
-          </p>
-          <ul style={{ margin: 0, paddingLeft: 20 }}>
-            <li>
-              <strong>Presupuesto (estructura de costos):</strong> cuánto cuesta, por capítulos y partidas con su análisis de precios. No cambia.
-            </li>
-            <li>
-              <strong>EDT de la programación:</strong> qué se entrega, por entregables y ubicación (torre, piso, zona). Abajo, los paquetes de trabajo con su
-              responsable.
-            </li>
-            <li>
-              <strong>Actividades:</strong> cómo y cuándo. Cada una hace un % de una o varias partidas; de ahí salen su cantidad, su duración y su costo. La{" "}
-              <strong>regla del 100 %</strong> cuida que cada partida quede asignada completa.
-            </li>
-          </ul>
-          <p style={{ margin: 0 }}>
-            Se crea a partir del presupuesto: cada título será un paquete y cada partida una actividad del 100 %, con su mismo id, sus enlaces y su duración, así
-            que la línea base, los cortes de avance y las marcas del visor siguen sirviendo. Luego la reorganizas o la divides por pisos.
-          </p>
-          {!canEdit && <Notice kind="info">Solo los administradores y editores del presupuesto cambian la programación.</Notice>}
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button
-              type="button"
-              style={{ ...acceptButton, ...(canEdit ? {} : apagado) }}
-              disabled={!canEdit}
-              onClick={() => {
-                setProg((x) => edtDesdePresupuesto(doc, x));
-              }}
-            >
-              Crear la EDT de la programación
-            </button>
-          </div>
-        </div>
-      </Modal>
-    );
-  }
-
+/** A group's own data in the schedule's side panel: name, responsible, place in the model. */
+export function GrupoPanel({
+  nodo,
+  prog,
+  setProg,
+  res,
+  columnas,
+  canEdit,
+}: {
+  nodo: NodoEdt;
+  prog: Programacion;
+  setProg: (cambio: (p: Programacion) => Programacion) => void;
+  res: Programado;
+  columnas: ColumnaMemoria[];
+  canEdit: boolean;
+}) {
   const edt = prog.edt ?? [];
-  const actividades = prog.actividades;
-  const nodo = sel?.tipo === "nodo" ? edt.find((n) => n.id === sel.id) ?? null : null;
-  const actividad = sel?.tipo === "actividad" ? actividades.find((a) => a.id === sel.id) ?? null : null;
-  const asignadoDe = new Map<string, number>();
-  for (const a of actividades) for (const x of a.asignaciones) asignadoDe.set(x.partida, (asignadoDe.get(x.partida) ?? 0) + x.pct);
-  const visibles = res.filas.filter((f) => (buscar.trim() ? f.tipo === "partida" && coincide(`${f.numero} ${f.descripcion}`, buscar) : !f.ancestros.some((a) => plegados.has(a))));
-
-  const cambiarNodo = (id: string, cambio: Partial<NodoEdt>) => setProg((x) => ({ ...x, edt: (x.edt ?? []).map((n) => (n.id === id ? { ...n, ...cambio } : n)) }));
-  const cambiarActividad = (id: string, cambio: (a: Actividad) => Actividad) => setProg((x) => ({ ...x, actividades: (x.actividades ?? []).map((a) => (a.id === id ? cambio(a) : a)) }));
-  function nuevoNodo(padre: string | null) {
-    const id = nuevoId();
-    setProg((x) => ({ ...x, edt: [...(x.edt ?? []), { id, padre, nombre: "NUEVO PAQUETE", responsable: "", ubicacion: [] }] }));
-    setSel({ tipo: "nodo", id });
-  }
-  function nuevaActividad(nodoId: string) {
-    const id = nuevoId();
-    setProg((x) => ({ ...x, actividades: [...(x.actividades ?? []), { id, nodo: nodoId, nombre: "NUEVA ACTIVIDAD", asignaciones: [] }] }));
-    setSel({ tipo: "actividad", id });
-  }
-  const nodoActual = nodo?.id ?? actividad?.nodo ?? null;
-  const preseleccion = actividad ? actividad.asignaciones.map((a) => a.partida) : nodo ? actividades.filter((a) => descendientes(edt, nodo.id).has(a.nodo)).flatMap((a) => a.asignaciones.map((x) => x.partida)) : [];
-
+  const [error, setError] = useState("");
   return (
-    <Modal
-      title="Estructura de la programación (EDT)"
-      onClose={onClose}
-      width="97vw"
-      height="94vh"
-      toolbar={
-        <>
-          <button type="button" style={botonSec} disabled={!canEdit} onClick={() => nuevoNodo(nodo ? nodo.id : null)} title="Un paquete nuevo dentro del elegido (o arriba)">
-            + Paquete
-          </button>
-          <button type="button" style={botonSec} disabled={!canEdit || !nodoActual} onClick={() => nodoActual && nuevaActividad(nodoActual)} title="Una actividad en el paquete elegido">
-            + Actividad
-          </button>
-          <button type="button" style={botonSec} disabled={!canEdit} onClick={() => setVentana("dividir")} title="Partir partidas en actividades por piso, zona o torre">
-            Dividir por ubicación…
-          </button>
-          <button type="button" style={botonSec} disabled={!canEdit} onClick={() => {
-              setFichaDe(null);
-              setVentana("ia");
-            }} title="El asistente propone paquetes de trabajo y la secuencia constructiva">
-            🤖 Proponer paquetes y secuencia…
-          </button>
-          <button
-            type="button"
-            style={{ ...botonSec, ...(regla.faltan.length || regla.sobran.length ? { borderColor: "#e8a33d", background: "#fff7e0" } : { borderColor: "#7cc08a" }) }}
-            aria-pressed={panel === "regla"}
-            onClick={() => setPanel((p) => (p === "regla" ? "detalle" : "regla"))}
-          >
-            Regla del 100 %: {regla.faltan.length || regla.sobran.length ? `${regla.faltan.length + regla.sobran.length} por revisar` : "completa ✓"}
-          </button>
-          <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar actividad" style={{ ...baseInput, width: 200, marginLeft: "auto" }} aria-label="Buscar actividad" />
-        </>
-      }
-    >
-      <div style={{ display: "flex", flex: 1, minHeight: 0, gap: 0 }}>
-        {/* ---- the tree */}
-        <div style={{ width: "48%", minWidth: 380, borderRight: `1px solid ${C.border}`, overflow: "auto", fontSize: 13 }}>
-          {visibles.map((f) => {
-            const esNodo = f.tipo !== "partida";
-            const activo = sel?.id === f.id;
-            const n = esNodo ? edt.find((x) => x.id === f.id) : null;
-            const a = esNodo ? null : actividades.find((x) => x.id === f.id);
-            return (
-              <div
-                key={f.id}
-                onClick={() => setSel({ tipo: esNodo ? "nodo" : "actividad", id: f.id })}
-                style={{
-                  display: "flex",
-                  gap: 6,
-                  alignItems: "center",
-                  padding: `4px 8px 4px ${8 + f.nivel * 14}px`,
-                  borderBottom: `1px solid ${C.grid}`,
-                  background: activo ? C.rowSelected : esNodo ? "#f6f8fb" : "#fff",
-                  cursor: "pointer",
-                  fontWeight: esNodo ? 700 : 400,
-                }}
-              >
-                {esNodo ? (
-                  <button
-                    type="button"
-                    aria-label={plegados.has(f.id) ? "Desplegar" : "Plegar"}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPlegados((s) => {
-                        const x = new Set(s);
-                        if (x.has(f.id)) x.delete(f.id);
-                        else x.add(f.id);
-                        return x;
-                      });
-                    }}
-                    style={plegar}
-                  >
-                    {plegados.has(f.id) ? "▶" : "▼"}
-                  </button>
-                ) : (
-                  <span style={{ width: 14 }} />
-                )}
-                <span style={{ color: "var(--tc-gray-500)", fontWeight: 400, minWidth: 40 }}>{f.numero}</span>
-                <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={f.descripcion}>
-                  {f.descripcion}
-                </span>
-                {n?.responsable && <span style={{ ...chip, background: "#e8f0fe", color: "#0b57d0" }}>👤 {n.responsable}</span>}
-                {n?.ubicacion.map((u) => (
-                  <span key={u.columna} style={{ ...chip, background: "#e6f4ea", color: "#1e6b2e" }} title={`${columnas.find((c) => c.id === u.columna)?.label ?? u.columna} = ${u.valor}`}>
-                    📍 {u.valor}
-                  </span>
-                ))}
-                {a && !a.asignaciones.length && <span style={{ ...chip, background: "#f1f3f4", color: "#5f6368" }}>sin costo</span>}
-                {a && a.asignaciones.length > 1 && <span style={{ ...chip, background: "#f1f3f4", color: "#5f6368" }}>{a.asignaciones.length} partidas</span>}
-                <span style={{ color: "var(--tc-gray-500)", fontWeight: 400, fontVariantNumeric: "tabular-nums" }}>{fmt(f.parcial)}</span>
-              </div>
-            );
-          })}
-          {!visibles.length && <p style={{ padding: 12, color: "var(--tc-gray-500)" }}>{buscar ? "Ninguna actividad coincide." : "La EDT está vacía: agrega un paquete."}</p>}
-        </div>
-
-        {/* ---- the detail */}
-        <div style={{ flex: 1, minWidth: 0, overflow: "auto", padding: 14, display: "flex", flexDirection: "column", gap: 12, fontSize: 13.5 }}>
-          {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
-          {panel === "regla" ? (
-            <ReglaDel100
-              regla={regla}
-              canEdit={canEdit}
-              onCompletar={(ids) => {
-                let agregadas = 0;
-                setProg((x) => {
-                  const r = completarAsignaciones(doc, calculados, x, ids ?? undefined);
-                  agregadas = r.agregadas;
-                  return r.prog;
-                });
-                setNota({ kind: "info", texto: `${agregadas} actividad(es) creadas con lo que faltaba. Revisa su paquete y su nombre.` });
-              }}
-              onVer={(actividadId) => {
-                setPanel("detalle");
-                setSel({ tipo: "actividad", id: actividadId });
-              }}
-            />
-          ) : nodo ? (
-            <DetalleNodo
-              nodo={nodo}
-              edt={edt}
-              columnas={columnas}
-              canEdit={canEdit}
-              fila={res.porId.get(nodo.id)}
-              directas={actividades.filter((a) => a.nodo === nodo.id).length}
-              onCambiar={(c) => cambiarNodo(nodo.id, c)}
-              onPadre={(padre) => {
-                const r = cambiarPadre(edt, nodo.id, padre);
-                if ("error" in r) setNota({ kind: "error", texto: r.error });
-                else setProg((x) => ({ ...x, edt: r }));
-              }}
-              onMover={(dir) => setProg((x) => ({ ...x, edt: moverNodo(x.edt ?? [], nodo.id, dir) }))}
-              onNivel={(dir) => {
-                const r = dir === "bajar" ? bajarNivel(edt, nodo.id) : subirNivel(edt, nodo.id);
-                if (!r) return;
-                setProg((x) => ({ ...x, edt: r }));
-                // Its new package opens, so it stays in view.
-                const padre = r.find((n) => n.id === nodo.id)?.padre;
-                if (padre) setPlegados((s) => new Set([...s].filter((id) => id !== padre)));
-              }}
-              onSubpaquete={() => nuevoNodo(nodo.id)}
-              onActividad={() => nuevaActividad(nodo.id)}
-              onEliminar={() =>
-                setConfirmar({
-                  texto: `Se elimina el paquete «${nodo.nombre}»: lo que contiene (paquetes y actividades) pasa al paquete de arriba.`,
-                  accion: () => {
-                    const r = eliminarNodo(prog, nodo.id);
-                    if ("error" in r) setNota({ kind: "error", texto: r.error });
-                    else {
-                      setProg(() => r);
-                      setSel(null);
-                    }
-                  },
-                })
-              }
-            />
-          ) : actividad ? (
-            <DetalleActividad
-              actividad={actividad}
-              edt={edt}
-              partidas={partidas}
-              asignadoDe={asignadoDe}
-              fila={res.porId.get(actividad.id)}
-              canEdit={canEdit}
-              onFicha={
-                api.tokenTrimble && api.modelosBim
-                  ? () => {
-                      setFichaDe(actividad.id);
-                      setVentana("ia");
-                    }
-                  : undefined
-              }
-              onCambiar={(c) => cambiarActividad(actividad.id, c)}
-              onEliminar={() =>
-                setConfirmar({
-                  texto: `Se elimina la actividad «${actividad.nombre}» y los enlaces con ella. Su parte de las partidas queda sin asignar (la regla del 100 % lo mostrará).`,
-                  accion: () => {
-                    setProg((x) => eliminarActividades(x, new Set([actividad.id])));
-                    setSel(null);
-                  },
-                })
-              }
-            />
-          ) : (
-            <Notice kind="info">
-              Elige un paquete o una actividad a la izquierda. Los paquetes son entregables o ubicaciones (torre, piso, zona) y pueden tener responsable; las
-              actividades hacen un % de una o varias partidas del presupuesto. Los cambios se guardan con «Guardar» de la programación.
-            </Notice>
-          )}
-        </div>
-      </div>
-      {ventana === "dividir" && (
-        <DividirDialog
-          prog={prog}
-          setProg={setProg}
-          partidas={partidas}
-          asignadoDe={asignadoDe}
-          preseleccion={preseleccion}
-          padreInicial={nodoActual}
-          api={api}
-          columnas={columnas}
-          onListo={(texto) => {
-            setNota({ kind: "info", texto });
-            setVentana(null);
-          }}
-          onClose={() => setVentana(null)}
-        />
-      )}
-      {ventana === "ia" && (
-        <ProgramaIADialog
-          prog={prog}
-          setProg={setProg}
-          res={res}
-          api={api}
-          projectId={projectId}
-          alcanceInicial={nodo?.id ?? null}
-          actividadInicial={fichaDe}
-          partidasPresupuesto={partidas}
-          onClose={() => setVentana(null)}
-        />
-      )}
-      {confirmar && (
-        <ConfirmDialog
-          title="Confirmar"
-          danger
-          confirmLabel="Eliminar"
-          onClose={() => setConfirmar(null)}
-          onConfirm={() => {
-            confirmar.accion();
-            setConfirmar(null);
-          }}
-        >
-          {confirmar.texto}
-        </ConfirmDialog>
-      )}
-    </Modal>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13, padding: "10px 12px" }}>
+      {error && <Notice kind="error">{error}</Notice>}
+      <DetalleNodo
+        nodo={nodo}
+        edt={edt}
+        columnas={columnas}
+        canEdit={canEdit}
+        fila={res.porId.get(nodo.id)}
+        directas={(prog.actividades ?? []).filter((a) => a.nodo === nodo.id).length}
+        onCambiar={(c) => setProg((x) => ({ ...x, edt: (x.edt ?? []).map((n) => (n.id === nodo.id ? { ...n, ...c } : n)) }))}
+        onPadre={(padre) => {
+          const r = cambiarPadre(edt, nodo.id, padre);
+          if ("error" in r) setError(r.error);
+          else {
+            setError("");
+            setProg((x) => ({ ...x, edt: r }));
+          }
+        }}
+      />
+    </div>
   );
 }
 
@@ -428,11 +271,6 @@ function DetalleNodo({
   directas,
   onCambiar,
   onPadre,
-  onMover,
-  onNivel,
-  onSubpaquete,
-  onActividad,
-  onEliminar,
 }: {
   nodo: NodoEdt;
   edt: NodoEdt[];
@@ -442,30 +280,22 @@ function DetalleNodo({
   directas: number;
   onCambiar: (c: Partial<NodoEdt>) => void;
   onPadre: (padre: string | null) => void;
-  onMover: (dir: -1 | 1) => void;
-  /** One level up (out of its package) or down (into the package above). */
-  onNivel: (dir: "subir" | "bajar") => void;
-  onSubpaquete: () => void;
-  onActividad: () => void;
-  onEliminar: () => void;
 }) {
   const [colNueva, setColNueva] = useState(columnas[0]?.id ?? "");
   const [valNuevo, setValNuevo] = useState("");
   const dentro = descendientes(edt, nodo.id);
-  const hermanos = edt.filter((n) => n.padre === nodo.padre);
-  const hayArriba = hermanos.indexOf(nodo) > 0;
   return (
     <>
-      <Titulo>Paquete {fila?.numero}</Titulo>
+      <Titulo>Grupo {fila?.numero}</Titulo>
       <Campo etiqueta="Nombre">
-        <TextCommit value={nodo.nombre} onCommit={(v) => v.trim() && onCambiar({ nombre: v.trim().toUpperCase() })} style={{ ...baseInput, width: "100%" }} ariaLabel="Nombre del paquete" maxLength={300} />
+        <TextCommit value={nodo.nombre} onCommit={(v) => v.trim() && onCambiar({ nombre: v.trim().toUpperCase() })} style={{ ...baseInput, width: "100%" }} ariaLabel="Nombre del grupo" maxLength={300} />
       </Campo>
       <Campo etiqueta="Responsable (cuenta de control)">
-        <TextCommit value={nodo.responsable} onCommit={(v) => onCambiar({ responsable: v.trim() })} placeholder="Quién responde por este paquete" style={{ ...baseInput, width: "100%" }} ariaLabel="Responsable" maxLength={120} />
+        <TextCommit value={nodo.responsable} onCommit={(v) => onCambiar({ responsable: v.trim() })} placeholder="Quién responde por este grupo" style={{ ...baseInput, width: "100%" }} ariaLabel="Responsable" maxLength={120} />
       </Campo>
       <Campo etiqueta="Dentro de">
-        <select value={nodo.padre ?? ""} disabled={!canEdit} onChange={(e) => onPadre(e.target.value || null)} style={{ ...baseInput, width: "100%" }} aria-label="Paquete que lo contiene">
-          <option value="">(arriba, sin paquete)</option>
+        <select value={nodo.padre ?? ""} disabled={!canEdit} onChange={(e) => onPadre(e.target.value || null)} style={{ ...baseInput, width: "100%" }} aria-label="Grupo que lo contiene">
+          <option value="">(primer nivel, sin grupo)</option>
           {edt
             .filter((n) => !dentro.has(n.id))
             .map((n) => (
@@ -475,7 +305,7 @@ function DetalleNodo({
             ))}
         </select>
       </Campo>
-      <Campo etiqueta="Ubicación en el modelo (sus actividades toman solo esos elementos)">
+      <Campo etiqueta="Ubicación en el modelo (sus paquetes toman solo esos elementos)">
         {nodo.ubicacion.map((u, i) => (
           <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
             <span style={{ minWidth: 140 }}>{columnas.find((c) => c.id === u.columna)?.label ?? u.columna} =</span>
@@ -513,181 +343,9 @@ function DetalleNodo({
         {!columnas.length && <span style={{ color: "var(--tc-gray-500)" }}>Configura las columnas de la memoria de cantidades para filtrar por ubicación.</span>}
       </Campo>
       <div style={{ color: "var(--tc-gray-500)" }}>
-        {directas} actividad(es) directas · costo {fmt(fila?.parcial ?? 0)}
+        {directas} paquete(s) directos · costo {fmt(fila?.parcial ?? 0)}
         {fila && !fila.vacia ? ` · del ${fila.inicio.split("-").reverse().join("-")} al ${fila.fin.split("-").reverse().join("-")}` : ""}
       </div>
-      {canEdit && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button type="button" style={botonSec} onClick={() => onMover(-1)}>
-            ↑ Subir
-          </button>
-          <button type="button" style={botonSec} onClick={() => onMover(1)}>
-            ↓ Bajar
-          </button>
-          <button
-            type="button"
-            style={{ ...botonSec, ...(nodo.padre ? {} : apagado) }}
-            disabled={!nodo.padre}
-            onClick={() => onNivel("subir")}
-            title="Sale del paquete que lo contiene y queda justo después de él, con todo lo que tiene (1.1.1 → 1.2)"
-          >
-            ← Sacar del paquete
-          </button>
-          <button
-            type="button"
-            style={{ ...botonSec, ...(hayArriba ? {} : apagado) }}
-            disabled={!hayArriba}
-            onClick={() => onNivel("bajar")}
-            title="Entra en el paquete de arriba como su último subpaquete, con todo lo que tiene (2 → 1.2; otra vez → 1.1.1)"
-          >
-            → Meter en el de arriba
-          </button>
-          <button type="button" style={botonSec} onClick={onSubpaquete}>
-            + Subpaquete
-          </button>
-          <button type="button" style={botonSec} onClick={onActividad}>
-            + Actividad aquí
-          </button>
-          <button type="button" style={{ ...botonSec, color: "#8a1c14", marginLeft: "auto" }} onClick={onEliminar}>
-            Eliminar paquete
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-
-function DetalleActividad({
-  actividad,
-  edt,
-  partidas,
-  asignadoDe,
-  fila,
-  canEdit,
-  onFicha,
-  onCambiar,
-  onEliminar,
-}: {
-  actividad: Actividad;
-  edt: NodoEdt[];
-  partidas: PartidaInfo[];
-  asignadoDe: Map<string, number>;
-  fila: Programado["filas"][number] | undefined;
-  canEdit: boolean;
-  /** Opens the activity sheet with the model viewer (undefined: no models). */
-  onFicha?: () => void;
-  onCambiar: (c: (a: Actividad) => Actividad) => void;
-  onEliminar: () => void;
-}) {
-  const [buscar, setBuscar] = useState("");
-  const porId = useMemo(() => new Map(partidas.map((p) => [p.id, p])), [partidas]);
-  const opciones = buscar.trim() ? partidas.filter((p) => !actividad.asignaciones.some((a) => a.partida === p.id) && coincide(`${p.numero} ${p.descripcion}`, buscar)).slice(0, 12) : [];
-  const setPct = (partida: string, pct: number) => onCambiar((a) => ({ ...a, asignaciones: a.asignaciones.map((x) => (x.partida === partida ? { ...x, pct: Math.round(Math.min(Math.max(pct, 0.0001), 100) * 10000) / 10000 } : x)) }));
-  return (
-    <>
-      <Titulo>Actividad {fila?.numero}</Titulo>
-      <Campo etiqueta="Nombre">
-        <TextCommit value={actividad.nombre} onCommit={(v) => v.trim() && onCambiar((a) => ({ ...a, nombre: v.trim() }))} style={{ ...baseInput, width: "100%" }} ariaLabel="Nombre de la actividad" maxLength={300} />
-      </Campo>
-      <Campo etiqueta="Paquete">
-        <select value={actividad.nodo} disabled={!canEdit} onChange={(e) => onCambiar((a) => ({ ...a, nodo: e.target.value }))} style={{ ...baseInput, width: "100%" }} aria-label="Paquete de la actividad">
-          {edt.map((n) => (
-            <option key={n.id} value={n.id}>
-              {rutaNodo(edt, n.id)}
-            </option>
-          ))}
-        </select>
-      </Campo>
-      <Campo etiqueta="Partidas que hace (su parte de la cantidad y del costo)">
-        {actividad.asignaciones.length === 0 ? (
-          <span style={{ color: "var(--tc-gray-500)" }}>Ninguna: es una actividad sin costo (un hito, un curado, un trámite).</span>
-        ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr>
-                <th style={th}>Partida</th>
-                <th style={{ ...th, width: 54 }}>Und.</th>
-                <th style={{ ...th, width: 92 }}>%</th>
-                <th style={{ ...th, width: 104 }}>Cantidad</th>
-                <th style={{ ...th, width: 104 }}>Costo</th>
-                <th style={{ ...th, width: 110 }} title="Lo que suman todas sus actividades">
-                  Asignado en total
-                </th>
-                <th style={{ ...th, width: 30 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {actividad.asignaciones.map((x) => {
-                const p = porId.get(x.partida);
-                const f = fila?.asignaciones.find((y) => y.partida === x.partida);
-                const total = asignadoDe.get(x.partida) ?? 0;
-                return (
-                  <tr key={x.partida}>
-                    <td style={td}>{p ? `${p.numero} ${p.descripcion}` : <span style={{ color: "#8a1c14" }}>Ya no está en el presupuesto</span>}</td>
-                    <td style={{ ...td, textAlign: "center" }}>{p?.unidad}</td>
-                    <td style={tdNum}>{canEdit ? <NumInput value={x.pct} decimals={4} ariaLabel={`% de ${p?.descripcion ?? x.partida}`} onCommit={(v) => v !== null && v > 0 && setPct(x.partida, v)} style={celda} /> : fmt(x.pct, 2)}</td>
-                    <td style={tdNum}>
-                      {canEdit && p && p.metrado > 0 ? (
-                        <NumInput value={f?.cantidad ?? 0} decimals={4} ariaLabel={`Cantidad de ${p.descripcion}`} onCommit={(v) => v !== null && v > 0 && setPct(x.partida, (v / p.metrado) * 100)} style={celda} />
-                      ) : (
-                        fmt(f?.cantidad ?? 0, 2)
-                      )}
-                    </td>
-                    <td style={tdNum}>{fmt(f?.parcial ?? 0)}</td>
-                    <td style={{ ...tdNum, color: Math.abs(total - 100) > 1e-6 ? "#b06000" : "#1e6b2e" }}>{fmt(total, 2)} %</td>
-                    <td style={{ ...td, textAlign: "center" }}>
-                      {canEdit && (
-                        <button type="button" style={quitar} aria-label="Quitar partida" onClick={() => onCambiar((a) => ({ ...a, asignaciones: a.asignaciones.filter((y) => y.partida !== x.partida) }))}>
-                          ✕
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-        {canEdit && (
-          <div style={{ marginTop: 6 }}>
-            <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Agregar una partida del presupuesto: busca por número o descripción" style={{ ...baseInput, width: "100%" }} aria-label="Buscar partida para agregar" />
-            {opciones.map((p) => {
-              const libre = Math.round((100 - (asignadoDe.get(p.id) ?? 0)) * 10000) / 10000;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  style={opcion}
-                  onClick={() => {
-                    onCambiar((a) => ({ ...a, asignaciones: [...a.asignaciones, { partida: p.id, pct: libre > 0 ? libre : 100 }] }));
-                    setBuscar("");
-                  }}
-                >
-                  {p.numero} {p.descripcion} <span style={{ color: "var(--tc-gray-500)" }}>({p.unidad} · {libre > 0 ? `libre ${fmt(libre, 2)} %` : "ya asignada completa"})</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </Campo>
-      {fila && (
-        <div style={{ color: "var(--tc-gray-500)" }}>
-          Duración {fmt(fila.duracion, 2)} día(s){fila.estimada ? " (estimada con la cantidad y el rendimiento)" : " (escrita a mano)"} · del {fila.inicio.split("-").reverse().join("-")} al{" "}
-          {fila.fin.split("-").reverse().join("-")} · costo {fmt(fila.parcial)}. La duración, las cuadrillas y las predecesoras se editan en el Gantt.
-        </div>
-      )}
-      {canEdit && (
-        <div style={{ display: "flex" }}>
-          {onFicha && (
-            <button type="button" style={botonSec} onClick={onFicha} title="Sus elementos del modelo (verlos, añadir o quitar), la parte de cada partida que sale de ellos y la duración por la partida más lenta">
-              🏗️ Ficha con el visor
-            </button>
-          )}
-          <button type="button" style={{ ...botonSec, color: "#8a1c14", marginLeft: "auto" }} onClick={onEliminar}>
-            Eliminar actividad
-          </button>
-        </div>
-      )}
     </>
   );
 }
@@ -1044,6 +702,7 @@ function ProgramaIADialog({
   projectId,
   alcanceInicial,
   actividadInicial,
+  conModelo,
   partidasPresupuesto,
   onClose,
 }: {
@@ -1055,6 +714,8 @@ function ProgramaIADialog({
   alcanceInicial: string | null;
   /** Opens with the model viewer and this activity's sheet. */
   actividadInicial?: string | null;
+  /** Opens with the model viewer and its steps. */
+  conModelo?: boolean;
   /** Every partida of the budget (the model's elements may belong to any). */
   partidasPresupuesto: PartidaInfo[];
   onClose: () => void;
@@ -1076,7 +737,7 @@ function ProgramaIADialog({
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   // BIM models (phase 1): Trimble's clean viewer and what the AI will get from them.
-  const [verModelos, setVerModelos] = useState(!!actividadInicial);
+  const [verModelos, setVerModelos] = useState(!!actividadInicial || !!conModelo);
   const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
   const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
   const [enVisor, setEnVisor] = useState<string[]>([]);

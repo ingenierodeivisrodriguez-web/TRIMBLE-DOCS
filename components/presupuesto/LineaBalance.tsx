@@ -61,7 +61,7 @@ export function LineaBalanceDialog({ res, avancePct, onClose }: { res: Programad
       <Modal title="Línea de balance" onClose={onClose} width={720}>
         <div style={{ padding: 16 }}>
           <Notice kind="info">
-            La línea de balance necesita el mismo trabajo en dos o más ubicaciones. En Estructura (EDT) usa «Dividir por ubicación» para partir las partidas por
+            La línea de balance necesita el mismo trabajo en dos o más ubicaciones. En la barra de la EDT de la Programación use «Dividir por ubicación…» para partir las partidas por
             piso o zona.
           </Notice>
         </div>

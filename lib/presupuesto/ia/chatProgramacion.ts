@@ -14,7 +14,7 @@ import { INTENCIONES_CHAT_PROG, IntencionChatProg, MAX_CONTEXTO_CHAT_PROG, MAX_H
 export { INTENCIONES_CHAT_PROG, MAX_CONTEXTO_CHAT_PROG };
 export type { IntencionChatProg };
 
-export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-5";
+export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-6";
 export const MAX_NORMAS_CHAT_PROG = 8;
 export const MAX_PARTIDAS_CHAT_PROG = 30;
 
@@ -280,7 +280,8 @@ Primero clasifica la petición en "intencion":
 - "partidas": qué partidas del presupuesto van en una actividad.
 - "duracion": calcular la duración, el número de cuadrillas o los recursos de una actividad.
 - "visor": una orden sobre el modelo 3D (iluminar, seleccionar, aislar o contar elementos por piso, clase o tipo).
-- "secuencia": revisar dependencias, traslapes, predecesoras, atrasos o la ruta crítica.
+- "secuencia": revisar dependencias, traslapes, predecesoras, atrasos o la ruta crítica de las actividades que ya existen.
+- "edt": armar o reorganizar la EDT: los grupos (torres, pisos, zonas, entregables) y en qué grupo va cada paquete, desde cero o por ubicación del modelo.
 - "ingenieria": cualquier otra pregunta de obra o de la programación.
 
 Luego responde en "respuesta":
@@ -292,6 +293,7 @@ Luego responde en "respuesta":
 - Para cualquier otra intención deja "partidas" vacía, "cuadrillas" en 0 y "visor" con listas vacías.
 - Para "visor", traduce la orden a un filtro en "visor": "accion" ("iluminar", "aislar" o "seleccionar"), "niveles" (los nombres de nivel del modelo si llegan en la estructura; si no, como lo dijo la persona, por ejemplo "piso 2"), "clases" (clases IFC: IfcColumn, IfcWall, IfcSlab, IfcBeam, IfcStair, IfcDoor, IfcWindow…) y "tipos" (trozos del nombre o tipo, por ejemplo "M-15"). Deja vacío lo que no se pidió. En "respuesta" di en una o dos frases qué vas a buscar; la aplicación busca los elementos y los cuenta. Si el visor no tiene modelos cargados, dilo.
 - Para "secuencia", di qué actividades están en la ruta crítica o atrasadas según los datos y qué revisarías (dependencias, traslapes posibles, holguras); la revisión con propuestas que se aplican en el Gantt se pide con el botón de la respuesta.
+- Para "edt", di en pocas frases cómo agruparías los paquetes (por entregable y ubicación, con los niveles del modelo si llegan) y en qué orden irían; la propuesta aplicable, paquete por paquete, se pide con el botón de la respuesta.
 - Para "ingenieria", responde con la práctica constructiva colombiana: tiempos (curado, desencofrado, fraguado), secuencias, tolerancias, controles y ensayos. Cuando aplique, apóyate en la NSR-10 (título y capítulo, por ejemplo "NSR-10 Título C, C.5") y en las NTC (número, por ejemplo "NTC 673"), y pon en "normas" las que citas. Cita solo normas que conozcas; si no estás seguro del numeral exacto, cita el título o la norma sin numeral y dilo. Presenta la respuesta como recomendación para verificar con la norma vigente y el diseñador o el interventor; no reemplaza sus especificaciones. Si la pregunta toca la programación, relaciónala con las actividades de <programacion>.
 - En "normas" pon solo para "ingenieria" las referencias citadas (máximo ${MAX_NORMAS_CHAT_PROG}); para las demás intenciones déjala vacía.
 - Nunca digas que cambiaste algo: solo lees. Los cambios los aplica la persona en la aplicación.

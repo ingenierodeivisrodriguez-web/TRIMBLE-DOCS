@@ -334,7 +334,7 @@ export interface MensajeChatIA {
 }
 
 /** What the schedule assistant's chat understood the request to be. */
-export const INTENCIONES_CHAT_PROG = ["partidas", "duracion", "visor", "secuencia", "ingenieria"] as const;
+export const INTENCIONES_CHAT_PROG = ["partidas", "duracion", "visor", "secuencia", "edt", "ingenieria"] as const;
 export type IntencionChatProg = (typeof INTENCIONES_CHAT_PROG)[number];
 export const MAX_CONTEXTO_CHAT_PROG = 60_000;
 

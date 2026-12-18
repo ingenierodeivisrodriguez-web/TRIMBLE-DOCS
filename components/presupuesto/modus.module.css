@@ -2983,3 +2983,72 @@
   font-style: normal;
   color: #6a6e79;
 }
+
+/* EDT toolbar over the schedule table. */
+.barraEdt {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--borde-suave);
+  background: #fafbfc;
+}
+.barraEdt .btn {
+  height: 26px;
+  padding: 0 8px;
+}
+.barraEdt .icono {
+  height: 26px;
+  border-color: var(--borde);
+  background: #fff;
+}
+.barraSep {
+  width: 1px;
+  height: 18px;
+  background: var(--borde);
+  margin: 0 4px;
+}
+.btnPeligro {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #f0b9bd;
+  border-radius: 4px;
+  background: #fff;
+  color: #a1161f;
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btnPeligro:hover:not(:disabled) {
+  border-color: #da212c;
+  background: #fdf0f1;
+}
+.btnPeligro:disabled {
+  border-color: var(--borde-suave);
+  color: #b8bcc5;
+  cursor: default;
+}
+.barraError {
+  color: #a1161f;
+  font-size: 12px;
+  margin-left: 6px;
+}
+
+.iaEdt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid #ddd2fb;
+  border-radius: 4px;
+  background: #faf7ff;
+  font-size: 12px;
+  color: var(--texto-2);
+}
+.iaEdt b {
+  color: #5b21b6;
+  font-size: 12.5px;
+}

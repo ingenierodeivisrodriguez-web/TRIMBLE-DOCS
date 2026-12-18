@@ -1633,9 +1633,9 @@ diseño que el presupuesto:
 - **Barra de estado:** guardada o con cambios sin guardar, la fecha de fin con
   sus días hábiles, la línea base con el último corte, y el aviso **«Regla del
   100 %»** (con EDT): en ámbar con las partidas sin asignar o asignadas de más
-  y **Revisar**, que abre la Estructura (EDT) en la regla; en verde cuando está
-  completa. A la derecha **+ Paquete EDT** (abre la Estructura), **✦ Asistente
-  IA** (abre «Proponer paquetes y secuencia») y **Guardar**, que solo se
+  y **Revisar**, que abre la ventana de la regla del 100 %; en verde cuando está
+  completa. A la derecha **+ Paquete EDT** (abre el editor del paquete), **✦ Asistente
+  IA** (con «Organizar la EDT»: proponer paquetes y secuencia) y **Guardar**, que solo se
   enciende con cambios. Quien solo consulta no ve esos tres botones.
 - **Tarjeta «EDT (WBS) y Gantt»:** inicio y fecha fin del proyecto, escala
   **Días / Semanas / Meses** (más − y + para acercar), **Ruta crítica**,
@@ -1957,9 +1957,9 @@ presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla d
 
 - **«+ Paquete EDT»** abre el editor en el panel derecho para crear un paquete nuevo dentro
   del grupo elegido de la EDT (o el grupo del paquete elegido, o el primero). Los grupos
-  (torres, pisos, zonas), dividir por ubicación y la propuesta de la IA están en
-  **«Estructura EDT»** (la ventana de antes). Sin paquete elegido, la tarjeta de impacto dice
-  cómo empezar.
+  (torres, pisos, zonas) se manejan con la **barra de la EDT** sobre la tabla; la propuesta de
+  la IA está en el **Asistente IA** («Organizar la EDT»). Sin paquete elegido, la tarjeta de
+  impacto dice cómo empezar.
 - **Tabla «Impacto en el presupuesto»** en su propia tarjeta debajo del Gantt (separada unos
   3 mm): al elegir una actividad muestra cada partida con su cantidad total, el % del paquete,
   la cantidad que le toca, el monto, el **saldo** (lo que queda libre para otros paquetes) y los
@@ -2032,23 +2032,30 @@ copiadas**:
   cada partida, como si la misma cuadrilla las hiciera una tras otra; si
   trabajan en paralelo se escribe la duración).
 
-**🗂 Estructura (EDT)** en la barra de Programación. Al principio la
-programación sigue el presupuesto (cada partida es una tarea); **Crear la EDT
-de la programación** la convierte: cada subpresupuesto y título pasa a ser un
-nodo y cada partida una actividad del 100 % **con su mismo id**, sus enlaces y
-su duración, así que la línea base, los cortes de avance y las marcas del visor
-siguen sirviendo. En la ventana:
+**Barra de la EDT** sobre la tabla de Programación (desde 19-12-2026 reemplaza la ventana
+«Estructura EDT», que ya no existe). Al principio la programación sigue el presupuesto (cada
+partida es una tarea); **Crear la EDT de la programación…** (en la barra, o «Generar EDT desde
+Presupuesto» en la pantalla vacía) la convierte: cada subpresupuesto y título pasa a ser un
+**grupo** y cada partida un **paquete** del 100 % **con su mismo id**, sus enlaces y su duración,
+así que la línea base, los cortes de avance y las marcas del visor siguen sirviendo. La barra
+actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con pruebas):
 
-- El **árbol** con los paquetes (responsable 👤, ubicación 📍, costo) y sus
-  actividades; a la derecha se edita lo elegido: nombre, responsable, dónde va,
-  filtros de ubicación, subir y bajar, agregar subpaquetes o actividades,
-  eliminar (lo que contiene pasa al paquete de arriba). Para cambiar de nivel
-  con un clic: **→ Meter en el de arriba** mete el paquete (con todo lo que
-  tiene) en el paquete que está justo encima, como su último subpaquete (2 →
-  1.2; otra vez → 1.1.1), y **← Sacar del paquete** lo saca y lo deja justo
-  después del paquete que lo contenía (1.1.1 → 1.2). En una actividad, las
-  partidas que hace con su %, su cantidad y su costo, y cuánto suma cada partida
-  entre todas sus actividades.
+- **+ Grupo** (torre, piso, zona) justo después del elegido, en su nivel, con el nombre listo
+  para escribir; **+ Paquete** abre el editor del paquete en el panel.
+- **✎ Renombrar** en la misma fila (Enter lo deja, Escape cancela); los grupos quedan en
+  mayúsculas.
+- **↑ / ↓** cambia el orden: un grupo entre los de su nivel, un paquete entre los de su grupo.
+- **→ Escalar**: un grupo entra al grupo de arriba como su último subgrupo (2 → 1.2; otra vez →
+  1.1.1); un paquete entra al último subgrupo de su grupo. **← Desescalar**: un grupo sale y queda
+  justo después del suyo (1.1.1 → 1.2); un paquete pasa al grupo de su grupo. Un paquete nunca
+  queda fuera de un grupo. Cuando un botón no aplica, su ayuda dice por qué.
+- **Dividir por ubicación…** (abajo) dentro del grupo elegido.
+- **Anular paquete…** pide el motivo y lo guarda de una vez (se reactiva en «Anulados»);
+  **Eliminar grupo…** pasa lo que tiene al grupo de arriba (no en el primer nivel si tiene
+  paquetes).
+- Al elegir un **grupo**, el panel derecho muestra sus datos: nombre, responsable (cuenta de
+  control), dentro de qué grupo va y los filtros de ubicación en el modelo.
+- Todo queda en pantalla hasta pulsar **Guardar**.
 - **Regla del 100 %:** cada partida debe quedar asignada completa y una sola vez.
   Muestra las que les falta y las que tienen de más (también como aviso en la
   barra de Programación) y crea actividades con lo que falta (en el paquete de
@@ -2064,8 +2071,11 @@ siguen sirviendo. En la ventana:
   actividades que reemplaza entregan sus enlaces: lo que iba antes de ellas va
   antes del tren, y lo que venía después, después de su última actividad. Se
   puede invertir el orden (de arriba hacia abajo).
-- **🤖 Proponer paquetes y secuencia** (fase 4): para las actividades de un
-  alcance (hasta 150), el asistente propone el paquete de trabajo (una ruta
+- **✦ Proponer paquetes y secuencia** (fase 4; desde 19-12-2026 se abre desde el
+  **Asistente IA** de la Programación, recuadro «Organizar la EDT», con el grupo elegido como
+  alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo, y una
+  pregunta del chat del tipo «organiza la EDT por pisos» ofrece el mismo botón): para las
+  actividades de un alcance (hasta 150), el asistente propone el paquete de trabajo (una ruta
   dentro del alcance) y las predecesoras (FC, CC o FF con desfase en días) con
   la lógica constructiva colombiana. Se revisa fila por fila y se aplica lo
   marcado: crea los paquetes que falten, mueve las actividades y agrega (o

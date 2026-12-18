@@ -460,7 +460,7 @@ function filasEdt(calculados: Map<string, SubpresupuestoCalculado>, prog: Progra
   };
   (hijos.get(null) ?? []).forEach((n, i) => visitar(n, 0, [], String(i + 1), [], n.id));
   const perdidas = actividades.filter((a) => !visitados.has(a.nodo)).length;
-  if (perdidas) avisos.push(`${perdidas} actividad(es) son de un paquete que ya no existe: muévelas a otro en Estructura (EDT).`);
+  if (perdidas) avisos.push(`${perdidas} paquete(s) son de un grupo que ya no existe: muévalos a otro grupo con la barra de la EDT.`);
   // A title's amount: what its activities add up (filled below with the dates).
   const porId = new Map(filas.map((f) => [f.id, f]));
   for (const f of filas) {
@@ -515,7 +515,7 @@ export function programar(doc: PresupuestoDoc, calculados: Map<string, Subpresup
     const r = reglaDel100(doc, calculados, prog);
     if (r.faltan.length || r.sobran.length) {
       avisos.push(
-        `Regla del 100 %: ${[r.faltan.length && `${r.faltan.length} partida(s) sin asignar completas`, r.sobran.length && `${r.sobran.length} asignada(s) de más`].filter(Boolean).join(" y ")}. Revísalo en Estructura (EDT).`
+        `Regla del 100 %: ${[r.faltan.length && `${r.faltan.length} partida(s) sin asignar completas`, r.sobran.length && `${r.sobran.length} asignada(s) de más`].filter(Boolean).join(" y ")}. Revíselo con «Revisar» en la barra de arriba.`
       );
     }
   }

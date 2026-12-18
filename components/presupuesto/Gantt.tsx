@@ -104,6 +104,9 @@ export interface GanttProps {
   onPredecesoras: (id: string, texto: string) => string | null;
   onCuadrillas: (id: string, n: number | null) => void;
   onOpen: (id: string) => void;
+  /** The row whose name is being typed (EDT toolbar «Renombrar»), and what to do when done (null: cancelled). */
+  renombrando?: string | null;
+  onRenombrado?: (id: string, nombre: string | null) => void;
   /** A bar was dragged onto another: `de` becomes a predecessor of `a`. */
   onEnlazar: (de: string, a: string) => void;
   /** Double click on the arrow from `de` to `a`. */
@@ -390,9 +393,13 @@ export default function Gantt(props: GanttProps) {
                         {collapsed.has(f.id) ? "▶" : "▼"}
                       </button>
                     )}
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: critica && f.critica && esPartida ? COLOR.critica : undefined }}>
-                      {f.tipo === "sp" ? `SP: ${f.descripcion}` : f.descripcion}
-                    </span>
+                    {props.renombrando === f.id && props.onRenombrado ? (
+                      <CampoNombre valor={f.descripcion} onListo={(v) => props.onRenombrado!(f.id, v)} />
+                    ) : (
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: critica && f.critica && esPartida ? COLOR.critica : undefined }}>
+                        {f.tipo === "sp" ? `SP: ${f.descripcion}` : f.descripcion}
+                      </span>
+                    )}
                   </Celda>
                   <Celda c={3}>
                     {esPartida && editable ? (
@@ -876,3 +883,33 @@ const celdaCabecera: CSSProperties = {
 const cabeceraTexto: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12.5, overflow: "hidden", whiteSpace: "nowrap", boxSizing: "border-box" };
 const celdaInput: CSSProperties = { width: "100%", padding: "2px 4px", fontSize: 13, background: "#fff", border: "1px solid #e1e5eb" };
 const plegar: CSSProperties = { border: "none", background: "transparent", cursor: "pointer", fontSize: 10, padding: "0 2px", color: "var(--tc-gray-500)", fontFamily: "inherit", flexShrink: 0 };
+
+/** The name typed in its own row: Enter or leaving keeps it, Escape cancels. */
+function CampoNombre({ valor, onListo }: { valor: string; onListo: (v: string | null) => void }) {
+  const [texto, setTexto] = useState(valor);
+  const hecho = useRef(false);
+  const terminar = (v: string | null) => {
+    if (hecho.current) return;
+    hecho.current = true;
+    onListo(v);
+  };
+  return (
+    <input
+      autoFocus
+      value={texto}
+      maxLength={300}
+      aria-label="Nuevo nombre"
+      onFocus={(e) => e.currentTarget.select()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onChange={(e) => setTexto(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") terminar(texto);
+        else if (e.key === "Escape") terminar(null);
+      }}
+      onBlur={() => terminar(texto)}
+      style={{ flex: 1, minWidth: 0, height: 22, padding: "0 5px", border: "1px solid #0063a3", borderRadius: 3, boxShadow: "0 0 0 2px #cfe3f3", font: "inherit", fontWeight: 400 }}
+    />
+  );
+}
