@@ -1816,10 +1816,36 @@ cerrar el panel con × vuelve a «Modelo 3D» y «Capturas 360°».
    partida no se tocan. Después se recargan el semáforo y el visor: la actividad pasa a su estado
    real (por ejemplo «Por iniciar»). Si las otras actividades del grupo tampoco tienen elementos,
    lo dice y remite al Presupuesto o a «Con el modelo BIM».
-5. **Pedir con palabras.** Abajo del panel, «Pida otra revisión…» + **➤**: la instrucción (hasta
-   500 caracteres) va a la IA junto con la EDT y el avance validado; mientras responde, las
-   tarjetas salen en gris. Sin texto, ➤ revisa otra vez toda la secuencia. Cada consulta dice su
-   costo y usa el cupo del asistente.
+5. **Pedir con palabras.** Desde el chat (abajo): ver «Chat con contexto». La revisión de la
+   secuencia se pide con «✦ Revisar la secuencia», con el acceso rápido «Revisar ruta crítica» o
+   desde una respuesta del chat que trate de la secuencia.
+
+#### Chat del Asistente IA con contexto (fase 1 de 5, sin SQL)
+
+Abajo del panel del asistente hay una **conversación**: las preguntas salen como burbujas y cada
+respuesta como tarjeta morada con lo que la IA entendió que se pidió (**Partidas para la
+actividad**, **Duración y cuadrillas**, **Visor 3D**, **Secuencia y ruta crítica** o
+**Ingeniería**) y su costo.
+
+- **Lee ahora.** Encima del cuadro de texto dice qué está leyendo la IA: la actividad elegida
+  (duración, fechas DD-MM-AAAA, si está en ruta crítica y cuántas partidas tiene), los modelos
+  cargados en el visor del panel y el calendario (por ejemplo «lun–sáb · 8 h · 18 festivos»).
+- **Qué recibe la IA con cada pregunta** (`lib/presupuesto/ia/chatProgramacion.ts`, con pruebas):
+  la actividad elegida con sus partidas (% y metrado), las demás actividades (duración, fechas,
+  holgura, predecesoras), las partidas del presupuesto con % libre según la regla del 100 % (solo
+  con EDT propia), el calendario y los nombres de los modelos cargados. **Nunca precios ni
+  montos.** Actividades y partidas van rotuladas («actividad 1.2», «partida 1.2») porque las
+  numeraciones coinciden. Si no cabe, se omiten primero las actividades más lejanas a la elegida.
+- **Accesos rápidos:** «Sugerir partidas y cuadrillas» y «Calcular duración según 3D» preguntan
+  por la actividad elegida; «Iluminar elementos en 3D» deja «Ilumina » en el cuadro para escribir
+  piso, clase o tipo; «Revisar ruta crítica» pide la revisión de la secuencia, con propuestas
+  aplicables en el Gantt.
+- **Solo lee.** En esta fase el chat responde en texto: no vincula, no cambia duraciones ni
+  ilumina el modelo. Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
+  petición»**, que pide la revisión con propuestas (otra consulta, con su costo).
+- La conversación **no se guarda**: se pierde al recargar. Se envían a la IA las últimas 12
+  intervenciones para que entienda las preguntas de seguimiento. Usa el cupo del asistente
+  (tarea «chat») y solo la usan quienes editan la programación.
 
 Nada de la secuencia queda guardado hasta **Guardar** (el aviso de conflicto sigue igual). Quien
 solo consulta no ve el botón del asistente. Reglas en `lib/presupuesto/ia/secuencia.ts`

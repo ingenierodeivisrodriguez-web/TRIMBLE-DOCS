@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fechaCorta } from "../../lib/presupuesto/calendario";
 import { fmt } from "../../lib/presupuesto/format";
@@ -14,10 +14,23 @@ import {
   type VistaPrevia,
 } from "../../lib/presupuesto/ia/secuencia";
 import type { FilaGantt, Programado } from "../../lib/presupuesto/programacion";
+import { contextoProgramacion, leeAhora, type EntradaContextoProg, type EstadoModeloCtx } from "../../lib/presupuesto/ia/chatProgramacion";
+import { MAX_PREGUNTA_CHAT, type IntencionChatProg, type MensajeChatIA } from "../../lib/presupuesto/ia/tipos";
 import m from "./modus.module.css";
 import { message } from "./ui";
 
 export type EstadoPropuesta = "pendiente" | "aceptada" | "descartada";
+
+/** One turn of the chat (kept only on screen: it goes away when the page reloads). */
+export type MensajeChat = { rol: "usuario"; texto: string } | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number };
+
+const ETIQUETA_INTENCION: Record<IntencionChatProg, string> = {
+  partidas: "Partidas para la actividad",
+  duracion: "Duración y cuadrillas",
+  visor: "Visor 3D",
+  secuencia: "Secuencia y ruta crítica",
+  ingenieria: "Ingeniería",
+};
 /** A suggestion of the assistant and what the person did with it (kept by the schedule screen: the Gantt draws the pending ones). */
 export interface ItemPropuesta {
   s: SugerenciaSecuencia;
@@ -56,8 +69,10 @@ export default function IaPredecesoras({
   onAplicar,
   onEdt,
   extra,
+  pantalla,
+  refrescarModelo,
 }: {
-  api: Pick<PresupuestoApi, "revisarSecuenciaIA">;
+  api: Pick<PresupuestoApi, "revisarSecuenciaIA" | "chatProgramacionIA">;
   projectId: string;
   res: Programado;
   canEdit: boolean;
@@ -76,7 +91,19 @@ export default function IaPredecesoras({
   onEdt: () => void;
   /** More cards under the suggestions (the model's elements to link, phase 4). */
   extra?: ReactNode;
+  /** What is on screen for the chat (no prices). */
+  pantalla: EntradaContextoProg | null;
+  /** Reads again which models the panel's viewer has loaded (right before asking). */
+  refrescarModelo?: () => Promise<EstadoModeloCtx>;
 }) {
+  const [chat, setChat] = useState<MensajeChat[]>([]);
+  const [pensando, setPensando] = useState(false);
+  const [errorChat, setErrorChat] = useState("");
+  const campoRef = useRef<HTMLInputElement>(null);
+  const finRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    finRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [chat.length, pensando]);
   const [contexto, setContexto] = useState(() => {
     try {
       return localStorage.getItem(`presupuesto.ia.contexto.${projectId}`) ?? "";
@@ -120,7 +147,7 @@ export default function IaPredecesoras({
     }));
   }, [res, alcance, grupo, avanceDe]);
 
-  async function revisar(conInstruccion: boolean) {
+  async function revisar(conInstruccion: boolean, texto?: string) {
     if (!api.revisarSecuenciaIA) return;
     setCargando(true);
     setError("");
@@ -129,10 +156,10 @@ export default function IaPredecesoras({
       try {
         localStorage.setItem(`presupuesto.ia.contexto.${projectId}`, contexto);
       } catch {}
-      const pedido = conInstruccion ? instruccion.trim() : "";
+      const pedido = conInstruccion ? (texto ?? instruccion).trim().slice(0, MAX_INSTRUCCION_IA) : "";
       const r = await api.revisarSecuenciaIA({ contexto, actividades, ...(pedido ? { instruccion: pedido } : {}) });
       setLista(() => r.sugerencias.map((s) => ({ s, estado: "pendiente", error: "" })));
-      if (pedido) setInstruccion("");
+      if (pedido && texto === undefined) setInstruccion("");
       setNota(
         r.sugerencias.length
           ? `Revisión lista por ${fmtCop(r.costoCop)}: ${r.sugerencias.length} propuesta(s). Aplique o descarte cada una; lo aplicado queda en la programación al pulsar Guardar.`
@@ -142,6 +169,27 @@ export default function IaPredecesoras({
       setError(message(err));
     } finally {
       setCargando(false);
+    }
+  }
+
+  async function preguntar(texto: string) {
+    const pregunta = texto.trim().slice(0, MAX_PREGUNTA_CHAT);
+    if (!pregunta || !pantalla || !api.chatProgramacionIA || pensando) return;
+    setErrorChat("");
+    setPensando(true);
+    const historial: MensajeChatIA[] = chat.map((x) => ({ rol: x.rol, texto: x.texto }));
+    setChat((c) => [...c, { rol: "usuario", texto: pregunta }]);
+    setInstruccion("");
+    try {
+      const modelo = refrescarModelo ? await refrescarModelo().catch(() => pantalla.modelo) : pantalla.modelo;
+      const r = await api.chatProgramacionIA({ pregunta, contexto: contextoProgramacion({ ...pantalla, modelo }), historial });
+      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop }]);
+    } catch (err) {
+      setErrorChat(message(err));
+      setChat((c) => c.slice(0, -1));
+      setInstruccion(pregunta);
+    } finally {
+      setPensando(false);
     }
   }
 
@@ -158,15 +206,17 @@ export default function IaPredecesoras({
 
   const pendientes = lista.filter((x) => x.estado === "pendiente").length;
   const sinPermiso = !canEdit || !api.revisarSecuenciaIA;
+  const puedeChat = canEdit && !!api.chatProgramacionIA;
   const muchas = actividades.length > MAX_ACTIVIDADES_SECUENCIA_IA;
   const puedePedir = !sinPermiso && !cargando && actividades.length >= 2 && !muchas;
 
   return (
     <div className={m.iaPred}>
-      {!lista.length && !cargando && (
+      {!lista.length && !cargando && !chat.length && (
         <p className={m.inspNota}>
-          El asistente revisa la secuencia constructiva: propone enlaces que faltan (también traslapes), enlaces al revés para quitar, cuadrillas para
-          recuperar un atraso y avisos. Cada propuesta muestra lo de hoy frente a lo propuesto; nada cambia el Gantt sin «Aplicar».
+          Pregunte por la actividad elegida (partidas, duración, cuadrillas, el modelo 3D o cualquier duda de obra): el asistente lee lo que hay en pantalla,
+          sin precios, y solo responde. «Revisar la secuencia» propone enlaces, traslapes, cuadrillas y avisos que se aplican en el Gantt; nada cambia sin
+          «Aplicar» y luego «Guardar».
         </p>
       )}
       {sinPermiso ? (
@@ -325,26 +375,98 @@ export default function IaPredecesoras({
       {lista.length > 0 && pendientes === 0 && !cargando && (
         <div className={m.inspNota}>Ya decidió todas las propuestas. Pulse Guardar para dejar los cambios en la programación.</div>
       )}
-      {!sinPermiso && (
-        <form
-          className={m.iaPedir}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (puedePedir) void revisar(true);
-          }}
-        >
-          <input
-            value={instruccion}
-            maxLength={MAX_INSTRUCCION_IA}
-            onChange={(e) => setInstruccion(e.target.value)}
-            placeholder="Pida otra revisión, p. ej. «revisa la secuencia del piso 02»"
-            aria-label="Qué quiere que revise la IA"
-            disabled={cargando}
-          />
-          <button type="submit" className={m.iaEnviar} disabled={!puedePedir} title={instruccion.trim() ? "Pedir esta revisión a la IA" : "Revisar otra vez toda la secuencia"} aria-label="Enviar">
-            ➤
-          </button>
-        </form>
+      {chat.length > 0 && (
+        <ul className={m.chatProg} aria-label="Conversación con el asistente">
+          {chat.map((x, i) =>
+            x.rol === "usuario" ? (
+              <li key={i} className={m.chatPregunta}>
+                {x.texto}
+              </li>
+            ) : (
+              <li key={i} className={m.chatRespuesta} data-intencion={x.intencion}>
+                <b className={m.iaChip}>✦ {ETIQUETA_INTENCION[x.intencion]}</b>
+                <div className={m.chatTexto}>{x.texto}</div>
+                {x.intencion === "secuencia" && !sinPermiso && (
+                  <div className={m.iaFila}>
+                    <button type="button" className={m.iaAplicar} disabled={!puedePedir} onClick={() => void revisar(true, x.pregunta)} title="Pide la revisión de la secuencia con propuestas que se aplican en el Gantt">
+                      ✦ Revisar la secuencia con esta petición
+                    </button>
+                  </div>
+                )}
+                <span className={m.chatCosto}>Solo lee la programación · {fmtCop(x.costo)}</span>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+      {pensando && (
+        <div className={m.iaEsperando} aria-busy="true" aria-label="El asistente está respondiendo">
+          <div />
+          <span>El asistente está leyendo la programación…</span>
+        </div>
+      )}
+      {errorChat && (
+        <div className={m.error} role="alert">
+          {errorChat}
+        </div>
+      )}
+      <div ref={finRef} />
+      {pantalla && (() => {
+        const l = leeAhora(pantalla);
+        return (
+          <div className={m.leeAhora} aria-label="Lo que lee el asistente">
+            <div>
+              Lee ahora: <b>{l.actividad}</b>
+            </div>
+            <div>{l.modelo}</div>
+          </div>
+        );
+      })()}
+      {puedeChat && (
+        <>
+          <div className={m.chipsIa} aria-label="Preguntas rápidas">
+            <button type="button" disabled={pensando || !pantalla?.actividad} onClick={() => void preguntar(`¿Qué partidas del presupuesto y cuántas cuadrillas corresponden a ${pantalla?.actividad ? `${pantalla.actividad.numero} ${pantalla.actividad.nombre}` : "la actividad elegida"}?`)} title={pantalla?.actividad ? "Pregunta qué partidas con % libre van en esta actividad y cuántas cuadrillas" : "Elija una actividad en la tabla"}>
+              Sugerir partidas y cuadrillas
+            </button>
+            <button type="button" disabled={pensando || !pantalla?.actividad} onClick={() => void preguntar(`Calcula la duración y las cuadrillas de ${pantalla?.actividad ? `${pantalla.actividad.numero} ${pantalla.actividad.nombre}` : "la actividad elegida"} con el metrado del modelo 3D.`)} title={pantalla?.actividad ? "Duración en días hábiles con el metrado, el rendimiento del análisis y el calendario" : "Elija una actividad en la tabla"}>
+              Calcular duración según 3D
+            </button>
+            <button
+              type="button"
+              disabled={pensando}
+              onClick={() => {
+                setInstruccion("Ilumina ");
+                campoRef.current?.focus();
+              }}
+              title="Escriba qué elementos: piso, clase y tipo, p. ej. «ilumina las columnas del piso 2»"
+            >
+              Iluminar elementos en 3D
+            </button>
+            <button type="button" disabled={!puedePedir} hidden={sinPermiso} onClick={() => void revisar(true, "Revisa la ruta crítica, los atrasos y las dependencias.")} title="Revisión de la secuencia con propuestas que se aplican en el Gantt">
+              Revisar ruta crítica
+            </button>
+          </div>
+          <form
+            className={m.iaPedir}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void preguntar(instruccion);
+            }}
+          >
+            <input
+              ref={campoRef}
+              value={instruccion}
+              maxLength={MAX_PREGUNTA_CHAT}
+              onChange={(e) => setInstruccion(e.target.value)}
+              placeholder="Escriba, p. ej. «¿qué partidas van en esta actividad?»"
+              aria-label="Pregunta para el asistente"
+              disabled={pensando}
+            />
+            <button type="submit" className={m.iaEnviar} disabled={pensando || !instruccion.trim() || !pantalla} title="Preguntar al asistente" aria-label="Enviar">
+              ➤
+            </button>
+          </form>
+        </>
       )}
     </div>
   );

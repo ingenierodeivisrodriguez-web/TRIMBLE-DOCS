@@ -26,6 +26,7 @@ import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
 import { EdtDialog, partidasDelPresupuesto } from "./Edt";
 import CandidatosBim from "./CandidatosBim";
+import { entradaDesdePantalla, type EstadoModeloCtx } from "../../lib/presupuesto/ia/chatProgramacion";
 import type { ViewerAPI } from "trimble-connect-workspace-api";
 import { LineaBalanceDialog } from "./LineaBalance";
 import Gantt, { COLUMNAS_EXTRA } from "./Gantt";
@@ -187,6 +188,8 @@ export default function Programacion({
   // The panel's viewer (the assistant reads the model in it) and a counter to reload after linking.
   const [visorPanel, setVisorPanel] = useState<ViewerAPI | null>(null);
   const [recarga3d, setRecarga3d] = useState(0);
+  // What the chat reads of the panel's viewer: closed, empty or the models loaded in it.
+  const [modeloChat, setModeloChat] = useState<EstadoModeloCtx>({ estado: "cerrado" });
   // What the assistant just linked (its card goes away once the activity has elements).
   const [notaVinculo, setNotaVinculo] = useState<{ id: string; texto: string } | null>(null);
   useEffect(() => {
@@ -317,6 +320,46 @@ export default function Programacion({
   const actividadSel = useMemo(() => (filaSel && filaSel.tipo === "partida" && !filaSel.vacia ? tareaBaseDe(filaSel) : null), [filaSel]);
   // Phase 4 of the assistant: the chosen activity has no model elements → look for them in the model.
   const infoPartidas = useMemo(() => new Map(partidasDelPresupuesto(doc, calculados).map((p) => [p.id, p])), [doc, calculados]);
+  // The chat's «what is on screen» (no prices): the chosen row, the schedule, the free partidas, the calendar and the model.
+  async function leerModeloChat(): Promise<EstadoModeloCtx> {
+    if (!visorPanel) return { estado: "cerrado" };
+    const specs = ((await visorPanel.getModels("loaded").catch(() => [])) ?? []) as { id: string; name?: string }[];
+    const r: EstadoModeloCtx = specs.length ? { estado: "cargados", modelos: specs.map((x) => x.name || x.id) } : { estado: "sin-modelos" };
+    setModeloChat(r);
+    return r;
+  }
+  useEffect(() => {
+    if (!asistente) return;
+    if (!visorPanel) {
+      setModeloChat({ estado: "cerrado" });
+      return;
+    }
+    let vivo = true;
+    const leer = () => {
+      void visorPanel
+        .getModels("loaded")
+        .then((specs) => {
+          if (!vivo) return;
+          const l = (specs ?? []) as { id: string; name?: string }[];
+          setModeloChat((prev) => {
+            const nuevo: EstadoModeloCtx = l.length ? { estado: "cargados", modelos: l.map((x) => x.name || x.id) } : { estado: "sin-modelos" };
+            return JSON.stringify(prev) === JSON.stringify(nuevo) ? prev : nuevo;
+          });
+        })
+        .catch(() => {});
+    };
+    leer();
+    const t = window.setInterval(leer, 5000);
+    return () => {
+      vivo = false;
+      window.clearInterval(t);
+    };
+  }, [asistente, visorPanel]);
+  const pantallaChat = useMemo(() => {
+    if (!res || !prog) return null;
+    const partidas = [...infoPartidas.values()].map((p) => ({ id: p.id, numero: p.numero, descripcion: p.descripcion, unidad: p.unidad, capitulo: p.capitulo }));
+    return entradaDesdePantalla({ res, actividades: res.modo === "edt" ? prog.actividades : undefined, partidas, seleccion: filaSel, calendario: prog.calendario, modelo: modeloChat, hoy: todayIso() });
+  }, [res, prog, infoPartidas, filaSel, modeloChat]);
   const candidatosDe = useMemo(() => {
     if (!res || !filaSel || !actividadSel || !sinVinculo.has(filaSel.id)) return null;
     const padre = filaSel.ancestros[filaSel.ancestros.length - 1];
@@ -1084,6 +1127,8 @@ export default function Programacion({
                   onElegir={setSelectedId}
                   onAplicar={aplicarSugerenciaIA}
                   onEdt={() => setDialogo({ tipo: "edt", abrirEn: "ia" })}
+                  pantalla={pantallaChat}
+                  refrescarModelo={leerModeloChat}
                   extra={
                     notaVinculo && notaVinculo.id === actividadSel?.id && !candidatosDe ? (
                       <div className={m.visorNota}>✓ {notaVinculo.texto}</div>

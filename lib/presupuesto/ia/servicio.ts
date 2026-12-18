@@ -10,6 +10,7 @@ import { Ctx, requireEdit, puedeEditar } from "../service";
 import { MAX_ASIGNACIONES, TipoInsumo, TIPOS_INSUMO } from "../types";
 import { claveLinea, ESQUEMA_APU, leerApu, MAX_CUADRILLA, maxTokensApu, mensajeApu, SISTEMA_APU, VERSION_PROMPT_APU } from "./apu";
 import { ESQUEMA_CHAT, leerChat, mensajeChat, presupuestoComoDatos, SISTEMA_CHAT, VERSION_PROMPT_CHAT } from "./chat";
+import { ESQUEMA_CHAT_PROG, leerChatProg, mensajeChatProg, programacionComoDatos, SISTEMA_CHAT_PROG, VERSION_PROMPT_CHAT_PROG } from "./chatProgramacion";
 import { errorDeIA, RespuestaIA } from "./claude";
 import {
   ESQUEMA_SECUENCIA,
@@ -103,6 +104,7 @@ import {
   LineaApuIA,
   MAX_CATALOGO_IA,
   MAX_CONTEXTO_CHAT,
+  MAX_CONTEXTO_CHAT_PROG,
   MAX_CONTEXTO_IA,
   MAX_HISTORIAL_CHAT,
   MAX_LINEAS_APU,
@@ -124,6 +126,7 @@ import {
   ReferenciaApuIA,
   RegistroUsoIA,
   RespuestaChatIA,
+  RespuestaChatProgIA,
   ResumenesIA,
   TareaIA,
   TAREAS_CON_BORRADORES,
@@ -1001,6 +1004,33 @@ export async function chatIA(ctx: Ctx, body: unknown): Promise<RespuestaChatIA> 
     items: 0,
     leer: leerChat,
     resumen: () => `Pregunta: ${pregunta.replace(/\s+/g, " ").slice(0, 120)}`,
+  });
+  return { ...resultado, costoCop, cupo: await cupoActual(ctx) };
+}
+
+/**
+ * The schedule assistant's chat: the browser sends what is on screen as text
+ * (no prices); the model says what kind of request it is and answers. It only
+ * reads: nothing is saved but the log.
+ */
+export async function chatProgramacionIA(ctx: Ctx, body: unknown): Promise<RespuestaChatProgIA> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  const pregunta = texto(o.pregunta, "La pregunta", MAX_PREGUNTA_CHAT, true);
+  const contexto = texto(o.contexto, "La programación", MAX_CONTEXTO_CHAT_PROG, true);
+  const historial = validarHistorial(o.historial);
+  const { resultado, costoCop } = await llamar(ctx, {
+    tarea: "chat",
+    version: VERSION_PROMPT_CHAT_PROG,
+    sistema: SISTEMA_CHAT_PROG,
+    datosFijos: programacionComoDatos(contexto),
+    usuario: mensajeChatProg(historial, pregunta),
+    esquema: ESQUEMA_CHAT_PROG,
+    maxTokens: 4000,
+    esfuerzo: ESFUERZO,
+    items: 0,
+    leer: leerChatProg,
+    resumen: (r) => `Programación (${r.intencion}): ${pregunta.replace(/\s+/g, " ").slice(0, 120)}`,
   });
   return { ...resultado, costoCop, cupo: await cupoActual(ctx) };
 }

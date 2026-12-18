@@ -333,6 +333,20 @@ export interface MensajeChatIA {
   texto: string;
 }
 
+/** What the schedule assistant's chat understood the request to be. */
+export const INTENCIONES_CHAT_PROG = ["partidas", "duracion", "visor", "secuencia", "ingenieria"] as const;
+export type IntencionChatProg = (typeof INTENCIONES_CHAT_PROG)[number];
+export const MAX_CONTEXTO_CHAT_PROG = 60_000;
+
+export interface RespuestaChatProgIA {
+  intencion: IntencionChatProg;
+  respuesta: string;
+  /** Items ("1.4") of the activities the answer is about. */
+  actividades: string[];
+  costoCop: number;
+  cupo: EstadoCupo;
+}
+
 export interface RespuestaChatIA {
   respuesta: string;
   /** Codes ("P12") of the partidas the answer is about, as the context named them. */

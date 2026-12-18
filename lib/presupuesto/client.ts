@@ -23,6 +23,7 @@ import type {
   PartidaInsumosIA,
   PeticionEstructura,
   RespuestaChatIA,
+  RespuestaChatProgIA,
   ResumenesIA,
 } from "./ia/tipos";
 import type { GrupoBimIA, PartidaBimIA, PropuestaPartidaBim } from "./ia/partidasBim";
@@ -142,6 +143,8 @@ export interface PresupuestoApi {
   }): Promise<{ propuestas: PropuestaFaltantes[]; costoCop: number; cupo: EstadoCupo }>;
   /** A question about the open budget, sent as text. */
   chatIA(p: { pregunta: string; contexto: string; historial: MensajeChatIA[] }): Promise<RespuestaChatIA>;
+  /** The schedule assistant's chat: what is on screen goes as text (no prices); it only reads. */
+  chatProgramacionIA?(p: { pregunta: string; contexto: string; historial: MensajeChatIA[] }): Promise<RespuestaChatProgIA>;
   getProgramacion(): Promise<ProgramacionResponse>;
   guardarProgramacion(programacion: Programacion, version: number): Promise<{ version: number }>;
   getResumen(): Promise<ResumenElementos>;
@@ -274,6 +277,7 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
     revisarSecuenciaIA: (p) => request("/ia/programa/secuencia", send("POST", p)),
     proponerPartidasFaltantesIA: (p) => request("/ia/programa/partidas-faltantes", send("POST", p)),
     chatIA: (p) => request("/ia/chat", send("POST", p)),
+    chatProgramacionIA: (p) => request("/ia/programa/chat", send("POST", p)),
     decidirBorradoresIA: (decisiones) => request("/ia/borradores", send("PUT", { decisiones })),
     getProgramacion: () => request("/programacion"),
     guardarProgramacion: (programacion, version) => request("/programacion", send("PUT", { programacion, version })),
