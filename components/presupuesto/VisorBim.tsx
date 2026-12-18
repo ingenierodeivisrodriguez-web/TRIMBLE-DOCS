@@ -11,6 +11,7 @@ import { ElementoBim, elementosDeFila, FilaResumenBim, filasDeElementos, resumen
 import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, unirModelos, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { baseInput, C, message, Notice } from "./ui";
+import ElegirModelos from "./ElegirModelos";
 import { leerElementosModelo } from "./leerModelo";
 
 /** Fixed categorical order (the colour follows the level or the partida, never its position on screen). */
@@ -64,7 +65,7 @@ export default function VisorBim({
   simulacion4d,
   debajo,
 }: {
-  api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe">;
+  api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe" | "carpeta">;
   projectId: string;
   /** The partidas of the activities in scope. */
   partidaIds: string[];
@@ -93,6 +94,9 @@ export default function VisorBim({
   const delVisorRef = useRef<{ id: string; name?: string; versionId?: string }[]>([]);
   const conAsociadosRef = useRef<ModeloBim[]>([]);
   const [elegidos, setElegidos] = useState<Set<string>>(new Set());
+  const [buscar, setBuscar] = useState(false);
+  // Models picked from the folders: they stay in the list when the project's list arrives later.
+  const buscadosRef = useRef<{ id: string; name: string }[]>([]);
   const [ocupado, setOcupado] = useState(false);
   const [leido, setLeido] = useState<ModeloLeido | null>(null);
   const [colorPor, setColorPor] = useState<"nivel" | "partida" | null>(null);
@@ -170,7 +174,7 @@ export default function VisorBim({
       ]);
       if (!vivo) return;
       conAsociadosRef.current = ms;
-      setModelos(unirModelos(ms, delVisorRef.current));
+      setModelos(unirModelos(ms, [...delVisorRef.current, ...buscadosRef.current]));
       const sugerido = modeloMasUsado(asociados) ?? ms[0]?.fileId;
       if (sugerido) setElegidos(new Set([sugerido]));
     })();
@@ -211,7 +215,7 @@ export default function VisorBim({
       ]);
       const delVisor = [...(cargados ?? []), ...(sinCargar ?? [])] as { id: string; name?: string; versionId?: string }[];
       delVisorRef.current = delVisor;
-      if (delVisor.length) setModelos(unirModelos(conAsociadosRef.current, delVisor));
+      if (delVisor.length) setModelos(unirModelos(conAsociadosRef.current, [...delVisor, ...buscadosRef.current]));
       setListo(true);
       setEstado("Elige los modelos y pulsa «Cargar y leer».");
     } catch (err) {
@@ -331,7 +335,7 @@ export default function VisorBim({
     <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.border}`, padding: 10, background: "#fff" }}>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
         <strong>Modelos:</strong>
-        {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>{listo ? "El proyecto no tiene modelos que el visor pueda abrir." : "Buscando los modelos del proyecto..."}</span>}
+        {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>{listo ? (api.carpeta ? "Ninguno en la lista: búsquelos en las carpetas del proyecto con «📁 Buscar modelos…»." : "El proyecto no tiene modelos que el visor pueda abrir.") : "Buscando los modelos del proyecto..."}</span>}
         {modelos.map((m) => (
           <label key={m.fileId} style={{ display: "flex", gap: 4, alignItems: "center" }}>
             <input
@@ -350,6 +354,11 @@ export default function VisorBim({
             {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>{m.elementos ? `(${m.elementos} asociados)` : "(sin asociar)"}</span>
           </label>
         ))}
+        {api.carpeta && (
+          <button type="button" style={boton} disabled={!listo || ocupado} onClick={() => setBuscar(true)} title="Recorrer las carpetas del proyecto y elegir los modelos BIM (IFC, Revit, Tekla, etc.) que se cargan en este visor">
+            📁 Buscar modelos…
+          </button>
+        )}
         <button type="button" style={boton} disabled={!listo || ocupado || !elegidos.size} onClick={() => void cargarYLeer()}>
           {ocupado ? "Leyendo..." : "Cargar y leer"}
         </button>
@@ -361,6 +370,23 @@ export default function VisorBim({
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {estado && <span style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>{estado}</span>}
+      {buscar && api.carpeta && (
+        <ElegirModelos
+          api={{ carpeta: api.carpeta }}
+          cargados={elegidos}
+          onElegir={(lista) => {
+            setBuscar(false);
+            if (!lista.length) return;
+            // The chosen files join the list, checked, ready for «Cargar y leer».
+            const nuevos = lista.map((x) => ({ id: x.id, name: x.nombre }));
+            buscadosRef.current = [...buscadosRef.current, ...nuevos];
+            setModelos((ms) => unirModelos(ms, nuevos));
+            setElegidos((e) => new Set([...e, ...lista.map((x) => x.id)]));
+            setEstado(`${lista.length === 1 ? lista[0].nombre : `${lista.length} modelos`} en la lista: pulse «Cargar y leer».`);
+          }}
+          onClose={() => setBuscar(false)}
+        />
+      )}
       <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title="Visor 3D" style={{ width: "100%", height: 460, border: `1px solid ${C.border}`, background: "#eef1f5" }} allow="fullscreen" />
       {tocado && <div style={{ fontSize: 12.5 }}>👆 {tocado}</div>}
       {leido && (

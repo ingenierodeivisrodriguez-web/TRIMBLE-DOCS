@@ -2079,7 +2079,7 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   puede invertir el orden (de arriba hacia abajo).
 - **✦ Proponer paquetes y secuencia** (fase 4; desde 19-12-2026 se abre desde el
   **Asistente IA** de la Programación, recuadro «Organizar la EDT», con el grupo elegido como
-  alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo, y una
+  alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo (con «📁 Buscar modelos…» para elegir los archivos en las carpetas del proyecto), y una
   pregunta del chat del tipo «organiza la EDT por pisos» ofrece el mismo botón): para las
   actividades de un alcance (hasta 150), el asistente propone el paquete de trabajo (una ruta
   dentro del alcance) y las predecesoras (FC, CC o FF con desfase en días) con
