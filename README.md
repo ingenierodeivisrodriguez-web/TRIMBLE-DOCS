@@ -2053,6 +2053,8 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
 - **Anular paquete…** pide el motivo y lo guarda de una vez (se reactiva en «Anulados»);
   **Eliminar grupo…** pasa lo que tiene al grupo de arriba (no en el primer nivel si tiene
   paquetes).
+- **Catálogos** (en el encabezado de la tarjeta «EDT (WBS) y Gantt») abre el catálogo de partidas
+  base del proyecto con su análisis de precios unitarios, sin salir de la Programación.
 - Al elegir un **grupo**, el panel derecho muestra sus datos: nombre, responsable (cuenta de
   control), dentro de qué grupo va y los filtros de ubicación en el modelo.
 - Todo queda en pantalla hasta pulsar **Guardar**.

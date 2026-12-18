@@ -73,6 +73,7 @@ export default function Programacion({
   projectName,
   presupuestoSinGuardar,
   onVolver,
+  onCatalogo,
   abrir,
 }: {
   p: ReturnType<typeof useProgramacion>;
@@ -93,6 +94,8 @@ export default function Programacion({
   projectName: string;
   presupuestoSinGuardar: boolean;
   onVolver: () => void;
+  /** Opens the project's base partida catalog (with its unit price analyses). */
+  onCatalogo?: () => void;
   /** Opens this window on arrival (from the module tabs of the budget screen). */
   abrir?: VentanaProgramacion | null;
 }) {
@@ -814,6 +817,11 @@ export default function Programacion({
                 ))}
             </span>
             <div className={m.cabDer}>
+              {onCatalogo && (
+                <button type="button" className={m.btn} onClick={onCatalogo} title="Abre el catálogo de partidas base del proyecto, con su análisis de precios unitarios">
+                  Catálogos
+                </button>
+              )}
               <span className={m.segmento} role="group" aria-label="Escala del diagrama">
                 <button type="button" aria-pressed={escala === "dias"} onClick={() => setPxDia(24)}>
                   Días

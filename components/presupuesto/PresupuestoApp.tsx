@@ -552,8 +552,20 @@ export default function PresupuestoApp({
         presupuestoSinGuardar={s.dirty}
         abrirVisor={abrirVisor}
         onVolver={() => setVista("presupuesto")}
+        onCatalogo={catalogo ? () => setDialogo({ tipo: "partidas" }) : undefined}
         abrir={ventana}
       />
+      {dialogo?.tipo === "partidas" && catalogo && (
+        <CatalogoPartidas
+          api={api}
+          catalogo={catalogo}
+          canEdit={estado.canEditBase}
+          readOnlyNote={estado.baseNote}
+          onSaved={s.catalogoGuardado}
+          onInsumoCreado={(ins) => s.catalogoGuardado({ insumos: [ins] })}
+          onClose={() => setDialogo(null)}
+        />
+      )}
       </AccionesPresupuestoContext.Provider>
     );
   }
