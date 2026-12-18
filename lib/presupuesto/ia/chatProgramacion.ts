@@ -5,14 +5,15 @@
 // the cards that change something are applied by a person.
 import { fechaCorta } from "../calendario";
 import { aplicarPaquete, asignadoPorPartida, disponible } from "../paquete";
-import type { FilaGantt, Programado } from "../programacion";
-import type { Actividad, CalendarioLaboral, Dependencia, Programacion } from "../types";
+import { estimarAsignaciones, type AsignacionFila, type FilaGantt, type Programado } from "../programacion";
+import { MAX_CUADRILLAS_IA } from "./secuencia";
+import type { Actividad, CalendarioLaboral, Dependencia, ItemPartida, Programacion, RedondeoDuracion } from "../types";
 import { INTENCIONES_CHAT_PROG, IntencionChatProg, MAX_CONTEXTO_CHAT_PROG, MAX_HISTORIAL_CHAT, MensajeChatIA } from "./tipos";
 
 export { INTENCIONES_CHAT_PROG, MAX_CONTEXTO_CHAT_PROG };
 export type { IntencionChatProg };
 
-export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-2";
+export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-3";
 export const MAX_PARTIDAS_CHAT_PROG = 30;
 
 export interface PartidaDeActividadCtx {
@@ -23,6 +24,12 @@ export interface PartidaDeActividadCtx {
   pct: number;
   /** The activity's share of the metrado. */
   metrado: number;
+  /** Units per day of one crew, from the partida's analysis (0: no analysis). */
+  rendimiento?: number;
+  /** Hours of the partida's working day. */
+  jornada?: number;
+  /** The analysis' crew ("1 OFICIAL + 2 AYUDANTE"), "" if none. */
+  cuadrilla?: string;
 }
 
 export interface ActividadCtx {
@@ -39,6 +46,8 @@ export interface ActividadCtx {
   /** "1.2 FC+2, 1.3 CC" */
   predecesoras: string;
   cuadrillas: number;
+  /** The duration is calculated (not typed by hand). */
+  estimada?: boolean;
   /** Group path ("TORRE 1 > PISO 02"). */
   grupo: string;
   partidas: PartidaDeActividadCtx[];
@@ -109,6 +118,8 @@ export function entradaDesdePantalla(p: {
   calendario: CalendarioLaboral;
   modelo: EstadoModeloCtx;
   hoy: string;
+  /** The crew of a partida's analysis, as text. */
+  cuadrillaDe?: (item: ItemPartida) => string;
 }): EntradaContextoProg {
   const { res } = p;
   const tareas = res.filas.filter((f) => f.tipo === "partida" && !f.vacia);
@@ -126,7 +137,17 @@ export function entradaDesdePantalla(p: {
           predecesoras: predecesorasTexto(sel.predecesoras, res),
           cuadrillas: sel.cuadrillas,
           grupo: grupoDe(sel, res),
-          partidas: sel.asignaciones.map((a) => ({ numero: p.partidas.find((x) => x.id === a.partida)?.numero ?? "", descripcion: a.item.descripcion, unidad: a.item.unidad, pct: a.pct, metrado: a.cantidad })),
+          estimada: sel.estimada,
+          partidas: sel.asignaciones.map((a) => ({
+            numero: p.partidas.find((x) => x.id === a.partida)?.numero ?? "",
+            descripcion: a.item.descripcion,
+            unidad: a.item.unidad,
+            pct: a.pct,
+            metrado: a.cantidad,
+            rendimiento: a.item.rendimiento,
+            jornada: a.item.jornada,
+            cuadrilla: p.cuadrillaDe?.(a.item) ?? "",
+          })),
         }
       : null;
   const usado = p.actividades ? asignadoPorPartida(p.actividades) : null;
@@ -200,9 +221,9 @@ export function contextoProgramacion(e: EntradaContextoProg, max = MAX_CONTEXTO_
   const elegida = a
     ? [
         `== ACTIVIDAD ELEGIDA: actividad ${a.numero} ${t(a.nombre)}`,
-        `Grupo: ${t(a.grupo) || "—"} | duración ${n(a.duracion, 1)} d | ${fechaCorta(a.inicio)} → ${fechaCorta(a.fin)} | ${a.critica ? "en ruta crítica" : `holgura ${n(a.holgura, 1)} d`} | cuadrillas ${a.cuadrillas} | predecesoras: ${t(a.predecesoras) || "ninguna"}`,
+        `Grupo: ${t(a.grupo) || "—"} | duración ${n(a.duracion, 1)} d (${a.estimada === false ? "escrita a mano" : "calculada"}) | ${fechaCorta(a.inicio)} → ${fechaCorta(a.fin)} | ${a.critica ? "en ruta crítica" : `holgura ${n(a.holgura, 1)} d`} | cuadrillas ${a.cuadrillas} | predecesoras: ${t(a.predecesoras) || "ninguna"}`,
         a.partidas.length
-          ? `Partidas de la actividad (partida | descripción | unidad | % de la partida | metrado de la actividad):\n${a.partidas.map((p) => `partida ${p.numero} | ${t(p.descripcion)} | ${t(p.unidad)} | ${n(p.pct)} % | ${n(p.metrado, 4)}`).join("\n")}`
+          ? `Partidas de la actividad (partida | descripción | unidad | % de la partida | metrado de la actividad | rendimiento por cuadrilla y día | jornada | cuadrilla del análisis):\n${a.partidas.map((p) => `partida ${p.numero} | ${t(p.descripcion)} | ${t(p.unidad)} | ${n(p.pct)} % | ${n(p.metrado, 4)} | ${p.rendimiento ? `${n(p.rendimiento, 4)} ${t(p.unidad)}/día` : "sin rendimiento"} | ${p.jornada ? `${n(p.jornada, 1)} h` : "—"} | ${t(p.cuadrilla ?? "") || "—"}`).join("\n")}`
           : "La actividad no tiene partidas asignadas.",
       ].join("\n")
     : e.grupo
@@ -262,7 +283,8 @@ Luego responde en "respuesta":
 - Usa solo los datos de <programacion>. Si falta un dato, dilo; no lo inventes. Fechas en DD-MM-AAAA.
 - No tienes precios ni montos y no los inventes. No inventes rendimientos: la duración la calcula la aplicación con el rendimiento del análisis de precios de cada partida; tú puedes recomendar cuántas cuadrillas.
 - Para "partidas", nombra las partidas con % libre que corresponden a la actividad elegida y por qué, y pon sus números en "partidas" (por ejemplo "2.3"; máximo 30). Propón solo partidas de la lista con % libre o que ya estén en la actividad; no propongas el %: la aplicación propone todo el saldo libre y la persona lo ajusta. Si no hay actividad elegida, pide que la elija y deja "partidas" vacía.
-- Para cualquier otra intención deja "partidas" vacía.
+- Para "duracion", explica con el metrado, el rendimiento y la cuadrilla de cada partida cuántas cuadrillas recomiendas que trabajen a la vez en la actividad elegida y pon ese número entero en "cuadrillas" (1 a ${MAX_CUADRILLAS_IA}). La aplicación calcula la duración: metrado ÷ (rendimiento × cuadrillas) de cada partida, una después de otra, con el calendario; tú no das la duración en días. Si la duración está escrita a mano, dilo: hay que borrarla para que se calcule.
+- Para cualquier otra intención deja "partidas" vacía y "cuadrillas" en 0.
 - Para "visor", di qué piso, clase IFC (IfcColumn, IfcWall, IfcSlab, IfcBeam…) y tipo entiendes; si el visor no tiene modelos cargados, dilo.
 - Para "secuencia", resume qué revisarías; la revisión con propuestas aplicables se pide aparte.
 - Para "ingenieria", responde con la práctica colombiana y cita la norma cuando aplique (NSR-10, NTC), como recomendación para revisar.
@@ -277,8 +299,9 @@ export const ESQUEMA_CHAT_PROG: Record<string, unknown> = {
     respuesta: { type: "string" },
     actividades: { type: "array", items: { type: "string" } },
     partidas: { type: "array", items: { type: "string" } },
+    cuadrillas: { type: "integer" },
   },
-  required: ["intencion", "respuesta", "actividades", "partidas"],
+  required: ["intencion", "respuesta", "actividades", "partidas", "cuadrillas"],
   additionalProperties: false,
 };
 
@@ -306,6 +329,8 @@ export interface RespuestaChatProgLeida {
   actividades: string[];
   /** Numbers ("2.3") of the partidas proposed for the chosen activity (only when it asked for partidas). */
   partidas: string[];
+  /** Crews proposed for the chosen activity (only when it asked for duration), else null. */
+  cuadrillas: number | null;
 }
 
 /** Reads the answer; an unknown kind of request counts as an engineering question. */
@@ -316,7 +341,7 @@ export function leerChatProg(texto: string): RespuestaChatProgLeida {
   } catch {
     throw new Error("La IA devolvió una respuesta que no se pudo leer.");
   }
-  const o = (raw ?? {}) as { intencion?: unknown; respuesta?: unknown; actividades?: unknown; partidas?: unknown };
+  const o = (raw ?? {}) as { intencion?: unknown; respuesta?: unknown; actividades?: unknown; partidas?: unknown; cuadrillas?: unknown };
   const respuesta = typeof o.respuesta === "string" ? o.respuesta.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 8000) : "";
   if (!respuesta) throw new Error("La IA no respondió la pregunta.");
   const intencion = INTENCIONES_CHAT_PROG.includes(o.intencion as IntencionChatProg) ? (o.intencion as IntencionChatProg) : "ingenieria";
@@ -339,7 +364,39 @@ export function leerChatProg(texto: string): RespuestaChatProgLeida {
           ),
         ].slice(0, MAX_PARTIDAS_CHAT_PROG)
       : [];
-  return { intencion, respuesta, actividades, partidas };
+  const c = typeof o.cuadrillas === "number" && Number.isFinite(o.cuadrillas) ? Math.round(o.cuadrillas) : 0;
+  const cuadrillas = intencion === "duracion" && c >= 1 && c <= MAX_CUADRILLAS_IA ? c : null;
+  return { intencion, respuesta, actividades, partidas, cuadrillas };
+}
+
+/** A row of the «Duración y cuadrillas» card. */
+export interface FilaDuracion {
+  partida: string;
+  descripcion: string;
+  unidad: string;
+  metrado: number;
+  rendimiento: number;
+  /** Working days of the calendar with these crews, not rounded (null: no rendimiento or no quantity). */
+  dias: number | null;
+}
+
+/**
+ * The card's arithmetic, the same the schedule uses: each partida's metrado ÷
+ * (rendimiento × cuadrillas), in days of the calendar's working day, one after
+ * the other; the total is rounded as the schedule rounds.
+ */
+export function desgloseDuracion(
+  asignaciones: readonly Pick<AsignacionFila, "partida" | "item" | "cantidad">[],
+  cuadrillas: number,
+  jornadaCalendario: number,
+  redondeo: RedondeoDuracion,
+): { filas: FilaDuracion[]; total: number | null } {
+  const filas = asignaciones.map((a) => {
+    const jornada = a.item.jornada > 0 ? a.item.jornada : jornadaCalendario;
+    const dias = a.cantidad > 0 && a.item.rendimiento > 0 && cuadrillas > 0 && jornadaCalendario > 0 ? (a.cantidad / (a.item.rendimiento * cuadrillas)) * (jornada / jornadaCalendario) : null;
+    return { partida: a.partida, descripcion: a.item.descripcion, unidad: a.item.unidad, metrado: a.cantidad, rendimiento: a.item.rendimiento, dias };
+  });
+  return { filas, total: estimarAsignaciones([...asignaciones], cuadrillas, jornadaCalendario, redondeo) };
 }
 
 /** A row of the «Partidas para la actividad» card. */

@@ -345,6 +345,8 @@ export interface RespuestaChatProgIA {
   actividades: string[];
   /** Numbers ("2.3") of the partidas proposed for the chosen activity (intencion "partidas"). */
   partidas: string[];
+  /** Crews proposed for the chosen activity (intencion "duracion"), else null. */
+  cuadrillas: number | null;
   costoCop: number;
   cupo: EstadoCupo;
 }

@@ -358,8 +358,14 @@ export default function Programacion({
   const partidasChat = useMemo(() => [...infoPartidas.values()].map((p) => ({ id: p.id, numero: p.numero, descripcion: p.descripcion, unidad: p.unidad, capitulo: p.capitulo })), [infoPartidas]);
   const pantallaChat = useMemo(() => {
     if (!res || !prog) return null;
-    return entradaDesdePantalla({ res, actividades: res.modo === "edt" ? prog.actividades : undefined, partidas: partidasChat, seleccion: filaSel, calendario: prog.calendario, modelo: modeloChat, hoy: todayIso() });
-  }, [res, prog, partidasChat, filaSel, modeloChat]);
+    // The analysis' crew: its labour resources with a crew count ("1 OFICIAL + 2 AYUDANTE").
+    const cuadrillaDe = (item: { componentes: { tipo: string; id: string; cuadrilla: number | null }[] }) =>
+      item.componentes
+        .filter((c) => c.tipo === "insumo" && c.cuadrilla !== null && c.cuadrilla > 0 && doc.insumos[c.id]?.tipo === "MO")
+        .map((c) => `${Math.round(c.cuadrilla! * 100) / 100} ${doc.insumos[c.id].descripcion}`)
+        .join(" + ");
+    return entradaDesdePantalla({ res, actividades: res.modo === "edt" ? prog.actividades : undefined, partidas: partidasChat, seleccion: filaSel, calendario: prog.calendario, modelo: modeloChat, hoy: todayIso(), cuadrillaDe });
+  }, [res, prog, partidasChat, filaSel, modeloChat, doc]);
   // «✓ Vincular partidas» of the chat: into the activity on screen (saved with «Guardar»).
   function vincularDesdeChat(actividadId: string, elegidas: { partida: string; pct: number }[]): string | null {
     if (!prog) return "La programación no está cargada.";
@@ -1140,6 +1146,7 @@ export default function Programacion({
                   partidasPresupuesto={partidasChat}
                   actividadesEdt={res.modo === "edt" ? prog?.actividades ?? [] : null}
                   onVincularPartidas={canEdit ? vincularDesdeChat : undefined}
+                  redondeo={prog?.redondeo ?? "dia"}
                   extra={
                     notaVinculo && notaVinculo.id === actividadSel?.id && !candidatosDe ? (
                       <div className={m.visorNota}>✓ {notaVinculo.texto}</div>

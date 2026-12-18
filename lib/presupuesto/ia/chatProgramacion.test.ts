@@ -81,7 +81,7 @@ test("«Lee ahora» dice la actividad, sus fechas, la ruta crítica y el modelo"
 
 test("lee la respuesta: intención, texto y actividades; una intención desconocida es de ingeniería", () => {
   const r = leerChatProg(JSON.stringify({ intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\n\n\nListo.", actividades: ["1.4", "1.4", "x", " 2.1 "] }));
-  assert.deepEqual(r, { intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\nListo.", actividades: ["1.4", "2.1"], partidas: [] });
+  assert.deepEqual(r, { intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\nListo.", actividades: ["1.4", "2.1"], partidas: [], cuadrillas: null });
   assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "partidas", respuesta: "x", actividades: [], partidas: ["2.3", "partida 2.4", "2.3", "abc"] })).partidas, ["2.3", "2.4"]);
   // Partidas only count when it asked for partidas.
   assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "visor", respuesta: "x", actividades: [], partidas: ["2.3"] })).partidas, []);
@@ -180,4 +180,28 @@ test("vincular partidas desde el chat respeta la regla del 100 % y queda en el h
   assert.ok("error" in mal && /Regla del 100 %/.test(mal.error));
   assert.deepEqual(vincularPartidasChat(prog, "zz", [{ partida: "p1", pct: 10 }], "Ana", "2026-12-18"), { error: "La actividad ya no está en la EDT de la programación." });
   assert.ok("error" in vincularPartidasChat(prog, "a2", [], "Ana", "2026-12-18"));
+});
+
+import { desgloseDuracion } from "./chatProgramacion";
+
+test("las cuadrillas solo cuentan cuando se pidió la duración y entre 1 y 20", () => {
+  const r = (o: object) => leerChatProg(JSON.stringify({ respuesta: "x", actividades: [], partidas: [], ...o })).cuadrillas;
+  assert.equal(r({ intencion: "duracion", cuadrillas: 2 }), 2);
+  assert.equal(r({ intencion: "duracion", cuadrillas: 2.4 }), 2);
+  assert.equal(r({ intencion: "duracion", cuadrillas: 0 }), null);
+  assert.equal(r({ intencion: "duracion", cuadrillas: 50 }), null);
+  assert.equal(r({ intencion: "partidas", cuadrillas: 2 }), null);
+});
+
+test("el desglose de la duración es el mismo cálculo de la programación: una partida después de otra", () => {
+  const item = (rendimiento: number, jornada: number) => ({ id: "x", tipo: "partida", nivel: 1, codigo: "", descripcion: "X", unidad: "M2", omniclass: "", rendimiento, jornada, componentes: [], metrado: 0, origenId: null }) as ItemPartida;
+  const asig = [
+    { partida: "p1", item: item(12, 8), cantidad: 184 }, // 184 ÷ (12 × 2) = 7.67 d
+    { partida: "p2", item: item(9.2, 10), cantidad: 18.4 }, // 18.4 ÷ (9.2 × 2) × 10/8 = 1.25 d
+    { partida: "p3", item: item(0, 8), cantidad: 5 }, // no rendimiento
+  ];
+  const d = desgloseDuracion(asig, 2, 8, "dia");
+  assert.deepEqual(d.filas.map((f) => (f.dias === null ? null : Math.round(f.dias * 100) / 100)), [7.67, 1.25, null]);
+  assert.equal(d.total, 9); // 8.92 rounded up to the day
+  assert.equal(desgloseDuracion(asig, 1, 8, "no").total, 17.83);
 });

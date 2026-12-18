@@ -14,8 +14,8 @@ import {
   type VistaPrevia,
 } from "../../lib/presupuesto/ia/secuencia";
 import type { FilaGantt, Programado } from "../../lib/presupuesto/programacion";
-import { contextoProgramacion, filasPropuestaPartidas, leeAhora, type EntradaContextoProg, type EstadoModeloCtx, type FilaPropuestaPartida, type PartidaPresupuestoCtx } from "../../lib/presupuesto/ia/chatProgramacion";
-import type { Actividad } from "../../lib/presupuesto/types";
+import { contextoProgramacion, desgloseDuracion, filasPropuestaPartidas, type FilaDuracion, leeAhora, type EntradaContextoProg, type EstadoModeloCtx, type FilaPropuestaPartida, type PartidaPresupuestoCtx } from "../../lib/presupuesto/ia/chatProgramacion";
+import type { Actividad, RedondeoDuracion } from "../../lib/presupuesto/types";
 import { MAX_PREGUNTA_CHAT, type IntencionChatProg, type MensajeChatIA } from "../../lib/presupuesto/ia/tipos";
 import m from "./modus.module.css";
 import { message } from "./ui";
@@ -25,7 +25,7 @@ export type EstadoPropuesta = "pendiente" | "aceptada" | "descartada";
 /** One turn of the chat (kept only on screen: it goes away when the page reloads). */
 export type MensajeChat =
   | { rol: "usuario"; texto: string }
-  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; nota?: string };
+  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; duracion?: TarjetaDuracion; nota?: string };
 
 /** «Partidas para la actividad»: what the AI named, with each % editable before linking. */
 export interface TarjetaPartidas {
@@ -52,6 +52,21 @@ export interface ItemPropuesta {
   s: SugerenciaSecuencia;
   estado: EstadoPropuesta;
   error: string;
+  /** Set when the chat made it: its card shows it (not the proposals list), found by this key. */
+  clave?: string;
+}
+
+/** «Duración y cuadrillas»: the crews the AI recommends and what the schedule's arithmetic gives. */
+export interface TarjetaDuracion {
+  clave: string;
+  actividad: string;
+  cuadrillas: number;
+  hoyCuadrillas: number;
+  filas: (FilaDuracion & { cuadrilla: string })[];
+  total: number | null;
+  totalHoy: number | null;
+  /** The duration was typed by hand: it must be erased to be calculated. */
+  aMano: boolean;
 }
 
 /** «Propuesta 3 · Traslape técnico»: what kind of change a suggestion is. */
@@ -90,6 +105,7 @@ export default function IaPredecesoras({
   partidasPresupuesto,
   actividadesEdt,
   onVincularPartidas,
+  redondeo,
 }: {
   api: Pick<PresupuestoApi, "revisarSecuenciaIA" | "chatProgramacionIA">;
   projectId: string;
@@ -120,6 +136,8 @@ export default function IaPredecesoras({
   actividadesEdt: readonly Actividad[] | null;
   /** Puts the chosen partidas in the activity on screen; returns why it can't, or null. */
   onVincularPartidas?: (actividadId: string, elegidas: { partida: string; pct: number }[]) => string | null;
+  /** How the schedule rounds estimated durations (the card shows the same). */
+  redondeo: RedondeoDuracion;
 }) {
   const [chat, setChat] = useState<MensajeChat[]>([]);
   const [pensando, setPensando] = useState(false);
@@ -183,7 +201,7 @@ export default function IaPredecesoras({
       } catch {}
       const pedido = conInstruccion ? (texto ?? instruccion).trim().slice(0, MAX_INSTRUCCION_IA) : "";
       const r = await api.revisarSecuenciaIA({ contexto, actividades, ...(pedido ? { instruccion: pedido } : {}) });
-      setLista(() => r.sugerencias.map((s) => ({ s, estado: "pendiente", error: "" })));
+      setLista((l) => [...l.filter((x) => x.clave), ...r.sugerencias.map((s): ItemPropuesta => ({ s, estado: "pendiente", error: "" }))]);
       if (pedido && texto === undefined) setInstruccion("");
       setNota(
         r.sugerencias.length
@@ -205,6 +223,9 @@ export default function IaPredecesoras({
     const historial: MensajeChatIA[] = chat.map((x) => ({ rol: x.rol, texto: x.texto }));
     // The activity chosen when asking: the card links to it even if the selection changes.
     const elegida = seleccion && pantalla.actividad ? { id: seleccion.id, nombre: `${pantalla.actividad.numero} ${pantalla.actividad.nombre}` } : null;
+    const filaAlPreguntar = seleccion;
+    const partidasAlPreguntar = pantalla.actividad?.partidas ?? [];
+    const jornada = pantalla.calendario.jornada || 8;
     setChat((c) => [...c, { rol: "usuario", texto: pregunta }]);
     setInstruccion("");
     try {
@@ -221,7 +242,31 @@ export default function IaPredecesoras({
           tarjeta = { actividadId: elegida.id, actividad: elegida.nombre, filas, fuera, marcadas: Object.fromEntries(filas.map((f) => [f.partida, true])), pcts: {}, estado: "pendiente", error: "" };
         }
       }
-      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(tarjeta ? { tarjeta } : {}), ...(nota ? { nota } : {}) }]);
+      let duracion: TarjetaDuracion | undefined;
+      if (r.intencion === "duracion" && r.cuadrillas) {
+        const fila = filaAlPreguntar;
+        if (!elegida || !fila) nota = "Elija una actividad en la tabla y vuelva a preguntar para calcular su duración.";
+        else if (!fila.asignaciones.some((a) => a.cantidad > 0 && a.item.rendimiento > 0))
+          nota = "La actividad no tiene partidas con metrado y rendimiento: vincule sus partidas (o complete su análisis) para calcular la duración.";
+        else if (r.cuadrillas === fila.cuadrillas) nota = `La actividad ya trabaja con ${r.cuadrillas} cuadrilla(s): no cambia nada.`;
+        else {
+          const prop = desgloseDuracion(fila.asignaciones, r.cuadrillas, jornada, redondeo);
+          const clave = `chat-${Date.now()}`;
+          duracion = {
+            clave,
+            actividad: elegida.nombre,
+            cuadrillas: r.cuadrillas,
+            hoyCuadrillas: fila.cuadrillas,
+            filas: prop.filas.map((x, k) => ({ ...x, cuadrilla: partidasAlPreguntar[k]?.cuadrilla ?? "" })),
+            total: prop.total,
+            totalHoy: fila.duracion,
+            aMano: !fila.estimada,
+          };
+          const s: SugerenciaSecuencia = { accion: "cuadrillas", actividad: elegida.id, predecesora: null, tipo: "FC", desfase: 0, hoy: null, motivo: `Chat: ${pregunta}`.slice(0, 500), cuadrillas: r.cuadrillas, hoyCuadrillas: fila.cuadrillas };
+          setLista((l) => [...l, { s, estado: "pendiente", error: "", clave }]);
+        }
+      }
+      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(tarjeta ? { tarjeta } : {}), ...(duracion ? { duracion } : {}), ...(nota ? { nota } : {}) }]);
     } catch (err) {
       setErrorChat(message(err));
       setChat((c) => c.slice(0, -1));
@@ -324,9 +369,11 @@ export default function IaPredecesoras({
           <span>La IA está revisando la secuencia…</span>
         </div>
       )}
-      {lista.length > 0 && !cargando && (
+      {lista.some((x) => !x.clave) && !cargando && (
         <ul className={m.iaSugerencias} aria-label="Propuestas de la IA">
-          {lista.map(({ s, estado, error: err }, i) => {
+          {lista.map(({ s, estado, error: err, clave }, i) => {
+            if (clave) return null;
+            const numero = lista.slice(0, i + 1).filter((x) => !x.clave).length;
             const propia = !!seleccion && (s.actividad === seleccion.id || s.predecesora === seleccion.id);
             const previa = estado === "pendiente" ? previas.get(i) : undefined;
             const vp = previa && "antes" in previa ? previa : null;
@@ -336,7 +383,7 @@ export default function IaPredecesoras({
               <li key={i} data-accion={s.accion} data-estado={estado} data-propia={propia || undefined}>
                 <div className={m.iaSugCab}>
                   <b className={m.iaChip}>
-                    ✦ Propuesta {i + 1} · {tipoPropuesta(s)}
+                    ✦ Propuesta {numero} · {tipoPropuesta(s)}
                   </b>
                   {estado !== "pendiente" && (
                     <span className={m.iaSugEstado}>{estado === "aceptada" ? (s.accion === "aviso" ? "✓ Visto" : "Aplicada ✓") : "✕ Descartada"}</span>
@@ -447,6 +494,82 @@ export default function IaPredecesoras({
                 <b className={m.iaChip}>✦ {ETIQUETA_INTENCION[x.intencion]}</b>
                 <div className={m.chatTexto}>{x.texto}</div>
                 {x.nota && <div className={m.inspNota}>{x.nota}</div>}
+                {x.duracion && (() => {
+                  const d = x.duracion;
+                  const k = lista.findIndex((y) => y.clave === d.clave);
+                  const item = k >= 0 ? lista[k] : null;
+                  const estado = item?.estado ?? "descartada";
+                  const previa = estado === "pendiente" ? previas.get(k) : undefined;
+                  const vp = previa && "antes" in previa ? previa : null;
+                  const bloqueo = previa && "error" in previa ? previa.error : "";
+                  return (
+                    <div className={m.chatTarjeta}>
+                      <div className={m.chatTarjetaCab}>
+                        Para <b>{d.actividad}</b>
+                        {estado !== "pendiente" && <span className={m.iaSugEstado}>{estado === "aceptada" ? "Aplicada ✓" : "✕ Descartada"}</span>}
+                      </div>
+                      <table className={m.chatTabla}>
+                        <thead>
+                          <tr>
+                            <th>Partida · metrado</th>
+                            <th className={m.der}>Rend./cuadr.</th>
+                            <th className={m.der}>Días</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {d.filas.map((f) => (
+                            <tr key={f.partida}>
+                              <td>
+                                {f.descripcion} · {fmt(f.metrado, 2)} {f.unidad}
+                                {f.cuadrilla && <div className={m.capturaCodigo}>Cuadrilla: {f.cuadrilla}</div>}
+                              </td>
+                              <td className={m.der}>{f.rendimiento > 0 ? `${fmt(f.rendimiento, 2)} ${f.unidad}/d` : "—"}</td>
+                              <td className={m.der}>{f.dias === null ? "—" : fmt(f.dias, 1)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <div className={m.iaCambios}>
+                        <span>Cuadrillas</span>
+                        <span>
+                          <s>{d.hoyCuadrillas}</s> → <b>{d.cuadrillas}</b>
+                        </span>
+                        <span>Duración</span>
+                        <span>
+                          <s>{d.totalHoy === null ? "—" : `${fmt(d.totalHoy, 1)} d${d.aMano ? " (a mano)" : ""}`}</s> → <b>{d.total === null ? "—" : `${fmt(d.total, 1)} d`}</b> hábiles
+                        </span>
+                        {vp && (
+                          <>
+                            <span>Inicio · fin</span>
+                            <span>
+                              <s>
+                                {fechaCorta(vp.antes.inicio)} · {fechaCorta(vp.antes.fin)}
+                              </s>{" "}
+                              → <b>{fechaCorta(vp.despues.inicio)} · {fechaCorta(vp.despues.fin)}</b>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <span className={m.chatCosto}>Rendimiento del análisis de cada partida, una después de otra, con el calendario de la programación. La IA solo propone el número de cuadrillas; la barra violeta del Gantt es la vista previa.</span>
+                      {(item?.error || bloqueo) && (
+                        <div className={m.error} role="alert">
+                          {item?.error || bloqueo}
+                        </div>
+                      )}
+                      {estado === "pendiente" && canEdit && k >= 0 && (
+                        <div className={m.iaFila}>
+                          <button type="button" className={m.iaAplicar} disabled={!!bloqueo} onClick={() => decidir(k, true)} title="Cambia las cuadrillas de la actividad en pantalla; la duración se recalcula. Queda guardado al pulsar Guardar">
+                            ✓ Aplicar duración al Gantt
+                          </button>
+                          <button type="button" className={m.btn} onClick={() => decidir(k, false)}>
+                            ✕ Descartar
+                          </button>
+                        </div>
+                      )}
+                      {estado === "aceptada" && <div className={m.inspNota}>Pulse Guardar para dejarlo en la programación.</div>}
+                    </div>
+                  );
+                })()}
                 {x.tarjeta && (() => {
                   const t = x.tarjeta;
                   const abierta = t.estado === "pendiente" && canEdit;

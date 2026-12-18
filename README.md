@@ -1820,7 +1820,7 @@ cerrar el panel con × vuelve a «Modelo 3D» y «Capturas 360°».
    secuencia se pide con «✦ Revisar la secuencia», con el acceso rápido «Revisar ruta crítica» o
    desde una respuesta del chat que trate de la secuencia.
 
-#### Chat del Asistente IA con contexto (fases 1 y 2 de 5, sin SQL)
+#### Chat del Asistente IA con contexto (fases 1 a 3 de 5, sin SQL)
 
 Abajo del panel del asistente hay una **conversación**: las preguntas salen como burbujas y cada
 respuesta como tarjeta morada con lo que la IA entendió que se pidió (**Partidas para la
@@ -1850,8 +1850,21 @@ actividad**, **Duración y cuadrillas**, **Visor 3D**, **Secuencia y ruta críti
   («Agregó» / «Cambió %»); se guarda con **Guardar**. La tarjeta va a la actividad que estaba
   elegida al preguntar. Solo con EDT propia: si cada partida es su propia actividad, lo dice.
   Reglas en `filasPropuestaPartidas` y `vincularPartidasChat` (`chatProgramacion.ts`), con pruebas.
-- **El resto, en texto.** La duración, el visor 3D y la ingeniería se responden en texto (sus
-  tarjetas llegan en las fases 3 y 4). Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
+- **Duración y cuadrillas (fase 3).** Con la duración de la actividad elegida, la IA recibe por
+  partida el metrado de la actividad, el rendimiento por cuadrilla y día del análisis, la jornada y
+  la cuadrilla del análisis («1 OFICIAL + 2 AYUDANTE», de sus insumos de mano de obra) y responde
+  **solo el número de cuadrillas** (1 a 20). La tarjeta hace la cuenta de la programación: por
+  partida, metrado ÷ (rendimiento × cuadrillas) en días del calendario, una después de otra, y el
+  total redondeado como la programación; muestra cuadrillas y duración de hoy frente a lo propuesto
+  y el inicio y fin. La **barra violeta punteada** del Gantt es la vista previa. **«✓ Aplicar
+  duración al Gantt»** cambia las cuadrillas de la actividad en pantalla (la duración se recalcula)
+  y se guarda con **Guardar**. Si la duración está escrita a mano, la tarjeta lo dice («15 d (a
+  mano)») y no deja aplicar hasta borrarla; sin partidas con metrado y rendimiento, pide
+  vincularlas. Es la misma propuesta «cuadrillas» de la revisión de la secuencia, pero se muestra en
+  la tarjeta del chat y no en la lista. Cuenta en `desgloseDuracion` (`chatProgramacion.ts`), con
+  pruebas.
+- **El resto, en texto.** El visor 3D y la ingeniería se responden en texto (la tarjeta del visor
+  llega en la fase 4). Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
   petición»**, que pide la revisión con propuestas (otra consulta, con su costo).
 - La conversación **no se guarda**: se pierde al recargar. Se envían a la IA las últimas 12
   intervenciones para que entienda las preguntas de seguimiento. Usa el cupo del asistente
