@@ -1147,6 +1147,8 @@ export default function Programacion({
                   actividadesEdt={res.modo === "edt" ? prog?.actividades ?? [] : null}
                   onVincularPartidas={canEdit ? vincularDesdeChat : undefined}
                   redondeo={prog?.redondeo ?? "dia"}
+                  visor={visorPanel}
+                  onRestablecerVisor={() => setRecarga3d((n) => n + 1)}
                   extra={
                     notaVinculo && notaVinculo.id === actividadSel?.id && !candidatosDe ? (
                       <div className={m.visorNota}>✓ {notaVinculo.texto}</div>

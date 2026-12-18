@@ -16,6 +16,13 @@ import {
 import type { FilaGantt, Programado } from "../../lib/presupuesto/programacion";
 import { contextoProgramacion, desgloseDuracion, filasPropuestaPartidas, type FilaDuracion, leeAhora, type EntradaContextoProg, type EstadoModeloCtx, type FilaPropuestaPartida, type PartidaPresupuestoCtx } from "../../lib/presupuesto/ia/chatProgramacion";
 import type { Actividad, RedondeoDuracion } from "../../lib/presupuesto/types";
+import type { ViewerAPI } from "trimble-connect-workspace-api";
+import { estructuraModelo, filtrarElementos, textoEstructura, type AccionVisor, type FiltroVisor } from "../../lib/presupuesto/ia/filtroVisor";
+import { selectorDe, type ElementoBim } from "../../lib/presupuesto/modeloBim";
+import { leerElementosModelo } from "./leerModelo";
+import ElegirModelos, { type ModeloElegido } from "./ElegirModelos";
+
+const VIOLETA = { r: 124, g: 58, b: 237, a: 255 };
 import { MAX_PREGUNTA_CHAT, type IntencionChatProg, type MensajeChatIA } from "../../lib/presupuesto/ia/tipos";
 import m from "./modus.module.css";
 import { message } from "./ui";
@@ -25,7 +32,7 @@ export type EstadoPropuesta = "pendiente" | "aceptada" | "descartada";
 /** One turn of the chat (kept only on screen: it goes away when the page reloads). */
 export type MensajeChat =
   | { rol: "usuario"; texto: string }
-  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; duracion?: TarjetaDuracion; nota?: string };
+  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; duracion?: TarjetaDuracion; visor?: TarjetaVisor; nota?: string };
 
 /** «Partidas para la actividad»: what the AI named, with each % editable before linking. */
 export interface TarjetaPartidas {
@@ -54,6 +61,21 @@ export interface ItemPropuesta {
   error: string;
   /** Set when the chat made it: its card shows it (not the proposals list), found by this key. */
   clave?: string;
+}
+
+/** «Visor 3D»: what the order found in the loaded models (read-only: nothing is written to them). */
+export interface TarjetaVisor {
+  filtro: FiltroVisor | null;
+  /** No models in the panel's viewer: offer to open some. */
+  sinModelos?: boolean;
+  elementos: ElementoBim[];
+  nivelesUsados: string[];
+  sinCoincidencia: string[];
+  /** Classes and types of what was found, with counts. */
+  resumen: string;
+  /** What is shown now. */
+  modo: AccionVisor | "restablecido";
+  error: string;
 }
 
 /** «Duración y cuadrillas»: the crews the AI recommends and what the schedule's arithmetic gives. */
@@ -106,8 +128,10 @@ export default function IaPredecesoras({
   actividadesEdt,
   onVincularPartidas,
   redondeo,
+  visor,
+  onRestablecerVisor,
 }: {
-  api: Pick<PresupuestoApi, "revisarSecuenciaIA" | "chatProgramacionIA">;
+  api: Pick<PresupuestoApi, "revisarSecuenciaIA" | "chatProgramacionIA" | "elementosDe" | "carpeta">;
   projectId: string;
   res: Programado;
   canEdit: boolean;
@@ -138,7 +162,49 @@ export default function IaPredecesoras({
   onVincularPartidas?: (actividadId: string, elegidas: { partida: string; pct: number }[]) => string | null;
   /** How the schedule rounds estimated durations (the card shows the same). */
   redondeo: RedondeoDuracion;
+  /** The panel's 3D viewer (null while closed). */
+  visor: ViewerAPI | null;
+  /** Puts the activity's own colours back in the panel's viewer. */
+  onRestablecerVisor: () => void;
 }) {
+  // What was read of the loaded models (levels, classes, types), by the set of models loaded.
+  const estructura = useRef<{ clave: string; elementos: ElementoBim[]; nivelDe: Map<ElementoBim, string>; niveles: string[]; texto: string } | null>(null);
+  const [leyendo, setLeyendo] = useState("");
+  const [elegirModelos, setElegirModelos] = useState(false);
+  async function leerEstructura() {
+    if (!visor) return null;
+    const specs = ((await visor.getModels("loaded").catch(() => [])) ?? []) as { id: string; name?: string }[];
+    if (!specs.length) return null;
+    const clave = specs
+      .map((x) => x.id)
+      .sort()
+      .join(",");
+    if (estructura.current?.clave === clave) return estructura.current;
+    const nombres = new Map(specs.map((x) => [x.id, x.name || x.id]));
+    try {
+      const l = await leerElementosModelo(visor, new Set(specs.map((x) => x.id)), (id) => nombres.get(id) ?? id, api, setLeyendo);
+      estructura.current = { clave, elementos: l.elementos, nivelDe: l.nivelDe, niveles: l.niveles, texto: textoEstructura(estructuraModelo(l.elementos, l.nivelDe, l.niveles)) };
+      return estructura.current;
+    } finally {
+      setLeyendo("");
+    }
+  }
+  async function mostrarEnVisor(elementos: ElementoBim[], modo: AccionVisor | "restablecido") {
+    if (!visor) throw new Error("El visor del panel está cerrado.");
+    await visor.setObjectState(undefined, { color: "reset", visible: "reset" });
+    if (modo === "restablecido" || !elementos.length) {
+      await visor.setSelection({ modelObjectIds: [] }, "set").catch(() => undefined);
+      return;
+    }
+    const sel = selectorDe(elementos);
+    if (modo === "aislar") {
+      await visor.setObjectState(undefined, { visible: false });
+      await visor.setObjectState(sel, { visible: true });
+    }
+    await visor.setObjectState(sel, { color: VIOLETA });
+    if (modo === "seleccionar") await visor.setSelection(sel, "set").catch(() => undefined);
+    await visor.setCamera(sel, { animationTime: 400 }).catch(() => undefined);
+  }
   const [chat, setChat] = useState<MensajeChat[]>([]);
   const [pensando, setPensando] = useState(false);
   const [errorChat, setErrorChat] = useState("");
@@ -230,7 +296,8 @@ export default function IaPredecesoras({
     setInstruccion("");
     try {
       const modelo = refrescarModelo ? await refrescarModelo().catch(() => pantalla.modelo) : pantalla.modelo;
-      const r = await api.chatProgramacionIA({ pregunta, contexto: contextoProgramacion({ ...pantalla, modelo }), historial });
+      const cache = estructura.current;
+      const r = await api.chatProgramacionIA({ pregunta, contexto: contextoProgramacion({ ...pantalla, modelo, ...(cache && modelo.estado === "cargados" ? { estructura: cache.texto } : {}) }), historial });
       let tarjeta: TarjetaPartidas | undefined;
       let nota: string | undefined;
       if (r.intencion === "partidas" && r.partidas?.length) {
@@ -266,7 +333,35 @@ export default function IaPredecesoras({
           setLista((l) => [...l, { s, estado: "pendiente", error: "", clave }]);
         }
       }
-      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(tarjeta ? { tarjeta } : {}), ...(duracion ? { duracion } : {}), ...(nota ? { nota } : {}) }]);
+      let tarjetaVisor: TarjetaVisor | undefined;
+      if (r.intencion === "visor") {
+        if (modelo.estado === "cerrado" || !visor) nota = "El visor del panel está cerrado: elija una actividad en la tabla para abrirlo y vuelva a pedirlo.";
+        else if (modelo.estado === "sin-modelos") tarjetaVisor = { filtro: r.visor, sinModelos: true, elementos: [], nivelesUsados: [], sinCoincidencia: [], resumen: "", modo: "restablecido", error: "" };
+        else if (!r.visor) nota = "No quedó claro qué elementos buscar: diga el piso, la clase (columnas, muros, losas…) o el tipo.";
+        else {
+          const e = await leerEstructura();
+          if (!e) nota = "No se pudieron leer los elementos de los modelos cargados.";
+          else {
+            const f = filtrarElementos(e.elementos, e.nivelDe, e.niveles, r.visor);
+            const contar = (xs: string[]) => {
+              const m = new Map<string, number>();
+              for (const x of xs) if (x) m.set(x, (m.get(x) ?? 0) + 1);
+              return [...m].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} (${n})`).join(" · ");
+            };
+            tarjetaVisor = {
+              filtro: r.visor,
+              elementos: f.elementos,
+              nivelesUsados: f.nivelesUsados,
+              sinCoincidencia: f.sinCoincidencia,
+              resumen: [contar(f.elementos.map((x) => x.clase)), contar(f.elementos.map((x) => x.nombre.trim()))].filter(Boolean).join("\n"),
+              modo: r.visor.accion,
+              error: "",
+            };
+            if (f.elementos.length) await mostrarEnVisor(f.elementos, r.visor.accion).catch((err) => (tarjetaVisor!.error = message(err)));
+          }
+        }
+      }
+      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(tarjeta ? { tarjeta } : {}), ...(duracion ? { duracion } : {}), ...(tarjetaVisor ? { visor: tarjetaVisor } : {}), ...(nota ? { nota } : {}) }]);
     } catch (err) {
       setErrorChat(message(err));
       setChat((c) => c.slice(0, -1));
@@ -494,6 +589,89 @@ export default function IaPredecesoras({
                 <b className={m.iaChip}>✦ {ETIQUETA_INTENCION[x.intencion]}</b>
                 <div className={m.chatTexto}>{x.texto}</div>
                 {x.nota && <div className={m.inspNota}>{x.nota}</div>}
+                {x.visor && (() => {
+                  const t = x.visor;
+                  const cambiar = async (modo: AccionVisor | "restablecido") => {
+                    try {
+                      await mostrarEnVisor(t.elementos, modo);
+                      if (modo === "restablecido") onRestablecerVisor();
+                      setChat((c) => c.map((y, k) => (k === i && y.rol === "asistente" && y.visor ? { ...y, visor: { ...y.visor, modo, error: "" } } : y)));
+                    } catch (err) {
+                      setChat((c) => c.map((y, k) => (k === i && y.rol === "asistente" && y.visor ? { ...y, visor: { ...y.visor, error: message(err) } } : y)));
+                    }
+                  };
+                  if (t.sinModelos)
+                    return (
+                      <div className={m.chatTarjeta}>
+                        <div className={m.inspNota}>El visor del panel no tiene modelos cargados. Ábralos y vuelva a pedirlo.</div>
+                        {api.carpeta && (
+                          <div className={m.iaFila}>
+                            <button type="button" className={m.btn} onClick={() => setElegirModelos(true)}>
+                              📁 Modelos…
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  return (
+                    <div className={m.chatTarjeta}>
+                      <div className={m.chatTarjetaCab}>
+                        <b>{t.elementos.length.toLocaleString("es-CO")} elemento(s)</b> · solo lectura
+                        {t.modo !== "restablecido" && t.elementos.length > 0 && <span className={m.iaSugEstado}>{t.modo === "aislar" ? "Aislados" : t.modo === "seleccionar" ? "Seleccionados" : "Iluminados"} en violeta</span>}
+                      </div>
+                      {t.filtro && (
+                        <div className={m.iaCambios}>
+                          {t.filtro.niveles.length > 0 && (
+                            <>
+                              <span>Nivel</span>
+                              <span>{t.nivelesUsados.length ? t.nivelesUsados.join(", ") : t.filtro.niveles.join(", ")}</span>
+                            </>
+                          )}
+                          {t.filtro.clases.length > 0 && (
+                            <>
+                              <span>Clase IFC</span>
+                              <span>{t.filtro.clases.join(", ")}</span>
+                            </>
+                          )}
+                          {t.filtro.tipos.length > 0 && (
+                            <>
+                              <span>Tipo</span>
+                              <span>{t.filtro.tipos.join(", ")}</span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {t.resumen && <div className={m.chatCosto} style={{ whiteSpace: "pre-line" }}>{t.resumen}</div>}
+                      {t.sinCoincidencia.length > 0 && (
+                        <div className={m.inspNota}>
+                          No hay en los modelos cargados: {t.sinCoincidencia.join(", ")}.
+                          {estructura.current && <> Niveles del modelo: {estructura.current.niveles.join(", ") || "—"}.</>}
+                        </div>
+                      )}
+                      {t.error && (
+                        <div className={m.error} role="alert">
+                          {t.error}
+                        </div>
+                      )}
+                      {t.elementos.length > 0 && (
+                        <div className={m.iaFila}>
+                          {t.modo !== "aislar" ? (
+                            <button type="button" className={m.btn} onClick={() => void cambiar("aislar")} title="Oculta el resto del modelo">
+                              Aislar
+                            </button>
+                          ) : (
+                            <button type="button" className={m.btn} onClick={() => void cambiar("iluminar")} title="Vuelve a mostrar el resto del modelo">
+                              Mostrar todo
+                            </button>
+                          )}
+                          <button type="button" className={m.btn} onClick={() => void cambiar("restablecido")} title="Quita el violeta y vuelve a los colores de la actividad">
+                            ↺ Restablecer vista 3D
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 {x.duracion && (() => {
                   const d = x.duracion;
                   const k = lista.findIndex((y) => y.clave === d.clave);
@@ -667,8 +845,20 @@ export default function IaPredecesoras({
       {pensando && (
         <div className={m.iaEsperando} aria-busy="true" aria-label="El asistente está respondiendo">
           <div />
-          <span>El asistente está leyendo la programación…</span>
+          <span>{leyendo ? `Modelo 3D: ${leyendo}` : "El asistente está leyendo la programación…"}</span>
         </div>
+      )}
+      {!pensando && leyendo && <div className={m.chatCosto}>Modelo 3D: {leyendo}</div>}
+      {elegirModelos && api.carpeta && visor && (
+        <ElegirModelos
+          api={{ carpeta: api.carpeta }}
+          cargados={new Set()}
+          onElegir={(l: ModeloElegido[]) => {
+            setElegirModelos(false);
+            if (l.length) void visor.toggleModel(l.map((x) => x.id), true, true).catch(() => undefined);
+          }}
+          onClose={() => setElegirModelos(false)}
+        />
       )}
       {errorChat && (
         <div className={m.error} role="alert">
@@ -702,6 +892,8 @@ export default function IaPredecesoras({
               onClick={() => {
                 setInstruccion("Ilumina ");
                 campoRef.current?.focus();
+                // Read the model's levels, classes and types meanwhile, so the AI gets their real names.
+                if (visor && !leyendo) void leerEstructura().catch(() => undefined);
               }}
               title="Escriba qué elementos: piso, clase y tipo, p. ej. «ilumina las columnas del piso 2»"
             >

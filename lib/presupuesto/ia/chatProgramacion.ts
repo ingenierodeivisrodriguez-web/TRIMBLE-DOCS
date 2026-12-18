@@ -7,13 +7,14 @@ import { fechaCorta } from "../calendario";
 import { aplicarPaquete, asignadoPorPartida, disponible } from "../paquete";
 import { estimarAsignaciones, type AsignacionFila, type FilaGantt, type Programado } from "../programacion";
 import { MAX_CUADRILLAS_IA } from "./secuencia";
+import { ACCIONES_VISOR, leerFiltroVisor, type FiltroVisor } from "./filtroVisor";
 import type { Actividad, CalendarioLaboral, Dependencia, ItemPartida, Programacion, RedondeoDuracion } from "../types";
 import { INTENCIONES_CHAT_PROG, IntencionChatProg, MAX_CONTEXTO_CHAT_PROG, MAX_HISTORIAL_CHAT, MensajeChatIA } from "./tipos";
 
 export { INTENCIONES_CHAT_PROG, MAX_CONTEXTO_CHAT_PROG };
 export type { IntencionChatProg };
 
-export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-3";
+export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-4";
 export const MAX_PARTIDAS_CHAT_PROG = 30;
 
 export interface PartidaDeActividadCtx {
@@ -73,6 +74,8 @@ export interface EntradaContextoProg {
   libres: PartidaLibreCtx[];
   calendario: CalendarioLaboral;
   modelo: EstadoModeloCtx;
+  /** Levels, IFC classes and types of the loaded models, once read (text). */
+  estructura?: string;
   /** YYYY-MM-DD */
   hoy: string;
   inicioProyecto: string;
@@ -216,6 +219,7 @@ export function contextoProgramacion(e: EntradaContextoProg, max = MAX_CONTEXTO_
     `Hoy: ${fechaCorta(e.hoy)}. Proyecto: ${fechaCorta(e.inicioProyecto)} → ${fechaCorta(e.finProyecto)}.`,
     `Calendario de la programación: ${textoCalendario(e.calendario)} (duraciones en días hábiles).`,
     `Visor 3D: ${e.modelo.estado === "cargados" ? `modelos cargados: ${e.modelo.modelos.map(t).join(", ")}` : textoModelo(e.modelo)}.`,
+    ...(e.estructura && e.modelo.estado === "cargados" ? [`Estructura de los modelos cargados:\n${e.estructura}`] : []),
   ];
   const a = e.actividad;
   const elegida = a
@@ -284,8 +288,8 @@ Luego responde en "respuesta":
 - No tienes precios ni montos y no los inventes. No inventes rendimientos: la duración la calcula la aplicación con el rendimiento del análisis de precios de cada partida; tú puedes recomendar cuántas cuadrillas.
 - Para "partidas", nombra las partidas con % libre que corresponden a la actividad elegida y por qué, y pon sus números en "partidas" (por ejemplo "2.3"; máximo 30). Propón solo partidas de la lista con % libre o que ya estén en la actividad; no propongas el %: la aplicación propone todo el saldo libre y la persona lo ajusta. Si no hay actividad elegida, pide que la elija y deja "partidas" vacía.
 - Para "duracion", explica con el metrado, el rendimiento y la cuadrilla de cada partida cuántas cuadrillas recomiendas que trabajen a la vez en la actividad elegida y pon ese número entero en "cuadrillas" (1 a ${MAX_CUADRILLAS_IA}). La aplicación calcula la duración: metrado ÷ (rendimiento × cuadrillas) de cada partida, una después de otra, con el calendario; tú no das la duración en días. Si la duración está escrita a mano, dilo: hay que borrarla para que se calcule.
-- Para cualquier otra intención deja "partidas" vacía y "cuadrillas" en 0.
-- Para "visor", di qué piso, clase IFC (IfcColumn, IfcWall, IfcSlab, IfcBeam…) y tipo entiendes; si el visor no tiene modelos cargados, dilo.
+- Para cualquier otra intención deja "partidas" vacía, "cuadrillas" en 0 y "visor" con listas vacías.
+- Para "visor", traduce la orden a un filtro en "visor": "accion" ("iluminar", "aislar" o "seleccionar"), "niveles" (los nombres de nivel del modelo si llegan en la estructura; si no, como lo dijo la persona, por ejemplo "piso 2"), "clases" (clases IFC: IfcColumn, IfcWall, IfcSlab, IfcBeam, IfcStair, IfcDoor, IfcWindow…) y "tipos" (trozos del nombre o tipo, por ejemplo "M-15"). Deja vacío lo que no se pidió. En "respuesta" di en una o dos frases qué vas a buscar; la aplicación busca los elementos y los cuenta. Si el visor no tiene modelos cargados, dilo.
 - Para "secuencia", resume qué revisarías; la revisión con propuestas aplicables se pide aparte.
 - Para "ingenieria", responde con la práctica colombiana y cita la norma cuando aplique (NSR-10, NTC), como recomendación para revisar.
 - Nunca digas que cambiaste algo: solo lees. Los cambios los aplica la persona en la aplicación.
@@ -300,8 +304,19 @@ export const ESQUEMA_CHAT_PROG: Record<string, unknown> = {
     actividades: { type: "array", items: { type: "string" } },
     partidas: { type: "array", items: { type: "string" } },
     cuadrillas: { type: "integer" },
+    visor: {
+      type: "object",
+      properties: {
+        accion: { type: "string", enum: [...ACCIONES_VISOR] },
+        niveles: { type: "array", items: { type: "string" } },
+        clases: { type: "array", items: { type: "string" } },
+        tipos: { type: "array", items: { type: "string" } },
+      },
+      required: ["accion", "niveles", "clases", "tipos"],
+      additionalProperties: false,
+    },
   },
-  required: ["intencion", "respuesta", "actividades", "partidas", "cuadrillas"],
+  required: ["intencion", "respuesta", "actividades", "partidas", "cuadrillas", "visor"],
   additionalProperties: false,
 };
 
@@ -331,6 +346,8 @@ export interface RespuestaChatProgLeida {
   partidas: string[];
   /** Crews proposed for the chosen activity (only when it asked for duration), else null. */
   cuadrillas: number | null;
+  /** The viewer's filter (only when it asked something of the 3D model), else null. */
+  visor: FiltroVisor | null;
 }
 
 /** Reads the answer; an unknown kind of request counts as an engineering question. */
@@ -341,7 +358,7 @@ export function leerChatProg(texto: string): RespuestaChatProgLeida {
   } catch {
     throw new Error("La IA devolvió una respuesta que no se pudo leer.");
   }
-  const o = (raw ?? {}) as { intencion?: unknown; respuesta?: unknown; actividades?: unknown; partidas?: unknown; cuadrillas?: unknown };
+  const o = (raw ?? {}) as { intencion?: unknown; respuesta?: unknown; actividades?: unknown; partidas?: unknown; cuadrillas?: unknown; visor?: unknown };
   const respuesta = typeof o.respuesta === "string" ? o.respuesta.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 8000) : "";
   if (!respuesta) throw new Error("La IA no respondió la pregunta.");
   const intencion = INTENCIONES_CHAT_PROG.includes(o.intencion as IntencionChatProg) ? (o.intencion as IntencionChatProg) : "ingenieria";
@@ -366,7 +383,8 @@ export function leerChatProg(texto: string): RespuestaChatProgLeida {
       : [];
   const c = typeof o.cuadrillas === "number" && Number.isFinite(o.cuadrillas) ? Math.round(o.cuadrillas) : 0;
   const cuadrillas = intencion === "duracion" && c >= 1 && c <= MAX_CUADRILLAS_IA ? c : null;
-  return { intencion, respuesta, actividades, partidas, cuadrillas };
+  const visor = intencion === "visor" ? leerFiltroVisor(o.visor) : null;
+  return { intencion, respuesta, actividades, partidas, cuadrillas, visor };
 }
 
 /** A row of the «Duración y cuadrillas» card. */

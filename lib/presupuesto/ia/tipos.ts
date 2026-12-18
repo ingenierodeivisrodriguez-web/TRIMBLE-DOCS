@@ -347,6 +347,8 @@ export interface RespuestaChatProgIA {
   partidas: string[];
   /** Crews proposed for the chosen activity (intencion "duracion"), else null. */
   cuadrillas: number | null;
+  /** The viewer's filter (intencion "visor"), else null. */
+  visor: { accion: "iluminar" | "aislar" | "seleccionar"; niveles: string[]; clases: string[]; tipos: string[] } | null;
   costoCop: number;
   cupo: EstadoCupo;
 }

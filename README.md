@@ -1820,7 +1820,7 @@ cerrar el panel con × vuelve a «Modelo 3D» y «Capturas 360°».
    secuencia se pide con «✦ Revisar la secuencia», con el acceso rápido «Revisar ruta crítica» o
    desde una respuesta del chat que trate de la secuencia.
 
-#### Chat del Asistente IA con contexto (fases 1 a 3 de 5, sin SQL)
+#### Chat del Asistente IA con contexto (fases 1 a 4 de 5, sin SQL)
 
 Abajo del panel del asistente hay una **conversación**: las preguntas salen como burbujas y cada
 respuesta como tarjeta morada con lo que la IA entendió que se pidió (**Partidas para la
@@ -1863,8 +1863,21 @@ actividad**, **Duración y cuadrillas**, **Visor 3D**, **Secuencia y ruta críti
   vincularlas. Es la misma propuesta «cuadrillas» de la revisión de la secuencia, pero se muestra en
   la tarjeta del chat y no en la lista. Cuenta en `desgloseDuracion` (`chatProgramacion.ts`), con
   pruebas.
-- **El resto, en texto.** El visor 3D y la ingeniería se responden en texto (la tarjeta del visor
-  llega en la fase 4). Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
+- **Órdenes al visor 3D (fase 4, solo lectura).** «Ilumina las columnas del piso 2», «aísla la
+  losa del piso 2», «solo los muros tipo M-15». La IA solo traduce la frase a un filtro (acción
+  iluminar, aislar o seleccionar; niveles; clases IFC; trozos del tipo o nombre); la aplicación lee
+  los elementos de los modelos cargados en el visor del panel (con `leerElementosModelo`, una vez
+  por juego de modelos) y busca los que pasan el filtro con `filtrarElementos`
+  (`lib/presupuesto/ia/filtroVisor.ts`, con pruebas): el nivel se reconoce por su nombre o por su
+  número («piso 2» → «PISO 02», no «PISO 12»), la clase sin importar mayúsculas (IfcWallStandardCase
+  cuenta como muro). La tarjeta **«Visor 3D»** dice cuántos encontró, de qué clase y tipo, y lo que
+  no existe en el modelo con la lista de sus niveles; los pinta en **violeta** y encuadra, con
+  **Aislar / Mostrar todo** y **↺ Restablecer vista 3D** (vuelve a los colores de la actividad). Los
+  niveles, clases y tipos más comunes (con su conteo) van en el contexto de la IA para que use los
+  nombres reales; se leen al pulsar «Iluminar elementos en 3D» o con la primera orden. Si el visor
+  no tiene modelos, la tarjeta ofrece **«📁 Modelos…»**. A la IA nunca llega la lista de elementos y
+  nada se escribe en el modelo.
+- **El resto, en texto.** La ingeniería se responde en texto. Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
   petición»**, que pide la revisión con propuestas (otra consulta, con su costo).
 - La conversación **no se guarda**: se pierde al recargar. Se envían a la IA las últimas 12
   intervenciones para que entienda las preguntas de seguimiento. Usa el cupo del asistente
