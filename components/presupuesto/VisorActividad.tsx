@@ -32,6 +32,8 @@ export default function VisorActividad({
   datos360,
   onTotal,
   onVista,
+  onVisor,
+  recarga = 0,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe">;
   projectId: string;
@@ -43,6 +45,10 @@ export default function VisorActividad({
   onTotal?: (n: number) => void;
   /** The activity's view and its elements, for the photos tab and the synced card. */
   onVista?: (v: VistaActividad, elementos: ElementoVinculado[]) => void;
+  /** The viewer once open (the assistant reads the model and paints its candidates in it). */
+  onVisor?: (v: WorkspaceAPI.WorkspaceAPI["viewer"] | null) => void;
+  /** Changes when elements were linked elsewhere: the activity's elements are read again. */
+  recarga?: number;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -85,7 +91,7 @@ export default function VisorActividad({
     return () => {
       vivo = false;
     };
-  }, [api, partidas]);
+  }, [api, partidas, recarga]);
 
   useEffect(() => {
     if (vista) onTotal?.(vista.total);
@@ -111,6 +117,7 @@ export default function VisorActividad({
       if (!(await conLimite(ws.current.embed.init3DViewer({ projectId }), 45_000, "El visor no respondió al abrir el proyecto."))) throw new Error("El visor no abrió el proyecto.");
       await ocultarBarras();
       setListo(true);
+      onVisor?.(ws.current.viewer);
     } catch (err) {
       setError(message(err));
       setEstado("");

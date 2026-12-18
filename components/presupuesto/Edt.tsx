@@ -38,7 +38,7 @@ import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommi
 
 const nuevoId = () => globalThis.crypto.randomUUID();
 
-interface PartidaInfo {
+export interface PartidaInfo {
   id: string;
   numero: string;
   descripcion: string;
@@ -51,7 +51,7 @@ interface PartidaInfo {
 }
 
 /** The budget's partidas with their numbering and chapter, in order. */
-function partidasDelPresupuesto(doc: PresupuestoDoc, calculados: Map<string, SubpresupuestoCalculado>): PartidaInfo[] {
+export function partidasDelPresupuesto(doc: PresupuestoDoc, calculados: Map<string, SubpresupuestoCalculado>): PartidaInfo[] {
   const out: PartidaInfo[] = [];
   for (const sp of doc.subpresupuestos) {
     const titulos: { nivel: number; texto: string }[] = [];

@@ -16,6 +16,7 @@ import {
   leerSecuencia,
   MAX_ACTIVIDADES_SECUENCIA_IA,
   maxTokensSecuencia,
+  MAX_INSTRUCCION_IA,
   mensajeSecuencia,
   SISTEMA_SECUENCIA,
   VERSION_PROMPT_SECUENCIA,
@@ -865,6 +866,7 @@ export async function revisarSecuenciaIA(ctx: Ctx, body: unknown): Promise<{ sug
   await requireEdit(ctx);
   const o = (body ?? {}) as Record<string, unknown>;
   const contexto = texto(o.contexto, "Descripción del proyecto", MAX_CONTEXTO_IA);
+  const instruccion = texto(o.instruccion, "Instrucción", MAX_INSTRUCCION_IA);
   if (!Array.isArray(o.actividades) || o.actividades.length < 2) bad("Se necesitan al menos dos actividades para revisar la secuencia.");
   if (o.actividades.length > MAX_ACTIVIDADES_SECUENCIA_IA) bad(`Máximo ${MAX_ACTIVIDADES_SECUENCIA_IA} actividades por revisión: elija un grupo más pequeño.`);
   const ids = new Set<string>();
@@ -884,6 +886,9 @@ export async function revisarSecuenciaIA(ctx: Ctx, body: unknown): Promise<{ sug
     duracion: cifra(a.duracion ?? 0, `${what}: duración`, 100_000)!,
     ruta: texto(a.ruta, `${what}: grupo`, 600),
     critica: a.critica === true,
+    estimada: a.estimada === true,
+    cuadrillas: typeof a.cuadrillas === "number" && Number.isFinite(a.cuadrillas) ? Math.min(Math.max(Math.round(a.cuadrillas), 1), 1000) : 1,
+    avance: typeof a.avance === "number" && Number.isFinite(a.avance) ? Math.min(Math.max(a.avance, 0), 100) : null,
     predecesoras: ((a.predecesoras as unknown[] | undefined) ?? []).flatMap((v) => {
       const d = (v ?? {}) as Record<string, unknown>;
       const de = typeof d.id === "string" ? d.id : "";
@@ -897,7 +902,7 @@ export async function revisarSecuenciaIA(ctx: Ctx, body: unknown): Promise<{ sug
     tarea: "programa",
     version: VERSION_PROMPT_SECUENCIA,
     sistema: SISTEMA_SECUENCIA,
-    usuario: mensajeSecuencia(contexto, actividades),
+    usuario: mensajeSecuencia(contexto, actividades, instruccion),
     esquema: ESQUEMA_SECUENCIA,
     maxTokens: maxTokensSecuencia(actividades.length),
     esfuerzo: ESFUERZO,

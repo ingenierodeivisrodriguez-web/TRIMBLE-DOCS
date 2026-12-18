@@ -8,20 +8,22 @@ import { fecha, fmt } from "../../lib/presupuesto/format";
 import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe } from "../../lib/presupuesto/programacion";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
+import { asignacionesDe, indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
 import VisorActividad from "./VisorActividad";
 import { ListaCapturas, TarjetaSincronizada, useCapturas360 } from "./Avance360";
-import IaPredecesoras from "./IaPredecesoras";
+import IaPredecesoras, { tipoPropuesta, type ItemPropuesta } from "./IaPredecesoras";
 import ConflictoGuardado, { TEXTOS_PROGRAMACION } from "./ConflictoGuardado";
 import { compararProgramacion } from "../../lib/presupuesto/conflictoProgramacion";
 import { edtDesdePresupuesto } from "../../lib/presupuesto/edtProgramacion";
-import { aplicarSugerencia, type SugerenciaSecuencia } from "../../lib/presupuesto/ia/secuencia";
+import { aplicarSugerencia, textoEnlace, vistaPrevia, type SugerenciaSecuencia } from "../../lib/presupuesto/ia/secuencia";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
-import { EdtDialog } from "./Edt";
+import { EdtDialog, partidasDelPresupuesto } from "./Edt";
+import CandidatosBim from "./CandidatosBim";
+import type { ViewerAPI } from "trimble-connect-workspace-api";
 import { LineaBalanceDialog } from "./LineaBalance";
 import Gantt, { COLUMNAS_EXTRA } from "./Gantt";
 import MenuDesplegable from "./MenuDesplegable";
@@ -123,6 +125,8 @@ export default function Programacion({
       /* private mode: just this session */
     }
   };
+  // Bumped after the assistant links model elements: the traffic light is read again.
+  const [recargaSemaforo, setRecargaSemaforo] = useState(0);
   const [semaforo, setSemaforo] = useState<SemaforoProgramacionResponse | null>(null);
   const [errorSemaforo, setErrorSemaforo] = useState("");
   const lineaBaseId = av.lineaBase?.id ?? null;
@@ -137,7 +141,7 @@ export default function Programacion({
     return () => {
       vivo = false;
     };
-  }, [verSemaforo, api, lineaBaseId]);
+  }, [verSemaforo, api, lineaBaseId, recargaSemaforo]);
   const semaforoMapa = useMemo(
     () => (verSemaforo && semaforo && semaforo.tareas.length ? new Map<string, SemaforoTarea>(semaforo.tareas.map((t) => [t.tareaId, t])) : null),
     [verSemaforo, semaforo],
@@ -161,11 +165,21 @@ export default function Programacion({
   };
   const [datos360, setDatos360] = useState<Estados360Response | null>(null);
   const [total3d, setTotal3d] = useState<number | null>(null);
-  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas" | "ia">("modelo");
+  const [pestana3d, setPestana3d] = useState<"modelo" | "capturas">("modelo");
+  // The AI assistant: only «Asistente IA» at the top opens it (in the side panel, instead of its tabs).
+  const [asistente, setAsistente] = useState(false);
+  const [propuestas, setPropuestas] = useState<ItemPropuesta[]>([]);
+  // «Sin vínculo 3D · Filtrar»: only the activities without model elements (and their groups).
+  const [soloSinVinculo, setSoloSinVinculo] = useState(false);
   const [vistaSel, setVistaSel] = useState<{ vista: VistaActividad; elementos: ElementoVinculado[] } | null>(null);
   const capturas = useCapturas360(api, vistaSel?.vista ?? null);
   // The viewer opens with the first chosen activity and then stays (switching activities doesn't reload it).
   const [visorVisto, setVisorVisto] = useState(false);
+  // The panel's viewer (the assistant reads the model in it) and a counter to reload after linking.
+  const [visorPanel, setVisorPanel] = useState<ViewerAPI | null>(null);
+  const [recarga3d, setRecarga3d] = useState(0);
+  // What the assistant just linked (its card goes away once the activity has elements).
+  const [notaVinculo, setNotaVinculo] = useState<{ id: string; texto: string } | null>(null);
   useEffect(() => {
     if (!panelAbierto || !api.estados360) return;
     let vivo = true;
@@ -205,7 +219,17 @@ export default function Programacion({
     }
   }, [doc, calculados, prog]);
   const res = calculo?.res ?? null;
-  const visibles = useMemo(() => (res ? res.filas.filter((f) => !f.ancestros.some((a) => collapsed.has(a))) : []), [res, collapsed]);
+  const sinVinculo = useMemo(() => new Set(semaforo && verSemaforo ? semaforo.tareas.filter((t) => t.semaforo === "sin_vinculo").map((t) => t.tareaId) : []), [semaforo, verSemaforo]);
+  const filtroSinVinculo = soloSinVinculo && sinVinculo.size > 0;
+  const visibles = useMemo(() => {
+    if (!res) return [];
+    let filas = res.filas.filter((f) => !f.ancestros.some((a) => collapsed.has(a)));
+    if (filtroSinVinculo) {
+      const grupos = new Set(res.filas.filter((f) => sinVinculo.has(f.id)).flatMap((f) => f.ancestros));
+      filas = filas.filter((f) => sinVinculo.has(f.id) || grupos.has(f.id));
+    }
+    return filas;
+  }, [res, collapsed, filtroSinVinculo, sinVinculo]);
   const partidas = res ? res.filas.filter((f) => f.tipo === "partida").length : 0;
   // The 100 % rule applies when the schedule has its own activities (EDT).
   const regla = useMemo(() => (prog?.actividades ? reglaDel100(doc, calculados, prog) : null), [doc, calculados, prog]);
@@ -282,6 +306,19 @@ export default function Programacion({
   const avisoSemaforo = verSemaforo ? errorSemaforo || semaforo?.aviso || "" : "";
   const filaSel = res && selectedId ? res.porId.get(selectedId) : undefined;
   const actividadSel = useMemo(() => (filaSel && filaSel.tipo === "partida" && !filaSel.vacia ? tareaBaseDe(filaSel) : null), [filaSel]);
+  // Phase 4 of the assistant: the chosen activity has no model elements → look for them in the model.
+  const infoPartidas = useMemo(() => new Map(partidasDelPresupuesto(doc, calculados).map((p) => [p.id, p])), [doc, calculados]);
+  const candidatosDe = useMemo(() => {
+    if (!res || !filaSel || !actividadSel || !sinVinculo.has(filaSel.id)) return null;
+    const padre = filaSel.ancestros[filaSel.ancestros.length - 1];
+    const hermanas = res.filas.filter((f) => f.tipo === "partida" && !f.vacia && f.id !== filaSel.id && f.ancestros[f.ancestros.length - 1] === padre && !sinVinculo.has(f.id)).map(tareaBaseDe);
+    const ids = [...new Set(asignacionesDe(actividadSel).map((a) => a.partida))];
+    const partidas = ids.flatMap((id) => {
+      const p = infoPartidas.get(id);
+      return p ? [{ id, numero: p.numero, descripcion: p.descripcion, unidad: p.unidad }] : [];
+    });
+    return partidas.length ? { hermanas, partidas } : null;
+  }, [res, filaSel, actividadSel, sinVinculo, infoPartidas]);
   useEffect(() => {
     setTotal3d(null);
     setVistaSel(null);
@@ -313,9 +350,43 @@ export default function Programacion({
     setProg((x) => ({ ...x, edt: [{ id: globalThis.crypto.randomUUID(), padre: null, nombre: "PAQUETE 1", responsable: "", ubicacion: [] }], actividades: [] }));
     setDialogo({ tipo: "edt" });
   }
-  // «IA Predecesoras»: an accepted suggestion changes the schedule on screen (then «Guardar»).
+  // % done of an activity: the last progress report, or what is validated in 360° photos.
+  const avanceDe = useMemo(
+    () => (id: string): number | null => {
+      const a = avancePct?.get(id) ?? null;
+      const v = semaforo?.tareas.find((t) => t.tareaId === id)?.pct ?? null;
+      return a === null && v === null ? null : Math.max(a ?? 0, v ?? 0);
+    },
+    [avancePct, semaforo],
+  );
+  // What each pending suggestion would do to its activity (the card and the dashed bar on the Gantt).
+  const previas = useMemo(() => {
+    const out = new Map<number, ReturnType<typeof vistaPrevia>>();
+    if (!prog || !res) return out;
+    const tareas = tareasDe(prog);
+    const recalcular = (t: Record<string, TareaProgramada>) => programar(doc, calculados, conTareas(prog, t));
+    propuestas.forEach((x, i) => {
+      if (x.estado === "pendiente") out.set(i, vistaPrevia(tareas, res, x.s, recalcular, avanceDe(x.s.actividad)));
+    });
+    return out;
+  }, [propuestas, prog, res, doc, calculados, avanceDe]);
+  const pendientesIa = propuestas.filter((x) => x.estado === "pendiente" && x.s.accion !== "aviso").length;
+  const fantasmas = useMemo(() => {
+    const out = new Map<string, { inicio: string; fin: string; texto: string }>();
+    if (!asistente) return out;
+    propuestas.forEach((x, i) => {
+      const v = previas.get(i);
+      if (!v || !("antes" in v) || out.has(x.s.actividad)) return;
+      const que = x.s.accion === "cuadrillas" ? `${x.s.cuadrillas} cuadrillas` : `${tipoPropuesta(x.s)} ${textoEnlace(x.s)}`;
+      out.set(x.s.actividad, { inicio: v.despues.inicio, fin: v.despues.fin, texto: `Propuesta ${i + 1} de la IA (sin aplicar): ${que}` });
+    });
+    return out;
+  }, [asistente, propuestas, previas]);
+  // The assistant: an applied suggestion changes the schedule on screen (then «Guardar»); a started activity keeps its start.
   function aplicarSugerenciaIA(s: SugerenciaSecuencia): string | null {
     if (!prog || !res) return "La programación todavía no está lista.";
+    const previa = vistaPrevia(tareasDe(prog), res, s, (t) => programar(doc, calculados, conTareas(prog, t)), avanceDe(s.actividad));
+    if (previa && "error" in previa) return previa.error;
     const r = aplicarSugerencia(tareasDe(prog), res, s);
     if ("error" in r) return r.error;
     setProg((x) => conTareas(x, r.tareas));
@@ -430,6 +501,19 @@ export default function Programacion({
           <span className={m.puntoSemaforo} aria-hidden="true" />
           Semáforo Inspección 360°: <b>{verSemaforo ? (semaforo?.aviso && !semaforoMapa ? "sin datos" : "Activo") : "Apagado"}</b>
         </button>
+        {sinVinculo.size > 0 && (
+          <button
+            type="button"
+            className={m.chipSinVinculo}
+            data-activo={filtroSinVinculo ? "si" : "no"}
+            aria-pressed={filtroSinVinculo}
+            onClick={() => setSoloSinVinculo(!filtroSinVinculo)}
+            title={filtroSinVinculo ? "Ver todas las actividades" : "Ver solo las actividades sin elementos del modelo vinculados a sus partidas (aparte de la regla del 100 %, que cuenta partidas sin actividad)"}
+          >
+            Sin vínculo 3D: <b>{sinVinculo.size} actividad{sinVinculo.size === 1 ? "" : "es"}</b>
+            <span className={m.chipReglaAccion}>{filtroSinVinculo ? "Ver todas ✕" : "Filtrar"}</span>
+          </button>
+        )}
         {av.lineaBase && (
           <div className={`${m.chipEstado} ${m.num}`} title="La línea base y el último corte de avance">
             <span>
@@ -449,14 +533,21 @@ export default function Programacion({
             </button>
           )}
           {canEdit && (
-            <button type="button" className={m.ia} onClick={() => {
-                setPanelAbierto(true);
-                setPestana3d("ia");
+            <button
+              type="button"
+              className={asistente ? m.iaOn : m.ia}
+              aria-pressed={asistente}
+              onClick={() => {
+                if (asistente) setAsistente(false);
+                else {
+                  setPanelAbierto(true);
+                  setAsistente(true);
+                }
               }}
               disabled={!res}
-              title="Abre la pestaña IA Predecesoras: el asistente revisa la secuencia constructiva y usted acepta o descarta cada sugerencia"
+              title={asistente ? "Cerrar el asistente (el panel vuelve al modelo 3D y las capturas 360°)" : "El asistente revisa la secuencia constructiva y propone enlaces, traslapes y cuadrillas; usted aplica o descarta cada propuesta"}
             >
-              ✦ Asistente IA
+              ✦ Asistente IA{pendientesIa ? ` · ${pendientesIa}` : ""}
             </button>
           )}
           {canEdit && (
@@ -697,6 +788,7 @@ export default function Programacion({
           lineaBase={verBase ? fechasBase : null}
           avancePct={avancePct}
           semaforo={semaforoMapa}
+          fantasmas={fantasmas}
           columnasExtra={columnasExtra}
         />
       )}
@@ -714,6 +806,7 @@ export default function Programacion({
             )}
             {critica && <span><i className={m.leyCritica} />Ruta crítica</span>}
             {av.lineaBase && verBase && <span><i className={m.leyBase} />Línea base</span>}
+            {fantasmas.size > 0 && <span><i className={m.leyIa} />Propuesta de la IA sin aplicar</span>}
             <span><i className={m.leyNoLaborable} />No laborable</span>
             <span><i className={m.leyFestivo} />Festivo</span>
             <span><i className={m.leyHoy} />Hoy</span>
@@ -721,18 +814,28 @@ export default function Programacion({
           </div>
         </section>
         {panelAbierto && res && (
-          <aside className={m.inspector} aria-label="Auditoría 3D y Avance 360°">
+          <aside className={m.inspector} aria-label={asistente ? "Asistente IA" : "Auditoría 3D y Avance 360°"}>
             <div className={m.inspCab}>
               <div style={{ minWidth: 0 }}>
-                <h3>Auditoría 3D y Avance 360°</h3>
+                <h3 className={asistente ? m.iaTitulo : undefined}>{asistente ? "✦ Asistente IA" : "Auditoría 3D y Avance 360°"}</h3>
                 <p className={m.texto} title={filaSel ? `${filaSel.numero} ${filaSel.descripcion}` : undefined}>
                   {filaSel ? `${actividadSel ? "Actividad" : "Grupo"} ${filaSel.numero}: ${filaSel.descripcion}` : "Ninguna actividad elegida"}
                 </p>
               </div>
-              <button type="button" className={m.cerrar} onClick={() => setPanelAbierto(false)} aria-label="Cerrar el panel" title="Cerrar el panel (el Gantt usa todo el ancho)">
+              <button
+                type="button"
+                className={m.cerrar}
+                onClick={() => {
+                  setPanelAbierto(false);
+                  setAsistente(false);
+                }}
+                aria-label="Cerrar el panel"
+                title="Cerrar el panel (el Gantt usa todo el ancho)"
+              >
                 ×
               </button>
             </div>
+            {!asistente && (
             <div className={m.subtabs} role="tablist" aria-label="Información de la actividad">
                 <button type="button" role="tab" aria-selected={pestana3d === "modelo"} className={pestana3d === "modelo" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("modelo")}>
                   Modelo 3D{total3d !== null ? ` (${total3d.toLocaleString("es-CO")})` : ""}
@@ -740,13 +843,11 @@ export default function Programacion({
                 <button type="button" role="tab" aria-selected={pestana3d === "capturas"} className={pestana3d === "capturas" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("capturas")}>
                   Capturas 360°{capturas && !capturas.cargando ? ` (${capturas.capturas.length})` : ""}
                 </button>
-                <button type="button" role="tab" aria-selected={pestana3d === "ia"} className={pestana3d === "ia" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("ia")}>
-                  IA Predecesoras
-                </button>
               </div>
+            )}
             <div className={m.inspCuerpo}>
               {visorVisto && actividadSel && filaSel && (
-                <div hidden={pestana3d !== "modelo"}>
+                <div hidden={!asistente && pestana3d !== "modelo"}>
                   <VisorActividad
                     api={api}
                     projectId={projectId}
@@ -755,23 +856,48 @@ export default function Programacion({
                     datos360={datos360}
                     onTotal={setTotal3d}
                     onVista={alVista}
+                    onVisor={setVisorPanel}
+                    recarga={recarga3d}
                   />
                 </div>
               )}
-              {pestana3d === "ia" && (
+              {asistente && (
                 <IaPredecesoras
                   api={api}
                   projectId={projectId}
                   res={res}
                   canEdit={canEdit}
                   seleccion={filaSel}
+                  lista={propuestas}
+                  setLista={setPropuestas}
+                  previas={previas}
+                  avanceDe={avanceDe}
                   onElegir={setSelectedId}
                   onAplicar={aplicarSugerenciaIA}
                   onEdt={() => setDialogo({ tipo: "edt", abrirEn: "ia" })}
+                  extra={
+                    notaVinculo && notaVinculo.id === actividadSel?.id && !candidatosDe ? (
+                      <div className={m.visorNota}>✓ {notaVinculo.texto}</div>
+                    ) : actividadSel && candidatosDe ? (
+                      <CandidatosBim
+                        api={api}
+                        visor={visorPanel}
+                        actividad={actividadSel}
+                        hermanas={candidatosDe.hermanas}
+                        partidas={candidatosDe.partidas}
+                        canEdit={canEdit}
+                        onVinculado={(texto) => {
+                          setNotaVinculo({ id: actividadSel.id, texto });
+                          setRecarga3d((n) => n + 1);
+                          setRecargaSemaforo((n) => n + 1);
+                        }}
+                      />
+                    ) : null
+                  }
                 />
               )}
-              {actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
-              {!actividadSel && pestana3d !== "ia" && (
+              {!asistente && actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
+              {!actividadSel && !asistente && (
                 <div className={m.inspNota}>
                   {filaSel
                     ? "Es un grupo: elija una de sus actividades para verla en el modelo 3D con el avance validado en Inspección 360°."
@@ -779,7 +905,7 @@ export default function Programacion({
                 </div>
               )}
             </div>
-            {pestana3d !== "ia" && actividadSel && filaSel && vistaSel && capturas && sinc && (
+            {!asistente && actividadSel && filaSel && vistaSel && capturas && sinc && (
               <TarjetaSincronizada
                 vista={vistaSel.vista}
                 datos={capturas}

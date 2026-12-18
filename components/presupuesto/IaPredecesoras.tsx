@@ -1,24 +1,46 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
+import { fechaCorta } from "../../lib/presupuesto/calendario";
+import { fmt } from "../../lib/presupuesto/format";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
 import {
   MAX_ACTIVIDADES_SECUENCIA_IA,
+  MAX_INSTRUCCION_IA,
   textoEnlace,
   type ActividadSecuenciaIA,
   type SugerenciaSecuencia,
+  type VistaPrevia,
 } from "../../lib/presupuesto/ia/secuencia";
 import type { FilaGantt, Programado } from "../../lib/presupuesto/programacion";
 import m from "./modus.module.css";
 import { message } from "./ui";
 
-type Estado = "pendiente" | "aceptada" | "descartada";
+export type EstadoPropuesta = "pendiente" | "aceptada" | "descartada";
+/** A suggestion of the assistant and what the person did with it (kept by the schedule screen: the Gantt draws the pending ones). */
+export interface ItemPropuesta {
+  s: SugerenciaSecuencia;
+  estado: EstadoPropuesta;
+  error: string;
+}
+
+/** «Propuesta 3 · Traslape técnico»: what kind of change a suggestion is. */
+export function tipoPropuesta(s: SugerenciaSecuencia): string {
+  if (s.accion === "cuadrillas") return "Cuadrillas";
+  if (s.accion === "aviso") return "Aviso";
+  if (s.accion === "quitar") return "Quitar enlace";
+  if (s.desfase < 0) return "Traslape técnico";
+  return s.hoy ? "Cambiar enlace" : "Agregar enlace";
+}
+
+const dias = (n: number) => `${fmt(n, Number.isInteger(n) ? 0 : 1)} d`;
 
 /**
- * «IA Predecesoras» (Programación redesign, phase 7): the assistant reviews the sequence and proposes
- * links to add or remove and warnings; each one is accepted or discarded here. Accepting changes the
- * schedule on screen only (then «Guardar»); nothing reaches the Gantt by itself.
+ * The schedule's AI assistant (opened only with «Asistente IA» at the top): it reviews the sequence and
+ * proposes links (overlaps too), crews and warnings; each card shows today struck through and what it
+ * would be. «Aplicar en Gantt» changes the schedule on screen only (then «Guardar»); nothing reaches the
+ * Gantt by itself. The person may ask in words what to review.
  */
 export default function IaPredecesoras({
   api,
@@ -26,9 +48,14 @@ export default function IaPredecesoras({
   res,
   canEdit,
   seleccion,
+  lista,
+  setLista,
+  previas,
+  avanceDe,
   onElegir,
   onAplicar,
   onEdt,
+  extra,
 }: {
   api: Pick<PresupuestoApi, "revisarSecuenciaIA">;
   projectId: string;
@@ -36,11 +63,19 @@ export default function IaPredecesoras({
   canEdit: boolean;
   /** The row chosen in the table or the Gantt (its group limits the review when asked). */
   seleccion: FilaGantt | undefined;
+  lista: ItemPropuesta[];
+  setLista: (f: (l: ItemPropuesta[]) => ItemPropuesta[]) => void;
+  /** Each pending suggestion's dates today and once applied (by its index in `lista`), or why it can't be applied. */
+  previas: Map<number, VistaPrevia | { error: string } | null>;
+  /** % done of an activity (a started one keeps its start). */
+  avanceDe: (id: string) => number | null;
   onElegir: (id: string) => void;
   /** Applies an accepted suggestion to the schedule on screen; returns why it can't, or null. */
   onAplicar: (s: SugerenciaSecuencia) => string | null;
   /** Opens the EDT assistant (work packages and the whole sequence from scratch). */
   onEdt: () => void;
+  /** More cards under the suggestions (the model's elements to link, phase 4). */
+  extra?: ReactNode;
 }) {
   const [contexto, setContexto] = useState(() => {
     try {
@@ -50,12 +85,10 @@ export default function IaPredecesoras({
     }
   });
   const [alcance, setAlcance] = useState<"todo" | "grupo">("todo");
+  const [instruccion, setInstruccion] = useState("");
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [nota, setNota] = useState("");
-  const [lista, setLista] = useState<
-    { s: SugerenciaSecuencia; estado: Estado; error: string }[]
-  >([]);
 
   const nombre = (id: string | null) => {
     const f = id ? res.porId.get(id) : undefined;
@@ -64,22 +97,12 @@ export default function IaPredecesoras({
   // The group of the chosen row: itself when it is a group, its parent when it is an activity.
   const grupo = useMemo(() => {
     if (!seleccion) return null;
-    const id =
-      seleccion.tipo === "partida"
-        ? seleccion.ancestros[seleccion.ancestros.length - 1]
-        : seleccion.id;
+    const id = seleccion.tipo === "partida" ? seleccion.ancestros[seleccion.ancestros.length - 1] : seleccion.id;
     const f = id ? res.porId.get(id) : undefined;
-    return f
-      ? { id: f.id, nombre: `${f.numero} ${f.descripcion}`.trim() }
-      : null;
+    return f ? { id: f.id, nombre: `${f.numero} ${f.descripcion}`.trim() } : null;
   }, [seleccion, res]);
   const actividades = useMemo((): ActividadSecuenciaIA[] => {
-    const filas = res.filas.filter(
-      (f) =>
-        f.tipo === "partida" &&
-        !f.vacia &&
-        (alcance === "todo" || !grupo || f.ancestros.includes(grupo.id)),
-    );
+    const filas = res.filas.filter((f) => f.tipo === "partida" && !f.vacia && (alcance === "todo" || !grupo || f.ancestros.includes(grupo.id)));
     return filas.map((f) => ({
       id: f.id,
       nombre: `${f.numero} ${f.descripcion}`.trim(),
@@ -91,10 +114,13 @@ export default function IaPredecesoras({
         .join(" > "),
       critica: f.critica,
       predecesoras: f.predecesoras,
+      cuadrillas: f.cuadrillas,
+      estimada: f.estimada && f.estimacion !== null,
+      avance: avanceDe(f.id),
     }));
-  }, [res, alcance, grupo]);
+  }, [res, alcance, grupo, avanceDe]);
 
-  async function revisar() {
+  async function revisar(conInstruccion: boolean) {
     if (!api.revisarSecuenciaIA) return;
     setCargando(true);
     setError("");
@@ -103,14 +129,14 @@ export default function IaPredecesoras({
       try {
         localStorage.setItem(`presupuesto.ia.contexto.${projectId}`, contexto);
       } catch {}
-      const r = await api.revisarSecuenciaIA({ contexto, actividades });
-      setLista(
-        r.sugerencias.map((s) => ({ s, estado: "pendiente", error: "" })),
-      );
+      const pedido = conInstruccion ? instruccion.trim() : "";
+      const r = await api.revisarSecuenciaIA({ contexto, actividades, ...(pedido ? { instruccion: pedido } : {}) });
+      setLista(() => r.sugerencias.map((s) => ({ s, estado: "pendiente", error: "" })));
+      if (pedido) setInstruccion("");
       setNota(
         r.sugerencias.length
-          ? `Revisión lista por ${fmtCop(r.costoCop)}: ${r.sugerencias.length} sugerencia(s). Acepte o descarte cada una; lo aceptado queda en la programación al pulsar Guardar.`
-          : `Revisión lista por ${fmtCop(r.costoCop)}: la IA no encontró nada que cambiar en la secuencia de estas ${actividades.length} actividades.`,
+          ? `Revisión lista por ${fmtCop(r.costoCop)}: ${r.sugerencias.length} propuesta(s). Aplique o descarte cada una; lo aplicado queda en la programación al pulsar Guardar.`
+          : `Revisión lista por ${fmtCop(r.costoCop)}: la IA no encontró nada que cambiar en estas ${actividades.length} actividades.`,
       );
     } catch (err) {
       setError(message(err));
@@ -126,189 +152,165 @@ export default function IaPredecesoras({
     if (aceptar && item.s.accion !== "aviso") err = onAplicar(item.s) ?? "";
     // Reversing a link is a pair: the loop goes away once the reversed one is removed.
     const quitarPendiente = lista.some((x) => x.estado === "pendiente" && x.s.accion === "quitar" && x.s.actividad === item.s.predecesora && x.s.predecesora === item.s.actividad);
-    if (err && /ciclo/.test(err) && quitarPendiente) err += " Acepte primero la sugerencia de quitar el enlace al revés.";
-    setLista((l) =>
-      l.map((x, k) =>
-        k === i
-          ? {
-              ...x,
-              estado: err ? "pendiente" : aceptar ? "aceptada" : "descartada",
-              error: err,
-            }
-          : x,
-      ),
-    );
+    if (err && /ciclo/.test(err) && quitarPendiente) err += " Aplique primero la propuesta de quitar el enlace al revés.";
+    setLista((l) => l.map((x, k) => (k === i ? { ...x, estado: err ? "pendiente" : aceptar ? "aceptada" : "descartada", error: err } : x)));
   }
 
   const pendientes = lista.filter((x) => x.estado === "pendiente").length;
   const sinPermiso = !canEdit || !api.revisarSecuenciaIA;
+  const muchas = actividades.length > MAX_ACTIVIDADES_SECUENCIA_IA;
+  const puedePedir = !sinPermiso && !cargando && actividades.length >= 2 && !muchas;
 
   return (
     <div className={m.iaPred}>
-      <p className={m.inspNota}>
-        La IA revisa la secuencia constructiva que ya tiene la programación:
-        propone enlaces que faltan, enlaces al revés para quitar y avisos. Usted
-        acepta o descarta cada uno; nada cambia el Gantt sin su aceptación.
-      </p>
+      {!lista.length && !cargando && (
+        <p className={m.inspNota}>
+          El asistente revisa la secuencia constructiva: propone enlaces que faltan (también traslapes), enlaces al revés para quitar, cuadrillas para
+          recuperar un atraso y avisos. Cada propuesta muestra lo de hoy frente a lo propuesto; nada cambia el Gantt sin «Aplicar».
+        </p>
+      )}
       {sinPermiso ? (
-        <div className={m.inspNota}>
-          Solo quien puede editar la programación pide la revisión.
-        </div>
+        <div className={m.inspNota}>Solo quien puede editar la programación pide la revisión y aplica las propuestas.</div>
       ) : (
-        <>
+        <details className={m.iaOpciones}>
+          <summary>
+            {actividades.length} actividades{alcance === "grupo" && grupo ? ` de ${grupo.nombre}` : ""} · opciones
+          </summary>
           <label className={m.iaCampoForm}>
             Descripción del proyecto (opcional)
-            <textarea
-              className={m.iaTexto}
-              value={contexto}
-              maxLength={2000}
-              rows={2}
-              onChange={(e) => setContexto(e.target.value)}
-              placeholder="Ej.: edificio de 5 pisos en mampostería estructural, Bogotá"
-            />
+            <textarea className={m.iaTexto} value={contexto} maxLength={2000} rows={2} onChange={(e) => setContexto(e.target.value)} placeholder="Ej.: edificio de 5 pisos en mampostería estructural, Bogotá" />
           </label>
           <div className={m.iaFila}>
-            <select
-              value={alcance}
-              onChange={(e) => setAlcance(e.target.value as "todo" | "grupo")}
-              aria-label="Qué actividades revisar"
-            >
+            <select value={alcance} onChange={(e) => setAlcance(e.target.value as "todo" | "grupo")} aria-label="Qué actividades revisar">
               <option value="todo">Toda la programación</option>
-              {grupo && (
-                <option value="grupo">Solo el grupo {grupo.nombre}</option>
-              )}
+              {grupo && <option value="grupo">Solo el grupo {grupo.nombre}</option>}
             </select>
-            <span className={m.capturaCodigo}>
-              {actividades.length} actividades
-            </span>
-          </div>
-          {actividades.length > MAX_ACTIVIDADES_SECUENCIA_IA && (
-            <div className={m.error} role="alert">
-              Son más de {MAX_ACTIVIDADES_SECUENCIA_IA} actividades: elija una
-              actividad o un grupo en la tabla y revise «Solo el grupo».
-            </div>
-          )}
-          <div className={m.iaFila}>
-            <button
-              type="button"
-              className={m.ia}
-              onClick={() => void revisar()}
-              disabled={
-                cargando ||
-                actividades.length < 2 ||
-                actividades.length > MAX_ACTIVIDADES_SECUENCIA_IA
-              }
-            >
-              {cargando
-                ? "Revisando la secuencia..."
-                : lista.length
-                  ? "✦ Revisar otra vez"
-                  : "✦ Revisar la secuencia"}
-            </button>
-            <button
-              type="button"
-              className={m.btn}
-              onClick={onEdt}
-              title="El asistente propone los paquetes de trabajo y la secuencia de una EDT desde cero"
-            >
+            <button type="button" className={m.btn} onClick={onEdt} title="El asistente propone los paquetes de trabajo y la secuencia de una EDT desde cero">
               Paquetes y secuencia desde cero…
             </button>
           </div>
-        </>
+        </details>
+      )}
+      {muchas && !sinPermiso && (
+        <div className={m.error} role="alert">
+          Son más de {MAX_ACTIVIDADES_SECUENCIA_IA} actividades: elija una actividad o un grupo en la tabla y, en opciones, «Solo el grupo».
+        </div>
+      )}
+      {!sinPermiso && !lista.length && !cargando && (
+        <button type="button" className={m.ia} onClick={() => void revisar(false)} disabled={!puedePedir}>
+          ✦ Revisar la secuencia
+        </button>
       )}
       {error && (
         <div className={m.error} role="alert">
           {error}
         </div>
       )}
-      {nota && <div className={m.visorNota}>{nota}</div>}
-      {lista.length > 0 && (
-        <ul className={m.iaSugerencias} aria-label="Sugerencias de la IA">
+      {nota && !cargando && <div className={m.visorNota}>{nota}</div>}
+      {cargando && (
+        <div className={m.iaEsperando} aria-busy="true" aria-label="La IA está revisando la secuencia">
+          <div />
+          <div />
+          <span>La IA está revisando la secuencia…</span>
+        </div>
+      )}
+      {lista.length > 0 && !cargando && (
+        <ul className={m.iaSugerencias} aria-label="Propuestas de la IA">
           {lista.map(({ s, estado, error: err }, i) => {
-            const propia =
-              !!seleccion &&
-              (s.actividad === seleccion.id || s.predecesora === seleccion.id);
+            const propia = !!seleccion && (s.actividad === seleccion.id || s.predecesora === seleccion.id);
+            const previa = estado === "pendiente" ? previas.get(i) : undefined;
+            const vp = previa && "antes" in previa ? previa : null;
+            const bloqueo = previa && "error" in previa ? previa.error : "";
+            const av = avanceDe(s.actividad);
             return (
-              <li
-                key={i}
-                data-accion={s.accion}
-                data-estado={estado}
-                data-propia={propia || undefined}
-              >
+              <li key={i} data-accion={s.accion} data-estado={estado} data-propia={propia || undefined}>
                 <div className={m.iaSugCab}>
-                  <b>
-                    {s.accion === "agregar"
-                      ? s.hoy
-                        ? "✎ Cambiar enlace"
-                        : "➕ Agregar enlace"
-                      : s.accion === "quitar"
-                        ? "➖ Quitar enlace"
-                        : "⚠ Aviso"}
+                  <b className={m.iaChip}>
+                    ✦ Propuesta {i + 1} · {tipoPropuesta(s)}
                   </b>
                   {estado !== "pendiente" && (
-                    <span className={m.iaSugEstado}>
-                      {estado === "aceptada"
-                        ? s.accion === "aviso"
-                          ? "✓ Visto"
-                          : "✓ Aplicada"
-                        : "✕ Descartada"}
-                    </span>
+                    <span className={m.iaSugEstado}>{estado === "aceptada" ? (s.accion === "aviso" ? "✓ Visto" : "Aplicada ✓") : "✕ Descartada"}</span>
                   )}
                 </div>
                 <div>
-                  <button
-                    type="button"
-                    className={m.enlaceTexto}
-                    onClick={() => onElegir(s.actividad)}
-                    title="Elegir esta actividad en la tabla"
-                  >
+                  <button type="button" className={m.enlaceTexto} onClick={() => onElegir(s.actividad)} title="Elegir esta actividad en la tabla">
                     {nombre(s.actividad)}
                   </button>
+                  {av !== null && av > 0 && <span className={m.capturaCodigo}> · avance {fmt(av, 1)} %</span>}
                   {s.predecesora && (
                     <>
-                      {s.accion === "quitar"
-                        ? " deja de esperar a "
-                        : " después de "}
-                      <button
-                        type="button"
-                        className={m.enlaceTexto}
-                        onClick={() => onElegir(s.predecesora!)}
-                        title="Elegir esta actividad en la tabla"
-                      >
+                      {s.accion === "quitar" ? " deja de esperar a " : " después de "}
+                      <button type="button" className={m.enlaceTexto} onClick={() => onElegir(s.predecesora!)} title="Elegir esta actividad en la tabla">
                         {nombre(s.predecesora)}
-                      </button>{" "}
-                      <span className={m.capturaCodigo}>
-                        ({textoEnlace(s)})
-                      </span>
+                      </button>
                     </>
                   )}
                 </div>
-                {s.hoy && (
-                  <div className={m.iaActual}>
-                    Hoy: {textoEnlace(s.hoy)} → propuesta: {textoEnlace(s)}
+                {(s.accion !== "aviso" || vp) && (
+                  <div className={m.iaCambios}>
+                    {s.accion === "cuadrillas" ? (
+                      <>
+                        <span>Cuadrillas</span>
+                        <span>
+                          <s>{s.hoyCuadrillas ?? 1}</s> → <b>{s.cuadrillas}</b>
+                        </span>
+                      </>
+                    ) : s.accion !== "aviso" ? (
+                      <>
+                        <span>Enlace</span>
+                        <span>
+                          {s.accion === "quitar" ? (
+                            <s>{textoEnlace(s)}</s>
+                          ) : s.hoy ? (
+                            <>
+                              <s>{textoEnlace(s.hoy)}</s> → <b>{textoEnlace(s)}</b>
+                            </>
+                          ) : (
+                            <b>{textoEnlace(s)}</b>
+                          )}
+                        </span>
+                      </>
+                    ) : null}
+                    {vp && vp.antes.duracion !== vp.despues.duracion && (
+                      <>
+                        <span>Duración</span>
+                        <span>
+                          <s>{dias(vp.antes.duracion)}</s> → <b>{dias(vp.despues.duracion)}</b>
+                        </span>
+                      </>
+                    )}
+                    {vp && (
+                      <>
+                        <span>Inicio · fin</span>
+                        {vp.antes.inicio === vp.despues.inicio && vp.antes.fin === vp.despues.fin ? (
+                          <span>
+                            {fechaCorta(vp.antes.inicio)} · {fechaCorta(vp.antes.fin)} (no cambian)
+                          </span>
+                        ) : (
+                          <span>
+                            <s>
+                              {fechaCorta(vp.antes.inicio)} · {fechaCorta(vp.antes.fin)}
+                            </s>{" "}
+                            → <b>{fechaCorta(vp.despues.inicio)} · {fechaCorta(vp.despues.fin)}</b>
+                          </span>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
                 <div className={m.iaMotivo}>{s.motivo}</div>
-                {err && (
+                {(err || bloqueo) && (
                   <div className={m.error} role="alert">
-                    {err}
+                    {err || bloqueo}
                   </div>
                 )}
                 {estado === "pendiente" && canEdit && (
                   <div className={m.iaFila}>
-                    <button
-                      type="button"
-                      className={m.primario}
-                      onClick={() => decidir(i, true)}
-                    >
-                      {s.accion === "aviso" ? "✓ Entendido" : "✓ Aceptar"}
+                    <button type="button" className={m.iaAplicar} onClick={() => decidir(i, true)} disabled={!!bloqueo}>
+                      {s.accion === "aviso" ? "✓ Entendido" : "✓ Aplicar en Gantt"}
                     </button>
                     {s.accion !== "aviso" && (
-                      <button
-                        type="button"
-                        className={m.btn}
-                        onClick={() => decidir(i, false)}
-                      >
+                      <button type="button" className={m.btn} onClick={() => decidir(i, false)}>
                         ✕ Descartar
                       </button>
                     )}
@@ -319,11 +321,30 @@ export default function IaPredecesoras({
           })}
         </ul>
       )}
-      {lista.length > 0 && pendientes === 0 && (
-        <div className={m.inspNota}>
-          Ya decidió todas las sugerencias. Pulse Guardar para dejar los cambios
-          en la programación.
-        </div>
+      {extra}
+      {lista.length > 0 && pendientes === 0 && !cargando && (
+        <div className={m.inspNota}>Ya decidió todas las propuestas. Pulse Guardar para dejar los cambios en la programación.</div>
+      )}
+      {!sinPermiso && (
+        <form
+          className={m.iaPedir}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (puedePedir) void revisar(true);
+          }}
+        >
+          <input
+            value={instruccion}
+            maxLength={MAX_INSTRUCCION_IA}
+            onChange={(e) => setInstruccion(e.target.value)}
+            placeholder="Pida otra revisión, p. ej. «revisa la secuencia del piso 02»"
+            aria-label="Qué quiere que revise la IA"
+            disabled={cargando}
+          />
+          <button type="submit" className={m.iaEnviar} disabled={!puedePedir} title={instruccion.trim() ? "Pedir esta revisión a la IA" : "Revisar otra vez toda la secuencia"} aria-label="Enviar">
+            ➤
+          </button>
+        </form>
       )}
     </div>
   );

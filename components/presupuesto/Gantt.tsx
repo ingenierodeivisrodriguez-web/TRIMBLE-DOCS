@@ -118,6 +118,8 @@ export interface GanttProps {
   avancePct?: Map<string, number> | null;
   /** Inspección 360°'s traffic light by activity id (only to look at); null: switched off. */
   semaforo?: Map<string, SemaforoTarea> | null;
+  /** The AI assistant's pending proposals: where each activity would be (a dashed violet bar under it). */
+  fantasmas?: Map<string, { inicio: string; fin: string; texto: string }>;
   /** Keys of the extra columns to show (see COLUMNAS_EXTRA); the basic ones always show. */
   columnasExtra?: Set<string>;
 }
@@ -566,6 +568,22 @@ export default function Gantt(props: GanttProps) {
                     key={`lb-${f.id}`}
                     title={`Línea base: ${fechaCorta(b.inicio)} → ${fechaCorta(b.fin)}`}
                     style={{ position: "absolute", top: i * ROW_H + 24, left: diaX(b.inicio), width: Math.max(diaX(b.fin) + pxDia - diaX(b.inicio), 2), height: 4, background: COLOR.base, borderRadius: 2 }}
+                  />
+                );
+              })}
+            {/* the assistant's pending proposals: dashed violet bars, nothing changes until «Aplicar» */}
+            {props.fantasmas &&
+              props.fantasmas.size > 0 &&
+              visibles.map((f, k) => {
+                const g = props.fantasmas!.get(f.id);
+                if (!g) return null;
+                const i = start + k;
+                return (
+                  <div
+                    key={`ia-${f.id}`}
+                    data-propuesta-ia
+                    title={`${g.texto}\n${fechaCorta(g.inicio)} → ${fechaCorta(g.fin)}`}
+                    style={{ position: "absolute", top: i * ROW_H + 21, left: diaX(g.inicio), width: Math.max(diaX(g.fin) + pxDia - diaX(g.inicio), 3), height: 8, border: "1.5px dashed #7c3aed", borderRadius: 2, background: "rgba(124,58,237,0.14)", boxSizing: "border-box", zIndex: 2, pointerEvents: "none" }}
                   />
                 );
               })}

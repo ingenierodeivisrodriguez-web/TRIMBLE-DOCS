@@ -1779,7 +1779,54 @@ Programación.
   cambió». **Recargar la suya** o **Guardar la mía encima** (dice antes cuántos cambios de la otra
   persona se pierden). Comparación en `lib/presupuesto/conflictoProgramacion.ts` (con pruebas).
 - **Solo consulta:** sin «+ Paquete EDT», «Asistente IA», Guardar ni arrastre de barras; el modelo
-  3D, las capturas 360° y la pestaña IA (para leer) siguen abiertos.
+  3D y las capturas 360° siguen abiertos.
+
+#### Asistente IA de la Programación (un solo botón, 5 fases, sin SQL)
+
+Maqueta en `docs/mock-programacion/ia-predecesoras.html`. El dueño pidió **un solo asistente**: el
+botón **«✦ Asistente IA · N»** de la barra (N = propuestas sin decidir). Ya no hay pestaña
+«IA Predecesoras»: con el botón encendido (morado) el panel derecho se llama **«✦ Asistente IA»** y
+muestra el visor de la actividad, las propuestas y el cuadro para pedir otra revisión; al apagarlo o
+cerrar el panel con × vuelve a «Modelo 3D» y «Capturas 360°».
+
+1. **Barras de propuesta.** Cada propuesta sin decidir que mueve fechas se dibuja en el Gantt como
+   una **barra morada punteada** debajo de la actividad (dónde quedaría). Cada tarjeta muestra lo
+   de hoy tachado frente a lo propuesto: enlace, duración e «Inicio · fin» recalculados con la
+   programación de ese momento (`vistaPrevia`). **✓ Aplicar en Gantt** la vuelve un cambio real en
+   pantalla (la tarjeta queda «Aplicada ✓» y Guardar se enciende); **✕ Descartar** borra la barra.
+   Una actividad que ya empezó (avance del último corte o validado en 360° mayor que 0) **nunca
+   cambia de inicio**: la tarjeta lo dice y no deja aplicar. Los traslapes (FC−4) salen como
+   «Traslape técnico».
+2. **Cuadrillas.** La IA puede proponer el número de cuadrillas (1 a 20) de una actividad cuya
+   duración sale del metrado; la tarjeta dice «Cuadrillas 1 → 2» y la duración y fechas nuevas.
+   Nunca propone duraciones; si la duración está escrita a mano, avisa que hay que borrarla.
+3. **Aviso «Sin vínculo 3D: N actividades · Filtrar».** Aparte de la regla del 100 % (que cuenta
+   partidas sin actividad), cuenta las actividades sin elementos del modelo según el semáforo.
+   «Filtrar» deja en la tabla y el Gantt solo esas actividades y sus grupos.
+4. **Elementos del modelo para una actividad sin vínculo.** Con esa actividad elegida, la tarjeta
+   **«Enlace BIM»** tiene «✦ Buscar sus elementos en el modelo»: carga los modelos de las otras
+   actividades del mismo grupo, toma los **niveles** donde están sus elementos y, en esos niveles,
+   los elementos **sin partida** agrupados por tipo IFC. A la IA solo van tipos, cantidades de
+   elementos, niveles y nombres de ejemplo, y las partidas de la actividad (nunca precios); ella dice
+   qué partida construye cada tipo. Los propuestos se pintan en **morado** en el visor del panel.
+   **✓ Vincular N IFC** los guarda en cada partida por IFCGUID, medidos como mide la partida; si la
+   partida no decía cómo, la tarjeta muestra antes la propiedad que va con su unidad (ML → longitud,
+   M2 → área, M3 → volumen, UND/GLB → conteo) y se guarda con ellos. Es lo mismo que «Vincular» del
+   Presupuesto: se guarda de una vez y queda en su historial. Los elementos que ya están en otra
+   partida no se tocan. Después se recargan el semáforo y el visor: la actividad pasa a su estado
+   real (por ejemplo «Por iniciar»). Si las otras actividades del grupo tampoco tienen elementos,
+   lo dice y remite al Presupuesto o a «Con el modelo BIM».
+5. **Pedir con palabras.** Abajo del panel, «Pida otra revisión…» + **➤**: la instrucción (hasta
+   500 caracteres) va a la IA junto con la EDT y el avance validado; mientras responde, las
+   tarjetas salen en gris. Sin texto, ➤ revisa otra vez toda la secuencia. Cada consulta dice su
+   costo y usa el cupo del asistente.
+
+Nada de la secuencia queda guardado hasta **Guardar** (el aviso de conflicto sigue igual). Quien
+solo consulta no ve el botón del asistente. Reglas en `lib/presupuesto/ia/secuencia.ts`
+(cuadrillas, traslapes, avance, instrucción y `vistaPrevia`) y `lib/presupuesto/candidatosBim.ts`
+(niveles de referencia, candidatos, plan de vínculo y forma de medir), con pruebas; pantalla en
+`IaPredecesoras.tsx` y `CandidatosBim.tsx`; la lectura del modelo es la misma de «Con el modelo
+BIM» (`components/presupuesto/leerModelo.ts`).
 
 - **Duración.** Si no se escribe, sale de **metrado ÷ (rendimiento ×
   cuadrillas)**. El rendimiento es por jornada de la partida (normalmente

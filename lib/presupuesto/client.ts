@@ -127,6 +127,8 @@ export interface PresupuestoApi {
   /** Programación's «IA Predecesoras»: the assistant reviews the sequence (nothing is saved). */
   revisarSecuenciaIA?(p: {
     contexto: string;
+    /** What the person asks for in words (phase 5 of the assistant). */
+    instruccion?: string;
     actividades: import("./ia/secuencia").ActividadSecuenciaIA[];
   }): Promise<{ sugerencias: import("./ia/secuencia").SugerenciaSecuencia[]; descartadas: number; costoCop: number; cupo: EstadoCupo }>;
   proponerPartidasFaltantesIA?(p: {

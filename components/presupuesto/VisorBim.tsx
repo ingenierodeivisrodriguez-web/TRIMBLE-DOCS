@@ -2,21 +2,20 @@
 
 import { ReactNode, useEffect, useRef, useState } from "react";
 import * as WorkspaceAPI from "trimble-connect-workspace-api";
-import { normalizeGuid, PropertySetLike, resolveIfcGuid } from "../../lib/propiedades/ifcGuid";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
 import { claveElemento, type Estado4D } from "../../lib/presupuesto/simulacion4d";
-import { buildDataset, type ModelDataset, type ObjectRecord, type RawObject } from "../../lib/graficos/modelData";
+import type { ModelDataset, ObjectRecord } from "../../lib/graficos/modelData";
 import type { AsociadoBim } from "../../lib/presupuesto/cantidadesBim";
-import { asignarNiveles, ElementoBim, elementosDeFila, esElementoFisico, FilaResumenBim, filasDeElementos, nivelDePropiedades, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
+import { ElementoBim, elementosDeFila, FilaResumenBim, filasDeElementos, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, unirModelos, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { baseInput, C, message, Notice } from "./ui";
+import { leerElementosModelo } from "./leerModelo";
 
 /** Fixed categorical order (the colour follows the level or the partida, never its position on screen). */
 const COLORES = ["#2f6fd6", "#e8833a", "#3a9d5d", "#c94f4f", "#8b5fbf", "#c9a227", "#3aa6b9", "#d6649f"];
 const GRIS = "#c9cdd3";
-const LOTE = 250;
 
 export interface ModeloLeido {
   elementos: ElementoBim[];
@@ -234,56 +233,13 @@ export default function VisorBim({
       setEstado("Cargando los modelos en el visor...");
       await conLimite(v.toggleModel([...elegidos], true, true), 180_000, "El visor no cargó los modelos en 3 minutos.");
       await ocultarBarras();
-      setEstado("Leyendo los elementos...");
-      const grupos = ((await v.getObjects()) ?? []).filter((g) => elegidos.has(g.modelId));
-      const elementos: ElementoBim[] = [];
-      const crudos = new Map<string, { raws: RawObject[]; guids: (string | null)[] }>();
-      let hechos = 0;
-      const total = grupos.reduce((s, g) => s + (g.objects?.length ?? 0), 0);
-      for (const g of grupos) {
-        const ids = (g.objects ?? []).map((o) => o.id).filter((n): n is number => typeof n === "number");
-        for (let i = 0; i < ids.length; i += LOTE) {
-          const lote = ids.slice(i, i + LOTE);
-          const [props, cajas] = await Promise.all([v.getObjectProperties(g.modelId, lote), v.getObjectBoundingBoxes(g.modelId, lote).catch(() => [])]);
-          const zDe = new Map((cajas ?? []).map((c) => [c.id, c.boundingBox?.min?.z]));
-          for (const p of props ?? []) {
-            const sets = (p.properties ?? []) as PropertySetLike[];
-            const guid = resolveIfcGuid(null, sets).guid ?? normalizeGuid((p as { externalId?: unknown }).externalId);
-            const z = zDe.get(p.id);
-            // Containers (project, building, level...) have no geometry: they are left out.
-            if (typeof z !== "number" && !p.class) continue;
-            elementos.push({ modelId: g.modelId, id: p.id, guid, clase: p.class ?? "", nombre: p.product?.name ?? "", nivelPropio: nivelDePropiedades(sets), zmin: typeof z === "number" ? z : null });
-            const c = crudos.get(g.modelId) ?? { raws: [], guids: [] };
-            c.raws.push(p as RawObject);
-            c.guids.push(guid);
-            crudos.set(g.modelId, c);
-          }
-          hechos += lote.length;
-          setEstado(`Leyendo los elementos... ${hechos.toLocaleString("es-CO")} de ${total.toLocaleString("es-CO")}`);
-        }
-      }
-      const fisicos = elementos.filter((e) => e.zmin !== null && esElementoFisico(e.clase));
-      const { niveles, nivelDe, origen } = asignarNiveles(fisicos);
-      const guids = new Set(fisicos.map((e) => e.guid).filter((g): g is string => !!g));
-      // By IFCGUID in the whole budget: the activities in scope may not have their partidas assigned yet.
-      setEstado("Buscando las partidas de los elementos...");
-      const asociados = guids.size ? await api.elementosDe({ ifcGuids: [...guids] }) : [];
-      const partidasDe = new Map<string, string[]>();
-      for (const a of asociados) partidasDe.set(a.ifcGuid, [...new Set([...(partidasDe.get(a.ifcGuid) ?? []), a.itemId])]);
-      // Each element's numeric properties (volume, area, length...) to measure the partidas.
-      const datasets: ModelDataset[] = [];
-      const registros = new Map<string, ObjectRecord>();
-      for (const [modelId, c] of crudos) {
-        const ds = buildDataset(modelId, modelos.find((x) => x.fileId === modelId)?.nombre ?? modelId, c.raws);
-        ds.records.forEach((rec, i) => {
-          const g = c.guids[i];
-          if (g) {
-            rec.ifcGuid = g;
-            registros.set(g, rec);
-          }
-        });
-        datasets.push(ds);
-      }
+      const { elementos: fisicos, niveles, nivelDe, origen, asociados, partidasDe, registros, datasets } = await leerElementosModelo(
+        v,
+        elegidos,
+        (id) => modelos.find((x) => x.fileId === id)?.nombre ?? id,
+        api,
+        setEstado,
+      );
       const versiones = [...elegidos].map((fileId) => {
         const x = modelos.find((y) => y.fileId === fileId);
         return { fileId, versionId: x?.versionId ?? "", nombre: x?.nombre ?? fileId };
