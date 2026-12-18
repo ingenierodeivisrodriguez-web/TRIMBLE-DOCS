@@ -349,6 +349,8 @@ export interface RespuestaChatProgIA {
   cuadrillas: number | null;
   /** The viewer's filter (intencion "visor"), else null. */
   visor: { accion: "iluminar" | "aislar" | "seleccionar"; niveles: string[]; clases: string[]; tipos: string[] } | null;
+  /** Standards cited by an engineering answer (NSR-10, NTC). */
+  normas: string[];
   costoCop: number;
   cupo: EstadoCupo;
 }

@@ -2961,3 +2961,25 @@
   font-size: 11px;
   color: var(--texto-3);
 }
+
+.chatNormas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #464b52;
+}
+.chatNormas b {
+  font-weight: 600;
+  padding: 1px 6px;
+  border: 1px solid #cbcdd6;
+  border-radius: 4px;
+  background: #f3f3f7;
+}
+.chatNormas em {
+  flex-basis: 100%;
+  font-style: normal;
+  color: #6a6e79;
+}

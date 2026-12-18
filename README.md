@@ -1820,7 +1820,7 @@ cerrar el panel con × vuelve a «Modelo 3D» y «Capturas 360°».
    secuencia se pide con «✦ Revisar la secuencia», con el acceso rápido «Revisar ruta crítica» o
    desde una respuesta del chat que trate de la secuencia.
 
-#### Chat del Asistente IA con contexto (fases 1 a 4 de 5, sin SQL)
+#### Chat del Asistente IA con contexto (5 fases, sin SQL)
 
 Abajo del panel del asistente hay una **conversación**: las preguntas salen como burbujas y cada
 respuesta como tarjeta morada con lo que la IA entendió que se pidió (**Partidas para la
@@ -1877,7 +1877,15 @@ actividad**, **Duración y cuadrillas**, **Visor 3D**, **Secuencia y ruta críti
   nombres reales; se leen al pulsar «Iluminar elementos en 3D» o con la primera orden. Si el visor
   no tiene modelos, la tarjeta ofrece **«📁 Modelos…»**. A la IA nunca llega la lista de elementos y
   nada se escribe en el modelo.
-- **El resto, en texto.** La ingeniería se responde en texto. Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
+- **Ruta crítica y secuencia (fase 5).** «Revisar ruta crítica» (o el botón «Revisar la secuencia
+  con esta petición» de una respuesta de secuencia) pide la revisión de la secuencia que ya existía,
+  con la frase como instrucción; la petición y el resultado quedan en la conversación («Revisé la
+  secuencia: N propuesta(s) en la lista de arriba…»). Las propuestas que mueven fechas se ven como
+  barra violeta punteada en el Gantt y se aplican o descartan una a una; nada se guarda sin Guardar.
+- **Preguntas de ingeniería (fase 5).** Curado, desencofrado, secuencias, tolerancias, ensayos: se
+  responden en texto con la práctica colombiana, y la IA pone aparte las normas que cita (NSR-10
+  por título y capítulo, NTC por número), que salen como etiquetas con el aviso «verifique el
+  numeral en la norma vigente y con el diseñador o la interventoría». No cambian nada. Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
   petición»**, que pide la revisión con propuestas (otra consulta, con su costo).
 - La conversación **no se guarda**: se pierde al recargar. Se envían a la IA las últimas 12
   intervenciones para que entienda las preguntas de seguimiento. Usa el cupo del asistente

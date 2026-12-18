@@ -81,7 +81,7 @@ test("«Lee ahora» dice la actividad, sus fechas, la ruta crítica y el modelo"
 
 test("lee la respuesta: intención, texto y actividades; una intención desconocida es de ingeniería", () => {
   const r = leerChatProg(JSON.stringify({ intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\n\n\nListo.", actividades: ["1.4", "1.4", "x", " 2.1 "] }));
-  assert.deepEqual(r, { intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\nListo.", actividades: ["1.4", "2.1"], partidas: [], cuadrillas: null, visor: null });
+  assert.deepEqual(r, { intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\nListo.", actividades: ["1.4", "2.1"], partidas: [], cuadrillas: null, visor: null, normas: [] });
   assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "partidas", respuesta: "x", actividades: [], partidas: ["2.3", "partida 2.4", "2.3", "abc"] })).partidas, ["2.3", "2.4"]);
   // Partidas only count when it asked for partidas.
   assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "visor", respuesta: "x", actividades: [], partidas: ["2.3"] })).partidas, []);
@@ -213,4 +213,10 @@ test("una orden al visor trae su filtro; en otras intenciones no", () => {
   const c = contextoProgramacion({ ...base(), estructura: "Niveles: PISO 01 (10); PISO 02 (12)" });
   assert.match(c, /Estructura de los modelos cargados:\nNiveles: PISO 01 \(10\)/);
   assert.doesNotMatch(contextoProgramacion({ ...base(), modelo: { estado: "sin-modelos" }, estructura: "Niveles: X" }), /Estructura de los modelos/);
+});
+
+test("una respuesta de ingeniería trae sus normas citadas; las demás no", () => {
+  const r = leerChatProg(JSON.stringify({ intencion: "ingenieria", respuesta: "El desencofrado de columnas…", actividades: [], partidas: [], cuadrillas: 0, normas: ["NSR-10 Título C, C.6.2", " NTC  673 ", "NSR-10 Título C, C.6.2", 4], visor: { accion: "iluminar", niveles: [], clases: [], tipos: [] } }));
+  assert.deepEqual(r.normas, ["NSR-10 Título C, C.6.2", "NTC 673"]);
+  assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "secuencia", respuesta: "x", actividades: [], partidas: [], cuadrillas: 0, normas: ["NTC 673"] })).normas, []);
 });

@@ -32,7 +32,7 @@ export type EstadoPropuesta = "pendiente" | "aceptada" | "descartada";
 /** One turn of the chat (kept only on screen: it goes away when the page reloads). */
 export type MensajeChat =
   | { rol: "usuario"; texto: string }
-  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; duracion?: TarjetaDuracion; visor?: TarjetaVisor; nota?: string };
+  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; duracion?: TarjetaDuracion; visor?: TarjetaVisor; nota?: string; normas?: string[]; revision?: { propuestas: number } };
 
 /** «Partidas para la actividad»: what the AI named, with each % editable before linking. */
 export interface TarjetaPartidas {
@@ -256,8 +256,8 @@ export default function IaPredecesoras({
     }));
   }, [res, alcance, grupo, avanceDe]);
 
-  async function revisar(conInstruccion: boolean, texto?: string) {
-    if (!api.revisarSecuenciaIA) return;
+  async function revisar(conInstruccion: boolean, texto?: string): Promise<{ propuestas: number; costo: number; enFechas: number } | null> {
+    if (!api.revisarSecuenciaIA) return null;
     setCargando(true);
     setError("");
     setNota("");
@@ -274,11 +274,25 @@ export default function IaPredecesoras({
           ? `Revisión lista por ${fmtCop(r.costoCop)}: ${r.sugerencias.length} propuesta(s). Aplique o descarte cada una; lo aplicado queda en la programación al pulsar Guardar.`
           : `Revisión lista por ${fmtCop(r.costoCop)}: la IA no encontró nada que cambiar en estas ${actividades.length} actividades.`,
       );
+      const enFechas = r.sugerencias.filter((x) => x.accion !== "aviso").length;
+      return { propuestas: r.sugerencias.length, costo: r.costoCop, enFechas };
     } catch (err) {
       setError(message(err));
+      return null;
     } finally {
       setCargando(false);
     }
+  }
+
+  /** The sequence review asked from the chat: the request and where its proposals went stay in the conversation. */
+  async function revisarDesdeChat(texto: string, conBurbuja: boolean) {
+    if (conBurbuja) setChat((c) => [...c, { rol: "usuario", texto }]);
+    const r = await revisar(true, texto);
+    if (!r) return;
+    const resumen = r.propuestas
+      ? `Revisé la secuencia: ${r.propuestas} propuesta(s) en la lista de arriba.${r.enFechas ? ` Las que mueven fechas se ven en el Gantt como barra violeta punteada antes de aplicarlas.` : ""} Aplique o descarte cada una; nada queda guardado hasta pulsar Guardar.`
+      : "Revisé la secuencia y no encontré nada que cambiar.";
+    setChat((c) => [...c, { rol: "asistente", texto: resumen, intencion: "secuencia", pregunta: texto, costo: r.costo, revision: { propuestas: r.propuestas } }]);
   }
 
   async function preguntar(texto: string) {
@@ -361,7 +375,7 @@ export default function IaPredecesoras({
           }
         }
       }
-      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(tarjeta ? { tarjeta } : {}), ...(duracion ? { duracion } : {}), ...(tarjetaVisor ? { visor: tarjetaVisor } : {}), ...(nota ? { nota } : {}) }]);
+      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(r.normas?.length ? { normas: r.normas } : {}), ...(tarjeta ? { tarjeta } : {}), ...(duracion ? { duracion } : {}), ...(tarjetaVisor ? { visor: tarjetaVisor } : {}), ...(nota ? { nota } : {}) }]);
     } catch (err) {
       setErrorChat(message(err));
       setChat((c) => c.slice(0, -1));
@@ -589,6 +603,15 @@ export default function IaPredecesoras({
                 <b className={m.iaChip}>✦ {ETIQUETA_INTENCION[x.intencion]}</b>
                 <div className={m.chatTexto}>{x.texto}</div>
                 {x.nota && <div className={m.inspNota}>{x.nota}</div>}
+                {x.normas && x.normas.length > 0 && (
+                  <div className={m.chatNormas}>
+                    <span>Normas citadas:</span>
+                    {x.normas.map((n) => (
+                      <b key={n}>{n}</b>
+                    ))}
+                    <em>Recomendación de la IA: verifique el numeral en la norma vigente y con el diseñador o la interventoría.</em>
+                  </div>
+                )}
                 {x.visor && (() => {
                   const t = x.visor;
                   const cambiar = async (modo: AccionVisor | "restablecido") => {
@@ -829,14 +852,14 @@ export default function IaPredecesoras({
                     </div>
                   );
                 })()}
-                {x.intencion === "secuencia" && !sinPermiso && (
+                {x.intencion === "secuencia" && !x.revision && !sinPermiso && (
                   <div className={m.iaFila}>
-                    <button type="button" className={m.iaAplicar} disabled={!puedePedir} onClick={() => void revisar(true, x.pregunta)} title="Pide la revisión de la secuencia con propuestas que se aplican en el Gantt">
+                    <button type="button" className={m.iaAplicar} disabled={!puedePedir} onClick={() => void revisarDesdeChat(x.pregunta, false)} title="Pide la revisión de la secuencia con propuestas que se aplican en el Gantt">
                       ✦ Revisar la secuencia con esta petición
                     </button>
                   </div>
                 )}
-                <span className={m.chatCosto}>Solo lee la programación · {fmtCop(x.costo)}</span>
+                <span className={m.chatCosto}>{x.revision ? "Revisión de la secuencia" : "Solo lee la programación"} · {fmtCop(x.costo)}</span>
               </li>
             ),
           )}
@@ -899,7 +922,7 @@ export default function IaPredecesoras({
             >
               Iluminar elementos en 3D
             </button>
-            <button type="button" disabled={!puedePedir} hidden={sinPermiso} onClick={() => void revisar(true, "Revisa la ruta crítica, los atrasos y las dependencias.")} title="Revisión de la secuencia con propuestas que se aplican en el Gantt">
+            <button type="button" disabled={!puedePedir} hidden={sinPermiso} onClick={() => void revisarDesdeChat("Revisa la ruta crítica, los atrasos y las dependencias.", true)} title="Revisión de la secuencia con propuestas que se aplican en el Gantt">
               Revisar ruta crítica
             </button>
           </div>
