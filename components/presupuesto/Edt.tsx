@@ -342,6 +342,24 @@ function DetalleNodo({
         )}
         {!columnas.length && <span style={{ color: "var(--tc-gray-500)" }}>Configura las columnas de la memoria de cantidades para filtrar por ubicación.</span>}
       </Campo>
+      <Campo etiqueta="Diccionario de la EDT: qué se hace (alcance del trabajo)">
+        <TextoLargo
+          value={nodo.diccionario?.descripcion ?? ""}
+          canEdit={canEdit}
+          ariaLabel="Alcance del trabajo del grupo"
+          placeholder="Ej.: muros en mampostería estructural del piso 01, con refuerzo y grouting"
+          onCommit={(v) => onCambiar({ diccionario: diccionarioCon(nodo.diccionario, { descripcion: v }) })}
+        />
+      </Campo>
+      <Campo etiqueta="Diccionario de la EDT: cómo se recibe (criterio de aceptación)">
+        <TextoLargo
+          value={nodo.diccionario?.criterios ?? ""}
+          canEdit={canEdit}
+          ariaLabel="Criterio de aceptación del grupo"
+          placeholder="Ej.: plomo y nivel dentro de tolerancia NSR-10, ensayos de prismas aprobados, recibido por la interventoría"
+          onCommit={(v) => onCambiar({ diccionario: diccionarioCon(nodo.diccionario, { criterios: v }) })}
+        />
+      </Campo>
       <div style={{ color: "var(--tc-gray-500)" }}>
         {directas} paquete(s) directos · costo {fmt(fila?.parcial ?? 0)}
         {fila && !fila.vacia ? ` · del ${fila.inicio.split("-").reverse().join("-")} al ${fila.fin.split("-").reverse().join("-")}` : ""}
@@ -1006,3 +1024,31 @@ const plegar: CSSProperties = { border: "none", background: "transparent", curso
 const opcion: CSSProperties = { display: "block", width: "100%", textAlign: "left", border: "none", borderBottom: `1px solid ${C.grid}`, background: "#fff", padding: "4px 6px", cursor: "pointer", fontFamily: "inherit", fontSize: 13 };
 const linkBtn: CSSProperties = { border: "none", background: "transparent", color: "var(--tc-blue-700)", textDecoration: "underline", cursor: "pointer", padding: "0 4px", fontFamily: "inherit", fontSize: 12.5 };
 const apagado: CSSProperties = { opacity: 0.45, cursor: "not-allowed" };
+
+/** Merges a change into a group's dictionary; an empty one is dropped. */
+function diccionarioCon(actual: NodoEdt["diccionario"], cambio: Partial<NonNullable<NodoEdt["diccionario"]>>): NodoEdt["diccionario"] {
+  const d = { descripcion: actual?.descripcion ?? "", criterios: actual?.criterios ?? "", ...cambio };
+  return d.descripcion.trim() || d.criterios.trim() ? { descripcion: d.descripcion.trim(), criterios: d.criterios.trim() } : undefined;
+}
+
+/** A multi-line text that is committed when leaving the field (Escape restores it). */
+function TextoLargo({ value, canEdit, ariaLabel, placeholder, onCommit }: { value: string; canEdit: boolean; ariaLabel: string; placeholder: string; onCommit: (v: string) => void }) {
+  const [texto, setTexto] = useState(value);
+  useEffect(() => setTexto(value), [value]);
+  if (!canEdit) return <div style={{ whiteSpace: "pre-wrap", color: value ? undefined : "var(--tc-gray-500)" }}>{value || "(sin escribir)"}</div>;
+  return (
+    <textarea
+      value={texto}
+      rows={3}
+      maxLength={2000}
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      onChange={(e) => setTexto(e.target.value)}
+      onBlur={() => texto !== value && onCommit(texto)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setTexto(value);
+      }}
+      style={{ ...baseInput, width: "100%", resize: "vertical", fontFamily: "inherit" }}
+    />
+  );
+}

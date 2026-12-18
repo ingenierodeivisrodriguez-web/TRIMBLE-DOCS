@@ -1164,7 +1164,7 @@ export default function Programacion({
               </div>
             )}
             <div className={m.inspCuerpo}>
-              {!asistente && grupoSel && prog && res && <GrupoPanel nodo={grupoSel} prog={prog} setProg={setProg} res={res} columnas={columnas} canEdit={canEdit} />}
+              {!asistente && grupoSel && prog && res && <GrupoPanel key={grupoSel.id} nodo={grupoSel} prog={prog} setProg={setProg} res={res} columnas={columnas} canEdit={canEdit} />}
               {visorVisto && actividadSel && filaSel && (
                 <div hidden={!asistente && pestana3d !== "modelo"}>
                   <VisorActividad

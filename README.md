@@ -2056,7 +2056,9 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
 - **Catálogos** (en el encabezado de la tarjeta «EDT (WBS) y Gantt») abre el catálogo de partidas
   base del proyecto con su análisis de precios unitarios, sin salir de la Programación.
 - Al elegir un **grupo**, el panel derecho muestra sus datos: nombre, responsable (cuenta de
-  control), dentro de qué grupo va y los filtros de ubicación en el modelo.
+  control), dentro de qué grupo va, los filtros de ubicación en el modelo y el **diccionario de la
+  EDT** (PMI): qué se hace (alcance del trabajo) y cómo se recibe (criterio de aceptación). Se
+  escribe a mano o lo deja la IA al analizar el modelo; la ficha de la actividad lo muestra.
 - Todo queda en pantalla hasta pulsar **Guardar**.
 - **Regla del 100 %:** cada partida debe quedar asignada completa y una sola vez.
   Muestra las que les falta y las que tienen de más (también como aviso en la
