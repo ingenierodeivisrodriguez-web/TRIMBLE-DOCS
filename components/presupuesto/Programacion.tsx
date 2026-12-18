@@ -377,7 +377,9 @@ export default function Programacion({
     return { id: editor.original.id, tipo: "partida" as const, costo: repartoVisto.total, asignaciones, ...(ubicacionPaq?.length ? { ubicacion: ubicacionPaq } : {}) };
   }, [editor, repartoVisto, ubicacionPaq]);
   const ifcPrevia = useMemo(() => {
-    if (!tareaPrevia || !elementosPaq) return null;
+    if (!tareaPrevia) return null;
+    if (!tareaPrevia.asignaciones.length) return 0;
+    if (!elementosPaq) return null;
     const guids = new Set<string>();
     for (const a of tareaPrevia.asignaciones) for (const e of elementosPaq.get(a.partida) ?? []) if (cumpleUbicacion(e.memoria, ubicacionPaq)) guids.add(e.ifcGuid);
     return guids.size;

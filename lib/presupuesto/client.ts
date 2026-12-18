@@ -30,6 +30,7 @@ import type { PartidaListaIA, PropuestaFaltantes, TipoActividadIA } from "./ia/p
 import type { EmparejamientoRend, PartidaRendIA } from "./ia/rendimientos";
 import type { FilaRef, FilaRefGuardada } from "./rendimientosRef";
 import type { RevisionModelo } from "./versionModelo";
+import type { CarpetaInfo } from "../publicar/types";
 import type { ProjectContacts, Responsable } from "../propiedades/types";
 import type { ElementoEjecucion } from "./store";
 import {
@@ -71,6 +72,8 @@ export interface PresupuestoApi {
   tokenTrimble?(fresh?: boolean): Promise<string>;
   /** The model files with elements linked to the budget (for the 3D viewer of the AI sequence). */
   modelosBim?(): Promise<ModeloBim[]>;
+  /** A folder of the project (its root without id), to choose model files to open in the embedded viewer. */
+  carpeta?(folderId: string | null): Promise<CarpetaInfo>;
   getEstado(): Promise<EstadoResponse>;
   updateConfig(patch: { baseProjectId?: string | null; editores?: Responsable[]; memoriaColumnas?: ColumnaMemoria[] }): Promise<EstadoResponse>;
   /** Attributes of the Propiedades app, to choose as columns of the memoria de cantidades. */
@@ -201,6 +204,7 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
 
   return {
     modelosBim: () => request<{ modelos: ModeloBim[] }>("/modelos-bim").then((r) => r.modelos),
+    carpeta: (folderId) => request<CarpetaInfo>(`/carpeta${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`),
     async tokenTrimble(fresh) {
       const nuevo = fresh && auth.refresh ? await auth.refresh().catch(() => "") : "";
       return nuevo || auth.get();

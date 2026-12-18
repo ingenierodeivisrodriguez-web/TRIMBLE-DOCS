@@ -1933,6 +1933,11 @@ presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla d
   avance 360°). En el editor, «Vista previa 3D (N elementos IFC)» abre el visor con el
   paquete en borrador aislado y en azul; el número cambia al marcar o quitar partidas. Nunca
   se escribe en el modelo.
+- **«📁 Modelos…»** en la barra del visor (panel y vista previa del editor): cuadro flotante
+  que recorre las carpetas del proyecto (migas para volver) y muestra solo los archivos BIM
+  (IFC, RVT, TRB, SKP, DWG, NWD…; `lib/presupuesto/archivosBim.ts`). Se marcan varios, de
+  distintas carpetas, y «Abrir en el visor» los carga solo para verlos: no se vincula nada ni
+  se escribe en Trimble. La ruta `GET /api/presupuesto/carpeta` usa el token de la persona.
 - **SQL**: `presupuesto_guardar_programacion` ya no suelta los elementos del modelo ligados a
   un paquete anulado (se conservan para reactivarlo). Hay que volver a ejecutar
   `supabase/presupuesto.sql`; sin eso, anular un paquete suelta esos elementos.

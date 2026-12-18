@@ -14,6 +14,7 @@ import { visorDePrueba } from "./MiniVisor";
 import m from "./modus.module.css";
 import { fmt } from "../../lib/presupuesto/format";
 import { message } from "./ui";
+import ElegirModelos, { type ModeloElegido } from "./ElegirModelos";
 
 const AZUL_TRIMBLE = { r: 0, g: 99, b: 163, a: 255 };
 const ORDEN: ColorActividad[] = ["ejecutado", "en_ejecucion", "no_iniciado", "sin_validar"];
@@ -38,7 +39,7 @@ export default function VisorActividad({
   colorUnico = false,
   aisladoInicial = false,
 }: {
-  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe">;
+  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta">;
   projectId: string;
   tarea: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">;
   /** "1.2 MAMPOSTERÍA PISO 01", for messages. */
@@ -71,6 +72,8 @@ export default function VisorActividad({
   const [grupos, setGrupos] = useState<Map<ColorActividad, Map<string, number[]>>>(new Map());
   const [aislado, setAislado] = useState(aisladoInicial);
   const [rayosX, setRayosX] = useState(false);
+  const [elegir, setElegir] = useState(false);
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
   const modos = useRef({ aislado, rayosX, colorUnico });
   modos.current = { aislado, rayosX, colorUnico };
 
@@ -146,11 +149,12 @@ export default function VisorActividad({
       iconos.current = [];
       const todos = ORDEN.flatMap((c) => vista.grupos[c]);
       if (!todos.length) {
-        setEstado("La actividad no tiene elementos del modelo vinculados a sus partidas en su ubicación.");
+        setEstado(`La actividad no tiene elementos del modelo vinculados a sus partidas en su ubicación.${api.carpeta ? " Para ver un modelo, ábralo con «📁 Modelos…»." : ""}`);
         return;
       }
       setEstado("Cargando los modelos...");
       await conLimite(v.toggleModel(modelosDe(todos), true, false), 180_000, "El visor no cargó los modelos en 3 minutos.");
+      setAbiertos((a) => new Set([...a, ...modelosDe(todos)]));
       await ocultarBarras();
       if (!vigente()) return;
       const ub = await mapa.current.ubicar(v, todos, (t) => vigente() && setEstado(t));
@@ -214,6 +218,27 @@ export default function VisorActividad({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aislado, rayosX, colorUnico]);
 
+  /** Opens the model files chosen in the floating explorer (only to see them; nothing is linked). */
+  async function abrirModelos(lista: ModeloElegido[]) {
+    setElegir(false);
+    const v = ws.current?.viewer;
+    if (!v || !lista.length) return;
+    const ids = lista.map((x) => x.id);
+    setError("");
+    setNota(`Abriendo ${lista.length === 1 ? lista[0].nombre : `${lista.length} modelos`}…`);
+    try {
+      await conLimite(v.toggleModel(ids, true, !todosUbicados.size), 180_000, "El visor no abrió los modelos en 3 minutos.");
+      await ocultarBarras();
+      setAbiertos((a) => new Set([...a, ...ids]));
+      setNota(`Abiertos en el visor: ${lista.map((x) => x.nombre).join(", ")}. Solo para verlos: no se vincula nada.`);
+      // The activity's elements may be in the new models: find and paint them again.
+      if (vista && vista.total > todosUbicados.size) void mostrar();
+    } catch (err) {
+      setNota("");
+      setError(message(err));
+    }
+  }
+
   async function modoCamara(modo: "rotate" | "pan") {
     await ws.current?.viewer.setCameraMode(modo as CameraMode).catch(() => undefined);
     setNota(modo === "rotate" ? "Arrastre con el mouse sobre el modelo para girarlo; la rueda acerca y aleja." : "Arrastre con el mouse para desplazar la vista; la rueda acerca y aleja.");
@@ -236,6 +261,11 @@ export default function VisorActividad({
       )}
       <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title={`Visor 3D de ${nombre}`} className={m.visorMarco} allow="fullscreen" />
       <div className={m.visorHerr} role="toolbar" aria-label="Herramientas del visor">
+        {api.carpeta && (
+          <button type="button" className={m.visorBtn} disabled={!listo} onClick={() => setElegir(true)} title="Recorrer las carpetas del proyecto y abrir modelos BIM en este visor">
+            📁 Modelos…
+          </button>
+        )}
         <button type="button" className={m.visorBtn} disabled={!listo} onClick={() => void modoCamara("rotate")} title="Girar el modelo arrastrando con el mouse">
           ⟳ Orbitar
         </button>
@@ -290,6 +320,7 @@ export default function VisorActividad({
         </div>
       )}
       {datos360?.aviso && <div className={m.visorNota}>{datos360.aviso}</div>}
+      {elegir && api.carpeta && <ElegirModelos api={{ carpeta: api.carpeta }} cargados={abiertos} onElegir={(l) => void abrirModelos(l)} onClose={() => setElegir(false)} />}
     </div>
   );
 }

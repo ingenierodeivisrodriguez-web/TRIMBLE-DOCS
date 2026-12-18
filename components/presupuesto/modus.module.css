@@ -2757,3 +2757,72 @@
 .col_paquete {
   background: #0063a3;
 }
+/* Floating explorer of BIM models */
+.elegirMigas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.elegirMiga {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--azul);
+  cursor: pointer;
+  font: inherit;
+}
+.elegirMiga:hover {
+  text-decoration: underline;
+}
+.elegirLista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+}
+.elegirLista > li + li {
+  border-top: 1px solid #eef0f4;
+}
+.elegirCarpeta,
+.elegirArchivo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  background: #fff;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.elegirCarpeta:hover,
+.elegirArchivo:hover {
+  background: #ebf5fc;
+}
+.elegirNombre {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.elegirNota {
+  padding: 8px 12px;
+  font-size: 11px;
+}
+.elegirPie {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.elegirPie > span {
+  margin-right: auto;
+  font-size: 12px;
+}
