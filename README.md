@@ -2040,6 +2040,8 @@ Presupuesto» en la pantalla vacía) la convierte: cada subpresupuesto y título
 así que la línea base, los cortes de avance y las marcas del visor siguen sirviendo. La barra
 actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con pruebas):
 
+- **Atajos** sobre la fila elegida (con el foco en la tabla, no en un campo): **Alt+↑ / Alt+↓**
+  suben y bajan, **Tab / Shift+Tab** escalan y desescalan, **F2** renombra.
 - **+ Grupo** (torre, piso, zona) justo después del elegido, en su nivel, con el nombre listo
   para escribir; **+ Paquete** abre el editor del paquete en el panel.
 - **✎ Renombrar** en la misma fila (Enter lo deja, Escape cancela); los grupos quedan en

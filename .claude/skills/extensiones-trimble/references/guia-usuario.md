@@ -65,9 +65,14 @@ Antes de dar una URL, comprueba que responde: `curl -s -o /dev/null -w "%{http_c
 3. Metrados: con un clic en la grilla (Enter pasa a la siguiente) o desde el
    modelo en el visor (marca 3D).
 4. **Guardar**. Si las partidas sirven para otras obras: **📚 Al catálogo**.
-5. Programación: calendario (festivos de Colombia, sábados de 4 h) → 🗂 Estructura
-   (EDT) → Dividir por ubicación → 🤖 Proponer paquetes y secuencia → revisar ruta
-   crítica y línea de balance → Guardar → **Línea base**.
+5. Programación: calendario (festivos de Colombia, sábados de 4 h) → «Crear la EDT de
+   la programación…» → ordenar grupos y paquetes con la **barra de la EDT** (+ Grupo,
+   + Paquete, Renombrar o F2, ↑ ↓ o Alt+↑/↓, → Escalar o Tab, ← Desescalar o Shift+Tab)
+   → Dividir por ubicación → **✦ Asistente IA › Organizar la EDT** (proponer paquetes
+   y secuencia) → revisar ruta crítica y línea de balance → Guardar → **Línea base**.
+   Al elegir un grupo, el panel derecho tiene su responsable, ubicación y diccionario
+   (alcance y criterio de aceptación). «Catálogos» en la tarjeta abre el catálogo de
+   partidas base.
 6. Obra: cortes de **Avance** (o marcar ejecutados en el visor) → **📊 Valor
    ganado**.
 

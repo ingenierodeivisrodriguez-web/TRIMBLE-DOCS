@@ -38,7 +38,15 @@ Decisión de diseño acordada con el dueño: el **presupuesto es la estructura d
 costos** (cuánto cuesta, por capítulos) y la **EDT de la programación es la WBS**
 (qué se entrega, por entregables y ubicación). Quedan **enlazadas, no copiadas**.
 
-- **🗂 Estructura (EDT)** → "Crear la EDT de la programación" convierte (una sola
+- **Sin ventana «Estructura EDT»** (desde 19-12-2026): todo está en la **barra de la
+  EDT** sobre la tabla (`components/presupuesto/BarraEdt.tsx`, lógica pura en
+  `lib/presupuesto/barraEdt.ts` con pruebas): + Grupo, + Paquete, Renombrar (F2, en la
+  fila), ↑/↓ (Alt+↑/↓), Escalar/Desescalar (Tab/Shift+Tab; solo con el foco fuera de
+  campos, botones y ventanas), Dividir por ubicación, Anular paquete / Eliminar grupo.
+  El panel del grupo (`GrupoPanel` en `Edt.tsx`) edita responsable, padre, ubicación y
+  diccionario. La propuesta IA de paquetes y secuencia (`ProgramaIAVentana`) se abre
+  desde el Asistente IA («Organizar la EDT», intención de chat `edt`).
+- **Crear la EDT de la programación…** (barra, o «Generar EDT» en la pantalla vacía) convierte (una sola
   vez, sin vuelta atrás) el modo presupuesto en `modo: "edt"`: cada subpresupuesto
   y título → un **nodo** (`NodoEdt { id, padre, nombre, responsable, ubicacion }`),
   cada partida → una **actividad** del 100 % **con el mismo id que la partida**, sus

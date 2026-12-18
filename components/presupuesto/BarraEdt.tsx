@@ -3,7 +3,7 @@
 // The EDT toolbar over the schedule table: it acts on the chosen row, a group
 // (torre, piso, zona) or a package. Everything changes the schedule on screen;
 // it is saved with «Guardar» (annulling a package saves at once, as before).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { desescalar, disponibles, eliminarGrupo, escalar, mover, nuevoGrupo, tipoDe, type Resultado } from "../../lib/presupuesto/barraEdt";
 import type { Programacion } from "../../lib/presupuesto/types";
 import m from "./modus.module.css";
@@ -50,6 +50,33 @@ export default function BarraEdt({
     setError("");
     setProg(() => r.prog);
   }
+  // Keyboard shortcuts on the chosen row: Alt+↑/↓ move it, Tab/Shift+Tab change its level, F2 renames.
+  // They act only while the focus is not in a field, a button or a window, so typing and normal
+  // Tab navigation keep working.
+  const atajos = useRef({ prog, elegido, tipo, onRenombrar });
+  atajos.current = { prog, elegido, tipo, onRenombrar };
+  useEffect(() => {
+    function alTeclado(e: KeyboardEvent) {
+      const { prog: p, elegido: id, tipo: t, onRenombrar: renombrar } = atajos.current;
+      if (!id || !t || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if (!atajoPermitido(document.activeElement)) return;
+      let r: Resultado | null = null;
+      if (e.altKey && e.key === "ArrowUp") r = mover(p, id, -1);
+      else if (e.altKey && e.key === "ArrowDown") r = mover(p, id, 1);
+      else if (!e.altKey && e.key === "Tab") r = e.shiftKey ? desescalar(p, id) : escalar(p, id);
+      else if (!e.altKey && !e.shiftKey && e.key === "F2") {
+        e.preventDefault();
+        renombrar(id);
+        return;
+      } else return;
+      e.preventDefault();
+      aplicar(r);
+    }
+    document.addEventListener("keydown", alTeclado);
+    return () => document.removeEventListener("keydown", alTeclado);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const ayuda = (texto: string, motivoNo: string | null, atajo: string) => (motivoNo ? `${texto}\nAhora no: ${motivoNo}` : `${texto} · ${atajo}`);
 
   return (
@@ -73,7 +100,7 @@ export default function BarraEdt({
           + Paquete
         </button>
         <span className={m.barraSep} aria-hidden />
-        <button type="button" className={m.btn} onClick={() => elegido && tipo && onRenombrar(elegido)} disabled={!tipo} title="Escribir otro nombre en la misma fila: Enter lo deja, Escape cancela">
+        <button type="button" className={m.btn} onClick={() => elegido && tipo && onRenombrar(elegido)} disabled={!tipo} title="Escribir otro nombre en la misma fila: Enter lo deja, Escape cancela · F2">
           ✎ Renombrar
         </button>
         <button type="button" className={m.icono} onClick={() => elegido && aplicar(mover(prog, elegido, -1))} disabled={!!puede.subir} aria-label="Subir" title={ayuda("Subir: antes del de arriba, dentro de su grupo", puede.subir, "Alt+↑")}>
@@ -169,4 +196,13 @@ export default function BarraEdt({
       )}
     </>
   );
+}
+
+/** Shortcuts act only from the table itself: not while typing, on a control or in an open window. */
+function atajoPermitido(foco: Element | null): boolean {
+  if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return false;
+  if (!foco || foco === document.body) return true;
+  if (foco instanceof HTMLElement && foco.isContentEditable) return false;
+  if (foco.closest("input, textarea, select, button, a, [role='tab'], [role='menuitem']")) return false;
+  return !!foco.closest('[aria-label="EDT (WBS) y Gantt"]');
 }
