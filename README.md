@@ -1885,6 +1885,11 @@ BIM» (`components/presupuesto/leerModelo.ts`).
 Cada actividad de la EDT propia es un «paquete»: hace un % de una o varias partidas del
 presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla del 100 %.
 
+- **«+ Paquete EDT»** abre el editor en el panel derecho para crear un paquete nuevo dentro
+  del grupo elegido de la EDT (o el grupo del paquete elegido, o el primero). Los grupos
+  (torres, pisos, zonas), dividir por ubicación y la propuesta de la IA están en
+  **«Estructura EDT»** (la ventana de antes). Sin paquete elegido, la tarjeta de impacto dice
+  cómo empezar.
 - **Tabla «Impacto en el presupuesto»** en su propia tarjeta debajo del Gantt (separada unos
   3 mm): al elegir una actividad muestra cada partida con su cantidad total, el % del paquete,
   la cantidad que le toca, el monto, el **saldo** (lo que queda libre para otros paquetes) y los

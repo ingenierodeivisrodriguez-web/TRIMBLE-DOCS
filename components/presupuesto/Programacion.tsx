@@ -173,6 +173,7 @@ export default function Programacion({
   const [total3d, setTotal3d] = useState<number | null>(null);
   const [pestana3d, setPestana3d] = useState<"modelo" | "capturas" | "historial">("modelo");
   const [verAnulados, setVerAnulados] = useState(false);
+  const [nuevoPaq, setNuevoPaq] = useState(false);
   const [previa3d, setPrevia3d] = useState(false);
   // The AI assistant: only «Asistente IA» at the top opens it (in the side panel, instead of its tabs).
   const [asistente, setAsistente] = useState(false);
@@ -350,7 +351,7 @@ export default function Programacion({
     let fin: string | null = null;
     let estimacion: number | null = null;
     try {
-      const r = programar(doc, calculados, { ...prog, actividades: (prog.actividades ?? []).map((a) => (a.id === act.id ? act : a)) });
+      const r = programar(doc, calculados, { ...prog, actividades: (prog.actividades ?? []).some((a) => a.id === act.id) ? (prog.actividades ?? []).map((a) => (a.id === act.id ? act : a)) : [...(prog.actividades ?? []), act] });
       const fila = r.porId.get(act.id);
       fin = fila?.fin ?? null;
       estimacion = fila?.estimacion ?? null;
@@ -381,11 +382,23 @@ export default function Programacion({
     for (const a of tareaPrevia.asignaciones) for (const e of elementosPaq.get(a.partida) ?? []) if (cumpleUbicacion(e.memoria, ubicacionPaq)) guids.add(e.ifcGuid);
     return guids.size;
   }, [tareaPrevia, elementosPaq, ubicacionPaq]);
-  function abrirEditor(a: Actividad) {
+  function abrirEditor(a: Actividad, nuevo = false) {
     setErrorEditor("");
+    setNuevoPaq(nuevo);
     setAsistente(false);
     setPanelAbierto(true);
     setEditor({ original: a, b: { actividad: structuredClone(a), motivos: {}, predecesoras: textoPredecesoras(a.predecesoras ?? [], filaDe) } });
+  }
+  /** «+ Paquete EDT»: a new, empty package in the chosen group (or the chosen package's group). */
+  function nuevoPaquete() {
+    if (!prog || !res) return;
+    const nodos = prog.edt ?? [];
+    if (res.modo !== "edt" || !nodos.length) {
+      setDialogo({ tipo: "edt" });
+      return;
+    }
+    const nodo = nodos.find((n) => n.id === selectedId)?.id ?? actividadEdt?.nodo ?? nodos[0].id;
+    abrirEditor({ id: globalThis.crypto.randomUUID(), nodo, nombre: "", asignaciones: [] }, true);
   }
   /** Annuls the chosen package with a reason and saves at once; returns an error text or null. */
   async function anularActual(motivo: string): Promise<string | null> {
@@ -421,8 +434,10 @@ export default function Programacion({
     setGuardandoPaq(true);
     const ok = await p.save();
     setGuardandoPaq(false);
-    if (ok) setEditor(null);
-    else setErrorEditor("No se guardó: lea el aviso de arriba. Sus cambios siguen en pantalla.");
+    if (ok) {
+      setSelectedId(editor.original.id);
+      setEditor(null);
+    } else setErrorEditor("No se guardó: lea el aviso de arriba. Sus cambios siguen en pantalla.");
   }
   const alVista = useMemo(() => (vista: VistaActividad, elementos: ElementoVinculado[]) => setVistaSel({ vista, elementos }), []);
   // The synced card's figures: ahead/behind today against the schedule, and the validated quantity.
@@ -628,9 +643,20 @@ export default function Programacion({
         )}
         <div className={m.acciones}>
           {canEdit && (
-            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "edt" })} disabled={!res} title="Estructura (EDT): paquetes de trabajo y sus actividades">
+            <>
+            <button
+              type="button"
+              className={m.btn}
+              onClick={nuevoPaquete}
+              disabled={!res || !!editor}
+              title="Crea un paquete en el grupo elegido de la EDT (torre, piso…): nombre, duración, inicio y el % de cada partida, en el panel derecho"
+            >
               + Paquete EDT
             </button>
+            <button type="button" className={m.btn} onClick={() => setDialogo({ tipo: "edt" })} disabled={!res} title="Estructura de la EDT: grupos (torres, pisos, zonas), dividir por ubicación y la propuesta de la IA">
+              Estructura EDT
+            </button>
+            </>
           )}
           {(prog?.anuladas?.length ?? 0) > 0 && (
             <button type="button" className={m.btn} onClick={() => setVerAnulados(true)} title="Paquetes anulados con su motivo; se pueden reactivar">
@@ -817,7 +843,7 @@ export default function Programacion({
         <div style={{ padding: 20 }}>
           <Notice kind="info">
             {res.modo === "edt"
-              ? "La EDT todavía no tiene actividades: ábrala con «+ Paquete EDT» y agregue las actividades de cada paquete."
+              ? "La EDT todavía no tiene actividades: cree un paquete con «+ Paquete EDT» o arme los grupos con «Estructura EDT»."
               : "El presupuesto no tiene partidas todavía: agrégalas en el presupuesto y vuelve aquí para programarlas."}
           </Notice>
         </div>
@@ -919,6 +945,14 @@ export default function Programacion({
             <span className={m.leyendaNota}>Doble clic en una fila abre su ficha · arrastre una barra para mover su inicio, su borde derecho para la duración y su punto ● para enlazarla</span>
           </div>
         </section>
+        {res?.modo === "edt" && !paqueteVisto && (
+          <section className={m.impacto} aria-label="Impacto en el presupuesto">
+            <div className={m.impactoCab}>
+              <h3>Impacto en el presupuesto</h3>
+              <span className={m.impactoSub}>Elija un paquete de la EDT para ver qué % de cada partida hace, su cantidad y su monto.{canEdit ? " Para crear uno, pulse «+ Paquete EDT»." : ""}</span>
+            </div>
+          </section>
+        )}
         {paqueteVisto && repartoVisto && res && (
           <TablaImpacto
             numero={res.porId.get(paqueteVisto.id)?.numero ?? ""}
@@ -936,7 +970,7 @@ export default function Programacion({
               <>
                 <div className={m.inspCab}>
                   <div style={{ minWidth: 0 }}>
-                    <h3>Editar paquete EDT {res.porId.get(editor.original.id)?.numero}</h3>
+                    <h3>{nuevoPaq ? `Nuevo paquete en «${(prog?.edt ?? []).find((n) => n.id === editor.original.nodo)?.nombre ?? ""}»` : `Editar paquete EDT ${res.porId.get(editor.original.id)?.numero ?? ""}`}</h3>
                     <p className={m.texto}>{res.porId.get(editor.original.id)?.ancestros.map((id) => res.porId.get(id)?.descripcion).filter(Boolean).join(" · ")}</p>
                   </div>
                   <button type="button" className={m.cerrar} onClick={() => setEditor(null)} aria-label="Cerrar el editor sin aplicar" title="Cerrar sin aplicar" disabled={guardandoPaq}>
