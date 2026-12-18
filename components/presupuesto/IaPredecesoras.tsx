@@ -14,7 +14,8 @@ import {
   type VistaPrevia,
 } from "../../lib/presupuesto/ia/secuencia";
 import type { FilaGantt, Programado } from "../../lib/presupuesto/programacion";
-import { contextoProgramacion, leeAhora, type EntradaContextoProg, type EstadoModeloCtx } from "../../lib/presupuesto/ia/chatProgramacion";
+import { contextoProgramacion, filasPropuestaPartidas, leeAhora, type EntradaContextoProg, type EstadoModeloCtx, type FilaPropuestaPartida, type PartidaPresupuestoCtx } from "../../lib/presupuesto/ia/chatProgramacion";
+import type { Actividad } from "../../lib/presupuesto/types";
 import { MAX_PREGUNTA_CHAT, type IntencionChatProg, type MensajeChatIA } from "../../lib/presupuesto/ia/tipos";
 import m from "./modus.module.css";
 import { message } from "./ui";
@@ -22,7 +23,22 @@ import { message } from "./ui";
 export type EstadoPropuesta = "pendiente" | "aceptada" | "descartada";
 
 /** One turn of the chat (kept only on screen: it goes away when the page reloads). */
-export type MensajeChat = { rol: "usuario"; texto: string } | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number };
+export type MensajeChat =
+  | { rol: "usuario"; texto: string }
+  | { rol: "asistente"; texto: string; intencion: IntencionChatProg; pregunta: string; costo: number; tarjeta?: TarjetaPartidas; nota?: string };
+
+/** «Partidas para la actividad»: what the AI named, with each % editable before linking. */
+export interface TarjetaPartidas {
+  actividadId: string;
+  actividad: string;
+  filas: FilaPropuestaPartida[];
+  fuera: string[];
+  marcadas: Record<string, boolean>;
+  /** What the person typed (by partida); empty = the proposal. */
+  pcts: Record<string, string>;
+  estado: "pendiente" | "aplicada" | "descartada";
+  error: string;
+}
 
 const ETIQUETA_INTENCION: Record<IntencionChatProg, string> = {
   partidas: "Partidas para la actividad",
@@ -71,6 +87,9 @@ export default function IaPredecesoras({
   extra,
   pantalla,
   refrescarModelo,
+  partidasPresupuesto,
+  actividadesEdt,
+  onVincularPartidas,
 }: {
   api: Pick<PresupuestoApi, "revisarSecuenciaIA" | "chatProgramacionIA">;
   projectId: string;
@@ -95,6 +114,12 @@ export default function IaPredecesoras({
   pantalla: EntradaContextoProg | null;
   /** Reads again which models the panel's viewer has loaded (right before asking). */
   refrescarModelo?: () => Promise<EstadoModeloCtx>;
+  /** The budget's partidas (number, description, unit), to find the ones the AI names. */
+  partidasPresupuesto: readonly PartidaPresupuestoCtx[];
+  /** The schedule's own activities (null when it follows the budget: no packages to link to). */
+  actividadesEdt: readonly Actividad[] | null;
+  /** Puts the chosen partidas in the activity on screen; returns why it can't, or null. */
+  onVincularPartidas?: (actividadId: string, elegidas: { partida: string; pct: number }[]) => string | null;
 }) {
   const [chat, setChat] = useState<MensajeChat[]>([]);
   const [pensando, setPensando] = useState(false);
@@ -178,12 +203,25 @@ export default function IaPredecesoras({
     setErrorChat("");
     setPensando(true);
     const historial: MensajeChatIA[] = chat.map((x) => ({ rol: x.rol, texto: x.texto }));
+    // The activity chosen when asking: the card links to it even if the selection changes.
+    const elegida = seleccion && pantalla.actividad ? { id: seleccion.id, nombre: `${pantalla.actividad.numero} ${pantalla.actividad.nombre}` } : null;
     setChat((c) => [...c, { rol: "usuario", texto: pregunta }]);
     setInstruccion("");
     try {
       const modelo = refrescarModelo ? await refrescarModelo().catch(() => pantalla.modelo) : pantalla.modelo;
       const r = await api.chatProgramacionIA({ pregunta, contexto: contextoProgramacion({ ...pantalla, modelo }), historial });
-      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop }]);
+      let tarjeta: TarjetaPartidas | undefined;
+      let nota: string | undefined;
+      if (r.intencion === "partidas" && r.partidas?.length) {
+        if (!elegida) nota = "Elija una actividad en la tabla y vuelva a preguntar para vincular partidas.";
+        else if (!actividadesEdt || !actividadesEdt.some((a) => a.id === elegida.id))
+          nota = "Para vincular partidas desde aquí, la programación necesita su EDT propia (botón «Estructura EDT»): ahora cada partida es su propia actividad.";
+        else {
+          const { filas, fuera } = filasPropuestaPartidas(r.partidas, partidasPresupuesto, actividadesEdt, elegida.id);
+          tarjeta = { actividadId: elegida.id, actividad: elegida.nombre, filas, fuera, marcadas: Object.fromEntries(filas.map((f) => [f.partida, true])), pcts: {}, estado: "pendiente", error: "" };
+        }
+      }
+      setChat((c) => [...c, { rol: "asistente", texto: r.respuesta, intencion: r.intencion, pregunta, costo: r.costoCop, ...(tarjeta ? { tarjeta } : {}), ...(nota ? { nota } : {}) }]);
     } catch (err) {
       setErrorChat(message(err));
       setChat((c) => c.slice(0, -1));
@@ -191,6 +229,28 @@ export default function IaPredecesoras({
     } finally {
       setPensando(false);
     }
+  }
+
+  function cambiarTarjeta(i: number, f: (t: TarjetaPartidas) => TarjetaPartidas) {
+    setChat((c) => c.map((x, k) => (k === i && x.rol === "asistente" && x.tarjeta ? { ...x, tarjeta: f(x.tarjeta) } : x)));
+  }
+  const pctDe = (t: TarjetaPartidas, f: FilaPropuestaPartida) => {
+    const v = t.pcts[f.partida];
+    return v === undefined || v.trim() === "" ? f.pct : Number(v.replace(",", "."));
+  };
+  function vincular(i: number) {
+    const x = chat[i];
+    if (!x || x.rol !== "asistente" || !x.tarjeta || !onVincularPartidas) return;
+    const t = x.tarjeta;
+    const elegidas = t.filas.filter((f) => t.marcadas[f.partida]).map((f) => ({ partida: f.partida, pct: pctDe(t, f) }));
+    const malo = elegidas.find((e, k) => !Number.isFinite(e.pct) || e.pct <= 0 || e.pct > t.filas.filter((f) => t.marcadas[f.partida])[k].maximo + 0.005);
+    if (malo) {
+      const fila = t.filas.find((f) => f.partida === malo.partida)!;
+      cambiarTarjeta(i, (tt) => ({ ...tt, error: `partida ${fila.numero}: el % debe ser mayor que 0 y como máximo ${fmt(fila.maximo, 2)} % (lo libre).` }));
+      return;
+    }
+    const err = onVincularPartidas(t.actividadId, elegidas);
+    cambiarTarjeta(i, (tt) => ({ ...tt, error: err ?? "", estado: err ? "pendiente" : "aplicada" }));
   }
 
   function decidir(i: number, aceptar: boolean) {
@@ -386,6 +446,88 @@ export default function IaPredecesoras({
               <li key={i} className={m.chatRespuesta} data-intencion={x.intencion}>
                 <b className={m.iaChip}>✦ {ETIQUETA_INTENCION[x.intencion]}</b>
                 <div className={m.chatTexto}>{x.texto}</div>
+                {x.nota && <div className={m.inspNota}>{x.nota}</div>}
+                {x.tarjeta && (() => {
+                  const t = x.tarjeta;
+                  const abierta = t.estado === "pendiente" && canEdit;
+                  const marcadas = t.filas.filter((f) => t.marcadas[f.partida]);
+                  return (
+                    <div className={m.chatTarjeta}>
+                      <div className={m.chatTarjetaCab}>
+                        Para <b>{t.actividad}</b>
+                        {t.estado !== "pendiente" && <span className={m.iaSugEstado}>{t.estado === "aplicada" ? "Vinculadas ✓" : "✕ Descartada"}</span>}
+                      </div>
+                      {t.filas.length > 0 ? (
+                        <table className={m.chatTabla}>
+                          <thead>
+                            <tr>
+                              <th />
+                              <th>Partida</th>
+                              <th className={m.der}>Libre</th>
+                              <th className={m.der}>Propone</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {t.filas.map((f) => (
+                              <tr key={f.partida}>
+                                <td>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!t.marcadas[f.partida]}
+                                    disabled={!abierta}
+                                    onChange={(e) => cambiarTarjeta(i, (tt) => ({ ...tt, error: "", marcadas: { ...tt.marcadas, [f.partida]: e.target.checked } }))}
+                                    aria-label={`Vincular la partida ${f.numero}`}
+                                  />
+                                </td>
+                                <td>
+                                  {f.numero} {f.descripcion} <span className={m.capturaCodigo}>{f.unidad}</span>
+                                  {f.actual > 0 && <span className={m.capturaCodigo}> · hoy {fmt(f.actual, 2)} %</span>}
+                                </td>
+                                <td className={m.der}>{fmt(f.maximo, 2)} %</td>
+                                <td className={m.der}>
+                                  <input
+                                    className={m.chatPct}
+                                    inputMode="decimal"
+                                    value={t.pcts[f.partida] ?? fmt(f.pct, 2)}
+                                    disabled={!abierta || !t.marcadas[f.partida]}
+                                    onChange={(e) => cambiarTarjeta(i, (tt) => ({ ...tt, error: "", pcts: { ...tt.pcts, [f.partida]: e.target.value } }))}
+                                    aria-label={`% de la partida ${f.numero} para la actividad`}
+                                  />
+                                  %
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      ) : (
+                        <div className={m.inspNota}>Ninguna de las partidas nombradas se puede vincular a esta actividad.</div>
+                      )}
+                      {t.fuera.length > 0 && (
+                        <ul className={m.chatFuera}>
+                          {t.fuera.map((r) => (
+                            <li key={r}>{r}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {t.error && (
+                        <div className={m.error} role="alert">
+                          {t.error}
+                        </div>
+                      )}
+                      {abierta && t.filas.length > 0 && (
+                        <div className={m.iaFila}>
+                          <button type="button" className={m.iaAplicar} disabled={!marcadas.length || !onVincularPartidas} onClick={() => vincular(i)} title="Agrega las partidas marcadas a la actividad en pantalla, con la regla del 100 %; quedan guardadas al pulsar Guardar">
+                            ✓ Vincular partidas ({marcadas.length})
+                          </button>
+                          <button type="button" className={m.btn} onClick={() => cambiarTarjeta(i, (tt) => ({ ...tt, estado: "descartada", error: "" }))}>
+                            ✕ Descartar
+                          </button>
+                        </div>
+                      )}
+                      {t.estado === "aplicada" && <div className={m.inspNota}>Quedaron en la actividad, con su historial. Pulse Guardar para dejarlas en la programación.</div>}
+                    </div>
+                  );
+                })()}
                 {x.intencion === "secuencia" && !sinPermiso && (
                   <div className={m.iaFila}>
                     <button type="button" className={m.iaAplicar} disabled={!puedePedir} onClick={() => void revisar(true, x.pregunta)} title="Pide la revisión de la secuencia con propuestas que se aplican en el Gantt">

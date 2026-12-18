@@ -4,15 +4,16 @@
 // request it is and answers. It never gets prices or amounts, and it only reads:
 // the cards that change something are applied by a person.
 import { fechaCorta } from "../calendario";
-import { asignadoPorPartida } from "../paquete";
+import { aplicarPaquete, asignadoPorPartida, disponible } from "../paquete";
 import type { FilaGantt, Programado } from "../programacion";
-import type { Actividad, CalendarioLaboral, Dependencia } from "../types";
+import type { Actividad, CalendarioLaboral, Dependencia, Programacion } from "../types";
 import { INTENCIONES_CHAT_PROG, IntencionChatProg, MAX_CONTEXTO_CHAT_PROG, MAX_HISTORIAL_CHAT, MensajeChatIA } from "./tipos";
 
 export { INTENCIONES_CHAT_PROG, MAX_CONTEXTO_CHAT_PROG };
 export type { IntencionChatProg };
 
-export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-1";
+export const VERSION_PROMPT_CHAT_PROG = "chat-prog-co-2";
+export const MAX_PARTIDAS_CHAT_PROG = 30;
 
 export interface PartidaDeActividadCtx {
   numero: string;
@@ -260,7 +261,8 @@ Luego responde en "respuesta":
 - En español, breve y claro, en texto plano: párrafos cortos y listas con "- ". Sin tablas ni markdown.
 - Usa solo los datos de <programacion>. Si falta un dato, dilo; no lo inventes. Fechas en DD-MM-AAAA.
 - No tienes precios ni montos y no los inventes. No inventes rendimientos: la duración la calcula la aplicación con el rendimiento del análisis de precios de cada partida; tú puedes recomendar cuántas cuadrillas.
-- Para "partidas", nombra por su ítem las partidas con % libre que corresponden y por qué.
+- Para "partidas", nombra las partidas con % libre que corresponden a la actividad elegida y por qué, y pon sus números en "partidas" (por ejemplo "2.3"; máximo 30). Propón solo partidas de la lista con % libre o que ya estén en la actividad; no propongas el %: la aplicación propone todo el saldo libre y la persona lo ajusta. Si no hay actividad elegida, pide que la elija y deja "partidas" vacía.
+- Para cualquier otra intención deja "partidas" vacía.
 - Para "visor", di qué piso, clase IFC (IfcColumn, IfcWall, IfcSlab, IfcBeam…) y tipo entiendes; si el visor no tiene modelos cargados, dilo.
 - Para "secuencia", resume qué revisarías; la revisión con propuestas aplicables se pide aparte.
 - Para "ingenieria", responde con la práctica colombiana y cita la norma cuando aplique (NSR-10, NTC), como recomendación para revisar.
@@ -274,8 +276,9 @@ export const ESQUEMA_CHAT_PROG: Record<string, unknown> = {
     intencion: { type: "string", enum: [...INTENCIONES_CHAT_PROG] },
     respuesta: { type: "string" },
     actividades: { type: "array", items: { type: "string" } },
+    partidas: { type: "array", items: { type: "string" } },
   },
-  required: ["intencion", "respuesta", "actividades"],
+  required: ["intencion", "respuesta", "actividades", "partidas"],
   additionalProperties: false,
 };
 
@@ -301,6 +304,8 @@ export interface RespuestaChatProgLeida {
   intencion: IntencionChatProg;
   respuesta: string;
   actividades: string[];
+  /** Numbers ("2.3") of the partidas proposed for the chosen activity (only when it asked for partidas). */
+  partidas: string[];
 }
 
 /** Reads the answer; an unknown kind of request counts as an engineering question. */
@@ -311,7 +316,7 @@ export function leerChatProg(texto: string): RespuestaChatProgLeida {
   } catch {
     throw new Error("La IA devolvió una respuesta que no se pudo leer.");
   }
-  const o = (raw ?? {}) as { intencion?: unknown; respuesta?: unknown; actividades?: unknown };
+  const o = (raw ?? {}) as { intencion?: unknown; respuesta?: unknown; actividades?: unknown; partidas?: unknown };
   const respuesta = typeof o.respuesta === "string" ? o.respuesta.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 8000) : "";
   if (!respuesta) throw new Error("La IA no respondió la pregunta.");
   const intencion = INTENCIONES_CHAT_PROG.includes(o.intencion as IntencionChatProg) ? (o.intencion as IntencionChatProg) : "ingenieria";
@@ -323,5 +328,96 @@ export function leerChatProg(texto: string): RespuestaChatProgLeida {
         .filter((x) => /^\d+(\.\d+)*$/.test(x)),
     ),
   ].slice(0, 20);
-  return { intencion, respuesta, actividades };
+  const partidas =
+    intencion === "partidas"
+      ? [
+          ...new Set(
+            (Array.isArray(o.partidas) ? o.partidas : [])
+              .filter((x): x is string => typeof x === "string")
+              .map((x) => x.trim().replace(/^partida\s+/i, ""))
+              .filter((x) => /^\d+(\.\d+)*$/.test(x)),
+          ),
+        ].slice(0, MAX_PARTIDAS_CHAT_PROG)
+      : [];
+  return { intencion, respuesta, actividades, partidas };
+}
+
+/** A row of the «Partidas para la actividad» card. */
+export interface FilaPropuestaPartida {
+  partida: string;
+  numero: string;
+  descripcion: string;
+  unidad: string;
+  /** What this activity has of it today (0 if it isn't in it). */
+  actual: number;
+  /** The most this activity can have: what is free plus what it already has. */
+  maximo: number;
+  /** Proposed: all of the maximum (the person can lower it). */
+  pct: number;
+}
+
+/**
+ * The partidas the AI named, as card rows: each one found by its number, with
+ * all its free part proposed. Unknown or repeated numbers, and partidas with
+ * nothing free for this activity, are listed apart with the reason.
+ */
+export function filasPropuestaPartidas(
+  numeros: readonly string[],
+  partidas: readonly PartidaPresupuestoCtx[],
+  actividades: readonly Actividad[],
+  actividadId: string,
+): { filas: FilaPropuestaPartida[]; fuera: string[] } {
+  const filas: FilaPropuestaPartida[] = [];
+  const fuera: string[] = [];
+  const actual = new Map((actividades.find((a) => a.id === actividadId)?.asignaciones ?? []).map((x) => [x.partida, x.pct]));
+  for (const numero of numeros) {
+    const c = partidas.filter((p) => p.numero === numero);
+    if (!c.length) {
+      fuera.push(`partida ${numero}: no está en el presupuesto`);
+      continue;
+    }
+    if (c.length > 1) {
+      fuera.push(`partida ${numero}: hay varias con ese número (en distintos subpresupuestos); agréguela con el editor del paquete`);
+      continue;
+    }
+    const p = c[0];
+    const maximo = disponible(actividades, p.id, actividadId);
+    const ya = actual.get(p.id) ?? 0;
+    if (maximo <= 0.005) {
+      fuera.push(`partida ${numero}: ya está asignada al 100 % en otras actividades`);
+      continue;
+    }
+    if (ya > 0 && maximo - ya <= 0.005) {
+      fuera.push(`partida ${numero}: la actividad ya tiene todo lo libre (${n(ya)} %)`);
+      continue;
+    }
+    filas.push({ partida: p.id, numero, descripcion: p.descripcion, unidad: p.unidad, actual: ya, maximo, pct: maximo });
+  }
+  return { filas, fuera };
+}
+
+/**
+ * Puts the chosen partidas in the activity (a partida already in it gets the
+ * new %), with the 100 % rule and the package's history. Nothing is saved
+ * here: the screen saves with «Guardar».
+ */
+export function vincularPartidasChat(
+  prog: Programacion,
+  actividadId: string,
+  elegidas: readonly { partida: string; pct: number }[],
+  por: string,
+  hoy: string,
+): { prog: Programacion } | { error: string } {
+  const act = (prog.actividades ?? []).find((a) => a.id === actividadId);
+  if (!act) return { error: "La actividad ya no está en la EDT de la programación." };
+  if (!elegidas.length) return { error: "Marque al menos una partida." };
+  const asignaciones = act.asignaciones.map((x) => ({ ...x }));
+  for (const e of elegidas) {
+    const pct = Math.round(e.pct * 10000) / 10000;
+    if (!(pct > 0)) return { error: "Cada partida marcada necesita un % mayor que 0." };
+    const i = asignaciones.findIndex((x) => x.partida === e.partida);
+    if (i >= 0) asignaciones[i].pct = pct;
+    else asignaciones.push({ partida: e.partida, pct });
+  }
+  return aplicarPaquete(prog, { ...act, asignaciones }, {}, por, hoy);
 }

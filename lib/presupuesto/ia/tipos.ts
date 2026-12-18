@@ -343,6 +343,8 @@ export interface RespuestaChatProgIA {
   respuesta: string;
   /** Items ("1.4") of the activities the answer is about. */
   actividades: string[];
+  /** Numbers ("2.3") of the partidas proposed for the chosen activity (intencion "partidas"). */
+  partidas: string[];
   costoCop: number;
   cupo: EstadoCupo;
 }

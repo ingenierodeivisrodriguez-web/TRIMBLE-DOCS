@@ -81,7 +81,10 @@ test("«Lee ahora» dice la actividad, sus fechas, la ruta crítica y el modelo"
 
 test("lee la respuesta: intención, texto y actividades; una intención desconocida es de ingeniería", () => {
   const r = leerChatProg(JSON.stringify({ intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\n\n\nListo.", actividades: ["1.4", "1.4", "x", " 2.1 "] }));
-  assert.deepEqual(r, { intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\nListo.", actividades: ["1.4", "2.1"] });
+  assert.deepEqual(r, { intencion: "partidas", respuesta: "Van la 2.3 y la 2.4.\n\nListo.", actividades: ["1.4", "2.1"], partidas: [] });
+  assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "partidas", respuesta: "x", actividades: [], partidas: ["2.3", "partida 2.4", "2.3", "abc"] })).partidas, ["2.3", "2.4"]);
+  // Partidas only count when it asked for partidas.
+  assert.deepEqual(leerChatProg(JSON.stringify({ intencion: "visor", respuesta: "x", actividades: [], partidas: ["2.3"] })).partidas, []);
   assert.equal(leerChatProg(JSON.stringify({ intencion: "otra", respuesta: "Hola", actividades: [] })).intencion, "ingenieria");
   assert.throws(() => leerChatProg("no es json"), /no se pudo leer/);
   assert.throws(() => leerChatProg(JSON.stringify({ intencion: "visor", respuesta: " ", actividades: [] })), /no respondió/);
@@ -132,4 +135,49 @@ test("lo que hay en pantalla: la actividad elegida con sus partidas y el % libre
   const g = entradaDesdePantalla({ res, actividades: prog.actividades, partidas, seleccion: res.porId.get("n1"), calendario: prog.calendario, modelo: { estado: "cerrado" }, hoy: "2026-10-05" });
   assert.equal(g.actividad, null);
   assert.match(g.grupo ?? "", /TORRE/);
+});
+
+import { filasPropuestaPartidas, vincularPartidasChat } from "./chatProgramacion";
+
+test("la tarjeta de partidas propone todo el saldo libre y explica las que no se pueden", () => {
+  const partidas = [
+    { id: "p1", numero: "2.3", descripcion: "Acero", unidad: "KG", capitulo: "E" },
+    { id: "p2", numero: "2.4", descripcion: "Formaleta", unidad: "M2", capitulo: "E" },
+    { id: "p3", numero: "2.5", descripcion: "Concreto", unidad: "M3", capitulo: "E" },
+    { id: "p4", numero: "1.1", descripcion: "Repetida A", unidad: "M3", capitulo: "A" },
+    { id: "p5", numero: "1.1", descripcion: "Repetida B", unidad: "M3", capitulo: "B" },
+    { id: "p6", numero: "2.6", descripcion: "Ya tiene todo", unidad: "M3", capitulo: "E" },
+  ];
+  const actividades = [
+    { id: "a1", nodo: "n1", nombre: "Columnas P1", asignaciones: [{ partida: "p1", pct: 50 }, { partida: "p3", pct: 100 }] },
+    { id: "a2", nodo: "n1", nombre: "Columnas P2", asignaciones: [{ partida: "p2", pct: 20 }, { partida: "p6", pct: 100 }] },
+  ];
+  const r = filasPropuestaPartidas(["2.3", "2.4", "2.5", "1.1", "9.9", "2.6"], partidas, actividades, "a2");
+  assert.deepEqual(r.filas.map((f) => [f.numero, f.actual, f.maximo, f.pct]), [["2.3", 0, 50, 50], ["2.4", 20, 100, 100]]);
+  assert.deepEqual(r.fuera, [
+    "partida 2.5: ya está asignada al 100 % en otras actividades",
+    "partida 1.1: hay varias con ese número (en distintos subpresupuestos); agréguela con el editor del paquete",
+    "partida 9.9: no está en el presupuesto",
+    "partida 2.6: la actividad ya tiene todo lo libre (100 %)",
+  ]);
+});
+
+test("vincular partidas desde el chat respeta la regla del 100 % y queda en el historial del paquete", () => {
+  const prog = {
+    ...programacionVacia("2026-10-05"),
+    edt: [{ id: "n1", padre: null, nombre: "TORRE", responsable: "", ubicacion: [] }],
+    actividades: [
+      { id: "a1", nodo: "n1", nombre: "Columnas P1", asignaciones: [{ partida: "p1", pct: 50 }] },
+      { id: "a2", nodo: "n1", nombre: "Columnas P2", asignaciones: [{ partida: "p2", pct: 20 }] },
+    ],
+  } as Programacion;
+  const ok = vincularPartidasChat(prog, "a2", [{ partida: "p1", pct: 50 }, { partida: "p2", pct: 100 }], "Ana", "2026-12-18");
+  assert.ok("prog" in ok);
+  const a2 = ok.prog.actividades!.find((a) => a.id === "a2")!;
+  assert.deepEqual(a2.asignaciones, [{ partida: "p2", pct: 100 }, { partida: "p1", pct: 50 }]);
+  assert.deepEqual(a2.historial?.map((e) => [e.accion, e.partida, e.por]), [["cambio", "p2", "Ana"], ["agrego", "p1", "Ana"]]);
+  const mal = vincularPartidasChat(prog, "a2", [{ partida: "p1", pct: 60 }], "Ana", "2026-12-18");
+  assert.ok("error" in mal && /Regla del 100 %/.test(mal.error));
+  assert.deepEqual(vincularPartidasChat(prog, "zz", [{ partida: "p1", pct: 10 }], "Ana", "2026-12-18"), { error: "La actividad ya no está en la EDT de la programación." });
+  assert.ok("error" in vincularPartidasChat(prog, "a2", [], "Ana", "2026-12-18"));
 });

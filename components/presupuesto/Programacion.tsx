@@ -26,7 +26,7 @@ import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { AvanceDialog, LineaBaseDialog, ValorGanadoDialog } from "./Avance";
 import { EdtDialog, partidasDelPresupuesto } from "./Edt";
 import CandidatosBim from "./CandidatosBim";
-import { entradaDesdePantalla, type EstadoModeloCtx } from "../../lib/presupuesto/ia/chatProgramacion";
+import { entradaDesdePantalla, vincularPartidasChat, type EstadoModeloCtx } from "../../lib/presupuesto/ia/chatProgramacion";
 import type { ViewerAPI } from "trimble-connect-workspace-api";
 import { LineaBalanceDialog } from "./LineaBalance";
 import Gantt, { COLUMNAS_EXTRA } from "./Gantt";
@@ -355,11 +355,19 @@ export default function Programacion({
       window.clearInterval(t);
     };
   }, [asistente, visorPanel]);
+  const partidasChat = useMemo(() => [...infoPartidas.values()].map((p) => ({ id: p.id, numero: p.numero, descripcion: p.descripcion, unidad: p.unidad, capitulo: p.capitulo })), [infoPartidas]);
   const pantallaChat = useMemo(() => {
     if (!res || !prog) return null;
-    const partidas = [...infoPartidas.values()].map((p) => ({ id: p.id, numero: p.numero, descripcion: p.descripcion, unidad: p.unidad, capitulo: p.capitulo }));
-    return entradaDesdePantalla({ res, actividades: res.modo === "edt" ? prog.actividades : undefined, partidas, seleccion: filaSel, calendario: prog.calendario, modelo: modeloChat, hoy: todayIso() });
-  }, [res, prog, infoPartidas, filaSel, modeloChat]);
+    return entradaDesdePantalla({ res, actividades: res.modo === "edt" ? prog.actividades : undefined, partidas: partidasChat, seleccion: filaSel, calendario: prog.calendario, modelo: modeloChat, hoy: todayIso() });
+  }, [res, prog, partidasChat, filaSel, modeloChat]);
+  // «✓ Vincular partidas» of the chat: into the activity on screen (saved with «Guardar»).
+  function vincularDesdeChat(actividadId: string, elegidas: { partida: string; pct: number }[]): string | null {
+    if (!prog) return "La programación no está cargada.";
+    const r = vincularPartidasChat(prog, actividadId, elegidas, usuario, todayIso());
+    if ("error" in r) return r.error;
+    setProg(() => r.prog);
+    return null;
+  }
   const candidatosDe = useMemo(() => {
     if (!res || !filaSel || !actividadSel || !sinVinculo.has(filaSel.id)) return null;
     const padre = filaSel.ancestros[filaSel.ancestros.length - 1];
@@ -1129,6 +1137,9 @@ export default function Programacion({
                   onEdt={() => setDialogo({ tipo: "edt", abrirEn: "ia" })}
                   pantalla={pantallaChat}
                   refrescarModelo={leerModeloChat}
+                  partidasPresupuesto={partidasChat}
+                  actividadesEdt={res.modo === "edt" ? prog?.actividades ?? [] : null}
+                  onVincularPartidas={canEdit ? vincularDesdeChat : undefined}
                   extra={
                     notaVinculo && notaVinculo.id === actividadSel?.id && !candidatosDe ? (
                       <div className={m.visorNota}>✓ {notaVinculo.texto}</div>

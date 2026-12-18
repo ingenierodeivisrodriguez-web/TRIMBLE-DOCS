@@ -1820,7 +1820,7 @@ cerrar el panel con × vuelve a «Modelo 3D» y «Capturas 360°».
    secuencia se pide con «✦ Revisar la secuencia», con el acceso rápido «Revisar ruta crítica» o
    desde una respuesta del chat que trate de la secuencia.
 
-#### Chat del Asistente IA con contexto (fase 1 de 5, sin SQL)
+#### Chat del Asistente IA con contexto (fases 1 y 2 de 5, sin SQL)
 
 Abajo del panel del asistente hay una **conversación**: las preguntas salen como burbujas y cada
 respuesta como tarjeta morada con lo que la IA entendió que se pidió (**Partidas para la
@@ -1840,8 +1840,18 @@ actividad**, **Duración y cuadrillas**, **Visor 3D**, **Secuencia y ruta críti
   por la actividad elegida; «Iluminar elementos en 3D» deja «Ilumina » en el cuadro para escribir
   piso, clase o tipo; «Revisar ruta crítica» pide la revisión de la secuencia, con propuestas
   aplicables en el Gantt.
-- **Solo lee.** En esta fase el chat responde en texto: no vincula, no cambia duraciones ni
-  ilumina el modelo. Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
+- **Partidas para la actividad (fase 2).** Cuando la pregunta es qué partidas van en la actividad
+  elegida, la IA nombra sus números y la respuesta trae una tabla: cada partida con lo **libre**
+  para esa actividad (lo que no tienen las demás, más lo que ya tiene ella) y lo que **propone**,
+  que es todo lo libre; cada % se puede bajar y cada partida desmarcar. Las que no se pueden se
+  listan aparte con el motivo (no existe, número repetido en varios subpresupuestos, ya está al
+  100 % en otras actividades o la actividad ya tiene todo lo libre). **«✓ Vincular partidas»** las
+  agrega a la actividad en pantalla con la regla del 100 % y queda en el historial del paquete
+  («Agregó» / «Cambió %»); se guarda con **Guardar**. La tarjeta va a la actividad que estaba
+  elegida al preguntar. Solo con EDT propia: si cada partida es su propia actividad, lo dice.
+  Reglas en `filasPropuestaPartidas` y `vincularPartidasChat` (`chatProgramacion.ts`), con pruebas.
+- **El resto, en texto.** La duración, el visor 3D y la ingeniería se responden en texto (sus
+  tarjetas llegan en las fases 3 y 4). Si la respuesta trata de la secuencia trae **«✦ Revisar la secuencia con esta
   petición»**, que pide la revisión con propuestas (otra consulta, con su costo).
 - La conversación **no se guarda**: se pierde al recargar. Se envían a la IA las últimas 12
   intervenciones para que entienda las preguntas de seguimiento. Usa el cupo del asistente
