@@ -2108,7 +2108,18 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   cuánto era, y las actividades que cambiaron salen en violeta punteado. Debajo del visor, el reproductor
   4D por semanas (▶, barra y «Semana N de M · fecha»), que pinta el modelo según lo programado. El
   botón del pie es «✓ Aplicar al Gantt»: aplica la propuesta del paso 1 si quedó pendiente y cierra; los
-  cambios quedan sin guardar en la programación hasta pulsar «Guardar».
+  cambios pasan al borrador IA (abajo).
+- **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
+  cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
+  activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»
+  (pasa el borrador a la programación como cambios sin guardar; después «Guardar» los deja definitivos
+  con el control de versión de siempre), «Volver a editar en IA» (reabre la ventana con el borrador, igual
+  que «✦ Asistente IA») y «Descartar». Las filas nuevas o cambiadas salen en lavanda con «✨ Borrador IA» o
+  «Cambio IA» y barras violeta punteadas; la leyenda dice «Borrador IA (pendiente)». Un paquete o grupo
+  nuevo cuyo nombre comparte 60 % o más de las palabras con uno existente (sin tildes, artículos ni
+  números) lleva «Posible similitud con N». Mientras el borrador está a la vista no se edita el Gantt ni
+  se guarda; si se recarga la página, el borrador se pierde. Los elementos vinculados en el paso 2 sí
+  quedan guardados al aceptarlos (con su historial).
 - **✦ Proponer paquetes y secuencia** (fase 4; desde 19-12-2026 se abre desde el
   **Asistente IA** de la Programación, recuadro «Organizar la EDT», con el grupo elegido como
   alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo (con «📁 Buscar modelos…» para elegir los archivos en las carpetas del proyecto), y una

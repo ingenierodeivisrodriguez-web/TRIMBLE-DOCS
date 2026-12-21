@@ -3304,3 +3304,10 @@
 .s4dPlay { width: 30px; height: 26px; border: 1px solid var(--azul, #0063a3); background: var(--azul, #0063a3); color: #fff; border-radius: 4px; cursor: pointer; font-size: 12px; }
 .s4dSemana { min-width: 150px; font-weight: 600; color: var(--texto, #252a2e); }
 .s4dCuenta { color: var(--texto-3, #5f6470); }
+
+/* ---------- AI draft on the Gantt (21-12-2026) ---------- */
+.borradorIA { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border: 1px solid #c4b0f7; border-left: 4px solid var(--violeta, #7c3aed); border-radius: 4px; background: var(--violeta-claro, #f1ebff); color: #3b1f7a; font-size: 13px; }
+.borradorTexto { flex: 1 1 360px; }
+.borradorNota { color: #5b4a86; font-size: 12px; }
+.borradorAutorizar { height: 30px; padding: 0 12px; border: 1px solid var(--violeta, #7c3aed); border-radius: 4px; background: var(--violeta, #7c3aed); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.borradorEditar { height: 30px; padding: 0 12px; border: 1px solid var(--violeta, #7c3aed); border-radius: 4px; background: #fff; color: var(--violeta, #7c3aed); font: inherit; font-weight: 600; cursor: pointer; }

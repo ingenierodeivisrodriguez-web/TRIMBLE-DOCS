@@ -8,7 +8,8 @@ import { fecha, fmt } from "../../lib/presupuesto/format";
 import { calendarioInsumos, calendarioValorizado, cambiarEnlace, conTareas, curvaS, enlazar, leerPredecesoras, programar, reglaDel100, tareasDe, textoPredecesoras } from "../../lib/presupuesto/programacion";
 import { anularPaquete, aplicarPaquete, partidasQuitadas, reactivarPaquete, repartoActividad } from "../../lib/presupuesto/paquete";
 import { AnuladosDialog, EditorPaquete, HistorialPaquete, ifcDe, ResumenPaquete, TablaImpacto, useElementosPartidas, type BorradorPaquete } from "./PaqueteEdt";
-import type { Actividad } from "../../lib/presupuesto/types";
+import type { Actividad, Programacion as ProgramacionDoc } from "../../lib/presupuesto/types";
+import { marcasBorrador } from "../../lib/presupuesto/borradorIA";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
 import { asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
@@ -100,6 +101,8 @@ export default function Programacion({
   abrir?: VentanaProgramacion | null;
 }) {
   const { prog, setProg } = p;
+  // The AI draft (21-12-2026): the assistant works on a copy; the Gantt shows it until «Autorizar cambios» or «Descartar».
+  const [borradorIA, setBorradorIA] = useState<ProgramacionDoc | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [critica, setCritica] = useState(false);
@@ -228,15 +231,41 @@ export default function Programacion({
   };
   const columnasExtra = useMemo(() => new Set(masColumnas ? COLUMNAS_EXTRA.map((c) => c.key) : []), [masColumnas]);
 
+  const progVista = borradorIA ?? prog;
   const calculo = useMemo(() => {
-    if (!prog) return null;
+    if (!progVista) return null;
     try {
-      return { res: programar(doc, calculados, prog), error: "" };
+      return { res: programar(doc, calculados, progVista), error: "" };
     } catch (err) {
       return { res: null, error: message(err) };
     }
-  }, [doc, calculados, prog]);
+  }, [doc, calculados, progVista]);
   const res = calculo?.res ?? null;
+  const marcas = useMemo(() => {
+    if (!borradorIA || !prog || !res) return null;
+    try {
+      return marcasBorrador(programar(doc, calculados, prog).filas, res.filas);
+    } catch {
+      return null;
+    }
+  }, [borradorIA, prog, res, doc, calculados]);
+  const enBorrador = !!borradorIA;
+  const editaGantt = canEdit && !enBorrador;
+  function cambiarBorrador(cambio: (x: ProgramacionDoc) => ProgramacionDoc) {
+    setBorradorIA((b) => (b ?? prog ? cambio((b ?? prog)!) : b));
+  }
+  function cerrarAsistenteEdt() {
+    // Nothing changed: no draft left behind.
+    setBorradorIA((b) => (b && prog && JSON.stringify(b) === JSON.stringify(prog) ? null : b));
+    setDialogo(null);
+  }
+  function autorizarBorrador() {
+    if (!borradorIA) return;
+    const b = borradorIA;
+    setProg(() => b);
+    setBorradorIA(null);
+    setAvisoEdt("Cambios del borrador IA autorizados: revise el Gantt y pulse «Guardar» para dejarlos definitivos.");
+  }
   const sinVinculo = useMemo(() => new Set(semaforo && verSemaforo ? semaforo.tareas.filter((t) => t.semaforo === "sin_vinculo").map((t) => t.tareaId) : []), [semaforo, verSemaforo]);
   const filtroSinVinculo = soloSinVinculo && sinVinculo.size > 0;
   const visibles = useMemo(() => {
@@ -736,7 +765,7 @@ export default function Programacion({
               type="button"
               className={m.btn}
               onClick={nuevoPaquete}
-              disabled={!res || !!editor}
+              disabled={!res || !!editor || enBorrador}
               title="Crea un paquete en el grupo elegido de la EDT (torre, piso…): nombre, duración, inicio y el % de cada partida, en el panel derecho"
             >
               + Paquete EDT
@@ -749,7 +778,8 @@ export default function Programacion({
               className={asistente ? m.iaOn : m.ia}
               aria-pressed={asistente}
               onClick={() => {
-                if (asistente) setAsistente(false);
+                if (enBorrador) setDialogo({ tipo: "iaEdt", modelo: true });
+                else if (asistente) setAsistente(false);
                 else {
                   setPanelAbierto(true);
                   setAsistente(true);
@@ -762,7 +792,7 @@ export default function Programacion({
             </button>
           )}
           {canEdit && !editor && (
-            <button type="button" className={m.primario} onClick={() => p.save()} disabled={dis || !p.dirty || p.saving} title="Guardar la programación (Ctrl+S)">
+            <button type="button" className={m.primario} onClick={() => p.save()} disabled={dis || !p.dirty || p.saving || enBorrador} title={enBorrador ? "Primero autorice o descarte el borrador IA" : "Guardar la programación (Ctrl+S)"}>
               {p.saving ? "Guardando..." : "Guardar"}
             </button>
           )}
@@ -809,6 +839,30 @@ export default function Programacion({
       <main className={m.cuerpo}>
         <div className={m.columnaIzq}>
         <section className={m.tarjeta} aria-label="EDT (WBS) y Gantt">
+          {enBorrador && dialogo?.tipo !== "iaEdt" && (
+            <div className={m.borradorIA} role="status">
+              <span className={m.borradorTexto}>
+                <b>✨ Vista previa borrador IA activa</b>
+                {marcas && (
+                  <span className={m.num}>
+                    {" "}
+                    · {[...marcas.values()].filter((x) => x.nuevo).length} nueva(s) · {[...marcas.values()].filter((x) => !x.nuevo).length} cambiada(s)
+                    {[...marcas.values()].some((x) => x.similar) ? ` · ${[...marcas.values()].filter((x) => x.similar).length} posible(s) duplicado(s)` : ""}
+                  </span>
+                )}
+                <span className={m.borradorNota}> Nada cambia en la programación hasta autorizar; luego se guarda con «Guardar».</span>
+              </span>
+              <button type="button" className={m.borradorAutorizar} onClick={autorizarBorrador}>
+                Autorizar cambios
+              </button>
+              <button type="button" className={m.borradorEditar} onClick={() => setDialogo({ tipo: "iaEdt", modelo: true })}>
+                Volver a editar en IA
+              </button>
+              <button type="button" className={m.btn} onClick={() => setBorradorIA(null)}>
+                Descartar
+              </button>
+            </div>
+          )}
           <div className={m.tarjetaCab}>
             <h2>{res?.modo === "edt" ? "EDT (WBS) y Gantt" : "Partidas y Gantt"}</h2>
             <span className={m.campoFecha}>
@@ -873,7 +927,7 @@ export default function Programacion({
               </button>
             </div>
           </div>
-          {canEdit && prog && res && (res.modo === "edt" && prog.edt ? (
+          {editaGantt && prog && res && (res.modo === "edt" && prog.edt ? (
             <BarraEdt
               prog={prog}
               setProg={setProg}
@@ -986,7 +1040,8 @@ export default function Programacion({
           critica={critica}
           pxDia={pxDia}
           finObjetivo={prog.finObjetivo}
-          editable={canEdit}
+          editable={editaGantt}
+          borrador={marcas}
           onDuracion={(id, v) =>
             setTarea(id, (t) => {
               if (v === null) delete t.duracion;
@@ -994,8 +1049,8 @@ export default function Programacion({
               return t;
             })
           }
-          onMover={canEdit && prog ? (id, fecha) => aplicarArrastre(moverInicio(doc, calculados, prog, id, fecha)) : undefined}
-          onEstirar={canEdit && prog ? (id, fin) => aplicarArrastre(estirarFin(doc, calculados, prog, id, fin)) : undefined}
+          onMover={editaGantt && prog ? (id, fecha) => aplicarArrastre(moverInicio(doc, calculados, prog, id, fecha)) : undefined}
+          onEstirar={editaGantt && prog ? (id, fin) => aplicarArrastre(estirarFin(doc, calculados, prog, id, fin)) : undefined}
           onInicio={(id, f) =>
             setTarea(id, (t) => {
               if (f) t.inicio = f;
@@ -1040,7 +1095,7 @@ export default function Programacion({
           lineaBase={verBase ? fechasBase : null}
           avancePct={avancePct}
           semaforo={semaforoMapa}
-          fantasmas={fantasmas}
+          fantasmas={marcas && res ? new Map([...marcas.keys()].flatMap((id) => { const g = res.porId.get(id); return g && g.inicio ? [[id, { inicio: g.inicio, fin: g.fin, texto: "✨ Borrador IA (pendiente): se aplica con «Autorizar cambios»" }] as const] : []; })) : fantasmas}
           columnasExtra={columnasExtra}
         />
       )}
@@ -1058,7 +1113,7 @@ export default function Programacion({
             )}
             {critica && <span><i className={m.leyCritica} />Ruta crítica</span>}
             {av.lineaBase && verBase && <span><i className={m.leyBase} />Línea base</span>}
-            {fantasmas.size > 0 && <span><i className={m.leyIa} />Propuesta de la IA sin aplicar</span>}
+            {marcas && marcas.size > 0 ? <span><i className={m.leyIa} />Borrador IA (pendiente)</span> : fantasmas.size > 0 && <span><i className={m.leyIa} />Propuesta de la IA sin aplicar</span>}
             <span><i className={m.leyNoLaborable} />No laborable</span>
             <span><i className={m.leyFestivo} />Festivo</span>
             <span><i className={m.leyHoy} />Hoy: {fechaCorta(todayIso())}</span>
@@ -1412,7 +1467,7 @@ export default function Programacion({
         );
       case "iaEdt":
         return res ? (
-          <ProgramaIAVentana prog={prog} setProg={setProg} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} onClose={close} />
+          <ProgramaIAVentana prog={borradorIA ?? prog} setProg={cambiarBorrador} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} onClose={cerrarAsistenteEdt} />
         ) : null;
       case "balance":
         return res ? <LineaBalanceDialog res={res} avancePct={avancePct} onClose={close} /> : null;

@@ -33,6 +33,8 @@ const COLUMNA_SEMAFORO = "avance360";
 export const COLUMNAS_EXTRA = COLUMNAS.filter((c) => !COLUMNAS_BASICAS.includes(c.key) && c.key !== COLUMNA_SEMAFORO).map((c) => ({ key: c.key, titulo: c.titulo }));
 
 /** Colours of the traffic light (Modus): the validated part is always green, the rest by the state. */
+const chipBorrador: React.CSSProperties = { flex: "none", marginLeft: 6, padding: "0 6px", borderRadius: 8, background: "#7c3aed", color: "#fff", fontSize: 10.5, fontWeight: 600, lineHeight: "16px" };
+const chipSimilar: React.CSSProperties = { flex: "none", marginLeft: 4, padding: "0 6px", borderRadius: 8, background: "#fff3e0", color: "#a4630c", border: "1px solid #f3d39d", fontSize: 10.5, fontWeight: 600, lineHeight: "14px" };
 export const COLOR_SEMAFORO: Record<SemaforoGantt, { fondo: string; borde: string; texto: string; chip: string }> = {
   completa: { fondo: "#1e8a44", borde: "#166b34", texto: "#fff", chip: "#e6f4ea" },
   en_tiempo: { fondo: "#f6c47f", borde: "#e49325", texto: "#5c3a00", chip: "#fdf1de" },
@@ -125,6 +127,8 @@ export interface GanttProps {
   fantasmas?: Map<string, { inicio: string; fin: string; texto: string }>;
   /** Keys of the extra columns to show (see COLUMNAS_EXTRA); the basic ones always show. */
   columnasExtra?: Set<string>;
+  /** The AI draft's new or changed rows (lavender, «✨ Borrador IA»). */
+  borrador?: Map<string, { nuevo: boolean; similar: { numero: string; descripcion: string } | null }> | null;
 }
 
 /**
@@ -376,7 +380,7 @@ export default function Gantt(props: GanttProps) {
                     width: ANCHO_TABLA,
                     height: ROW_H,
                     display: "flex",
-                    background: sel ? "#ebf5fc" : esPartida ? "#fff" : "#f3f3f7",
+                    background: sel ? "#ebf5fc" : props.borrador?.has(f.id) ? "#f5f0ff" : esPartida ? "#fff" : "#f3f3f7",
                     boxShadow: sel ? "inset 3px 0 0 #0063a3" : undefined,
                     borderBottom: `1px solid ${C.grid}`,
                     fontWeight: esPartida ? 400 : 700,
@@ -397,9 +401,26 @@ export default function Gantt(props: GanttProps) {
                       <CampoNombre valor={f.descripcion} onListo={(v) => props.onRenombrado!(f.id, v)} />
                     ) : (
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: critica && f.critica && esPartida ? COLOR.critica : undefined }}>
+                        {props.borrador?.has(f.id) && <span aria-hidden>✨ </span>}
                         {f.tipo === "sp" ? `SP: ${f.descripcion}` : f.descripcion}
                       </span>
                     )}
+                    {props.borrador?.has(f.id) &&
+                      (() => {
+                        const b = props.borrador!.get(f.id)!;
+                        return (
+                          <>
+                            <span style={chipBorrador} title={b.nuevo ? "Nueva en el borrador IA" : "Cambiada por el borrador IA"}>
+                              {b.nuevo ? "Borrador IA" : "Cambio IA"}
+                            </span>
+                            {b.similar && (
+                              <span style={chipSimilar} title={`Se parece a ${b.similar.numero} ${b.similar.descripcion}: revise que no quede repetido`}>
+                                Posible similitud con {b.similar.numero}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                   </Celda>
                   <Celda c={3}>
                     {esPartida && editable ? (
