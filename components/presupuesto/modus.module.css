@@ -3322,6 +3322,22 @@
 .s4dSemana { min-width: 150px; font-weight: 600; color: var(--texto, #252a2e); }
 .s4dCuenta { color: var(--texto-3, #5f6470); }
 
+/* ---------- 4D player: one bar for step 3 and Programación (21-12-2026) ---------- */
+.rp4d { display: flex; flex-direction: column; gap: 4px; font-size: 12px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; padding: 6px 8px; background: #f7f8fa; }
+.rp4dFila { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rp4dPlay { min-width: 78px; height: 28px; border: 1px solid var(--azul, #0063a3); background: var(--azul, #0063a3); color: #fff; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+.rp4dPlay[aria-pressed="true"] { background: #fff; color: var(--azul, #0063a3); }
+.rp4dBoton { min-width: 30px; height: 28px; border: 1px solid var(--borde, #cbcdd6); background: #fff; color: var(--texto, #252a2e); border-radius: 4px; cursor: pointer; font-size: 12px; }
+.rp4dPlay:focus-visible, .rp4dBoton:focus-visible, .rp4dBarra:focus-visible, .rp4dVelocidad:focus-visible { outline: 2px solid var(--azul, #0063a3); outline-offset: 1px; }
+.rp4dBarra { flex: 1 1 160px; min-width: 120px; accent-color: #e67e00; }
+.rp4dDia { min-width: 160px; font-weight: 600; color: var(--texto, #252a2e); }
+.rp4dVelocidad { height: 28px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; background: #fff; font-size: 12px; padding: 0 4px; }
+.rp4dAviso { color: var(--texto-3, #5f6470); font-size: 11.5px; }
+/* The time line over a Gantt: solid orange, unlike the dashed red «Hoy». */
+.rp4dLinea { stroke: #e67e00; stroke-width: 2; }
+.rp4dEtiqueta { fill: #e67e00; }
+.rp4dEtiquetaTexto { fill: #fff; font-size: 9.5px; font-weight: 600; }
+
 /* ---------- AI draft on the Gantt (21-12-2026) ---------- */
 .borradorIA { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border: 1px solid #c4b0f7; border-left: 4px solid var(--violeta, #7c3aed); border-radius: 4px; background: var(--violeta-claro, #f1ebff); color: #3b1f7a; font-size: 13px; }
 .borradorTexto { flex: 1 1 360px; }

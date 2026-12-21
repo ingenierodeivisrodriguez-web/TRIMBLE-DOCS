@@ -2132,6 +2132,16 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   4D por semanas (▶, barra y «Semana N de M · fecha»), que pinta el modelo según lo programado. El
   botón del pie es «✓ Aplicar al Gantt»: aplica la propuesta del paso 1 si quedó pendiente y cierra; los
   cambios pasan al borrador IA (abajo).
+- **Reproductor 4D día por día (21-12-2026, fase 1 de 3):** un solo reproductor para el paso 3 del
+  asistente y para la pestaña Programación (las fases 2 y 3 lo ponen en pantalla). Recorre los días
+  hábiles del cronograma, del primer inicio al último fin, saltando fines de semana y festivos del
+  calendario: «▶ Play» / «⏸ Pausa», «⏮» (vuelve al día 1), una barra para ir a cualquier día, la
+  etiqueta «Día 3 de 7 · 15-10-2026» y la velocidad (1x, 2x, 4x; a 1x cada día dura 0,7 s). La línea de
+  tiempo, naranja y continua para no confundirla con la línea roja punteada de «Hoy», se desliza por la
+  mitad de cada día y cruza los fines de semana sin saltar; el modelo solo se repinta una vez por día.
+  Un clic en un día no laborable lleva al día hábil anterior. La lógica está en
+  `lib/presupuesto/reproductor4d.ts` (con sus pruebas), el reloj en `useReproductor4D` y los controles en
+  `BarraReproductor4D`.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»
