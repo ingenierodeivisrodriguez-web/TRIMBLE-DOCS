@@ -177,3 +177,4 @@ prueba en Trimble real" de Flujo de aprobación.
 
 - **Programación, barra de arriba (21-12-2026):** a la derecha quedan «Más ▾», «+ Paquete EDT», «✦ Asistente IA» y «Guardar». La línea base con el último corte y los paquetes anulados están en «Más ▾».
 - **Asistente IA en 3 pasos (21-12-2026):** la ventana «Paquetes EDT y Secuencia» tiene arriba los pasos (Modelo y EDT, Asociar Partidas, Secuencia y 4D), el visor fijo a la izquierda con «Aislar <nivel>» y el trabajo de cada paso a la derecha; abajo Atrás y Siguiente.
+- **Paso 2 por familia (21-12-2026):** cada familia del modelo (por ejemplo «Columna 40 x 40 cm») se despliega con sus partidas; «✦ Proponer partidas con IA» sugiere las que faltan (formaleta, acero, concreto) y cada una se acepta con «✓ Aceptar». El acero en kg se mide como volumen × cuantía; la cuantía se escribe o corrige con ✎.

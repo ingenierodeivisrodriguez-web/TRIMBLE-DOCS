@@ -763,6 +763,7 @@ function ProgramaIADialog({
   const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
   const [enVisor, setEnVisor] = useState<string[]>([]);
   const [sim4d, setSim4d] = useState<Simulacion4D | null>(null);
+  const [violeta, setVioleta] = useState<{ guids: string[]; etiqueta: string } | null>(null);
   // Stable while the EDT does not change (the 4D simulation recomputes from it).
   const nombreNodo = useCallback((id: string) => (prog.edt ?? []).find((n) => n.id === id)?.nombre, [prog.edt]);
   const nombresPresupuesto = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, `${p.numero} ${p.descripcion}`])), [partidasPresupuesto]);
@@ -982,6 +983,7 @@ function ProgramaIADialog({
           actividadInicial={actividadInicial}
           contexto={contexto}
           paso={paso}
+          onIluminar={setVioleta}
         />
       ) : (
         sinModelo
@@ -1030,7 +1032,7 @@ function ProgramaIADialog({
   return (
     <Modal title="✦ Asistente IA: Paquetes EDT y Secuencia" onClose={onClose} width={1240} height="92vh" toolbar={pasos} footer={pie}>
       {conVisor ? (
-        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} derecha={derecha} verTabla={paso === 2} />
+        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} derecha={derecha} verTabla={paso === 2} violeta={paso === 2 ? violeta : null} />
       ) : (
         <div className={m.asisCuerpo}>
           <div className={m.asisIzq}>

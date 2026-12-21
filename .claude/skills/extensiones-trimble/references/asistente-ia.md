@@ -151,3 +151,5 @@ Diccionario, Insumos, APU y la programación.
    `lib/presupuesto/client.ts`.
 5. Pruebas en `ia/*.test.ts` con respuestas simuladas (sin llamar al proveedor).
 6. Actualiza la sección "Asistente IA" del README.
+
+- **Familias del modelo (21-12-2026, `lib/presupuesto/ia/familiasBim.ts`, versión `familias-bim-co-1`, ruta `/ia/programa/familias-bim`):** por familia (clase + nombre) propone varias partidas que le faltan, con `cuantia` kg/m³ solo para partidas en kg (1 a 1000; la persona la confirma). Lo usa el paso 2 del asistente de paquetes (`AsociarFamilias.tsx`); la tarea anterior `partidas-bim` (una partida por clase) sigue para CandidatosBim.

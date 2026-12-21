@@ -25,6 +25,7 @@ import { conReintento } from "./AsistenteIAFases";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
 import { conAsociados, type ModeloLeido, type Simulacion4D } from "./VisorBim";
 import m from "./modus.module.css";
+import AsociarFamilias from "./AsociarFamilias";
 
 export interface PartidaDelPresupuesto {
   id: string;
@@ -69,6 +70,7 @@ export default function SecuenciaBim({
   actividadInicial,
   contexto,
   paso,
+  onIluminar,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -105,6 +107,8 @@ export default function SecuenciaBim({
   contexto: string;
   /** The assistant's step on screen (1 model and EDT, 2 partidas, 3 sequence and 4D); the other blocks stay hidden, with their state. */
   paso?: 1 | 2 | 3;
+  /** Lights elements in violet in the viewer (step 2's families). */
+  onIluminar?: (x: { guids: string[]; etiqueta: string } | null) => void;
 }) {
   const ver = (n: 1 | 2 | 3) => paso === undefined || paso === n;
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
@@ -228,6 +232,9 @@ export default function SecuenciaBim({
       </div>
 
       <div className={m.asisGrupo} hidden={!ver(2)}>
+      {paso !== undefined && (
+        <AsociarFamilias api={api} leido={leido} onLeido={onLeido} partidasPresupuesto={partidasPresupuesto} onIluminar={onIluminar ?? (() => undefined)} bloqueoIA={bloqueo} onCupo={onCupo} />
+      )}
       <PartidasActividades api={api} leido={leido} onLeido={onLeido} actividades={actividades} setProg={setProg} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} contexto={contexto} bloqueoIA={bloqueo} onCupo={onCupo} />
 
       <FichaActividadBim
@@ -246,7 +253,7 @@ export default function SecuenciaBim({
         inicial={actividadInicial}
       />
 
-      <div>
+      <div hidden={paso !== undefined}>
         <div style={{ fontWeight: 600, marginBottom: 4 }}>4. Elementos sin partida</div>
         {grupos.length === 0 ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Todos los elementos del modelo tienen partida.</span>

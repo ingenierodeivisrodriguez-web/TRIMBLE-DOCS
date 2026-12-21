@@ -2090,6 +2090,18 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   versión del modelo, el análisis de ubicación y las actividades por nivel. Paso 2: partidas de los
   paquetes, ficha de la actividad, elementos sin partida, cantidades y la tabla de tipos. Paso 3: la
   simulación 4D. Cambiar de paso no pierde lo que se lleva hecho.
+- **Paso 2 «Asociar Partidas» por familia (21-12-2026, relación 1 a N):** los elementos del modelo se
+  agrupan por familia con su nombre legible («Columna 40 x 40 cm», sin el id de Revit; sin nombre, la
+  clase en palabras). Cada familia se despliega con sus partidas: las vinculadas («✓ Vinculada», o
+  «✓ Vincular N más» si faltan elementos) y las propuestas, con «✓ Aceptar», «✎» y «✕», y al final
+  «+ Agregar otra partida». «✦ Proponer partidas con IA» manda las familias (clase, nombre, cantidad,
+  niveles y las partidas que ya tienen; nunca precios) y la IA propone las que faltan, marcadas «✦ IA».
+  Al aceptar, los elementos que faltan quedan en esa partida por IFCGUID, medidos desde el modelo con
+  la forma de medir de la partida (o la que sugiere su unidad si aún no tiene). El acero en kg se mide
+  como volumen × cuantía (kg/m³): la IA la sugiere, la persona la confirma con ✎ y queda como la
+  fórmula de medición de la partida; cambiarla después mide de nuevo todos sus elementos. Una partida
+  que ya se mide de otra forma la conserva. Al pulsar una familia, sus elementos se iluminan en violeta
+  en el visor.
 - **✦ Proponer paquetes y secuencia** (fase 4; desde 19-12-2026 se abre desde el
   **Asistente IA** de la Programación, recuadro «Organizar la EDT», con el grupo elegido como
   alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo (con «📁 Buscar modelos…» para elegir los archivos en las carpetas del proyecto), y una

@@ -39,6 +39,17 @@ import {
   VERSION_PROMPT_PARTIDAS_BIM,
 } from "./partidasBim";
 import {
+  ESQUEMA_FAMILIAS_BIM,
+  leerFamiliasBim,
+  MAX_FAMILIAS_BIM_IA,
+  maxTokensFamiliasBim,
+  mensajeFamiliasBim,
+  SISTEMA_FAMILIAS_BIM,
+  VERSION_PROMPT_FAMILIAS_BIM,
+  type FamiliaBimIA,
+  type PropuestaFamiliaBim,
+} from "./familiasBim";
+import {
   catalogoFaltantesTexto,
   ESQUEMA_PARTIDAS_FALTANTES,
   leerPartidasFaltantes,
@@ -804,6 +815,52 @@ export async function proponerPartidasBimIA(ctx: Ctx, body: unknown): Promise<{ 
     items: grupos.length,
     leer: (t) => leerPartidasBim(t, grupos.length, partidas),
     resumen: (r) => `Partidas del modelo BIM: ${r.filter((x) => x.partida).length} de ${grupos.length} tipos con partida propuesta`,
+  });
+  return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
+}
+
+/** The assistant's step 2: for each family of model elements, the partidas it still lacks (a column: formwork, steel, concrete). A person accepts each one. */
+export async function proponerFamiliasBimIA(ctx: Ctx, body: unknown): Promise<{ propuestas: PropuestaFamiliaBim[]; costoCop: number; cupo: EstadoCupo }> {
+  await requireEdit(ctx);
+  const o = (body ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(o.familias) || o.familias.length === 0) bad("No hay familias del modelo para enviar.");
+  if (o.familias.length > MAX_FAMILIAS_BIM_IA) bad(`Máximo ${MAX_FAMILIAS_BIM_IA} familias por solicitud.`);
+  if (!Array.isArray(o.partidas) || o.partidas.length === 0) bad("El presupuesto no tiene partidas para proponer.");
+  if (o.partidas.length > MAX_PARTIDAS_BIM_IA) bad(`Máximo ${MAX_PARTIDAS_BIM_IA} partidas por solicitud.`);
+  const ids = new Set<string>();
+  const partidas = o.partidas.map((v, i): PartidaBimIA => {
+    const p = (v ?? {}) as Record<string, unknown>;
+    const what = `Partida ${i + 1}`;
+    const id = idValido(p.id, what);
+    if (ids.has(id)) bad(`${what}: está repetida.`);
+    ids.add(id);
+    return { id, numero: texto(p.numero, `${what}: número`, 40), descripcion: texto(p.descripcion, `${what}: descripción`, 300, true), unidad: texto(p.unidad, `${what}: unidad`, 40) };
+  });
+  const familias = o.familias.map((v, i): FamiliaBimIA => {
+    const g = (v ?? {}) as Record<string, unknown>;
+    const what = `Familia ${i + 1}`;
+    const vinculadas = Array.isArray(g.vinculadas) ? g.vinculadas : [];
+    if (vinculadas.length > 50) bad(`${what}: máximo 50 partidas vinculadas.`);
+    return {
+      clase: texto(g.clase, `${what}: clase`, 120, true),
+      familia: texto(g.familia, `${what}: nombre`, 200, true),
+      elementos: cifra(g.elementos ?? 0, `${what}: elementos`, 1_000_000)!,
+      niveles: listaTextos(g.niveles, `${what}: niveles`, MAX_NIVELES_MODELO, 120),
+      // Only partidas of the list count (the rest are ignored, never sent).
+      vinculadas: vinculadas.map((x, k) => idValido(x, `${what}: vinculada ${k + 1}`)).filter((x) => ids.has(x)),
+    };
+  });
+  const { resultado, costoCop } = await llamar(ctx, {
+    tarea: "programa",
+    version: VERSION_PROMPT_FAMILIAS_BIM,
+    sistema: SISTEMA_FAMILIAS_BIM,
+    usuario: mensajeFamiliasBim(familias, partidas),
+    esquema: ESQUEMA_FAMILIAS_BIM,
+    maxTokens: maxTokensFamiliasBim(familias.length),
+    esfuerzo: ESFUERZO,
+    items: familias.length,
+    leer: (t) => leerFamiliasBim(t, familias, partidas),
+    resumen: (r) => `Partidas por familia del modelo: ${r.length} propuesta(s) para ${new Set(r.map((x) => x.familia)).size} de ${familias.length} familias`,
   });
   return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
 }

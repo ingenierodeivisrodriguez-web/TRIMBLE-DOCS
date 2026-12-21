@@ -67,6 +67,7 @@ export default function VisorBim({
   debajo,
   derecha,
   verTabla = true,
+  violeta,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe" | "carpeta">;
   projectId: string;
@@ -88,6 +89,8 @@ export default function VisorBim({
   derecha?: ReactNode;
   /** Shows the table of types of element under the right column (two columns only). */
   verTabla?: boolean;
+  /** Elements lit in violet (step 2: the family chosen), with what to call them; null: none. */
+  violeta?: { guids: string[]; etiqueta: string } | null;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -291,6 +294,28 @@ export default function VisorBim({
     }
   }
 
+  // Step 2's family in violet: painted over the current colours, selected and framed.
+  const violetaAntes = useRef<ElementoBim[]>([]);
+  useEffect(() => {
+    void (async () => {
+      const v = ws.current?.viewer;
+      const md = leidoRef.current;
+      if (!v || !md) return;
+      if (violetaAntes.current.length) {
+        await v.setObjectState(selectorDe(violetaAntes.current), { color: "reset" }).catch(() => undefined);
+        if (colorPorRef.current) await colorear(colorPorRef.current, md);
+      }
+      const set = new Set(violeta?.guids ?? []);
+      const lista = md.elementos.filter((e) => e.guid && set.has(e.guid));
+      violetaAntes.current = lista;
+      if (!lista.length) return;
+      const selector = selectorDe(lista);
+      await v.setObjectState(selector, { color: VIOLETA }).catch(() => undefined);
+      await v.setCamera(selector, { animationTime: 400 }).catch(() => undefined);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [violeta]);
+
   /** Shows only one level's elements (null: everything again). Nothing is written in the model. */
   async function aislar(nivel: string | null) {
     const v = ws.current?.viewer;
@@ -420,6 +445,8 @@ export default function VisorBim({
   if (derecha !== undefined) {
     const etiqueta = tocado
       ? tocado
+      : violeta?.guids.length
+        ? violeta.etiqueta
       : simulacion4d
         ? "Simulación 4D"
         : colorPor === "nivel"
@@ -580,6 +607,7 @@ export interface Simulacion4D {
 }
 
 type Visual4D = "hecho" | "curso" | "oculto" | "fantasma" | "sinProgramar";
+const VIOLETA = "#7C3AED";
 const NARANJA = "#F28C28";
 const ESTILO_4D: Record<Visual4D, { visible?: boolean; color?: string | { r: number; g: number; b: number; a: number } }> = {
   hecho: { visible: true, color: "reset" },
