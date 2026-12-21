@@ -2,8 +2,10 @@
 // the schedule activity that builds it (its partida, on its level when the
 // partida is split by level), and on a given day it is built, being built or
 // still to come. Pure logic: the viewer only paints what this says.
+import { asignacionesDe, cumpleUbicacion } from "./avance";
 import { plegar } from "./format";
 import { SIN_NIVEL_BIM, type ElementoBim } from "./modeloBim";
+import type { ElementoVinculado, TareaBase } from "./types";
 
 export type Estado4D = "hecho" | "curso" | "pendiente";
 
@@ -103,8 +105,45 @@ export function actividadesDe4D(filas: FilaActividad4D[], nombrePaquete: (id: st
 }
 
 /** The activities being built on a day that have model elements (the ones the viewer shows moving). */
-export function actividadesEnCurso<T extends Actividad4D>(fecha: string, actividades: T[], fechas: Map<string, { actividades: string[] }>): T[] {
+export function actividadesEnCurso<T extends { id: string; inicio: string; fin: string }>(fecha: string, actividades: T[], fechas: Map<string, { actividades: string[] }>): T[] {
   if (!fecha) return [];
   const usadas = new Set([...fechas.values()].flatMap((r) => r.actividades));
   return actividades.filter((a) => usadas.has(a.id) && a.inicio <= fecha && fecha <= a.fin);
+}
+
+/**
+ * Programación's 4D (the official schedule): each element linked to a partida,
+ * by IFCGUID, takes the dates of the activities that do that partida in its
+ * place (the same rule as the activity's 3D view), from the first start to the
+ * last finish. Elements of no dated activity are left out.
+ */
+export function fechasDeVinculados(
+  tareas: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion" | "inicio" | "fin">[],
+  elementos: Pick<ElementoVinculado, "itemId" | "ifcGuid" | "memoria">[]
+): Map<string, { inicio: string; fin: string; actividades: string[] }> {
+  const porPartida = new Map<string, typeof tareas>();
+  for (const t of tareas) {
+    if (!t.inicio || !t.fin) continue;
+    for (const a of asignacionesDe(t as TareaBase)) porPartida.set(a.partida, [...(porPartida.get(a.partida) ?? []), t]);
+  }
+  const out = new Map<string, { inicio: string; fin: string; actividades: string[] }>();
+  for (const e of elementos) {
+    for (const t of porPartida.get(e.itemId) ?? []) {
+      if (!cumpleUbicacion(e.memoria, t.ubicacion)) continue;
+      const r = out.get(e.ifcGuid);
+      if (!r) out.set(e.ifcGuid, { inicio: t.inicio, fin: t.fin, actividades: [t.id] });
+      else {
+        if (t.inicio < r.inicio) r.inicio = t.inicio;
+        if (t.fin > r.fin) r.fin = t.fin;
+        if (!r.actividades.includes(t.id)) r.actividades.push(t.id);
+      }
+    }
+  }
+  return out;
+}
+
+/** How an element looks in the viewer on the day: its state, what is still to come hidden or see-through, or grey without an activity. */
+export type Visual4D = "hecho" | "curso" | "oculto" | "fantasma" | "sinProgramar";
+export function visual4D(estado: Estado4D | undefined, pendiente: "oculto" | "transparente"): Visual4D {
+  return !estado ? "sinProgramar" : estado === "pendiente" ? (pendiente === "oculto" ? "oculto" : "fantasma") : estado;
 }

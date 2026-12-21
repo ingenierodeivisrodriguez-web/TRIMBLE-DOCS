@@ -2133,8 +2133,8 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   una fecha del mini-Gantt lleva la simulación a ese día. El
   botón del pie es «✓ Aplicar al Gantt»: aplica la propuesta del paso 1 si quedó pendiente y cierra; los
   cambios pasan al borrador IA (abajo).
-- **Reproductor 4D día por día (21-12-2026, fase 1 de 3):** un solo reproductor para el paso 3 del
-  asistente y para la pestaña Programación (las fases 2 y 3 lo ponen en pantalla). Recorre los días
+- **Reproductor 4D día por día (21-12-2026, 3 fases):** un solo reproductor para el paso 3 del
+  asistente y para la pestaña Programación. Recorre los días
   hábiles del cronograma, del primer inicio al último fin, saltando fines de semana y festivos del
   calendario: «▶ Play» / «⏸ Pausa», «⏮» (vuelve al día 1), una barra para ir a cualquier día, la
   etiqueta «Día 3 de 7 · 15-10-2026» y la velocidad (1x, 2x, 4x; a 1x cada día dura 0,7 s). La línea de
@@ -2152,6 +2152,19 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   van en cada estado y qué actividades están en ejecución. Reemplaza al reproductor por semanas que había
   debajo del visor. La regla de cada elemento sigue en `lib/presupuesto/simulacion4d.ts`
   (`actividadesDe4D`, `fechasDeElementos`, `actividadesEnCurso`) y la usa `useSimulacion4D`.
+  **En la pestaña Programación (fase 3):** el botón «▶ Simulación 4D», junto a «✦ Asistente IA», abre
+  el mismo reproductor sobre el Gantt (con ✕ para salir; el botón queda marcado mientras está prendido) y
+  recorre todo el cronograma oficial, de la primera actividad con fechas a la última. El Gantt dibuja la
+  misma línea naranja, con su fecha en la cabecera; un clic en las fechas de la cabecera lleva la
+  simulación a ese día (el cuerpo del Gantt sigue sirviendo para arrastrar barras), y la vista se corre
+  sola para no perder la línea. El panel derecho pasa a «▶ Simulación 4D»: el visor del panel carga los
+  modelos de todos los elementos vinculados a las actividades y los pinta día por día con los mismos
+  colores del paso 3 (`components/presupuesto/estilo4D.ts`, compartido), repintando solo los que cambian;
+  el resto del modelo queda gris claro. Cada elemento toma las fechas de las actividades que hacen su
+  partida en su ubicación —la misma regla de la vista de una actividad—, de la primera a la última
+  (`fechasDeVinculados` en `simulacion4d.ts`). Mientras está prendida, elegir otra fila no cambia el
+  panel; al salir, el visor vuelve a la actividad elegida sin recargarse. Sin elementos vinculados, la
+  línea recorre el Gantt igual y el aviso dice que la vista 3D se activará cuando se vinculen.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»

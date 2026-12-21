@@ -15,6 +15,15 @@ import m from "./modus.module.css";
 import { fmt } from "../../lib/presupuesto/format";
 import { message } from "./ui";
 import ElegirModelos, { type ModeloElegido } from "./ElegirModelos";
+import { visual4D, type Estado4D, type Visual4D } from "../../lib/presupuesto/simulacion4d";
+import { ESTILO_4D, MUESTRA_4D } from "./estilo4D";
+
+/** Programación's 4D simulation in this viewer: the project's elements with dates, and each one's state on the player's day (by IFCGUID). */
+export interface Simulacion4DProyecto {
+  elementos: { ifcGuid: string; modelId: string }[];
+  estados: Map<string, Estado4D>;
+  pendiente: "oculto" | "transparente";
+}
 
 const AZUL_TRIMBLE = { r: 0, g: 99, b: 163, a: 255 };
 const ORDEN: ColorActividad[] = ["ejecutado", "en_ejecucion", "no_iniciado", "sin_validar"];
@@ -38,10 +47,12 @@ export default function VisorActividad({
   recarga = 0,
   colorUnico = false,
   aisladoInicial = false,
+  simulacion4d = null,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta">;
   projectId: string;
-  tarea: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">;
+  /** null: no activity (only the 4D simulation). */
+  tarea: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion"> | null;
   /** "1.2 MAMPOSTERÍA PISO 01", for messages. */
   nombre: string;
   datos360: Estados360Response | null;
@@ -57,6 +68,8 @@ export default function VisorActividad({
   colorUnico?: boolean;
   /** Start with the rest of the model hidden. */
   aisladoInicial?: boolean;
+  /** While set, the viewer shows the whole project's 4D simulation instead of the activity. */
+  simulacion4d?: Simulacion4DProyecto | null;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -78,13 +91,22 @@ export default function VisorActividad({
   modos.current = { aislado, rayosX, colorUnico };
 
   const partidas = useMemo(() => {
+    if (!tarea) return [];
     const a = tarea.asignaciones?.map((x) => x.partida) ?? (tarea.tipo === "partida" ? [tarea.id] : []);
     return [...new Set(a)];
   }, [tarea]);
   const vista = useMemo(
-    () => (elementos ? vistaActividad(tarea, elementos, datos360?.estados ?? [], datos360?.puntos ?? []) : null),
+    () => (tarea && elementos ? vistaActividad(tarea, elementos, datos360?.estados ?? [], datos360?.puntos ?? []) : null),
     [tarea, elementos, datos360],
   );
+  const modo4d = !!simulacion4d;
+  const elementos4d = simulacion4d?.elementos ?? null;
+  const sim4dRef = useRef(simulacion4d);
+  sim4dRef.current = simulacion4d;
+  /** The 4D elements found in the viewer (by IFCGUID), and how each one is painted now. */
+  const ubic4d = useRef(new Map<string, { viewerModelId: string; runtimeId: number }>());
+  const aplicado4d = useRef(new Map<string, Visual4D>());
+  const [ubicados4d, setUbicados4d] = useState(0);
 
   // The activity's elements (its partidas', filtered by its place in vistaActividad).
   useEffect(() => {
@@ -208,15 +230,126 @@ export default function VisorActividad({
 
   useEffect(() => {
     setNota("");
-    if (listo && vista) void mostrar();
+    if (listo && vista && !modo4d) void mostrar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listo, vista]);
+  }, [listo, vista, modo4d]);
 
   // Repaint when «Aislar» or «Rayos X» change.
   useEffect(() => {
-    if (listo && todosUbicados.size) void pintar(grupos, todosUbicados, false);
+    if (listo && todosUbicados.size && !modo4d) void pintar(grupos, todosUbicados, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aislado, rayosX, colorUnico]);
+
+  // The 4D simulation: load the project's models once, then repaint only what changes each day.
+  useEffect(() => {
+    if (!listo || !elementos4d) return;
+    void cargar4D(elementos4d);
+    return () => {
+      // Leaving the simulation: the model goes back to its colours (the activity paints itself again).
+      seq.current++;
+      ubic4d.current = new Map();
+      aplicado4d.current = new Map();
+      setUbicados4d(0);
+      void ws.current?.viewer.setObjectState(undefined, { color: "reset", visible: "reset" }).catch(() => undefined);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listo, elementos4d]);
+  useEffect(() => {
+    void pintar4D();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simulacion4d?.estados, simulacion4d?.pendiente]);
+
+  async function cargar4D(lista: { ifcGuid: string; modelId: string }[]) {
+    const v = ws.current?.viewer;
+    if (!v) return;
+    const id = ++seq.current;
+    const vigente = () => id === seq.current;
+    setError("");
+    setGrupos(new Map());
+    ubic4d.current = new Map();
+    aplicado4d.current = new Map();
+    setUbicados4d(0);
+    try {
+      await v.setObjectState(undefined, { color: "reset", visible: "reset" }).catch(() => undefined);
+      if (iconos.current.length) await v.removeIcon(iconos.current).catch(() => undefined);
+      iconos.current = [];
+      if (!lista.length) {
+        setEstado("Simulación 4D: ningún elemento del modelo pertenece todavía a una actividad con fechas.");
+        return;
+      }
+      setEstado("Cargando los modelos del proyecto...");
+      await conLimite(v.toggleModel(modelosDe(lista), true, false), 180_000, "El visor no cargó los modelos en 3 minutos.");
+      setAbiertos((a) => new Set([...a, ...modelosDe(lista)]));
+      await ocultarBarras();
+      if (!vigente()) return;
+      const ub = await mapa.current.ubicar(v, lista, (t) => vigente() && setEstado(t));
+      if (!vigente()) return;
+      const m = new Map<string, { viewerModelId: string; runtimeId: number }>();
+      for (const e of lista) {
+        const u = ub.ubicacion.get(e.ifcGuid);
+        if (u) m.set(e.ifcGuid, { viewerModelId: u.viewerModelId, runtimeId: u.runtimeId });
+      }
+      // The rest of the models in light grey, for context; then each element by its state.
+      await v.setObjectState(undefined, ESTILO_4D.sinProgramar).catch(() => undefined);
+      if (!vigente()) return;
+      ubic4d.current = m;
+      setUbicados4d(m.size);
+      await pintar4D();
+      if (m.size) await v.setCamera(selector(porModelo4D()), { animationTime: 400 }).catch(() => undefined);
+      const faltan = ub.noEncontrados + ub.sinModelo;
+      setEstado(
+        `Simulación 4D: ${ub.encontrados.toLocaleString("es-CO")} de ${lista.length.toLocaleString("es-CO")} elementos con fechas en el visor.` +
+          (faltan ? ` ${faltan.toLocaleString("es-CO")} no están en los modelos de esta versión.` : ""),
+      );
+    } catch (err) {
+      if (!vigente()) return;
+      setError(message(err));
+      setEstado("");
+    }
+  }
+
+  function porModelo4D(): Map<string, number[]> {
+    const pm = new Map<string, number[]>();
+    for (const u of ubic4d.current.values()) {
+      const l = pm.get(u.viewerModelId);
+      if (l) l.push(u.runtimeId);
+      else pm.set(u.viewerModelId, [u.runtimeId]);
+    }
+    return pm;
+  }
+
+  // One repaint at a time; a day that arrives meanwhile is painted right after (the latest wins).
+  const pintando4d = useRef(false);
+  const otraVez4d = useRef(false);
+  async function pintar4D() {
+    if (pintando4d.current) {
+      otraVez4d.current = true;
+      return;
+    }
+    pintando4d.current = true;
+    try {
+      do {
+        otraVez4d.current = false;
+        const v = ws.current?.viewer;
+        const sim = sim4dRef.current;
+        if (!v || !sim || !ubic4d.current.size) break;
+        const cambios = new Map<Visual4D, Map<string, number[]>>();
+        for (const [guid, u] of ubic4d.current) {
+          const vis = visual4D(sim.estados.get(guid), sim.pendiente);
+          if (aplicado4d.current.get(guid) === vis) continue;
+          aplicado4d.current.set(guid, vis);
+          const pm = cambios.get(vis) ?? new Map<string, number[]>();
+          const l = pm.get(u.viewerModelId);
+          if (l) l.push(u.runtimeId);
+          else pm.set(u.viewerModelId, [u.runtimeId]);
+          cambios.set(vis, pm);
+        }
+        for (const [vis, pm] of cambios) await v.setObjectState(selector(pm), ESTILO_4D[vis]).catch(() => undefined);
+      } while (otraVez4d.current);
+    } finally {
+      pintando4d.current = false;
+    }
+  }
 
   /** Opens the model files chosen in the floating explorer (only to see them; nothing is linked). */
   async function abrirModelos(lista: ModeloElegido[]) {
@@ -231,8 +364,9 @@ export default function VisorActividad({
       await ocultarBarras();
       setAbiertos((a) => new Set([...a, ...ids]));
       setNota(`Abiertos en el visor: ${lista.map((x) => x.nombre).join(", ")}. Solo para verlos: no se vincula nada.`);
-      // The activity's elements may be in the new models: find and paint them again.
-      if (vista && vista.total > todosUbicados.size) void mostrar();
+      // The activity's (or the simulation's) elements may be in the new models: find and paint them again.
+      if (modo4d && elementos4d && elementos4d.length > ubicados4d) void cargar4D(elementos4d);
+      else if (!modo4d && vista && vista.total > todosUbicados.size) void mostrar();
     } catch (err) {
       setNota("");
       setError(message(err));
@@ -245,15 +379,21 @@ export default function VisorActividad({
   }
 
   async function encuadrar() {
-    if (todosUbicados.size) await ws.current?.viewer.setCamera(selector(todosUbicados), { animationTime: 400 }).catch(() => undefined);
+    const pm = modo4d ? porModelo4D() : todosUbicados;
+    if (pm.size) await ws.current?.viewer.setCamera(selector(pm), { animationTime: 400 }).catch(() => undefined);
   }
 
   if (!api.tokenTrimble) return <div className={m.inspNota}>El visor 3D solo se abre dentro de Trimble Connect.</div>;
 
-  const hay = todosUbicados.size > 0;
+  const hay = modo4d ? ubicados4d > 0 : todosUbicados.size > 0;
   return (
     <div className={m.visorCaja}>
-      {vista && (
+      {simulacion4d && simulacion4d.elementos.length > 0 && (
+        <div className={m.visorResumen} data-resumen>
+          <b>Simulación 4D del proyecto</b> · {simulacion4d.elementos.length.toLocaleString("es-CO")} elementos IFC con fechas en la programación
+        </div>
+      )}
+      {vista && !modo4d && (
         <div className={m.visorResumen} data-resumen>
           <b>Avance validado: {vista.pct === null ? "sin medir" : `${fmt(vista.pct)} %`}</b> · {vista.total.toLocaleString("es-CO")} elementos IFC
           {vista.medidos > 0 && vista.medidos < vista.total && ` (${vista.medidos.toLocaleString("es-CO")} con estado validado)`}
@@ -272,13 +412,13 @@ export default function VisorActividad({
         <button type="button" className={m.visorBtn} disabled={!listo} onClick={() => void modoCamara("pan")} title="Desplazar la vista arrastrando con el mouse">
           ✥ Panear
         </button>
-        <button type="button" className={m.visorBtn} disabled={!listo || !hay} onClick={() => void encuadrar()} title="Acercar la vista a los elementos de la actividad">
+        <button type="button" className={m.visorBtn} disabled={!listo || !hay} onClick={() => void encuadrar()} title={modo4d ? "Acercar la vista a los elementos de la simulación" : "Acercar la vista a los elementos de la actividad"}>
           ⛶ Encuadrar
         </button>
-        <button type="button" className={aislado ? m.visorBtnActivo : m.visorBtn} aria-pressed={aislado} disabled={!listo || !hay} onClick={() => setAislado((x) => !x)} title={aislado ? "Volver a mostrar todo el modelo" : "Ocultar todo lo que no es de la actividad"}>
+        <button type="button" className={aislado ? m.visorBtnActivo : m.visorBtn} aria-pressed={aislado} disabled={!listo || !hay || modo4d} onClick={() => setAislado((x) => !x)} title={aislado ? "Volver a mostrar todo el modelo" : "Ocultar todo lo que no es de la actividad"}>
           ◧ Aislar
         </button>
-        <button type="button" className={rayosX ? m.visorBtnActivo : m.visorBtn} aria-pressed={rayosX} disabled={!listo || !hay} onClick={() => setRayosX((x) => !x)} title={rayosX ? "Volver a los colores del modelo" : "El resto del modelo en gris transparente, para ver la actividad a través"}>
+        <button type="button" className={rayosX ? m.visorBtnActivo : m.visorBtn} aria-pressed={rayosX} disabled={!listo || !hay || modo4d} onClick={() => setRayosX((x) => !x)} title={rayosX ? "Volver a los colores del modelo" : "El resto del modelo en gris transparente, para ver la actividad a través"}>
           ◌ Rayos X
         </button>
       </div>
@@ -289,7 +429,27 @@ export default function VisorActividad({
           {error}
         </div>
       )}
-      {vista && vista.total > 0 && colorUnico && (
+      {simulacion4d && simulacion4d.elementos.length > 0 && (
+        <ul className={m.visorLeyenda} aria-label="Colores de la simulación 4D">
+          <li title="Lo que la línea de tiempo ya pasó: con los colores del modelo">
+            <i style={{ background: MUESTRA_4D.hecho, border: "1px solid #8a94a6" }} />
+            Construido
+          </li>
+          <li title="La línea de tiempo está sobre la barra de su actividad">
+            <i style={{ background: MUESTRA_4D.curso }} />
+            En ejecución
+          </li>
+          <li title="Todavía no le llega la línea de tiempo">
+            <i style={{ background: MUESTRA_4D.pendiente }} />
+            Por construir ({simulacion4d.pendiente === "oculto" ? "oculto" : "transparente"})
+          </li>
+          <li title="Elementos sin actividad con fechas en la programación">
+            <i style={{ background: MUESTRA_4D.sinProgramar }} />
+            Sin actividad
+          </li>
+        </ul>
+      )}
+      {!modo4d && vista && vista.total > 0 && colorUnico && (
         <ul className={m.visorLeyenda} aria-label="Colores del modelo">
           <li title="Todos los elementos de las partidas del paquete, en su ubicación">
             <i className={m.col_paquete} />
@@ -297,7 +457,7 @@ export default function VisorActividad({
           </li>
         </ul>
       )}
-      {vista && vista.total > 0 && !colorUnico && (
+      {!modo4d && vista && vista.total > 0 && !colorUnico && (
         <ul className={m.visorLeyenda} aria-label="Colores del modelo">
           {ORDEN.map((c) => (
             <li key={c} title={COLOR_ACTIVIDAD[c].ayuda}>
@@ -307,7 +467,7 @@ export default function VisorActividad({
           ))}
         </ul>
       )}
-      {vista && vista.puntos.length > 0 && (
+      {!modo4d && vista && vista.puntos.length > 0 && (
         <div className={m.visorPuntos}>
           <b>Puntos 360° que ven la actividad</b> (íconos azules en el modelo):
           <ul>
@@ -319,7 +479,7 @@ export default function VisorActividad({
           </ul>
         </div>
       )}
-      {datos360?.aviso && <div className={m.visorNota}>{datos360.aviso}</div>}
+      {!modo4d && datos360?.aviso && <div className={m.visorNota}>{datos360.aviso}</div>}
       {elegir && api.carpeta && <ElegirModelos api={{ carpeta: api.carpeta }} cargados={abiertos} onElegir={(l) => void abrirModelos(l)} onClose={() => setElegir(false)} />}
     </div>
   );

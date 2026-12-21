@@ -118,8 +118,11 @@ export function useReproductor4D(rango: Rango4D | null): Reproductor4D {
   );
 }
 
+/** What a Gantt needs of the player to draw its time line (stable while the schedule doesn't change). */
+export type Linea4D = Pick<Reproductor4D, "rango" | "escuchar" | "posicion" | "irAFecha">;
+
 /** The time line's place, in calendar days from the range's start (null without a range); redraws its own component every frame. */
-export function useDesplazamiento4D(rep: Reproductor4D): number | null {
+export function useDesplazamiento4D(rep: Linea4D): number | null {
   const { rango, escuchar, posicion } = rep;
   const [d, setD] = useState(() => (rango ? desplazamientoDias(rango, posicion()) : null));
   useEffect(() => {

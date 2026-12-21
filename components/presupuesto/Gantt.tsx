@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, CSSProperties, ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, CSSProperties, ReactNode, RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diasEntre, fechaCorta, MESES_CORTOS, sumarDias } from "../../lib/presupuesto/calendario";
 import { fmt } from "../../lib/presupuesto/format";
 import { SEMAFORO_GANTT, type SemaforoGantt, type SemaforoTarea } from "../../lib/inspeccion-360/seguimiento";
 import { FilaGantt, Programado, textoPredecesoras } from "../../lib/presupuesto/programacion";
 import { parseDisplayDate, todayIso } from "../../lib/propiedades/values";
 import { C, NumInput, TextCommit } from "./ui";
+import { fechaEn } from "../../lib/presupuesto/reproductor4d";
+import { useDesplazamiento4D, type Linea4D } from "./useReproductor4D";
 
 const ROW_H = 30;
 const HEAD_H = 50;
@@ -129,6 +131,33 @@ export interface GanttProps {
   columnasExtra?: Set<string>;
   /** The AI draft's new or changed rows (lavender, «✨ Borrador IA»). */
   borrador?: Map<string, { nuevo: boolean; similar: { numero: string; descripcion: string } | null }> | null;
+  /** The 4D player (Simulación 4D): its time line over the chart; a click on the dates picks the day. */
+  linea4d?: Linea4D | null;
+}
+
+const NARANJA_4D = "#e67e00";
+
+/**
+ * The 4D time line (solid orange, unlike the dashed red «Hoy»): in the header with its date, or
+ * across the body. Only this redraws each frame; the body's keeps itself in view while it moves.
+ */
+function LineaGantt4D({ linea, desde, pxDia, alto, cabecera, seguir }: { linea: Linea4D; desde: string; pxDia: number; alto: number; cabecera?: boolean; seguir?: RefObject<HTMLDivElement | null> }) {
+  const d = useDesplazamiento4D(linea);
+  const left = linea.rango && d !== null ? (diasEntre(desde, linea.rango.inicio) + d) * pxDia : null;
+  useEffect(() => {
+    const c = seguir?.current;
+    if (!c || left === null) return;
+    if (left < c.scrollLeft + 40 || left > c.scrollLeft + c.clientWidth - 40) c.scrollLeft = Math.max(0, left - c.clientWidth * 0.3);
+  }, [left, seguir]);
+  if (left === null || !linea.rango) return null;
+  if (!cabecera) return <div aria-hidden style={{ position: "absolute", top: 0, height: alto, left, borderLeft: `2px solid ${NARANJA_4D}`, zIndex: 2, pointerEvents: "none" }} />;
+  return (
+    <div aria-hidden style={{ position: "absolute", top: 0, height: alto, left, borderLeft: `2px solid ${NARANJA_4D}`, zIndex: 2, pointerEvents: "none" }}>
+      <span style={{ position: "absolute", left: 3, top: 3, background: NARANJA_4D, color: "#fff", fontSize: 10.5, fontWeight: 600, padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>
+        4D: {fechaCorta(fechaEn(linea.rango, linea.posicion()))}
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -533,7 +562,19 @@ export default function Gantt(props: GanttProps) {
       {/* ---- the chart */}
       <div ref={der} onScroll={alDesplazar} style={{ flex: 1, minWidth: 0, overflow: "auto", position: "relative" }}>
         <div style={{ width: ancho, position: "relative" }}>
-          <div style={{ position: "sticky", top: 0, zIndex: 3, height: HEAD_H, background: "#fff", borderBottom: "1px solid #cbcdd6" }}>
+          <div
+            style={{ position: "sticky", top: 0, zIndex: 3, height: HEAD_H, background: "#fff", borderBottom: "1px solid #cbcdd6", cursor: props.linea4d ? "pointer" : undefined }}
+            title={props.linea4d ? "Clic en una fecha para llevar la simulación 4D a ese día" : undefined}
+            onClick={
+              props.linea4d
+                ? (e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    props.linea4d!.irAFecha(sumarDias(desde, Math.floor((e.clientX - r.left) / pxDia)));
+                  }
+                : undefined
+            }
+          >
+            {props.linea4d && <LineaGantt4D linea={props.linea4d} desde={desde} pxDia={pxDia} alto={HEAD_H} cabecera />}
             {escala.meses.map((m) => (
               <div key={m.label} style={{ position: "absolute", left: m.left, width: m.width, top: 0, height: 24, borderRight: `1px solid ${C.border}`, ...cabeceraTexto, fontWeight: 700 }}>
                 {m.width >= 54 ? m.label : m.label.slice(0, 3)}
@@ -585,6 +626,7 @@ export default function Gantt(props: GanttProps) {
             {finObjetivo && (
               <div title={`Fecha fin: ${fechaCorta(finObjetivo)}`} style={{ position: "absolute", top: 0, height: altoCuerpo, left: diaX(finObjetivo) + pxDia - 1, borderLeft: `2px dashed ${COLOR.finObjetivo}` }} />
             )}
+            {props.linea4d && <LineaGantt4D linea={props.linea4d} desde={desde} pxDia={pxDia} alto={altoCuerpo} seguir={der} />}
             {/* the baseline: a thin bar under each row */}
             {lineaBase &&
               visibles.map((f, k) => {

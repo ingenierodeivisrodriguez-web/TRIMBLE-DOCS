@@ -4,7 +4,8 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import * as WorkspaceAPI from "trimble-connect-workspace-api";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fmt } from "../../lib/presupuesto/format";
-import { claveElemento, type Estado4D } from "../../lib/presupuesto/simulacion4d";
+import { claveElemento, visual4D, type Estado4D, type Visual4D } from "../../lib/presupuesto/simulacion4d";
+import { ESTILO_4D, MUESTRA_4D } from "./estilo4D";
 import type { ModelDataset, ObjectRecord } from "../../lib/graficos/modelData";
 import type { AsociadoBim } from "../../lib/presupuesto/cantidadesBim";
 import { ElementoBim, elementosDeFila, FilaResumenBim, filasDeElementos, resumenParaIA, selectorDe, SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
@@ -153,7 +154,7 @@ export default function VisorBim({
         for (const e of m.elementos) {
           const k = claveElemento(e);
           const st = s.estados.get(k);
-          const vis: Visual4D = !st ? "sinProgramar" : st === "pendiente" ? (s.pendiente === "oculto" ? "oculto" : "fantasma") : st;
+          const vis = visual4D(st, s.pendiente);
           if (aplicado.current.get(k) === vis) continue;
           aplicado.current.set(k, vis);
           cambios.set(vis, [...(cambios.get(vis) ?? []), e]);
@@ -501,10 +502,10 @@ export default function VisorBim({
             {simulacion4d ? (
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
                 <strong>Simulación 4D:</strong>
-                <Muestra color="#d8dde6" borde texto="Construido (sus colores)" />
-                <Muestra color={AZUL_4D} texto="En ejecución" />
-                <Muestra color="rgba(150,160,175,0.3)" texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
-                <Muestra color="rgba(190,190,190,0.45)" texto="Sin actividad en la programación" />
+                <Muestra color={MUESTRA_4D.hecho} borde texto="Construido (sus colores)" />
+                <Muestra color={MUESTRA_4D.curso} texto="En ejecución" />
+                <Muestra color={MUESTRA_4D.pendiente} texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
+                <Muestra color={MUESTRA_4D.sinProgramar} texto="Sin actividad en la programación" />
               </div>
             ) : (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -558,10 +559,10 @@ export default function VisorBim({
           {simulacion4d ? (
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
               <strong>Simulación 4D:</strong>
-              <Muestra color="#d8dde6" borde texto="Construido (sus colores)" />
-              <Muestra color={AZUL_4D} texto="En ejecución" />
-              <Muestra color="rgba(150,160,175,0.3)" texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
-              <Muestra color="rgba(190,190,190,0.45)" texto="Sin actividad en la programación" />
+              <Muestra color={MUESTRA_4D.hecho} borde texto="Construido (sus colores)" />
+              <Muestra color={MUESTRA_4D.curso} texto="En ejecución" />
+              <Muestra color={MUESTRA_4D.pendiente} texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
+              <Muestra color={MUESTRA_4D.sinProgramar} texto="Sin actividad en la programación" />
             </div>
           ) : (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -606,17 +607,7 @@ export interface Simulacion4D {
   pendiente: "oculto" | "transparente";
 }
 
-type Visual4D = "hecho" | "curso" | "oculto" | "fantasma" | "sinProgramar";
 const VIOLETA = "#7C3AED";
-/** «En ejecución» in the 4D simulation: Trimble blue (violet already marks the AI's changes). */
-const AZUL_4D = "#0063A3";
-const ESTILO_4D: Record<Visual4D, { visible?: boolean; color?: string | { r: number; g: number; b: number; a: number } }> = {
-  hecho: { visible: true, color: "reset" },
-  curso: { visible: true, color: AZUL_4D },
-  oculto: { visible: false },
-  fantasma: { visible: true, color: { r: 150, g: 160, b: 175, a: 45 } },
-  sinProgramar: { visible: true, color: { r: 190, g: 190, b: 190, a: 70 } },
-};
 
 function Muestra({ color, texto, borde }: { color: string; texto: string; borde?: boolean }) {
   return (

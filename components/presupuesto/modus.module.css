@@ -3338,3 +3338,7 @@
 .borradorNota { color: #5b4a86; font-size: 12px; }
 .borradorAutorizar { height: 30px; padding: 0 12px; border: 1px solid var(--violeta, #7c3aed); border-radius: 4px; background: var(--violeta, #7c3aed); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .borradorEditar { height: 30px; padding: 0 12px; border: 1px solid var(--violeta, #7c3aed); border-radius: 4px; background: #fff; color: var(--violeta, #7c3aed); font: inherit; font-weight: 600; cursor: pointer; }
+/* «▶ Simulación 4D» in Programación's toolbar (pressed while the player is on) and its bar over the Gantt. */
+.btnSim4d[aria-pressed="true"] { background: #fff3e0; border-color: #e67e00; color: #8a4b00; }
+.barra4dGantt { flex: 0 0 auto; padding: 6px 12px; border-bottom: 1px solid var(--borde-suave); background: #fafbfc; }
+.barra4dGantt .rp4d { background: #fff; }

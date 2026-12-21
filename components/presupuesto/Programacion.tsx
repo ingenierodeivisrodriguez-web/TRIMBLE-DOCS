@@ -16,7 +16,11 @@ import { asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe } fr
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
-import VisorActividad from "./VisorActividad";
+import VisorActividad, { type Simulacion4DProyecto } from "./VisorActividad";
+import BarraReproductor4D from "./BarraReproductor4D";
+import { useReproductor4D } from "./useReproductor4D";
+import { rangoDeActividades } from "../../lib/presupuesto/reproductor4d";
+import { actividadesEnCurso, estadosEn, fechasDeVinculados, type Estado4D } from "../../lib/presupuesto/simulacion4d";
 import { ListaCapturas, TarjetaSincronizada, useCapturas360 } from "./Avance360";
 import IaPredecesoras, { tipoPropuesta, type ItemPropuesta } from "./IaPredecesoras";
 import ConflictoGuardado, { TEXTOS_PROGRAMACION } from "./ConflictoGuardado";
@@ -277,6 +281,68 @@ export default function Programacion({
     }
     return filas;
   }, [res, collapsed, filtroSinVinculo, sinVinculo]);
+
+  // «▶ Simulación 4D» (21-12-2026): the official schedule day by day with the assistant's player;
+  // the side panel's viewer shows the whole project (by IFCGUID) while it is on.
+  const [sim4d, setSim4d] = useState(false);
+  const [pendiente4d, setPendiente4d] = useState<Simulacion4DProyecto["pendiente"]>("transparente");
+  const [vinculados4d, setVinculados4d] = useState<ElementoVinculado[] | null>(null);
+  const [error4d, setError4d] = useState("");
+  const tareas4d = useMemo(() => (sim4d && res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia && f.inicio && f.fin).map(tareaBaseDe) : []), [sim4d, res]);
+  const rango4d = useMemo(() => (sim4d && res ? rangoDeActividades(tareas4d, (d) => res.cal.horasDel(d)) : null), [sim4d, res, tareas4d]);
+  const rep4d = useReproductor4D(rango4d);
+  // The linked elements of the activities' partidas, read when it starts (and again if the partidas change).
+  const partidas4d = useMemo(() => [...new Set(tareas4d.flatMap((t) => asignacionesDe(t).map((a) => a.partida)))].sort().join("|"), [tareas4d]);
+  useEffect(() => {
+    setError4d("");
+    if (!sim4d) return setVinculados4d(null);
+    const ids = partidas4d ? partidas4d.split("|") : [];
+    if (!ids.length) return setVinculados4d([]);
+    let vivo = true;
+    setVinculados4d(null);
+    api
+      .elementosDe({ itemIds: ids })
+      .then((l) => vivo && setVinculados4d(l))
+      .catch((err) => {
+        if (!vivo) return;
+        setError4d(message(err));
+        setVinculados4d([]);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [sim4d, partidas4d, api, recarga3d]);
+  const fechas4d = useMemo(() => fechasDeVinculados(tareas4d, vinculados4d ?? []), [tareas4d, vinculados4d]);
+  // The elements with dates, one per IFCGUID; kept while the same ones (the viewer loads their models once).
+  const lista4d = useMemo(() => {
+    const vistos = new Set<string>();
+    return (vinculados4d ?? []).filter((e) => fechas4d.has(e.ifcGuid) && !vistos.has(e.ifcGuid) && vistos.add(e.ifcGuid)).map((e) => ({ ifcGuid: e.ifcGuid, modelId: e.modelId }));
+  }, [vinculados4d, fechas4d]);
+  const clave4d = lista4d.map((e) => e.ifcGuid).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const elementos4d = useMemo(() => lista4d, [clave4d]);
+  const { estados: estados4d, cuenta: cuenta4d } = useMemo(
+    () => (rep4d.fecha && fechas4d.size ? estadosEn(rep4d.fecha, fechas4d) : { estados: new Map<string, Estado4D>(), cuenta: { hecho: 0, curso: 0, pendiente: 0 } }),
+    [rep4d.fecha, fechas4d]
+  );
+  const simulacionPanel = useMemo<Simulacion4DProyecto | null>(
+    () => (sim4d && vinculados4d ? { elementos: elementos4d, estados: estados4d, pendiente: pendiente4d } : null),
+    [sim4d, vinculados4d, elementos4d, estados4d, pendiente4d]
+  );
+  const enCurso4d = useMemo(() => actividadesEnCurso(rep4d.fecha, tareas4d, fechas4d), [rep4d.fecha, tareas4d, fechas4d]);
+  const linea4d = useMemo(
+    () => (sim4d ? { rango: rep4d.rango, escuchar: rep4d.escuchar, posicion: rep4d.posicion, irAFecha: rep4d.irAFecha } : null),
+    [sim4d, rep4d.rango, rep4d.escuchar, rep4d.posicion, rep4d.irAFecha]
+  );
+  const aviso4d = error4d
+    ? `No se pudieron leer los elementos del modelo: ${error4d}. La línea recorre solo el Gantt.`
+    : vinculados4d === null
+      ? "Leyendo los elementos del modelo vinculados a las actividades..."
+      : !fechas4d.size
+        ? "La vista 3D se activará en cuanto se vinculen elementos del modelo a las actividades."
+        : `Construidos ${cuenta4d.hecho.toLocaleString("es-CO")} · en ejecución ${cuenta4d.curso.toLocaleString("es-CO")} · por construir ${cuenta4d.pendiente.toLocaleString("es-CO")}${
+            enCurso4d.length ? ` · ahora: ${enCurso4d.slice(0, 3).map((t) => `${t.numero} ${t.descripcion}`).join(", ")}${enCurso4d.length > 3 ? "…" : ""}` : ""
+          }`;
   const partidas = res ? res.filas.filter((f) => f.tipo === "partida").length : 0;
   // The 100 % rule applies when the schedule has its own activities (EDT).
   const regla = useMemo(() => (prog?.actividades ? reglaDel100(doc, calculados, prog) : null), [doc, calculados, prog]);
@@ -423,8 +489,8 @@ export default function Programacion({
   useEffect(() => {
     setTotal3d(null);
     setVistaSel(null);
-    if (actividadSel && panelAbierto) setVisorVisto(true);
-  }, [actividadSel, panelAbierto]);
+    if ((actividadSel || sim4d) && panelAbierto) setVisorVisto(true);
+  }, [actividadSel, panelAbierto, sim4d]);
 
   // «Paquete EDT»: the chosen EDT activity (the drawing's package), its budget impact and its editor.
   const [editor, setEditor] = useState<{ original: Actividad; b: BorradorPaquete } | null>(null);
@@ -772,6 +838,28 @@ export default function Programacion({
             </button>
             </>
           )}
+          <button
+            type="button"
+            className={`${m.btn} ${m.btnSim4d}`}
+            aria-pressed={sim4d}
+            onClick={() => {
+              if (sim4d) return setSim4d(false);
+              setSim4d(true);
+              setAsistente(false);
+              setPestana3d("modelo");
+              setPanelAbierto(true);
+            }}
+            disabled={!res || (!!editor && !sim4d)}
+            title={
+              editor && !sim4d
+                ? "Primero aplique o cierre el editor del paquete"
+                : sim4d
+                  ? "Salir de la simulación 4D (el panel vuelve a la actividad elegida)"
+                  : "Recorre el cronograma día por día con una línea de tiempo sobre el Gantt; el modelo 3D del panel muestra lo construido, lo que está en ejecución y lo que falta"
+            }
+          >
+            {sim4d ? "■ Simulación 4D" : "▶ Simulación 4D"}
+          </button>
           {canEdit && (
             <button
               type="button"
@@ -781,6 +869,7 @@ export default function Programacion({
                 if (enBorrador) setDialogo({ tipo: "iaEdt", modelo: true });
                 else if (asistente) setAsistente(false);
                 else {
+                  setSim4d(false);
                   setPanelAbierto(true);
                   setAsistente(true);
                 }
@@ -947,6 +1036,23 @@ export default function Programacion({
               </button>
             </div>
           ) : null)}
+          {sim4d && res && (
+            <div className={m.barra4dGantt}>
+              <BarraReproductor4D
+                rep={rep4d}
+                aviso={aviso4d}
+                onSalir={() => setSim4d(false)}
+                extra={
+                  fechas4d.size > 0 && (
+                    <select className={m.rp4dVelocidad} value={pendiente4d} onChange={(e) => setPendiente4d(e.target.value as Simulacion4DProyecto["pendiente"])} aria-label="Lo que falta por construir" title="Cómo se ve en el modelo lo que falta por construir">
+                      <option value="transparente">Por construir: transparente</option>
+                      <option value="oculto">Por construir: oculto</option>
+                    </select>
+                  )
+                }
+              />
+            </div>
+          )}
           {avisoEdt && (
             <div className={m.barraEdt} role="status">
               <span className={m.texto}>{avisoEdt}</span>
@@ -1042,6 +1148,7 @@ export default function Programacion({
           finObjetivo={prog.finObjetivo}
           editable={editaGantt}
           borrador={marcas}
+          linea4d={linea4d}
           onDuracion={(id, v) =>
             setTarea(id, (t) => {
               if (v === null) delete t.duracion;
@@ -1140,7 +1247,7 @@ export default function Programacion({
         )}
         </div>
         {panelAbierto && res && (
-          <aside className={m.inspector} aria-label={editor ? "Editar paquete EDT" : asistente ? "Asistente IA" : "Auditoría 3D y Avance 360°"}>
+          <aside className={m.inspector} aria-label={editor ? "Editar paquete EDT" : asistente ? "Asistente IA" : sim4d ? "Simulación 4D" : "Auditoría 3D y Avance 360°"}>
             {editor && previaEditor ? (
               <>
                 <div className={m.inspCab}>
@@ -1193,10 +1300,14 @@ export default function Programacion({
             <>
             <div className={m.inspCab}>
               <div style={{ minWidth: 0 }}>
-                <h3 className={asistente ? m.iaTitulo : undefined}>{asistente ? "✦ Asistente IA" : "Auditoría 3D y Avance 360°"}</h3>
+                <h3 className={asistente ? m.iaTitulo : undefined}>{asistente ? "✦ Asistente IA" : sim4d ? "▶ Simulación 4D" : "Auditoría 3D y Avance 360°"}</h3>
+                {sim4d && !asistente ? (
+                  <p className={m.texto}>El modelo de todo el proyecto, día por día según la programación</p>
+                ) : (
                 <p className={m.texto} title={filaSel ? `${filaSel.numero} ${filaSel.descripcion}` : undefined}>
                   {filaSel ? `${actividadSel ? "Actividad" : "Grupo"} ${filaSel.numero}: ${filaSel.descripcion}` : "Ninguna actividad elegida"}
                 </p>
+                )}
               </div>
               <button
                 type="button"
@@ -1211,7 +1322,7 @@ export default function Programacion({
                 ×
               </button>
             </div>
-            {!asistente && (
+            {!asistente && !sim4d && (
             <div className={m.subtabs} role="tablist" aria-label="Información de la actividad">
                 <button type="button" role="tab" aria-selected={pestana3d === "modelo"} className={pestana3d === "modelo" ? m.subtabActiva : m.subtab} onClick={() => setPestana3d("modelo")}>
                   Modelo 3D{total3d !== null ? ` (${total3d.toLocaleString("es-CO")})` : ""}
@@ -1227,14 +1338,15 @@ export default function Programacion({
               </div>
             )}
             <div className={m.inspCuerpo}>
-              {!asistente && grupoSel && prog && res && <GrupoPanel key={grupoSel.id} nodo={grupoSel} prog={prog} setProg={setProg} res={res} columnas={columnas} canEdit={canEdit} />}
-              {visorVisto && actividadSel && filaSel && (
+              {!asistente && !sim4d && grupoSel && prog && res && <GrupoPanel key={grupoSel.id} nodo={grupoSel} prog={prog} setProg={setProg} res={res} columnas={columnas} canEdit={canEdit} />}
+              {visorVisto && ((actividadSel && filaSel) || sim4d) && (
                 <div hidden={!asistente && pestana3d !== "modelo"}>
                   <VisorActividad
                     api={api}
                     projectId={projectId}
-                    tarea={actividadSel}
-                    nombre={`${filaSel.numero} ${filaSel.descripcion}`}
+                    tarea={sim4d && !asistente ? null : actividadSel}
+                    nombre={sim4d && !asistente ? "la simulación 4D" : filaSel ? `${filaSel.numero} ${filaSel.descripcion}` : ""}
+                    simulacion4d={asistente ? null : simulacionPanel}
                     datos360={datos360}
                     onTotal={setTotal3d}
                     onVista={alVista}
@@ -1287,7 +1399,7 @@ export default function Programacion({
                   }
                 />
               )}
-              {!asistente && pestana3d === "modelo" && actividadEdt && repartoVisto && filaSel && (
+              {!asistente && !sim4d && pestana3d === "modelo" && actividadEdt && repartoVisto && filaSel && (
                 <ResumenPaquete
                   filas={repartoVisto.filas}
                   total={repartoVisto.total}
@@ -1302,10 +1414,10 @@ export default function Programacion({
                   bloqueoAnular={(semaforoMapa?.get(actividadEdt.id)?.pct ?? 0) > 0 ? "Tiene avance validado en Inspección 360°: no se puede anular. Quite sus partidas con el editor si ya no van en este paquete." : undefined}
                 />
               )}
-              {!asistente && pestana3d === "historial" && actividadEdt && <HistorialPaquete actividad={actividadEdt} partidas={infoPartidas} />}
-              {!asistente && pestana3d === "historial" && !actividadEdt && <div className={m.inspNota}>El historial es de los paquetes de la EDT: elija uno.</div>}
-              {!asistente && actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
-              {!actividadSel && !asistente && (
+              {!asistente && !sim4d && pestana3d === "historial" && actividadEdt && <HistorialPaquete actividad={actividadEdt} partidas={infoPartidas} />}
+              {!asistente && !sim4d && pestana3d === "historial" && !actividadEdt && <div className={m.inspNota}>El historial es de los paquetes de la EDT: elija uno.</div>}
+              {!asistente && !sim4d && actividadSel && pestana3d === "capturas" && (vistaSel && capturas ? <ListaCapturas vista={vistaSel.vista} datos={capturas} /> : <div className={m.inspNota}>Leyendo los elementos de la actividad...</div>)}
+              {!actividadSel && !asistente && !sim4d && (
                 <div className={m.inspNota}>
                   {filaSel
                     ? "Es un grupo: elija una de sus actividades para verla en el modelo 3D con el avance validado en Inspección 360°."
@@ -1313,7 +1425,7 @@ export default function Programacion({
                 </div>
               )}
             </div>
-            {!asistente && actividadSel && filaSel && vistaSel && capturas && sinc && (
+            {!asistente && !sim4d && actividadSel && filaSel && vistaSel && capturas && sinc && (
               <TarjetaSincronizada
                 vista={vistaSel.vista}
                 datos={capturas}
