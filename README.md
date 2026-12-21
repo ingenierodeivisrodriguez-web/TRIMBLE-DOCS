@@ -1990,9 +1990,12 @@ presupuesto. Esta mejora muestra cuánto le toca y deja editarlo bajo la regla d
   misma regla del semáforo del Gantt; el corte de avance no cambia.
 - La leyenda del Gantt muestra «Hoy: DD-MM-AAAA». Quien solo consulta ve la tabla y el resumen,
   pero no «Editar paquete».
+- **Barra de arriba** (21-12-2026): a la derecha solo quedan «Más ▾», «+ Paquete EDT»,
+  «✦ Asistente IA» y «Guardar». «Más ▾» guarda la línea base (con el último corte: % ejecutado
+  frente a planeado y días de atraso) y los paquetes anulados.
 - **Anular paquete…** (fase 4): pide motivo, saca el paquete del Gantt, libera el % de sus
   partidas y quita los enlaces que otros tenían con él. No se borra: queda en `anuladas` de
-  la programación con el motivo, la fecha, quién y esos enlaces. «Anulados (N)» en la barra
+  la programación con el motivo, la fecha, quién y esos enlaces. «Más ▾ → Anulados (N)»
   lista los anulados y deja **↺ Reactivar**: vuelve con sus partidas y enlaces si su grupo de
   la EDT existe y la regla del 100 % lo permite. Un paquete con avance validado en 360° no se
   puede anular. Anular y reactivar guardan de una vez con la versión.

@@ -704,19 +704,32 @@ export default function Programacion({
             <span className={m.chipReglaAccion}>{filtroSinVinculo ? "Ver todas ✕" : "Filtrar"}</span>
           </button>
         )}
-        {av.lineaBase && (
-          <div className={`${m.chipEstado} ${m.num}`} title="La línea base y el último corte de avance">
-            <span>
-              Línea base: {av.lineaBase.nombre}
-              {resumenAvance && ultimo
-                ? ` · corte del ${fechaCorta(ultimo.fecha)}: ${fmt(resumenAvance.pctReal)} % ejecutado de ${fmt(resumenAvance.pctPlaneado)} % planeado${
-                    resumenAvance.terminada ? "" : resumenAvance.svDias !== null && resumenAvance.svDias < -0.5 ? `, ${fmt(-resumenAvance.svDias, 1)} días de atraso` : resumenAvance.svDias !== null && resumenAvance.svDias > 0.5 ? `, ${fmt(resumenAvance.svDias, 1)} días adelantada` : ", al día"
-                  }`
-                : " · sin cortes de avance"}
-            </span>
-          </div>
-        )}
         <div className={m.acciones}>
+          <MenuDesplegable
+            etiqueta="Más"
+            title="Línea base, último corte de avance y paquetes anulados"
+            opciones={[
+              {
+                texto: av.lineaBase ? `Línea base: ${av.lineaBase.nombre}` : "Línea base",
+                detalle: av.lineaBase
+                  ? resumenAvance && ultimo
+                    ? `Corte del ${fechaCorta(ultimo.fecha)}: ${fmt(resumenAvance.pctReal)} % ejecutado de ${fmt(resumenAvance.pctPlaneado)} % planeado${
+                        resumenAvance.terminada ? "" : resumenAvance.svDias !== null && resumenAvance.svDias < -0.5 ? `, ${fmt(-resumenAvance.svDias, 1)} días de atraso` : resumenAvance.svDias !== null && resumenAvance.svDias > 0.5 ? `, ${fmt(resumenAvance.svDias, 1)} días adelantada` : ", al día"
+                      }`
+                    : "Sin cortes de avance todavía"
+                  : "Congelar el plan para medir contra él",
+                onClick: () => setDialogo({ tipo: av.lineaBase && av.avance ? "avance" : "lineaBase" }),
+                disabled: !res || !!av.loadError,
+              },
+              {
+                texto: `Anulados (${prog?.anuladas?.length ?? 0})`,
+                detalle: "Paquetes anulados con su motivo; se pueden reactivar",
+                onClick: () => setVerAnulados(true),
+                disabled: !(prog?.anuladas?.length ?? 0),
+                separar: true,
+              },
+            ]}
+          />
           {canEdit && (
             <>
             <button
@@ -729,11 +742,6 @@ export default function Programacion({
               + Paquete EDT
             </button>
             </>
-          )}
-          {(prog?.anuladas?.length ?? 0) > 0 && (
-            <button type="button" className={m.btn} onClick={() => setVerAnulados(true)} title="Paquetes anulados con su motivo; se pueden reactivar">
-              Anulados ({prog!.anuladas!.length})
-            </button>
           )}
           {canEdit && (
             <button
