@@ -118,7 +118,8 @@ export default function AsociarFamilias({
       const nuevas: Record<string, Propuesta[]> = { ...propuestas };
       for (const x of r.propuestas) {
         const f = enviadas[x.familia];
-        if (!f) continue;
+        // Catalog and new partidas get their own rows in the next phase.
+        if (!f || x.fuente !== "presupuesto" || !x.partida) continue;
         const lista = (nuevas[f.clave] ?? []).filter((y) => y.itemId !== x.partida);
         nuevas[f.clave] = [...lista, { itemId: x.partida, motivo: x.motivo, cuantia: x.cuantia, ia: true }];
       }

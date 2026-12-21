@@ -2102,6 +2102,14 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   fórmula de medición de la partida; cambiarla después mide de nuevo todos sus elementos. Una partida
   que ya se mide de otra forma la conserva. Al pulsar una familia, sus elementos se iluminan en violeta
   en el visor.
+- **Paso 2 con búsqueda en cascada (21-12-2026, fase 1 de 2: servidor e IA).** La IA ya no se bloquea
+  cuando el presupuesto está vacío. Busca en este orden: partidas del presupuesto (P1, P2…), luego
+  partidas del catálogo maestro de «Catálogos y Ajustes» (C1, C2…, enviadas como datos fijos, hasta 400
+  de las más parecidas a las familias) y, solo si ninguna sirve, una partida nueva con descripción y
+  unidad (por ejemplo «Instalación de guardaescobas», ML). Cada propuesta dice de dónde sale
+  (`presupuesto`, `catalogo` o `nueva`). Se descartan los códigos inventados y las nuevas sin unidad.
+  Instrucciones versión `familias-bim-co-2`. Hasta la fase 2, la pantalla solo muestra las propuestas
+  del presupuesto.
 - **Paso 3 «Secuencia y 4D» (21-12-2026):** a la derecha, un mini-Gantt de las actividades del alcance
   con sus fechas, las flechas de sus enlaces y la etiqueta «Duración total: N días hábiles» (cuenta los
   días con horas en el calendario de la programación); si cambió desde que se abrió la ventana, dice

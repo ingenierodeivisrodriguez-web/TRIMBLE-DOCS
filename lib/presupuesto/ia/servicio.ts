@@ -39,8 +39,10 @@ import {
   VERSION_PROMPT_PARTIDAS_BIM,
 } from "./partidasBim";
 import {
+  catalogoFamiliasTexto,
   ESQUEMA_FAMILIAS_BIM,
   leerFamiliasBim,
+  MAX_CATALOGO_FAMILIAS_IA,
   MAX_FAMILIAS_BIM_IA,
   maxTokensFamiliasBim,
   mensajeFamiliasBim,
@@ -819,16 +821,21 @@ export async function proponerPartidasBimIA(ctx: Ctx, body: unknown): Promise<{ 
   return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };
 }
 
-/** The assistant's step 2: for each family of model elements, the partidas it still lacks (a column: formwork, steel, concrete). A person accepts each one. */
+/**
+ * The assistant's step 2: for each family of model elements, the partidas it still lacks (a column: formwork, steel, concrete),
+ * from the budget, else from the master catalog, else new (description and unit). A person accepts each one.
+ */
 export async function proponerFamiliasBimIA(ctx: Ctx, body: unknown): Promise<{ propuestas: PropuestaFamiliaBim[]; costoCop: number; cupo: EstadoCupo }> {
   await requireEdit(ctx);
   const o = (body ?? {}) as Record<string, unknown>;
   if (!Array.isArray(o.familias) || o.familias.length === 0) bad("No hay familias del modelo para enviar.");
   if (o.familias.length > MAX_FAMILIAS_BIM_IA) bad(`Máximo ${MAX_FAMILIAS_BIM_IA} familias por solicitud.`);
-  if (!Array.isArray(o.partidas) || o.partidas.length === 0) bad("El presupuesto no tiene partidas para proponer.");
-  if (o.partidas.length > MAX_PARTIDAS_BIM_IA) bad(`Máximo ${MAX_PARTIDAS_BIM_IA} partidas por solicitud.`);
+  // An empty budget is fine: the catalog or new partidas take its place.
+  const enviadas = o.partidas === undefined ? [] : o.partidas;
+  if (!Array.isArray(enviadas)) bad("Partidas del presupuesto: se esperaba una lista.");
+  if (enviadas.length > MAX_PARTIDAS_BIM_IA) bad(`Máximo ${MAX_PARTIDAS_BIM_IA} partidas por solicitud.`);
   const ids = new Set<string>();
-  const partidas = o.partidas.map((v, i): PartidaBimIA => {
+  const partidas = enviadas.map((v, i): PartidaBimIA => {
     const p = (v ?? {}) as Record<string, unknown>;
     const what = `Partida ${i + 1}`;
     const id = idValido(p.id, what);
@@ -850,16 +857,31 @@ export async function proponerFamiliasBimIA(ctx: Ctx, body: unknown): Promise<{ 
       vinculadas: vinculadas.map((x, k) => idValido(x, `${what}: vinculada ${k + 1}`)).filter((x) => ids.has(x)),
     };
   });
+  const catalogo = ((): PartidaListaIA[] => {
+    if (o.catalogo === undefined) return [];
+    if (!Array.isArray(o.catalogo)) bad("Partidas del catálogo: se esperaba una lista.");
+    if (o.catalogo.length > MAX_CATALOGO_FAMILIAS_IA) bad(`Máximo ${MAX_CATALOGO_FAMILIAS_IA} partidas del catálogo por solicitud.`);
+    const vistos = new Set<string>();
+    return o.catalogo.map((v, i) => {
+      const p = (v ?? {}) as Record<string, unknown>;
+      const what = `Partida del catálogo ${i + 1}`;
+      const id = idValido(p.id, what);
+      if (vistos.has(id)) bad(`${what}: está repetida.`);
+      vistos.add(id);
+      return { id, descripcion: texto(p.descripcion, `${what}: descripción`, 300, true), unidad: texto(p.unidad, `${what}: unidad`, 40) };
+    });
+  })();
   const { resultado, costoCop } = await llamar(ctx, {
     tarea: "programa",
     version: VERSION_PROMPT_FAMILIAS_BIM,
     sistema: SISTEMA_FAMILIAS_BIM,
+    datosFijos: catalogoFamiliasTexto(catalogo),
     usuario: mensajeFamiliasBim(familias, partidas),
     esquema: ESQUEMA_FAMILIAS_BIM,
     maxTokens: maxTokensFamiliasBim(familias.length),
     esfuerzo: ESFUERZO,
     items: familias.length,
-    leer: (t) => leerFamiliasBim(t, familias, partidas),
+    leer: (t) => leerFamiliasBim(t, familias, partidas, catalogo),
     resumen: (r) => `Partidas por familia del modelo: ${r.length} propuesta(s) para ${new Set(r.map((x) => x.familia)).size} de ${familias.length} familias`,
   });
   return { propuestas: resultado, costoCop, cupo: await cupoActual(ctx) };

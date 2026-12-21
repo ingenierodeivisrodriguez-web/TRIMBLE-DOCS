@@ -130,7 +130,7 @@ export interface PresupuestoApi {
   /** BIM sequence: the partida the assistant proposes for each type of model element without one. */
   proponerPartidasBimIA(p: { grupos: GrupoBimIA[]; partidas: PartidaBimIA[] }): Promise<{ propuestas: PropuestaPartidaBim[]; costoCop: number; cupo: EstadoCupo }>;
   /** The assistant's step 2: the partidas each family of model elements still lacks (several per family). */
-  proponerFamiliasBimIA?(p: { familias: FamiliaBimIA[]; partidas: PartidaBimIA[] }): Promise<{ propuestas: PropuestaFamiliaBim[]; costoCop: number; cupo: EstadoCupo }>;
+  proponerFamiliasBimIA?(p: { familias: FamiliaBimIA[]; partidas: PartidaBimIA[]; catalogo?: PartidaListaIA[] }): Promise<{ propuestas: PropuestaFamiliaBim[]; costoCop: number; cupo: EstadoCupo }>;
   /** Programación's «IA Predecesoras»: the assistant reviews the sequence (nothing is saved). */
   revisarSecuenciaIA?(p: {
     contexto: string;
