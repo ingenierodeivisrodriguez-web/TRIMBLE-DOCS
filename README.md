@@ -2102,6 +2102,13 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   fórmula de medición de la partida; cambiarla después mide de nuevo todos sus elementos. Una partida
   que ya se mide de otra forma la conserva. Al pulsar una familia, sus elementos se iluminan en violeta
   en el visor.
+- **Paso 3 «Secuencia y 4D» (21-12-2026):** a la derecha, un mini-Gantt de las actividades del alcance
+  con sus fechas, las flechas de sus enlaces y la etiqueta «Duración total: N días hábiles» (cuenta los
+  días con horas en el calendario de la programación); si cambió desde que se abrió la ventana, dice
+  cuánto era, y las actividades que cambiaron salen en violeta punteado. Debajo del visor, el reproductor
+  4D por semanas (▶, barra y «Semana N de M · fecha»), que pinta el modelo según lo programado. El
+  botón del pie es «✓ Aplicar al Gantt»: aplica la propuesta del paso 1 si quedó pendiente y cierra; los
+  cambios quedan sin guardar en la programación hasta pulsar «Guardar».
 - **✦ Proponer paquetes y secuencia** (fase 4; desde 19-12-2026 se abre desde el
   **Asistente IA** de la Programación, recuadro «Organizar la EDT», con el grupo elegido como
   alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo (con «📁 Buscar modelos…» para elegir los archivos en las carpetas del proyecto), y una

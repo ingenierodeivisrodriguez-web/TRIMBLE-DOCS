@@ -3282,3 +3282,25 @@
 .famMas td { padding: 5px 8px 8px; }
 .famMas td:first-child { box-shadow: inset 3px 0 0 #d9c8fb; }
 .famEnlace { border: 0; background: none; color: var(--azul, #0063a3); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+
+/* ---------- step 3: mini-Gantt and 4D (21-12-2026) ---------- */
+.mgCaja { border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; background: #fff; }
+.mgCab { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--borde-suave, #e0e1e9); font-size: 12px; }
+.mgTotal { border: 1px solid var(--azul-borde, #b7d6ec); background: var(--azul-claro, #ebf5fc); color: var(--azul, #0063a3); border-radius: 12px; padding: 2px 10px; }
+.mgAntes { color: var(--texto-3, #5f6470); }
+.mgLeyenda { color: var(--violeta, #7c3aed); margin-left: auto; }
+.mgScroll { max-height: 430px; overflow: auto; }
+.mgRejilla { stroke: #eceef3; stroke-width: 1; }
+.mgFecha { font-size: 10px; fill: #6a6e79; }
+.mgNombre { font-size: 11px; fill: #252a2e; }
+.mgNumero { fill: #0063a3; font-weight: 600; }
+.mgBarra { fill: #5b8fc7; }
+.mgBarraCritica { fill: #c11c26; }
+.mgBarraIA { fill: #7c3aed; fill-opacity: 0.85; stroke: #5b21b6; stroke-dasharray: 4 2; }
+.mgFlecha { fill: none; stroke: #6a6e79; stroke-width: 1.1; }
+.s4d { display: flex; flex-direction: column; gap: 4px; font-size: 12px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; padding: 6px 8px; }
+.s4dFila { display: flex; gap: 8px; align-items: center; }
+.s4dFila input[type="range"] { flex: 1; accent-color: var(--azul, #0063a3); }
+.s4dPlay { width: 30px; height: 26px; border: 1px solid var(--azul, #0063a3); background: var(--azul, #0063a3); color: #fff; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.s4dSemana { min-width: 150px; font-weight: 600; color: var(--texto, #252a2e); }
+.s4dCuenta { color: var(--texto-3, #5f6470); }

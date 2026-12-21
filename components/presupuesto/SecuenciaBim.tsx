@@ -395,7 +395,7 @@ export default function SecuenciaBim({
       <div style={{ color: "var(--tc-gray-500)" }}>
         7. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
-      <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />
+      {paso === undefined && <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />}
       </div>
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
     </div>
@@ -601,7 +601,8 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
  * element gets its activity's dates and the viewer shows what is built, what is
  * being built (orange) and what is still to come (hidden or transparent).
  */
-function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido; res: Programado; nombreNodo: (id: string) => string | undefined; onSimular: (s: Simulacion4D | null) => void }) {
+/** The 4D player. `compacto`: the assistant's step 3, under the viewer: on from the start, by weeks. */
+export function Simulacion({ leido, res, nombreNodo, onSimular, compacto }: { leido: ModeloLeido; res: Programado; nombreNodo: (id: string) => string | undefined; onSimular: (s: Simulacion4D | null) => void; compacto?: boolean }) {
   const [activa, setActiva] = useState(false);
   const [fecha, setFecha] = useState("");
   const [reproduciendo, setReproduciendo] = useState(false);
@@ -651,6 +652,13 @@ function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido;
     setReproduciendo(false);
   }
   useEffect(() => parar, []);
+  // The compact player starts on, at the first day.
+  useEffect(() => {
+    if (compacto && rango && !activa) {
+      setFecha(rango.ini);
+      setActiva(true);
+    }
+  }, [compacto, rango, activa]);
 
   function reproducir() {
     if (!rango) return;
@@ -668,6 +676,39 @@ function Simulacion({ leido, res, nombreNodo, onSimular }: { leido: ModeloLeido;
         return n;
       });
     }, 300);
+  }
+
+  if (compacto) {
+    if (!rango) return <div className={m.s4d}>Simulación 4D: ningún elemento del modelo pertenece todavía a una actividad (paso 2 y paquetes del paso 1).</div>;
+    const semanas = Math.max(1, Math.ceil(rango.dias / 7));
+    const semana = fecha ? Math.min(semanas, Math.floor(diasEntre(rango.ini, fecha) / 7) + 1) : 1;
+    return (
+      <div className={m.s4d}>
+        <div className={m.s4dFila}>
+          <button type="button" className={m.s4dPlay} onClick={reproducir} aria-label={reproduciendo ? "Pausar la simulación 4D" : "Reproducir la simulación 4D"}>
+            {reproduciendo ? "⏸" : "▶"}
+          </button>
+          <input
+            type="range"
+            aria-label="Semana de la simulación 4D"
+            min={1}
+            max={semanas}
+            value={semana}
+            onChange={(e) => {
+              parar();
+              setFecha(sumarDias(rango.ini, (Number(e.target.value) - 1) * 7));
+            }}
+          />
+          <span className={`${m.s4dSemana} ${m.num}`}>
+            Semana {semana} de {semanas} · {fecha ? fechaCorta(fecha) : ""}
+          </span>
+        </div>
+        <span className={`${m.s4dCuenta} ${m.num}`}>
+          Construidos {cuenta.hecho} · en ejecución {cuenta.curso} · por construir {cuenta.pendiente}
+          {enCurso.length ? ` · ahora: ${enCurso.slice(0, 3).map((a) => a.nombre).join(", ")}${enCurso.length > 3 ? "…" : ""}` : ""}
+        </span>
+      </div>
+    );
   }
 
   return (

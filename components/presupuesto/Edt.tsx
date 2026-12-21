@@ -1,6 +1,6 @@
 "use client";
 
-import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import {
@@ -30,7 +30,9 @@ import { MAX_ACTIVIDADES_PROGRAMA_IA } from "../../lib/presupuesto/ia/tipos";
 import { reglaDel100, textoDependencia, type Programado } from "../../lib/presupuesto/programacion";
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
-import SecuenciaBim from "./SecuenciaBim";
+import SecuenciaBim, { Simulacion } from "./SecuenciaBim";
+import MiniGantt from "./MiniGantt";
+import { miniGantt } from "../../lib/presupuesto/miniGantt";
 import VisorBim, { type ModeloLeido, type Simulacion4D } from "./VisorBim";
 import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import { ConfirmDialog } from "./SimpleDialogs";
@@ -851,6 +853,26 @@ function ProgramaIADialog({
   }
 
   const NOMBRES_PASO = ["Modelo y EDT", "Asociar Partidas (IA)", "Secuencia y 4D"] as const;
+  // Step 3: the activities in scope as they are now, against how they were when the window opened.
+  const enAlcance = (f: Programado["filas"][number]) => !alcance || f.ancestros.includes(alcance) || f.id === alcance;
+  const alAbrir = useRef<Map<string, string> | null>(null);
+  if (!alAbrir.current) alAbrir.current = new Map(res.filas.map((f) => [f.id, `${f.inicio}|${f.fin}|${f.predecesoras.map((p) => p.id).join(",")}`]));
+  const mini = useMemo(() => {
+    if (paso !== 3) return null;
+    const filas = res.filas.filter(enAlcance).slice(0, 80);
+    const cambiados = new Set(filas.filter((f) => alAbrir.current!.get(f.id) !== `${f.inicio}|${f.fin}|${f.predecesoras.map((p) => p.id).join(",")}`).map((f) => f.id));
+    return miniGantt(filas, (d) => res.cal.horasDel(d), cambiados);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paso, res, alcance]);
+  const [antes] = useState(() => {
+    const g = miniGantt(res.filas.filter(enAlcance).slice(0, 80), (d) => res.cal.horasDel(d), new Set());
+    return g ? { habiles: g.habiles, fin: g.fin } : null;
+  });
+  /** Applies what is pending (step 1's proposal not decided yet) and closes: the changes stay unsaved in the schedule. */
+  async function aplicarAlGantt() {
+    if (borrador) await decidir(true);
+    onClose();
+  }
   const conVisor = !!(api.tokenTrimble && api.modelosBim);
   const sinModelo = (
     <p className={m.asisAviso}>
@@ -867,6 +889,12 @@ function ProgramaIADialog({
   );
   const derecha = (
     <>
+      {paso === 3 &&
+        (mini ? (
+          <MiniGantt datos={mini} antes={antes} />
+        ) : (
+          <p className={m.asisAviso}>Las actividades de este alcance todavía no tienen fechas: créelas en el paso 1 o en la programación.</p>
+        ))}
       <div className={m.asisGrupo} hidden={paso !== 1}>
         <p style={{ margin: 0, lineHeight: 1.5 }}>
           El asistente agrupa las actividades en paquetes de trabajo (por entregable y ubicación) y propone sus predecesoras con la lógica constructiva
@@ -1022,8 +1050,14 @@ function ProgramaIADialog({
           Siguiente: {NOMBRES_PASO[paso as 1 | 2]} →
         </button>
       ) : (
-        <button type="button" style={{ ...acceptButton, padding: "6px 14px", fontSize: 14 }} onClick={onClose}>
-          Terminar
+        <button
+          type="button"
+          style={{ ...acceptButton, padding: "6px 14px", fontSize: 14, ...(ocupado ? apagado : {}) }}
+          disabled={ocupado}
+          onClick={() => void aplicarAlGantt()}
+          title={borrador ? "Aplica la propuesta del paso 1 que está pendiente y cierra; los cambios quedan sin guardar en la programación" : "Cierra el asistente; lo aplicado queda sin guardar en la programación hasta pulsar «Guardar»"}
+        >
+          ✓ Aplicar al Gantt
         </button>
       )}
     </div>
@@ -1032,7 +1066,11 @@ function ProgramaIADialog({
   return (
     <Modal title="✦ Asistente IA: Paquetes EDT y Secuencia" onClose={onClose} width={1240} height="92vh" toolbar={pasos} footer={pie}>
       {conVisor ? (
-        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} derecha={derecha} verTabla={paso === 2} violeta={paso === 2 ? violeta : null} />
+        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} derecha={derecha}
+          verTabla={paso === 2}
+          violeta={paso === 2 ? violeta : null}
+          bajoVisor={paso === 3 && modeloLeido ? <Simulacion compacto leido={modeloLeido} res={res} nombreNodo={nombreNodo} onSimular={setSim4d} /> : null}
+        />
       ) : (
         <div className={m.asisCuerpo}>
           <div className={m.asisIzq}>

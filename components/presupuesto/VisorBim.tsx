@@ -68,6 +68,7 @@ export default function VisorBim({
   derecha,
   verTabla = true,
   violeta,
+  bajoVisor,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe" | "carpeta">;
   projectId: string;
@@ -91,6 +92,8 @@ export default function VisorBim({
   verTabla?: boolean;
   /** Elements lit in violet (step 2: the family chosen), with what to call them; null: none. */
   violeta?: { guids: string[]; etiqueta: string } | null;
+  /** Two columns: shown right under the viewer (step 3's 4D player). */
+  bajoVisor?: ReactNode;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -478,6 +481,7 @@ export default function VisorBim({
           <div className={m.asisEtiqueta} title={etiqueta}>
             Iluminado: <b>{etiqueta}</b>
           </div>
+          {bajoVisor}
           {leido && (
             <div className={m.asisFila}>
               {niveles.length > 0 && !aislado && (
