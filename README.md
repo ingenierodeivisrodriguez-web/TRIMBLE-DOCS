@@ -2108,8 +2108,23 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   de las más parecidas a las familias) y, solo si ninguna sirve, una partida nueva con descripción y
   unidad (por ejemplo «Instalación de guardaescobas», ML). Cada propuesta dice de dónde sale
   (`presupuesto`, `catalogo` o `nueva`). Se descartan los códigos inventados y las nuevas sin unidad.
-  Instrucciones versión `familias-bim-co-2`. Hasta la fase 2, la pantalla solo muestra las propuestas
-  del presupuesto.
+  Instrucciones versión `familias-bim-co-2`.
+- **Paso 2 con búsqueda en cascada (21-12-2026, fase 2 de 2: pantalla).** «+ Agregar otra partida» abre
+  un buscador («Buscar en presupuesto o catálogo...») con tres grupos: **En Presupuesto**, **En Catálogo
+  Maestro** (sin texto, primero las que se parecen al nombre de la familia; «zapata» y «zapatas» cuentan
+  igual) y **Crear actividad sugerida** («+ Crear partida nueva "texto"», pidiendo la unidad). La lógica
+  está en `lib/presupuesto/buscarPartidas.ts`. La columna «Sale de» muestra arriba el origen
+  (Presupuesto, Catálogo, Propuesta IA, o Nueva si se escribió a mano) y debajo, en gris, cómo se mide.
+  Las nuevas de la IA llevan la etiqueta violeta «Sugerida por IA (nueva)» y se aceptan, se editan con ✎
+  (descripción, unidad y cuantía si va en kg) o se descartan con ✕. Arriba de la tabla, un aviso dice de
+  dónde se está buscando («Sin partidas en Presupuesto. Buscando en el Listado Maestro…» o «Sin
+  coincidencias en Presupuesto ni Catálogo. La IA propondrá actividades nuevas…»). Cuando hay partidas
+  del catálogo o nuevas por aceptar, aparece «Las partidas del catálogo y las nuevas, al aceptarlas, van
+  en: [capítulo]» (por defecto al final del primer subpresupuesto, sin capítulo). Al pulsar «✓ Aceptar»
+  en una de ellas se crea primero en el presupuesto, que se guarda de una vez (la del catálogo con su
+  análisis; la nueva sin análisis ni precio), y luego se ligan y miden sus elementos. Si el presupuesto
+  tiene cambios sin guardar, se avisa y no se crea nada. Si la partida se creó pero falla el ligado, la
+  fila queda como partida del presupuesto, así que al reintentar no se crea dos veces.
 - **Paso 3 «Secuencia y 4D» (21-12-2026):** a la derecha, un mini-Gantt de las actividades del alcance
   con sus fechas, las flechas de sus enlaces y la etiqueta «Duración total: N días hábiles» (cuenta los
   días con horas en el calendario de la programación); si cambió desde que se abrió la ventana, dice

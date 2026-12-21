@@ -3282,6 +3282,23 @@
 .famMas td { padding: 5px 8px 8px; }
 .famMas td:first-child { box-shadow: inset 3px 0 0 #d9c8fb; }
 .famEnlace { border: 0; background: none; color: var(--azul, #0063a3); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+/* Step 2: where each partida comes from, the search box and the chapter for new partidas. */
+.famOrigen { display: inline-block; border-radius: 10px; padding: 1px 7px; font-size: 10.5px; font-weight: 600; background: #eef0f4; color: var(--texto-2, #464b52); }
+.famOrigen[data-fuente="catalogo"] { background: #e6f1fb; color: var(--azul, #0063a3); }
+.famOrigen[data-fuente="nueva"] { background: var(--violeta-claro, #f1ebff); color: var(--violeta, #7c3aed); }
+.famMedida { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+.famBadgeNueva { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 10.5px; font-weight: 600; background: var(--violeta, #7c3aed); color: #fff; margin-left: 4px; }
+.famSub[data-fuente="nueva"] td:first-child { box-shadow: inset 3px 0 0 var(--violeta, #7c3aed); }
+.famDestino { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--texto-2, #464b52); }
+.famBuscador { display: flex; flex-direction: column; gap: 4px; max-width: 560px; white-space: normal; }
+.famBuscar { width: 380px; max-width: 100%; height: 26px; padding: 0 8px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; font: inherit; font-size: 12px; }
+.famEdit input.famBuscar { width: 380px; }
+.famEdit input.famUnidad { width: 150px; height: 26px; padding: 0 8px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; font: inherit; font-size: 12px; }
+.famOpciones { max-height: 240px; overflow: auto; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; background: #fff; }
+.famOpGrupo { position: sticky; top: 0; background: var(--gris-capitulo, #f3f3f7); padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--texto-3, #5f6470); text-transform: uppercase; letter-spacing: 0.02em; }
+.famOp { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--borde-suave, #e0e1e9); background: #fff; padding: 5px 8px; font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.famOp:hover, .famOp:focus-visible { background: var(--violeta-claro, #f1ebff); outline: none; }
+.famOpVacio { padding: 5px 8px; font-size: 11.5px; color: var(--texto-3, #5f6470); }
 
 /* ---------- step 3: mini-Gantt and 4D (21-12-2026) ---------- */
 .mgCaja { border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; background: #fff; }

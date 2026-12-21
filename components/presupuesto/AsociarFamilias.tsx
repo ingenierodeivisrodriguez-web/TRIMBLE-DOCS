@@ -1,31 +1,50 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { cantidadesDelModelo, type AsociadoBim } from "../../lib/presupuesto/cantidadesBim";
+import { avisoFuentes, opcionesBuscador } from "../../lib/presupuesto/buscarPartidas";
 import { cuantiaDe, esKg, familiasDelModelo, formulaCuantia, medirFamilia, type FamiliaModelo } from "../../lib/presupuesto/familiasBim";
 import { fmt } from "../../lib/presupuesto/format";
 import { fmtCop } from "../../lib/presupuesto/ia/cupo";
-import { MAX_FAMILIAS_BIM_IA } from "../../lib/presupuesto/ia/familiasBim";
+import { MAX_CATALOGO_FAMILIAS_IA, MAX_FAMILIAS_BIM_IA, type FuentePartidaBim } from "../../lib/presupuesto/ia/familiasBim";
+import { candidatos } from "../../lib/presupuesto/ia/insumos";
 import { MAX_PARTIDAS_BIM_IA } from "../../lib/presupuesto/ia/partidasBim";
 import type { EstadoCupo } from "../../lib/presupuesto/ia/tipos";
 import { sugerirCampo } from "../../lib/presupuesto/medicion";
 import { CONTEO, FORMULA, MAX_ELEMENTS_PER_REQUEST, type Medicion, type Memoria } from "../../lib/presupuesto/types";
+import { useAccionesPresupuesto } from "./AccionesPresupuesto";
 import { conReintento } from "./AsistenteIAFases";
 import m from "./modus.module.css";
 import type { PartidaDelPresupuesto } from "./SecuenciaBim";
-import { message, Notice, NumInput } from "./ui";
+import { message, Notice, NumInput, TextCommit } from "./ui";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import { conAsociados, type ModeloLeido } from "./VisorBim";
 
-/** A partida proposed for a family, not linked yet. */
+/** A partida proposed for a family, not linked yet: from the budget, the master catalog, or new. */
 interface Propuesta {
-  itemId: string;
+  /** Its key in the family: the budget id, "cat:<catalog id>" or "nueva:<n>". */
+  clave: string;
+  fuente: FuentePartidaBim;
+  /** Budget partida id, catalog partida id, or "" for a new one. */
+  ref: string;
+  descripcion: string;
+  unidad: string;
   motivo: string;
   /** kg/m³ for steel; null otherwise (or not given yet). */
   cuantia: number | null;
   ia: boolean;
 }
+
+/** The search box open under a family: the typed text, or the new partida being written. */
+interface Busqueda {
+  clave: string;
+  texto: string;
+  nueva: { descripcion: string; unidad: string } | null;
+}
+
+/** What the «Sale de» column says for each origin. */
+const ORIGEN: Record<FuentePartidaBim, string> = { presupuesto: "Presupuesto", catalogo: "Catálogo", nueva: "Propuesta IA" };
 
 type Nuevo = AsociadoBim & { modelId?: string; memoria?: Memoria | null };
 
@@ -58,7 +77,13 @@ export default function AsociarFamilias({
   const [propuestas, setPropuestas] = useState<Record<string, Propuesta[]>>({});
   /** The row whose ✎ is open: a proposal (its partida and ratio) or a linked steel partida (its ratio). */
   const [editando, setEditando] = useState<{ clave: string; itemId: string } | null>(null);
-  const [agregar, setAgregar] = useState<{ clave: string; itemId: string } | null>(null);
+  const [agregar, setAgregar] = useState<Busqueda | null>(null);
+  const acciones = useAccionesPresupuesto();
+  const catalogo = useMemo(() => acciones?.catalogo ?? [], [acciones]);
+  const capitulos = acciones?.capitulos ?? [];
+  // New partidas go at the end of the first subpresupuesto unless the person picks a chapter.
+  const [destino, setDestino] = useState(() => Math.max(0, (acciones?.capitulos ?? []).findIndex((c) => c.tituloId === null)));
+  const contador = useRef(0);
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   const [elegida, setElegida] = useState<string | null>(null);
@@ -73,7 +98,24 @@ export default function AsociarFamilias({
   const familias = useMemo(() => familiasDelModelo(leido.elementos, leido.niveles, leido.nivelDe, leido.asociados), [leido]);
   const porId = useMemo(() => new Map(partidasPresupuesto.map((p) => [p.id, p])), [partidasPresupuesto]);
   const medicionDe = new Map((mediciones ?? []).map((x) => [x.itemId, x]));
+  const catPorId = useMemo(() => new Map(catalogo.map((c) => [c.id, c])), [catalogo]);
   const nombre = (id: string) => (porId.get(id) ? `${porId.get(id)!.numero} ${porId.get(id)!.descripcion}` : id);
+  /** A proposal's number, description and unit, from where it comes. */
+  const datosDe = (x: Propuesta) => {
+    if (x.fuente === "presupuesto") {
+      const p = porId.get(x.ref);
+      return { numero: p?.numero ?? "", descripcion: p?.descripcion ?? x.descripcion, unidad: p?.unidad ?? x.unidad };
+    }
+    if (x.fuente === "catalogo") {
+      const c = catPorId.get(x.ref);
+      return { numero: c?.codigo ?? "", descripcion: c?.descripcion ?? x.descripcion, unidad: c?.unidad ?? x.unidad };
+    }
+    return { numero: "", descripcion: x.descripcion, unidad: x.unidad };
+  };
+  /** Steel in kg with no measure yet: it needs its ratio before accepting. */
+  const pideCuantia = (x: Propuesta) => esKg(datosDe(x).unidad) && !(x.fuente === "presupuesto" && medicionDe.get(x.ref)?.campo);
+  const aviso = avisoFuentes(partidasPresupuesto.length, catalogo.length);
+  const hayPorCrear = Object.values(propuestas).some((l) => l.some((x) => x.fuente !== "presupuesto"));
 
   const pendientes = Object.values(propuestas).reduce((s, l) => s + l.length, 0);
   const vinculadas = familias.reduce((s, f) => s + f.partidas.length, 0);
@@ -95,12 +137,24 @@ export default function AsociarFamilias({
     onIluminar({ guids: f.miembros.map((x) => x.guid), etiqueta: `${f.nombre} · ${f.miembros.length} elemento${f.miembros.length === 1 ? "" : "s"} · ${f.niveles.join(", ")}` });
   }
 
-  function quitarPropuesta(clave: string, itemId: string) {
-    setPropuestas((p) => ({ ...p, [clave]: (p[clave] ?? []).filter((x) => x.itemId !== itemId) }));
+  function quitarPropuesta(familia: string, clave: string) {
+    setPropuestas((p) => ({ ...p, [familia]: (p[familia] ?? []).filter((x) => x.clave !== clave) }));
   }
 
-  function cambiarPropuesta(clave: string, itemId: string, cambio: Partial<Propuesta>) {
-    setPropuestas((p) => ({ ...p, [clave]: (p[clave] ?? []).map((x) => (x.itemId === itemId ? { ...x, ...cambio } : x)) }));
+  function cambiarPropuesta(familia: string, clave: string, cambio: Partial<Propuesta>) {
+    setPropuestas((p) => ({ ...p, [familia]: (p[familia] ?? []).map((x) => (x.clave === clave ? { ...x, ...cambio } : x)) }));
+  }
+
+  /** Adds a proposal to a family (replacing one with the same key); steel without a measure opens its ratio. */
+  function agregarPropuesta(familia: string, x: Propuesta) {
+    setPropuestas((p) => ({ ...p, [familia]: [...(p[familia] ?? []).filter((y) => y.clave !== x.clave), x] }));
+    if (pideCuantia(x) && !x.cuantia) setEditando({ clave: familia, itemId: x.clave });
+  }
+
+  /** The proposal for what the AI or the person chose, keyed by where it comes from. */
+  function propuestaDe(fuente: FuentePartidaBim, ref: string, descripcion: string, unidad: string, motivo: string, cuantia: number | null, ia: boolean): Propuesta {
+    const clave = fuente === "presupuesto" ? ref : fuente === "catalogo" ? `cat:${ref}` : `nueva:${++contador.current}`;
+    return { clave, fuente, ref, descripcion, unidad, motivo, cuantia, ia };
   }
 
   async function pedirIA() {
@@ -109,24 +163,42 @@ export default function AsociarFamilias({
     setNota(null);
     try {
       const enviadas = familias.slice(0, MAX_FAMILIAS_BIM_IA);
+      // The catalog only when the budget can receive its partidas; the closest to the families' names.
+      const cat = acciones
+        ? candidatos(
+            catalogo.filter((c) => c.descripcion.trim()),
+            enviadas.map((f) => `${f.nombre} ${f.clase}`),
+            MAX_CATALOGO_FAMILIAS_IA
+          ).map((c) => ({ id: c.id, descripcion: c.descripcion.slice(0, 300), unidad: c.unidad.slice(0, 40) }))
+        : [];
       const r = await conReintento(() =>
         api.proponerFamiliasBimIA!({
           familias: enviadas.map((f) => ({ clase: f.clase, familia: f.nombre, elementos: f.miembros.length, niveles: f.niveles, vinculadas: f.partidas.map((x) => x.itemId) })),
           partidas: partidasPresupuesto.slice(0, MAX_PARTIDAS_BIM_IA).map((p) => ({ id: p.id, numero: p.numero, descripcion: p.descripcion, unidad: p.unidad })),
+          catalogo: cat,
         })
       );
       const nuevas: Record<string, Propuesta[]> = { ...propuestas };
       for (const x of r.propuestas) {
         const f = enviadas[x.familia];
-        // Catalog and new partidas get their own rows in the next phase.
-        if (!f || x.fuente !== "presupuesto" || !x.partida) continue;
-        const lista = (nuevas[f.clave] ?? []).filter((y) => y.itemId !== x.partida);
-        nuevas[f.clave] = [...lista, { itemId: x.partida, motivo: x.motivo, cuantia: x.cuantia, ia: true }];
+        if (!f || (x.fuente !== "nueva" && !x.partida)) continue;
+        const p = propuestaDe(x.fuente, x.partida ?? "", x.descripcion, x.unidad, x.motivo, x.cuantia, true);
+        const igual = (y: Propuesta) => y.clave === p.clave || (p.fuente === "nueva" && y.fuente === "nueva" && y.descripcion.toLowerCase() === p.descripcion.toLowerCase());
+        nuevas[f.clave] = [...(nuevas[f.clave] ?? []).filter((y) => !igual(y)), p];
       }
       setPropuestas(nuevas);
       setAbiertas((s) => new Set([...s, ...r.propuestas.map((x) => enviadas[x.familia]?.clave).filter((x): x is string => !!x)]));
       onCupo(r.cupo);
-      setNota({ kind: "info", texto: `Propuesta lista por ${fmtCop(r.costoCop)}: ${r.propuestas.length} partida(s) para ${new Set(r.propuestas.map((x) => x.familia)).size} familia(s). Revise cada una y pulse «✓ Aceptar» en las que sirvan.` });
+      const cuenta = (fu: FuentePartidaBim) => r.propuestas.filter((x) => x.fuente === fu).length;
+      const partes = [
+        cuenta("presupuesto") && `${cuenta("presupuesto")} del presupuesto`,
+        cuenta("catalogo") && `${cuenta("catalogo")} del catálogo`,
+        cuenta("nueva") && `${cuenta("nueva")} nueva(s) sugerida(s) por la IA`,
+      ].filter(Boolean);
+      setNota({
+        kind: "info",
+        texto: `Propuesta lista por ${fmtCop(r.costoCop)}: ${r.propuestas.length} partida(s)${partes.length ? ` (${partes.join(", ")})` : ""} para ${new Set(r.propuestas.map((x) => x.familia)).size} familia(s). Revise cada una y pulse «✓ Aceptar» en las que sirvan.${cuenta("presupuesto") === r.propuestas.length ? "" : " Las del catálogo y las nuevas entran al presupuesto al aceptarlas."}`,
+      });
     } catch (err) {
       setNota({ kind: "error", texto: message(err) });
     } finally {
@@ -159,20 +231,44 @@ export default function AsociarFamilias({
     api.getResumen().then((r) => setMediciones(r.mediciones), () => undefined);
   }
 
-  /** Links a family's elements (the ones still missing) to a partida. */
-  async function aceptar(f: FamiliaModelo, itemId: string, cuantia: number | null) {
-    const p = porId.get(itemId);
-    if (!p || !mediciones) return;
-    const guardada = medicionDe.get(itemId);
-    if (esKg(p.unidad) && !guardada?.campo && !(cuantia && cuantia > 0)) {
-      setEditando({ clave: f.clave, itemId });
-      setNota({ kind: "warning", texto: `Escriba la cuantía (kg de acero por m³) de ${nombre(itemId)} con ✎ antes de aceptar.` });
+  /**
+   * Links a family's elements (the ones still missing) to a partida. One from the catalog or new is
+   * first created in the chosen chapter of the budget (it is saved), then its elements are linked.
+   */
+  async function aceptar(f: FamiliaModelo, x: Propuesta) {
+    if (!mediciones) return;
+    const d = datosDe(x);
+    const cuantia = x.cuantia;
+    const guardada = x.fuente === "presupuesto" ? medicionDe.get(x.ref) : undefined;
+    if (x.fuente === "presupuesto" && !porId.has(x.ref)) return;
+    if (esKg(d.unidad) && !guardada?.campo && !(cuantia && cuantia > 0)) {
+      setEditando({ clave: f.clave, itemId: x.clave });
+      setNota({ kind: "warning", texto: `Escriba la cuantía (kg de acero por m³) de «${d.descripcion}» con ✎ antes de aceptar.` });
       return;
+    }
+    const cap = capitulos[destino];
+    if (x.fuente !== "presupuesto") {
+      if (!acciones) return setNota({ kind: "warning", texto: "Las partidas del catálogo y las nuevas solo se pueden crear con permiso de edición del presupuesto." });
+      if (!cap) return setNota({ kind: "warning", texto: "El presupuesto no tiene un subpresupuesto donde crear la partida. Créelo en la pestaña Presupuesto." });
+      if (!d.descripcion.trim() || !d.unidad.trim()) {
+        setEditando({ clave: f.clave, itemId: x.clave });
+        return setNota({ kind: "warning", texto: "Escriba la descripción y la unidad de la partida nueva con ✎ antes de aceptar." });
+      }
     }
     setOcupado(true);
     setNota(null);
     let hechos: Nuevo[] = [];
+    let itemId = x.ref;
+    let creada = false;
     try {
+      if (x.fuente !== "presupuesto") {
+        const [id] = await acciones!.crearPartidas(cap!, [x.fuente === "catalogo" ? { catalogoId: x.ref } : { descripcion: d.descripcion.trim(), unidad: d.unidad.trim() }]);
+        itemId = id;
+        creada = true;
+        // From now on it is a budget partida: a retry links it, it is never created twice.
+        setPropuestas((pr) => ({ ...pr, [f.clave]: (pr[f.clave] ?? []).map((y) => (y.clave === x.clave ? { ...y, clave: id, fuente: "presupuesto" as const, ref: id } : y)) }));
+      }
+      const p = { id: itemId, unidad: d.unidad };
       const ya = new Set(leido.asociados.filter((a) => a.itemId === itemId).map((a) => a.ifcGuid));
       const faltan = new Set(f.miembros.map((x) => x.guid).filter((g) => !ya.has(g)));
       const fila = medirFamilia(f.miembros, p, leido.asociados, leido.registros, leido.datasets, mediciones, cuantia);
@@ -183,14 +279,18 @@ export default function AsociarFamilias({
         const sinMedir = { ...(fila ?? { campos: [], unidad: p.unidad, campoLabel: "", formula: null }), campo: null, valores: f.miembros.map((x) => ({ ifcGuid: x.guid, modelId: x.modelId, cantidad: null, memoria: null })) } as unknown as ReturnType<typeof cantidadesDelModelo>[number];
         hechos = await guardar(itemId, sinMedir, faltan, false);
       }
-      quitarPropuesta(f.clave, itemId);
+      quitarPropuesta(f.clave, creada ? itemId : x.clave);
       setEditando(null);
+      const creadaTexto = !creada
+        ? ""
+        : `«${d.descripcion}» quedó en el presupuesto, en ${cap!.nombre}${x.fuente === "catalogo" ? ", con su análisis del catálogo" : ", sin análisis de precios: pídalo en el Asistente IA del presupuesto («Análisis (APU)») o escríbalo a mano"}. `;
       setNota({
         kind: "info",
-        texto: `${hechos.length} elemento(s) de ${f.nombre} quedaron en ${nombre(itemId)}${fila?.campo ? ` (${fila.campoLabel})` : ", sin medir: no tienen un dato que sirva para su unidad"}.`,
+        texto: `${creadaTexto}${hechos.length} elemento(s) de ${f.nombre} quedaron en «${d.descripcion}»${fila?.campo ? ` (${fila.campoLabel})` : ", sin medir: no tienen un dato que sirva para su unidad"}.`,
       });
     } catch (err) {
-      setNota({ kind: "error", texto: `${message(err)}${hechos.length ? ` (alcanzaron a guardarse ${hechos.length} elemento(s))` : ""}` });
+      const pasos = [creada && "la partida ya quedó en el presupuesto", hechos.length && `alcanzaron a guardarse ${hechos.length} elemento(s)`].filter(Boolean);
+      setNota({ kind: "error", texto: `${message(err)}${pasos.length ? ` (${pasos.join("; ")})` : ""}` });
     } finally {
       terminar(hechos);
       setOcupado(false);
@@ -223,13 +323,24 @@ export default function AsociarFamilias({
 
   if (!familias.length) return <p className={m.asisAviso}>El modelo leído no tiene elementos con IFCGUID para asociar.</p>;
 
+  /** The «Sale de» cell: where the partida comes from, and under it how it is measured. */
+  const saleDe = (fuente: FuentePartidaBim, ia: boolean, medida: string, titulo: string) => (
+    <td className={m.famFuente} title={titulo}>
+      <span className={m.famOrigen} data-fuente={fuente}>
+        {fuente === "nueva" && !ia ? "Nueva" : ORIGEN[fuente]}
+      </span>
+      <span className={m.famMedida}>{medida}</span>
+    </td>
+  );
+
   return (
     <section className={m.famCaja} aria-label="Partidas de cada familia del modelo">
       <div className={m.famCab}>
         <h3>¿Qué partidas lleva cada elemento del modelo?</h3>
         <p>
-          Un elemento puede llevar varias partidas (formaleta, acero, concreto). La IA propone; usted acepta cada una. Al aceptar, los elementos quedan en esa partida medidos desde el
-          modelo; el acero en kg se mide como volumen × cuantía. Las duraciones se guardan con «Guardar» en la programación.
+          Un elemento puede llevar varias partidas (formaleta, acero, concreto). Se buscan primero en el Presupuesto, luego en el Listado Maestro de Catálogos y Ajustes y, si no están
+          en ninguno, la IA sugiere una nueva. La IA propone; usted acepta cada una. Al aceptar, los elementos quedan en esa partida medidos desde el modelo; el acero en kg se mide
+          como volumen × cuantía. Las duraciones se guardan con «Guardar» en la programación.
         </p>
         <div className={m.famResumen}>
           <span className={m.num}>
@@ -239,12 +350,30 @@ export default function AsociarFamilias({
           <span className={m.famVioleta}>{pendientes} por revisar</span>
           <span className={m.famNaranja}>{sinPartida} sin partida</span>
           {api.proponerFamiliasBimIA && (
-            <button type="button" className={m.famIA} disabled={ocupado || !!bloqueoIA || !mediciones} onClick={() => void pedirIA()} title={bloqueoIA || "La IA propone las partidas que le faltan a cada familia; no da precios ni cantidades"}>
+            <button type="button" className={m.famIA} disabled={ocupado || !!bloqueoIA || !mediciones} onClick={() => void pedirIA()} title={bloqueoIA || "La IA propone las partidas que le faltan a cada familia: del presupuesto, del catálogo o nuevas; no da precios ni cantidades"}>
               {ocupado ? "Trabajando..." : "✦ Proponer partidas con IA"}
             </button>
           )}
         </div>
       </div>
+      {aviso && <Notice kind="info">{aviso}</Notice>}
+      {hayPorCrear &&
+        (!acciones ? (
+          <Notice kind="warning">Las partidas del catálogo y las nuevas solo se pueden crear con permiso de edición del presupuesto.</Notice>
+        ) : !capitulos.length ? (
+          <Notice kind="warning">El presupuesto no tiene un subpresupuesto donde crear partidas. Créelo en la pestaña Presupuesto.</Notice>
+        ) : (
+          <label className={m.famDestino}>
+            Las partidas del catálogo y las nuevas, al aceptarlas, van en:
+            <select value={Math.min(destino, capitulos.length - 1)} onChange={(e) => setDestino(Number(e.target.value))} className={m.famSelect}>
+              {capitulos.map((c, i) => (
+                <option key={`${c.spId}-${c.tituloId ?? "fin"}`} value={i}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
       <table className={m.famTabla}>
         <colgroup>
@@ -271,6 +400,19 @@ export default function AsociarFamilias({
             const props = propuestas[f.clave] ?? [];
             const n = f.miembros.length;
             const enFamilia = new Set(f.miembros.map((x) => x.guid));
+            const buscando = agregar?.clave === f.clave ? agregar : null;
+            const opciones = buscando
+              ? opcionesBuscador(
+                  buscando.texto,
+                  partidasPresupuesto,
+                  catalogo.map((c) => ({ id: c.id, numero: c.codigo, descripcion: c.descripcion, unidad: c.unidad })),
+                  {
+                    presupuesto: new Set([...f.partidas.map((y) => y.itemId), ...props.filter((y) => y.fuente === "presupuesto").map((y) => y.ref)]),
+                    catalogo: new Set(props.filter((y) => y.fuente === "catalogo").map((y) => y.ref)),
+                  },
+                  f.nombre
+                )
+              : null;
             return (
               <Fragment key={f.clave}>
                 <tr className={m.famGrupo} data-abierta={abierta ? "si" : "no"} data-elegida={elegida === f.clave ? "si" : "no"} onClick={() => alternar(f)}>
@@ -317,9 +459,7 @@ export default function AsociarFamilias({
                         </td>
                         <td>{p?.unidad ?? ""}</td>
                         <td className={`${m.famDer} ${m.num}`}>{medidos.length ? fmt(total, 4) : "—"}</td>
-                        <td className={m.famFuente} title={med?.campoLabel ?? "Sin medir desde el modelo"}>
-                          {cuantia !== null ? `Vol. × ${fmt(cuantia)} kg/m³` : med?.campoLabel || "Sin medir"}
-                        </td>
+                        {saleDe("presupuesto", false, cuantia !== null ? `Vol. × ${fmt(cuantia)} kg/m³` : med?.campoLabel || "Sin medir", med?.campoLabel ?? "Sin medir desde el modelo")}
                         <td className={m.famDer}>
                           {editar && cuantia !== null ? (
                             <span className={m.famEdit}>
@@ -329,7 +469,7 @@ export default function AsociarFamilias({
                           ) : (
                             <>
                               {vinculados < n ? (
-                                <button type="button" className={m.famAceptar} disabled={ocupado || !mediciones} onClick={() => void aceptar(f, itemId, null)} title={`${vinculados} de ${n} elementos de la familia están en esta partida; vincula los que faltan`}>
+                                <button type="button" className={m.famAceptar} disabled={ocupado || !mediciones} onClick={() => void aceptar(f, propuestaDe("presupuesto", itemId, p?.descripcion ?? "", p?.unidad ?? "", "", null, false))} title={`${vinculados} de ${n} elementos de la familia están en esta partida; vincula los que faltan`}>
                                   ✓ Vincular {n - vinculados} más
                                 </button>
                               ) : (
@@ -353,36 +493,65 @@ export default function AsociarFamilias({
                   })}
                 {abierta &&
                   props.map((x) => {
-                    const p = porId.get(x.itemId);
-                    const fila = p && mediciones ? medirFamilia(f.miembros, p, leido.asociados, leido.registros, leido.datasets, mediciones, x.cuantia) : null;
-                    const editar = editando?.clave === f.clave && editando.itemId === x.itemId;
-                    const kg = !!p && esKg(p.unidad) && !medicionDe.get(x.itemId)?.campo;
+                    const d = datosDe(x);
+                    const fila = mediciones && d.unidad ? medirFamilia(f.miembros, { id: x.fuente === "presupuesto" ? x.ref : x.clave, unidad: d.unidad }, leido.asociados, leido.registros, leido.datasets, mediciones, x.cuantia) : null;
+                    const editar = editando?.clave === f.clave && editando.itemId === x.clave;
+                    const kg = pideCuantia(x);
+                    const nueva = x.fuente === "nueva";
+                    const medida = kg ? (x.cuantia ? `Vol. × ${fmt(x.cuantia)} kg/m³` : "Falta la cuantía") : fila?.campo ? fila.campoLabel : "Sin dato que la mida";
                     return (
-                      <tr key={`p-${x.itemId}`} className={m.famSub} data-propuesta="si">
+                      <tr key={`p-${x.clave}`} className={m.famSub} data-propuesta="si" data-fuente={x.fuente}>
                         <td />
-                        <td title={x.motivo || nombre(x.itemId)}>
-                          <span className={m.famCod}>{p?.numero ?? ""}</span> {p?.descripcion ?? x.itemId} {x.ia && <span className={m.famTagIA}>✦ IA</span>}
+                        <td title={x.motivo || d.descripcion}>
+                          {editar && nueva ? (
+                            <TextCommit value={x.descripcion} ariaLabel="Descripción de la partida nueva" autoFocus maxLength={300} onCommit={(v) => v.trim() && cambiarPropuesta(f.clave, x.clave, { descripcion: v.trim() })} />
+                          ) : (
+                            <>
+                              <span className={m.famCod}>{d.numero}</span> {d.descripcion}{" "}
+                              {nueva ? <span className={x.ia ? m.famBadgeNueva : m.famBadgeGris}>{x.ia ? "Sugerida por IA (nueva)" : "Nueva"}</span> : x.ia && <span className={m.famTagIA}>✦ IA</span>}
+                            </>
+                          )}
                         </td>
-                        <td>{p?.unidad ?? ""}</td>
+                        <td>{editar && nueva ? <TextCommit value={x.unidad} ariaLabel="Unidad de la partida nueva" placeholder="Und" maxLength={20} onCommit={(v) => v.trim() && cambiarPropuesta(f.clave, x.clave, { unidad: v.trim().toUpperCase() })} /> : d.unidad}</td>
                         <td className={`${m.famDer} ${m.num}`}>{fila?.total !== null && fila?.total !== undefined ? fmt(fila.total, 4) : "—"}</td>
-                        <td className={m.famFuente} title={fila?.campoLabel || ""}>
-                          {kg ? (x.cuantia ? `Vol. × ${fmt(x.cuantia)} kg/m³` : "Falta la cuantía") : fila?.campo ? fila.campoLabel : "Sin dato que la mida"}
-                        </td>
+                        {saleDe(x.fuente, x.ia, medida, x.motivo ? `${ORIGEN[x.fuente]}: ${x.motivo}` : fila?.campoLabel || "")}
                         <td className={m.famDer}>
-                          {editar && kg ? (
+                          {editar && (kg || nueva) ? (
                             <span className={m.famEdit}>
-                              <NumInput value={x.cuantia} decimals={2} ariaLabel="Cuantía en kg por m³" autoFocus allowEmpty onCommit={(v) => cambiarPropuesta(f.clave, x.itemId, { cuantia: v && v > 0 && v <= 1000 ? v : null })} onLeave={() => setEditando(null)} />
-                              kg/m³
+                              {kg && (
+                                <>
+                                  <NumInput value={x.cuantia} decimals={2} ariaLabel="Cuantía en kg por m³" autoFocus={!nueva} allowEmpty onCommit={(v) => cambiarPropuesta(f.clave, x.clave, { cuantia: v && v > 0 && v <= 1000 ? v : null })} onLeave={nueva ? undefined : () => setEditando(null)} />
+                                  kg/m³
+                                </>
+                              )}
+                              {nueva && (
+                                <button type="button" className={m.famAceptar} onClick={() => setEditando(null)}>
+                                  Listo
+                                </button>
+                              )}
                             </span>
                           ) : (
                             <>
-                              <button type="button" className={m.famAceptar} disabled={ocupado || !mediciones} onClick={() => void aceptar(f, x.itemId, x.cuantia)}>
+                              <button
+                                type="button"
+                                className={m.famAceptar}
+                                disabled={ocupado || !mediciones}
+                                onClick={() => void aceptar(f, x)}
+                                title={x.fuente === "presupuesto" ? "Vincula los elementos a esta partida" : "Crea la partida en el presupuesto (en el capítulo elegido arriba) y vincula los elementos"}
+                              >
                                 ✓ Aceptar
                               </button>
-                              <button type="button" className={m.famIcono} disabled={ocupado || !kg} onClick={() => setEditando({ clave: f.clave, itemId: x.itemId })} title={kg ? "Escribir la cuantía (kg de acero por m³)" : "Para cambiar la partida, descarte esta y agregue otra"} aria-label="Editar">
+                              <button
+                                type="button"
+                                className={m.famIcono}
+                                disabled={ocupado || !(kg || nueva)}
+                                onClick={() => setEditando({ clave: f.clave, itemId: x.clave })}
+                                title={nueva ? "Cambiar la descripción, la unidad o la cuantía" : kg ? "Escribir la cuantía (kg de acero por m³)" : "Para cambiar la partida, descarte esta y agregue otra"}
+                                aria-label="Editar"
+                              >
                                 ✎
                               </button>
-                              <button type="button" className={m.famIcono} disabled={ocupado} onClick={() => quitarPropuesta(f.clave, x.itemId)} title="Descartar esta propuesta" aria-label="Descartar">
+                              <button type="button" className={m.famIcono} disabled={ocupado} onClick={() => quitarPropuesta(f.clave, x.clave)} title="Descartar esta propuesta" aria-label="Descartar">
                                 ✕
                               </button>
                             </>
@@ -395,37 +564,116 @@ export default function AsociarFamilias({
                   <tr className={m.famMas}>
                     <td />
                     <td colSpan={5}>
-                      {agregar?.clave === f.clave ? (
-                        <span className={m.famEdit}>
-                          <select value={agregar.itemId} onChange={(e) => setAgregar({ clave: f.clave, itemId: e.target.value })} aria-label="Partida a agregar" className={m.famSelect}>
-                            <option value="">Elija una partida del presupuesto…</option>
-                            {partidasPresupuesto
-                              .filter((p) => !f.partidas.some((y) => y.itemId === p.id) && !props.some((y) => y.itemId === p.id))
-                              .map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.numero} {p.descripcion} ({p.unidad})
-                                </option>
-                              ))}
-                          </select>
-                          <button
-                            type="button"
-                            className={m.famAceptar}
-                            disabled={!agregar.itemId}
-                            onClick={() => {
-                              setPropuestas((pr) => ({ ...pr, [f.clave]: [...(pr[f.clave] ?? []), { itemId: agregar.itemId, motivo: "Agregada a mano", cuantia: null, ia: false }] }));
-                              const p = porId.get(agregar.itemId);
-                              if (p && esKg(p.unidad) && !medicionDe.get(p.id)?.campo) setEditando({ clave: f.clave, itemId: p.id });
-                              setAgregar(null);
-                            }}
-                          >
-                            Agregar
-                          </button>
-                          <button type="button" className={m.famIcono} onClick={() => setAgregar(null)} aria-label="Cancelar">
-                            ✕
-                          </button>
-                        </span>
+                      {buscando && opciones ? (
+                        <div className={m.famBuscador}>
+                          {buscando.nueva ? (
+                            <span className={m.famEdit}>
+                              <input
+                                value={buscando.nueva.descripcion}
+                                onChange={(e) => setAgregar({ ...buscando, nueva: { ...buscando.nueva!, descripcion: e.target.value } })}
+                                aria-label="Descripción de la partida nueva"
+                                className={m.famBuscar}
+                                maxLength={300}
+                                autoFocus
+                              />
+                              <input
+                                value={buscando.nueva.unidad}
+                                onChange={(e) => setAgregar({ ...buscando, nueva: { ...buscando.nueva!, unidad: e.target.value } })}
+                                aria-label="Unidad de la partida nueva"
+                                placeholder="Und (M3, M2, ML, KG…)"
+                                className={m.famUnidad}
+                                maxLength={20}
+                              />
+                              <button
+                                type="button"
+                                className={m.famAceptar}
+                                disabled={!buscando.nueva.descripcion.trim() || !buscando.nueva.unidad.trim()}
+                                onClick={() => {
+                                  agregarPropuesta(f.clave, propuestaDe("nueva", "", buscando.nueva!.descripcion.trim(), buscando.nueva!.unidad.trim().toUpperCase(), "Creada a mano", null, false));
+                                  setAgregar(null);
+                                }}
+                              >
+                                Agregar
+                              </button>
+                              <button type="button" className={m.famIcono} onClick={() => setAgregar({ ...buscando, nueva: null })} aria-label="Volver a buscar" title="Volver a buscar">
+                                ←
+                              </button>
+                            </span>
+                          ) : (
+                            <>
+                              <span className={m.famEdit}>
+                                <input
+                                  type="search"
+                                  value={buscando.texto}
+                                  onChange={(e) => setAgregar({ ...buscando, texto: e.target.value })}
+                                  onKeyDown={(e) => e.key === "Escape" && setAgregar(null)}
+                                  placeholder="Buscar en presupuesto o catálogo..."
+                                  aria-label="Buscar partida en presupuesto o catálogo"
+                                  className={m.famBuscar}
+                                  autoFocus
+                                />
+                                <button type="button" className={m.famIcono} onClick={() => setAgregar(null)} aria-label="Cancelar">
+                                  ✕
+                                </button>
+                              </span>
+                              <div className={m.famOpciones} role="listbox" aria-label="Partidas que se pueden agregar">
+                                {opciones.presupuesto.length > 0 && (
+                                  <>
+                                    <div className={m.famOpGrupo}>En Presupuesto</div>
+                                    {opciones.presupuesto.map((p) => (
+                                      <button
+                                        key={p.id}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={false}
+                                        className={m.famOp}
+                                        onClick={() => {
+                                          agregarPropuesta(f.clave, propuestaDe("presupuesto", p.id, p.descripcion, p.unidad, "Agregada a mano", null, false));
+                                          setAgregar(null);
+                                        }}
+                                      >
+                                        <span className={m.famCod}>{p.numero}</span> {p.descripcion} <span className={m.famGris}>({p.unidad})</span>
+                                      </button>
+                                    ))}
+                                  </>
+                                )}
+                                {opciones.catalogo.length > 0 && (
+                                  <>
+                                    <div className={m.famOpGrupo}>En Catálogo Maestro</div>
+                                    {opciones.catalogo.map((c) => (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={false}
+                                        className={m.famOp}
+                                        onClick={() => {
+                                          agregarPropuesta(f.clave, propuestaDe("catalogo", c.id, c.descripcion, c.unidad, "Agregada a mano desde el catálogo", null, false));
+                                          setAgregar(null);
+                                        }}
+                                      >
+                                        <span className={m.famCod}>{c.numero}</span> {c.descripcion} <span className={m.famGris}>({c.unidad})</span>
+                                      </button>
+                                    ))}
+                                  </>
+                                )}
+                                {buscando.texto.trim() && !opciones.presupuesto.length && !opciones.catalogo.length && (
+                                  <div className={m.famOpVacio}>Sin coincidencias en Presupuesto ni Catálogo.</div>
+                                )}
+                                <div className={m.famOpGrupo}>Crear actividad sugerida</div>
+                                {opciones.crear ? (
+                                  <button type="button" role="option" aria-selected={false} className={m.famOp} onClick={() => setAgregar({ ...buscando, nueva: { descripcion: opciones.crear!, unidad: "" } })}>
+                                    + Crear partida nueva «{opciones.crear}»
+                                  </button>
+                                ) : (
+                                  <div className={m.famOpVacio}>Escriba el nombre de la actividad para crearla como partida nueva, o pida la propuesta a la IA.</div>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
                       ) : (
-                        <button type="button" className={m.famEnlace} onClick={() => setAgregar({ clave: f.clave, itemId: "" })}>
+                        <button type="button" className={m.famEnlace} onClick={() => setAgregar({ clave: f.clave, texto: "", nueva: null })}>
                           + Agregar otra partida
                         </button>
                       )}
