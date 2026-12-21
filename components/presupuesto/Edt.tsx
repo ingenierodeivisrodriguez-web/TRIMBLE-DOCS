@@ -30,10 +30,14 @@ import { MAX_ACTIVIDADES_PROGRAMA_IA } from "../../lib/presupuesto/ia/tipos";
 import { reglaDel100, textoDependencia, type Programado } from "../../lib/presupuesto/programacion";
 import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion } from "../../lib/presupuesto/types";
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
-import SecuenciaBim, { Simulacion } from "./SecuenciaBim";
+import SecuenciaBim from "./SecuenciaBim";
 import MiniGantt from "./MiniGantt";
 import { miniGantt } from "../../lib/presupuesto/miniGantt";
 import VisorBim, { type ModeloLeido, type Simulacion4D } from "./VisorBim";
+import BarraReproductor4D from "./BarraReproductor4D";
+import { useReproductor4D } from "./useReproductor4D";
+import { useSimulacion4D } from "./useSimulacion4D";
+import { rango4D } from "../../lib/presupuesto/reproductor4d";
 import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
@@ -764,7 +768,7 @@ function ProgramaIADialog({
   const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
   const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
   const [enVisor, setEnVisor] = useState<string[]>([]);
-  const [sim4d, setSim4d] = useState<Simulacion4D | null>(null);
+  const [pendiente4d, setPendiente4d] = useState<Simulacion4D["pendiente"]>("transparente");
   const [violeta, setVioleta] = useState<{ guids: string[]; etiqueta: string } | null>(null);
   // Stable while the EDT does not change (the 4D simulation recomputes from it).
   const nombreNodo = useCallback((id: string) => (prog.edt ?? []).find((n) => n.id === id)?.nombre, [prog.edt]);
@@ -864,6 +868,21 @@ function ProgramaIADialog({
     return miniGantt(filas, (d) => res.cal.horasDel(d), cambiados);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paso, res, alcance]);
+  // Step 3's 4D player: it walks the mini-Gantt's working days; the model follows when its elements belong to activities.
+  const rango4d = useMemo(() => (mini ? rango4D(mini.inicio, mini.fin, (d) => res.cal.horasDel(d)) : null), [mini, res.cal]);
+  const rep4d = useReproductor4D(rango4d);
+  const nombrePaquete = useCallback((id: string) => nombreNodo(id) ?? res.porId.get(id)?.descripcion, [nombreNodo, res]);
+  const sim = useSimulacion4D({ leido: paso === 3 ? modeloLeido : null, filas: res.filas, nombrePaquete, fecha: rep4d.fecha, pendiente: pendiente4d });
+  const conVisor = !!(api.tokenTrimble && api.modelosBim);
+  const aviso4d = !conVisor
+    ? "La vista 3D no está disponible aquí: la línea recorre solo el Gantt."
+    : !modeloLeido
+      ? "Cargue y lea un modelo a la izquierda para ver la simulación también en 3D."
+      : !sim.vinculados
+        ? "La vista 3D se activará en cuanto se vinculen elementos del modelo a las actividades (paso 2 y paquetes del paso 1)."
+        : `Construidos ${sim.cuenta.hecho} · en ejecución ${sim.cuenta.curso} · por construir ${sim.cuenta.pendiente}${
+            sim.enCurso.length ? ` · ahora: ${sim.enCurso.slice(0, 3).map((a) => a.nombre).join(", ")}${sim.enCurso.length > 3 ? "…" : ""}` : ""
+          }`;
   const [antes] = useState(() => {
     const g = miniGantt(res.filas.filter(enAlcance).slice(0, 80), (d) => res.cal.horasDel(d), new Set());
     return g ? { habiles: g.habiles, fin: g.fin } : null;
@@ -873,7 +892,6 @@ function ProgramaIADialog({
     if (borrador) await decidir(true);
     onClose();
   }
-  const conVisor = !!(api.tokenTrimble && api.modelosBim);
   const sinModelo = (
     <p className={m.asisAviso}>
       {conVisor ? "Primero cargue y lea un modelo a la izquierda (📁 Buscar modelos… y «Cargar y leer»)." : "Este paso trabaja con los modelos BIM, que no se pueden abrir aquí."}
@@ -891,7 +909,21 @@ function ProgramaIADialog({
     <>
       {paso === 3 &&
         (mini ? (
-          <MiniGantt datos={mini} antes={antes} />
+          <>
+            <MiniGantt datos={mini} antes={antes} rep={rep4d} />
+            <BarraReproductor4D
+              rep={rep4d}
+              aviso={aviso4d}
+              extra={
+                sim.vinculados > 0 && (
+                  <select className={m.rp4dVelocidad} value={pendiente4d} onChange={(e) => setPendiente4d(e.target.value as Simulacion4D["pendiente"])} aria-label="Lo que falta por construir" title="Cómo se ve en el modelo lo que falta por construir">
+                    <option value="transparente">Por construir: transparente</option>
+                    <option value="oculto">Por construir: oculto</option>
+                  </select>
+                )
+              }
+            />
+          </>
         ) : (
           <p className={m.asisAviso}>Las actividades de este alcance todavía no tienen fechas: créelas en el paso 1 o en la programación.</p>
         ))}
@@ -1001,8 +1033,6 @@ function ProgramaIADialog({
           onSeleccionar={(guids) => setSeleccionBim({ guids })}
           seleccionVisor={enVisor}
           res={res}
-          nombreNodo={nombreNodo}
-          onSimular={setSim4d}
           actividades={prog.actividades ?? []}
           rutaDe={(id) => rutaNodo(edt, id)}
           edt={edt}
@@ -1066,10 +1096,9 @@ function ProgramaIADialog({
   return (
     <Modal title="✦ Asistente IA: Paquetes EDT y Secuencia" onClose={onClose} width={1240} height="92vh" toolbar={pasos} footer={pie}>
       {conVisor ? (
-        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} derecha={derecha}
+        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={paso === 3 ? sim.simulacion : null} derecha={derecha}
           verTabla={paso === 2}
           violeta={paso === 2 ? violeta : null}
-          bajoVisor={paso === 3 && modeloLeido ? <Simulacion compacto leido={modeloLeido} res={res} nombreNodo={nombreNodo} onSimular={setSim4d} /> : null}
         />
       ) : (
         <div className={m.asisCuerpo}>

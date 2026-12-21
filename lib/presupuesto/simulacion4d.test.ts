@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ElementoBim } from "./modeloBim";
-import { estadoEn, estadosEn, fechasDeElementos } from "./simulacion4d";
+import { actividadesDe4D, actividadesEnCurso, estadoEn, estadosEn, fechasDeElementos } from "./simulacion4d";
 
 const el = (id: number, clase: string, guid: string | null): ElementoBim => ({ modelId: "m", id, guid, clase, nombre: "", nivelPropio: null, zmin: 0 });
 
@@ -46,5 +46,26 @@ describe("simulación 4D", () => {
     assert.deepEqual(["2026-11-01", "2026-11-02", "2026-11-06", "2026-11-07"].map((d) => estadoEn(d, r)), ["pendiente", "curso", "curso", "hecho"]);
     const { cuenta } = estadosEn("2026-11-10", fechasDeElementos(e, nivelDe, partidasDe, actividades));
     assert.deepEqual(cuenta, { hecho: 1, curso: 1, pendiente: 1 });
+  });
+
+  it("las actividades del Gantt: sus partidas (o ella misma sin asignaciones) y los nombres de sus paquetes", () => {
+    const filas = [
+      { id: "g", tipo: "titulo", descripcion: "ESTRUCTURA", asignaciones: [], ancestros: [], inicio: "2026-11-02", fin: "2026-11-20" },
+      { id: "a", tipo: "partida", descripcion: "Columnas piso 1", asignaciones: [{ partida: "col" }, { partida: "acero" }], ancestros: ["g", "p1"], inicio: "2026-11-02", fin: "2026-11-06" },
+      { id: "b", tipo: "partida", descripcion: "Losa", asignaciones: [], ancestros: ["g", "x"], inicio: "2026-11-09", fin: "2026-11-13" },
+    ];
+    const nombres: Record<string, string> = { g: "ESTRUCTURA", p1: "Piso 1" };
+    assert.deepEqual(actividadesDe4D(filas, (id) => nombres[id]), [
+      { id: "a", nombre: "Columnas piso 1", partidas: ["col", "acero"], paquetes: ["ESTRUCTURA", "Piso 1"], inicio: "2026-11-02", fin: "2026-11-06" },
+      { id: "b", nombre: "Losa", partidas: ["b"], paquetes: ["ESTRUCTURA"], inicio: "2026-11-09", fin: "2026-11-13" },
+    ]);
+  });
+
+  it("en ejecución en una fecha solo cuentan las actividades que tienen elementos del modelo", () => {
+    const fechas = fechasDeElementos(e, nivelDe, partidasDe, actividades);
+    const conMuro = [...actividades, { id: "m", partidas: ["muro"], paquetes: [], inicio: "2026-11-02", fin: "2026-11-30" }];
+    assert.deepEqual(actividadesEnCurso("2026-11-03", conMuro, fechas).map((a) => a.id), ["c1"]);
+    assert.deepEqual(actividadesEnCurso("2026-11-10", conMuro, fechas).map((a) => a.id), ["l"]);
+    assert.deepEqual(actividadesEnCurso("", conMuro, fechas), []);
   });
 });

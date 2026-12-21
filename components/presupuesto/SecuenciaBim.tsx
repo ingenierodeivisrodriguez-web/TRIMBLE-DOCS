@@ -1,9 +1,7 @@
 "use client";
 
-import { CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { diasEntre, fechaCorta, sumarDias } from "../../lib/presupuesto/calendario";
+import { CSSProperties, useEffect, useMemo, useState } from "react";
 import type { Programado } from "../../lib/presupuesto/programacion";
-import { estadosEn, fechasDeElementos, type Actividad4D } from "../../lib/presupuesto/simulacion4d";
 import { cantidadesDelModelo, type CantidadPartida } from "../../lib/presupuesto/cantidadesBim";
 import { fmt } from "../../lib/presupuesto/format";
 import { CONTEO, FORMULA, type FormulaMedicion, type Medicion } from "../../lib/presupuesto/types";
@@ -23,7 +21,7 @@ import { gruposSinPartida, repartoPorNiveles, SIN_NIVEL_BIM } from "../../lib/pr
 import { MAX_ELEMENTS_PER_REQUEST, type Actividad, type NodoEdt, type Programacion, type RedondeoDuracion } from "../../lib/presupuesto/types";
 import { conReintento } from "./AsistenteIAFases";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
-import { conAsociados, type ModeloLeido, type Simulacion4D } from "./VisorBim";
+import { conAsociados, type ModeloLeido } from "./VisorBim";
 import m from "./modus.module.css";
 import AsociarFamilias from "./AsociarFamilias";
 
@@ -60,8 +58,6 @@ export default function SecuenciaBim({
   onSeleccionar,
   seleccionVisor,
   res,
-  nombreNodo,
-  onSimular,
   actividades,
   rutaDe,
   edt,
@@ -90,9 +86,6 @@ export default function SecuenciaBim({
   seleccionVisor: string[];
   /** The schedule as it is on screen (the simulation follows it). */
   res: Programado;
-  /** An EDT node's name (to match activities split by level). */
-  nombreNodo: (id: string) => string | undefined;
-  onSimular: (s: Simulacion4D | null) => void;
   /** The schedule's activities (their partidas come from their model elements). */
   actividades: Actividad[];
   /** Where an EDT node is, for the activities' rows. */
@@ -395,7 +388,6 @@ export default function SecuenciaBim({
       <div style={{ color: "var(--tc-gray-500)" }}>
         7. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
-      {paso === undefined && <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />}
       </div>
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
     </div>
@@ -592,196 +584,6 @@ function Cantidades({ api, leido, onLeido, partidasPresupuesto }: { api: Presupu
           );
         })()}
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
-    </div>
-  );
-}
-
-/**
- * Phase 3: the 4D simulation. A day slider (and play) over the schedule; each
- * element gets its activity's dates and the viewer shows what is built, what is
- * being built (orange) and what is still to come (hidden or transparent).
- */
-/** The 4D player. `compacto`: the assistant's step 3, under the viewer: on from the start, by weeks. */
-export function Simulacion({ leido, res, nombreNodo, onSimular, compacto }: { leido: ModeloLeido; res: Programado; nombreNodo: (id: string) => string | undefined; onSimular: (s: Simulacion4D | null) => void; compacto?: boolean }) {
-  const [activa, setActiva] = useState(false);
-  const [fecha, setFecha] = useState("");
-  const [reproduciendo, setReproduciendo] = useState(false);
-  const [pendiente, setPendiente] = useState<"oculto" | "transparente">("transparente");
-  const reloj = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const actividades = useMemo<(Actividad4D & { nombre: string })[]>(
-    () =>
-      res.filas
-        .filter((f) => f.tipo === "partida")
-        .map((f) => ({
-          id: f.id,
-          nombre: f.descripcion,
-          partidas: f.asignaciones.length ? f.asignaciones.map((a) => a.partida) : [f.id],
-          paquetes: f.ancestros.map((id) => nombreNodo(id) ?? res.porId.get(id)?.descripcion ?? "").filter(Boolean),
-          inicio: f.inicio,
-          fin: f.fin,
-        })),
-    [res, nombreNodo]
-  );
-  const fechas = useMemo(() => fechasDeElementos(leido.elementos, leido.nivelDe, leido.partidasDe, actividades), [leido, actividades]);
-  const rango = useMemo(() => {
-    let ini = "";
-    let fin = "";
-    for (const r of fechas.values()) {
-      if (!ini || r.inicio < ini) ini = r.inicio;
-      if (!fin || r.fin > fin) fin = r.fin;
-    }
-    return ini ? { ini, fin: sumarDias(fin, 1), dias: diasEntre(ini, fin) + 1 } : null;
-  }, [fechas]);
-  const { estados, cuenta } = useMemo(() => (fecha ? estadosEn(fecha, fechas) : { estados: new Map(), cuenta: { hecho: 0, curso: 0, pendiente: 0 } }), [fecha, fechas]);
-  const enCurso = useMemo(() => {
-    if (!fecha) return [];
-    const usadas = new Set([...fechas.values()].flatMap((r) => r.actividades));
-    return actividades.filter((a) => usadas.has(a.id) && a.inicio <= fecha && fecha <= a.fin);
-  }, [fecha, fechas, actividades]);
-
-  useEffect(() => {
-    onSimular(activa && fecha ? { estados, pendiente } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activa, estados, pendiente]);
-  useEffect(() => () => onSimular(null), [onSimular]);
-
-  function parar() {
-    if (reloj.current) clearInterval(reloj.current);
-    reloj.current = null;
-    setReproduciendo(false);
-  }
-  useEffect(() => parar, []);
-  // The compact player starts on, at the first day.
-  useEffect(() => {
-    if (compacto && rango && !activa) {
-      setFecha(rango.ini);
-      setActiva(true);
-    }
-  }, [compacto, rango, activa]);
-
-  function reproducir() {
-    if (!rango) return;
-    if (reproduciendo) return parar();
-    const paso = Math.max(1, Math.ceil(rango.dias / 120));
-    setReproduciendo(true);
-    setFecha((f) => (!f || f >= rango.fin ? rango.ini : f));
-    reloj.current = setInterval(() => {
-      setFecha((f) => {
-        const n = sumarDias(f || rango.ini, paso);
-        if (n >= rango.fin) {
-          parar();
-          return rango.fin;
-        }
-        return n;
-      });
-    }, 300);
-  }
-
-  if (compacto) {
-    if (!rango) return <div className={m.s4d}>Simulación 4D: ningún elemento del modelo pertenece todavía a una actividad (paso 2 y paquetes del paso 1).</div>;
-    const semanas = Math.max(1, Math.ceil(rango.dias / 7));
-    const semana = fecha ? Math.min(semanas, Math.floor(diasEntre(rango.ini, fecha) / 7) + 1) : 1;
-    return (
-      <div className={m.s4d}>
-        <div className={m.s4dFila}>
-          <button type="button" className={m.s4dPlay} onClick={reproducir} aria-label={reproduciendo ? "Pausar la simulación 4D" : "Reproducir la simulación 4D"}>
-            {reproduciendo ? "⏸" : "▶"}
-          </button>
-          <input
-            type="range"
-            aria-label="Semana de la simulación 4D"
-            min={1}
-            max={semanas}
-            value={semana}
-            onChange={(e) => {
-              parar();
-              setFecha(sumarDias(rango.ini, (Number(e.target.value) - 1) * 7));
-            }}
-          />
-          <span className={`${m.s4dSemana} ${m.num}`}>
-            Semana {semana} de {semanas} · {fecha ? fechaCorta(fecha) : ""}
-          </span>
-        </div>
-        <span className={`${m.s4dCuenta} ${m.num}`}>
-          Construidos {cuenta.hecho} · en ejecución {cuenta.curso} · por construir {cuenta.pendiente}
-          {enCurso.length ? ` · ahora: ${enCurso.slice(0, 3).map((a) => a.nombre).join(", ")}${enCurso.length > 3 ? "…" : ""}` : ""}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>8. Simulación 4D</div>
-      {!rango ? (
-        <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo pertenece a una actividad de la programación todavía (asocia las partidas y crea las actividades).</span>
-      ) : !activa ? (
-        <>
-          <span style={{ color: "var(--tc-gray-500)" }}>
-            {fechas.size} de {leido.elementos.length} elemento(s) tienen fechas en la programación ({fechaCorta(rango.ini)} a {fechaCorta(sumarDias(rango.fin, -1))}). Cada elemento toma las fechas de
-            la actividad de su partida en su nivel.
-          </span>{" "}
-          <button
-            type="button"
-            style={botonSec}
-            onClick={() => {
-              setFecha(rango.ini);
-              setActiva(true);
-            }}
-          >
-            ▶ Ver la simulación 4D
-          </button>
-        </>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" style={botonSec} onClick={reproducir}>
-              {reproduciendo ? "⏸ Pausar" : "▶ Reproducir"}
-            </button>
-            <input
-              type="range"
-              aria-label="Fecha de la simulación"
-              min={0}
-              max={rango.dias}
-              value={fecha ? diasEntre(rango.ini, fecha) : 0}
-              onChange={(e) => {
-                parar();
-                setFecha(sumarDias(rango.ini, Number(e.target.value)));
-              }}
-              style={{ flex: "1 1 260px" }}
-            />
-            <strong style={{ minWidth: 90 }}>{fecha ? fechaCorta(fecha) : ""}</strong>
-            <label>
-              Por construir{" "}
-              <select value={pendiente} onChange={(e) => setPendiente(e.target.value as "oculto" | "transparente")} style={baseInput} aria-label="Lo que falta por construir">
-                <option value="transparente">transparente</option>
-                <option value="oculto">oculto</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              style={botonSec}
-              onClick={() => {
-                parar();
-                setActiva(false);
-              }}
-            >
-              Salir de la simulación
-            </button>
-          </div>
-          <span>
-            Construidos: <strong>{cuenta.hecho}</strong> · En ejecución: <strong style={{ color: "#b35c00" }}>{cuenta.curso}</strong> · Por construir: <strong>{cuenta.pendiente}</strong>
-            {fecha >= rango.fin ? " · Obra terminada" : ""}
-          </span>
-          {enCurso.length > 0 && (
-            <span style={{ color: "var(--tc-gray-700)" }}>
-              En ejecución: {enCurso.slice(0, 6).map((a) => a.nombre).join(" · ")}
-              {enCurso.length > 6 ? ` y ${enCurso.length - 6} más` : ""}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

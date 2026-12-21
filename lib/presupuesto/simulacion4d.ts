@@ -72,3 +72,39 @@ export function estadosEn(fecha: string, fechas: Map<string, { inicio: string; f
   }
   return { estados, cuenta };
 }
+
+/** A schedule row as the simulation reads it (a Gantt row). */
+export interface FilaActividad4D {
+  id: string;
+  tipo: string;
+  descripcion: string;
+  asignaciones: { partida: string }[];
+  ancestros: string[];
+  inicio: string;
+  fin: string;
+}
+
+/**
+ * The schedule's activities as the simulation sees them: each activity row with
+ * its partidas (itself when it has none: the budget's own outline) and the names
+ * of its packages, outermost first.
+ */
+export function actividadesDe4D(filas: FilaActividad4D[], nombrePaquete: (id: string) => string | undefined): (Actividad4D & { nombre: string })[] {
+  return filas
+    .filter((f) => f.tipo === "partida")
+    .map((f) => ({
+      id: f.id,
+      nombre: f.descripcion,
+      partidas: f.asignaciones.length ? f.asignaciones.map((a) => a.partida) : [f.id],
+      paquetes: f.ancestros.map((id) => nombrePaquete(id) ?? "").filter(Boolean),
+      inicio: f.inicio,
+      fin: f.fin,
+    }));
+}
+
+/** The activities being built on a day that have model elements (the ones the viewer shows moving). */
+export function actividadesEnCurso<T extends Actividad4D>(fecha: string, actividades: T[], fechas: Map<string, { actividades: string[] }>): T[] {
+  if (!fecha) return [];
+  const usadas = new Set([...fechas.values()].flatMap((r) => r.actividades));
+  return actividades.filter((a) => usadas.has(a.id) && a.inicio <= fecha && fecha <= a.fin);
+}

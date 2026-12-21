@@ -3315,12 +3315,6 @@
 .mgBarraCritica { fill: #c11c26; }
 .mgBarraIA { fill: #7c3aed; fill-opacity: 0.85; stroke: #5b21b6; stroke-dasharray: 4 2; }
 .mgFlecha { fill: none; stroke: #6a6e79; stroke-width: 1.1; }
-.s4d { display: flex; flex-direction: column; gap: 4px; font-size: 12px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; padding: 6px 8px; }
-.s4dFila { display: flex; gap: 8px; align-items: center; }
-.s4dFila input[type="range"] { flex: 1; accent-color: var(--azul, #0063a3); }
-.s4dPlay { width: 30px; height: 26px; border: 1px solid var(--azul, #0063a3); background: var(--azul, #0063a3); color: #fff; border-radius: 4px; cursor: pointer; font-size: 12px; }
-.s4dSemana { min-width: 150px; font-weight: 600; color: var(--texto, #252a2e); }
-.s4dCuenta { color: var(--texto-3, #5f6470); }
 
 /* ---------- 4D player: one bar for step 3 and Programación (21-12-2026) ---------- */
 .rp4d { display: flex; flex-direction: column; gap: 4px; font-size: 12px; border: 1px solid var(--borde, #cbcdd6); border-radius: 4px; padding: 6px 8px; background: #f7f8fa; }

@@ -42,9 +42,15 @@ export function useReproductor4D(rango: Rango4D | null): Reproductor4D {
   const velRef = useRef(velocidad);
   velRef.current = velocidad;
 
+  // Only a new day re-renders the screen that owns the player (a big window): every frame
+  // would block it. The frames reach only the time line, through `escuchar`.
+  const dia = useRef(0);
   const mover = useCallback((p: number) => {
     pos.current = p;
-    setIndice(Math.floor(p));
+    if (Math.floor(p) !== dia.current) {
+      dia.current = Math.floor(p);
+      setIndice(dia.current);
+    }
     for (const fn of oyentes.current) fn(p);
   }, []);
 
@@ -78,7 +84,8 @@ export function useReproductor4D(rango: Rango4D | null): Reproductor4D {
     const paso = (ahora: number) => {
       const rr = rangoRef.current;
       if (!rr) return parar();
-      const { posicion, terminado } = avanzar(rr, pos.current, Math.min(ahora - antes, 100), velRef.current);
+      // Up to 250 ms per frame: a busy 3D viewer makes frames slow and the clock keeps time; a longer gap (a hidden tab) doesn't jump ahead.
+      const { posicion, terminado } = avanzar(rr, pos.current, Math.min(Math.max(0, ahora - antes), 250), velRef.current);
       antes = ahora;
       mover(posicion);
       if (terminado) return parar();

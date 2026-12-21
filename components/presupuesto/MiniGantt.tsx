@@ -3,14 +3,31 @@
 import { fechaCorta, sumarDias } from "../../lib/presupuesto/calendario";
 import type { MiniGantt as Datos } from "../../lib/presupuesto/miniGantt";
 import m from "./modus.module.css";
+import { useDesplazamiento4D, type Reproductor4D } from "./useReproductor4D";
 
 const FILA = 24;
 const ETIQUETA = 210;
 const ANCHO = 760;
 const CAB = 22;
 
-/** The assistant's step 3: the activities in scope as bars, with their links and the total duration. */
-export default function MiniGantt({ datos, antes }: { datos: Datos; antes: { habiles: number; fin: string } | null }) {
+/** The 4D player's time line: redraws on its own every frame while playing, with the day on a tag at the top. */
+function Linea4D({ rep, x, alto }: { rep: Reproductor4D; x: (d: number) => number; alto: number }) {
+  const d = useDesplazamiento4D(rep);
+  if (d === null || !rep.fecha) return null;
+  const px = x(d);
+  return (
+    <g pointerEvents="none" aria-hidden="true">
+      <line x1={px} x2={px} y1={CAB - 6} y2={alto} className={m.rp4dLinea} />
+      <rect x={px - 19} y={1} width={38} height={13} rx={2} className={m.rp4dEtiqueta} />
+      <text x={px} y={11} textAnchor="middle" className={m.rp4dEtiquetaTexto}>
+        {fechaCorta(rep.fecha).slice(0, 5)}
+      </text>
+    </g>
+  );
+}
+
+/** The assistant's step 3: the activities in scope as bars, with their links and the total duration. `rep`: the 4D player (its time line, and a click picks the day). */
+export default function MiniGantt({ datos, antes, rep }: { datos: Datos; antes: { habiles: number; fin: string } | null; rep?: Reproductor4D }) {
   const dia = Math.max(2, (ANCHO - ETIQUETA - 10) / Math.max(datos.dias, 1));
   const alto = CAB + datos.barras.length * FILA + 6;
   const fila = new Map(datos.barras.map((b, i) => [b.id, i]));
@@ -32,7 +49,25 @@ export default function MiniGantt({ datos, antes }: { datos: Datos; antes: { hab
         {cambiadas > 0 && <span className={m.mgLeyenda}>■ {cambiadas} cambiada{cambiadas === 1 ? "" : "s"} por la propuesta</span>}
       </div>
       <div className={m.mgScroll}>
-        <svg viewBox={`0 0 ${ANCHO} ${alto}`} width="100%" role="img" aria-label={`Mini-Gantt: ${datos.barras.length} actividades, ${datos.habiles} días hábiles`}>
+        <svg
+          viewBox={`0 0 ${ANCHO} ${alto}`}
+          width="100%"
+          role="img"
+          aria-label={`Mini-Gantt: ${datos.barras.length} actividades, ${datos.habiles} días hábiles`}
+          style={rep ? { cursor: "pointer" } : undefined}
+          onClick={
+            rep &&
+            ((e) => {
+              // A click on the timeline moves the 4D player to that day (the slider does the same by keyboard).
+              const r = e.currentTarget.getBoundingClientRect();
+              const px = ((e.clientX - r.left) * ANCHO) / r.width;
+              if (px < ETIQUETA) return;
+              const d = Math.min(datos.dias - 1, Math.max(0, Math.floor((px - ETIQUETA) / dia)));
+              rep.irAFecha(sumarDias(datos.inicio, d));
+            })
+          }
+        >
+          {rep && <title>Clic en una fecha para llevar la simulación 4D a ese día</title>}
           <defs>
             <marker id="mg-flecha" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
               <path d="M0,0 L8,4 L0,8 z" fill="#6a6e79" />
@@ -72,6 +107,7 @@ export default function MiniGantt({ datos, antes }: { datos: Datos; antes: { hab
               return <path key={`${p.id}-${b.id}`} d={`M${desde},${ya} H${codo} V${yb} H${hasta}`} className={m.mgFlecha} markerEnd="url(#mg-flecha)" />;
             })
           )}
+          {rep && <Linea4D rep={rep} x={x} alto={alto} />}
         </svg>
       </div>
     </div>

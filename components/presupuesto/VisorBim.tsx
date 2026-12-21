@@ -68,7 +68,6 @@ export default function VisorBim({
   derecha,
   verTabla = true,
   violeta,
-  bajoVisor,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe" | "carpeta">;
   projectId: string;
@@ -92,8 +91,6 @@ export default function VisorBim({
   verTabla?: boolean;
   /** Elements lit in violet (step 2: the family chosen), with what to call them; null: none. */
   violeta?: { guids: string[]; etiqueta: string } | null;
-  /** Two columns: shown right under the viewer (step 3's 4D player). */
-  bajoVisor?: ReactNode;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -481,7 +478,6 @@ export default function VisorBim({
           <div className={m.asisEtiqueta} title={etiqueta}>
             Iluminado: <b>{etiqueta}</b>
           </div>
-          {bajoVisor}
           {leido && (
             <div className={m.asisFila}>
               {niveles.length > 0 && !aislado && (
@@ -506,7 +502,7 @@ export default function VisorBim({
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
                 <strong>Simulación 4D:</strong>
                 <Muestra color="#d8dde6" borde texto="Construido (sus colores)" />
-                <Muestra color={NARANJA} texto="En ejecución" />
+                <Muestra color={AZUL_4D} texto="En ejecución" />
                 <Muestra color="rgba(150,160,175,0.3)" texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
                 <Muestra color="rgba(190,190,190,0.45)" texto="Sin actividad en la programación" />
               </div>
@@ -563,7 +559,7 @@ export default function VisorBim({
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
               <strong>Simulación 4D:</strong>
               <Muestra color="#d8dde6" borde texto="Construido (sus colores)" />
-              <Muestra color={NARANJA} texto="En ejecución" />
+              <Muestra color={AZUL_4D} texto="En ejecución" />
               <Muestra color="rgba(150,160,175,0.3)" texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
               <Muestra color="rgba(190,190,190,0.45)" texto="Sin actividad en la programación" />
             </div>
@@ -612,10 +608,11 @@ export interface Simulacion4D {
 
 type Visual4D = "hecho" | "curso" | "oculto" | "fantasma" | "sinProgramar";
 const VIOLETA = "#7C3AED";
-const NARANJA = "#F28C28";
+/** «En ejecución» in the 4D simulation: Trimble blue (violet already marks the AI's changes). */
+const AZUL_4D = "#0063A3";
 const ESTILO_4D: Record<Visual4D, { visible?: boolean; color?: string | { r: number; g: number; b: number; a: number } }> = {
   hecho: { visible: true, color: "reset" },
-  curso: { visible: true, color: NARANJA },
+  curso: { visible: true, color: AZUL_4D },
   oculto: { visible: false },
   fantasma: { visible: true, color: { r: 150, g: 160, b: 175, a: 45 } },
   sinProgramar: { visible: true, color: { r: 190, g: 190, b: 190, a: 70 } },

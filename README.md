@@ -2128,8 +2128,9 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
 - **Paso 3 «Secuencia y 4D» (21-12-2026):** a la derecha, un mini-Gantt de las actividades del alcance
   con sus fechas, las flechas de sus enlaces y la etiqueta «Duración total: N días hábiles» (cuenta los
   días con horas en el calendario de la programación); si cambió desde que se abrió la ventana, dice
-  cuánto era, y las actividades que cambiaron salen en violeta punteado. Debajo del visor, el reproductor
-  4D por semanas (▶, barra y «Semana N de M · fecha»), que pinta el modelo según lo programado. El
+  cuánto era, y las actividades que cambiaron salen en violeta punteado. Justo debajo del mini-Gantt, el
+  reproductor 4D día por día (ver abajo), con su línea de tiempo naranja sobre el mini-Gantt: un clic en
+  una fecha del mini-Gantt lleva la simulación a ese día. El
   botón del pie es «✓ Aplicar al Gantt»: aplica la propuesta del paso 1 si quedó pendiente y cierra; los
   cambios pasan al borrador IA (abajo).
 - **Reproductor 4D día por día (21-12-2026, fase 1 de 3):** un solo reproductor para el paso 3 del
@@ -2142,6 +2143,15 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   Un clic en un día no laborable lleva al día hábil anterior. La lógica está en
   `lib/presupuesto/reproductor4d.ts` (con sus pruebas), el reloj en `useReproductor4D` y los controles en
   `BarraReproductor4D`.
+  **En el paso 3 (fase 2):** recorre los días del mini-Gantt (las actividades del alcance), así que
+  funciona aunque ningún elemento del modelo pertenezca todavía a una actividad: la línea avanza sobre el
+  Gantt y un aviso dice que la vista 3D se activará en cuanto se vinculen elementos (o que falta leer un
+  modelo). Con elementos vinculados, el visor de la izquierda muestra en cada día lo construido con sus
+  colores, lo que está en ejecución en azul Trimble (antes naranja; el violeta ya marca los cambios de la
+  IA) y lo que falta transparente u oculto (selector en la misma barra); bajo la barra, cuántos elementos
+  van en cada estado y qué actividades están en ejecución. Reemplaza al reproductor por semanas que había
+  debajo del visor. La regla de cada elemento sigue en `lib/presupuesto/simulacion4d.ts`
+  (`actividadesDe4D`, `fechasDeElementos`, `actividadesEnCurso`) y la usa `useSimulacion4D`.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»
@@ -2231,16 +2241,14 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
      respeta el orden de los pisos en las predecesoras. Al aplicar, la ruta que
      propone no repite el nombre del alcance ni el de sus padres (en ESTRUCTURA,
      «ESTRUCTURA > PISO 1» queda solo PISO 1).
-  8. **Simulación 4D → ▶ Ver la simulación 4D** (fase 3): cada elemento toma
-     las fechas de la actividad de su partida en un paquete con el nombre de su
-     nivel (o, si la partida no está partida por nivel, de su primera a su última
-     actividad; `lib/presupuesto/simulacion4d.ts`). Con la barra de fechas o
-     **▶ Reproducir** el visor muestra lo construido con sus colores, lo que está
-     en ejecución en naranja y lo que falta transparente u oculto (a elegir); lo
-     que no tiene actividad queda gris claro. Dice cuántos elementos van en cada
-     estado y qué actividades están en ejecución ese día (DD-MM-AAAA). Sigue la
-     programación que está en pantalla, sin guardar nada; «Salir de la
-     simulación» devuelve el modelo a como estaba.
+  8. **Simulación 4D** (fase 3; desde el 21-12-2026 es el reproductor día por día
+     del paso 3 del asistente): cada elemento toma las fechas de la actividad de
+     su partida en un paquete con el nombre de su nivel (o, si la partida no está
+     partida por nivel, de su primera a su última actividad;
+     `lib/presupuesto/simulacion4d.ts`). El visor muestra lo construido con sus
+     colores, lo que está en ejecución en azul Trimble y lo que falta transparente
+     u oculto (a elegir); lo que no tiene actividad queda gris claro. Sigue la
+     programación que está en pantalla, sin guardar nada.
 
 **📐 Línea de balance** (fase 4): las ubicaciones hacia arriba (el primer piso
 abajo) y el tiempo hacia la derecha; cada tipo de trabajo (la partida que hacen
