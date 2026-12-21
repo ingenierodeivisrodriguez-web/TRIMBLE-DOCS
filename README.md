@@ -2080,6 +2080,16 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   actividades que reemplaza entregan sus enlaces: lo que iba antes de ellas va
   antes del tren, y lo que venía después, después de su última actividad. Se
   puede invertir el orden (de arriba hacia abajo).
+- **Ventana «✦ Asistente IA: Paquetes EDT y Secuencia» en 3 pasos** (21-12-2026): arriba los pasos
+  «1. Modelo y EDT», «2. Asociar Partidas (IA)» y «3. Secuencia y 4D» (verde el hecho, azul el
+  activo; se puede saltar a cualquiera); abajo «Cerrar», «← Atrás» y «Siguiente». El cuerpo tiene dos
+  columnas: a la izquierda (42 %) el visor 3D, siempre a la vista, con los modelos, el selector
+  «Por nivel | Por partida | Selección IA», la etiqueta de lo iluminado y «Aislar <nivel>» (solo
+  muestra ese nivel; no escribe nada en el modelo); a la derecha el trabajo del paso con su propio
+  desplazamiento. Paso 1: alcance, descripción, «Proponer» y la revisión de la propuesta, más la
+  versión del modelo, el análisis de ubicación y las actividades por nivel. Paso 2: partidas de los
+  paquetes, ficha de la actividad, elementos sin partida, cantidades y la tabla de tipos. Paso 3: la
+  simulación 4D. Cambiar de paso no pierde lo que se lleva hecho.
 - **✦ Proponer paquetes y secuencia** (fase 4; desde 19-12-2026 se abre desde el
   **Asistente IA** de la Programación, recuadro «Organizar la EDT», con el grupo elegido como
   alcance; «🏗️ Con el modelo BIM…» la abre con el visor y los pasos del modelo (con «📁 Buscar modelos…» para elegir los archivos en las carpetas del proyecto), y una

@@ -24,6 +24,7 @@ import { MAX_ELEMENTS_PER_REQUEST, type Actividad, type NodoEdt, type Programaci
 import { conReintento } from "./AsistenteIAFases";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
 import { conAsociados, type ModeloLeido, type Simulacion4D } from "./VisorBim";
+import m from "./modus.module.css";
 
 export interface PartidaDelPresupuesto {
   id: string;
@@ -67,6 +68,7 @@ export default function SecuenciaBim({
   redondeo,
   actividadInicial,
   contexto,
+  paso,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -101,7 +103,10 @@ export default function SecuenciaBim({
   actividadInicial?: string | null;
   /** The project's description for the assistant. */
   contexto: string;
+  /** The assistant's step on screen (1 model and EDT, 2 partidas, 3 sequence and 4D); the other blocks stay hidden, with their state. */
+  paso?: 1 | 2 | 3;
 }) {
+  const ver = (n: 1 | 2 | 3) => paso === undefined || paso === n;
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
   const [elegida, setElegida] = useState<Record<number, string>>({});
   const [marcados, setMarcados] = useState<Set<number>>(new Set());
@@ -212,13 +217,17 @@ export default function SecuenciaBim({
   }
 
   return (
-    <div style={{ border: `1px solid ${C.border}`, borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-      <strong>Con el modelo BIM</strong>
+    <div style={paso === undefined ? { border: `1px solid ${C.border}`, borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 } : { display: "flex", flexDirection: "column", gap: 10 }}>
+      {paso === undefined && <strong>Con el modelo BIM</strong>}
 
+      <div className={m.asisGrupo} hidden={!ver(1)}>
       <VersionModelo api={api} leido={leido} actividades={actividades} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} />
 
       <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} />
 
+      </div>
+
+      <div className={m.asisGrupo} hidden={!ver(2)}>
       <PartidasActividades api={api} leido={leido} onLeido={onLeido} actividades={actividades} setProg={setProg} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} contexto={contexto} bloqueoIA={bloqueo} onCupo={onCupo} />
 
       <FichaActividadBim
@@ -354,8 +363,9 @@ export default function SecuenciaBim({
       </div>
 
       <Cantidades api={api} leido={leido} onLeido={onLeido} partidasPresupuesto={partidasPresupuesto} />
+      </div>
 
-      <div>
+      <div hidden={!ver(1)}>
         <div style={{ fontWeight: 600, marginBottom: 4 }}>6. Actividades por nivel</div>
         {!partidasConModelo.length ? (
           <span style={{ color: "var(--tc-gray-500)" }}>Ningún elemento del modelo tiene partida todavía (asócialos en el paso 2 o 4, o en el panel del visor).</span>
@@ -374,10 +384,12 @@ export default function SecuenciaBim({
         )}
       </div>
 
+      <div className={m.asisGrupo} hidden={!ver(3)}>
       <div style={{ color: "var(--tc-gray-500)" }}>
         7. «Proponer» (arriba) envía también los {nivelesReales.length} nivel(es) del modelo de abajo hacia arriba, para que la secuencia respete el orden de los pisos.
       </div>
       <Simulacion leido={leido} res={res} nombreNodo={nombreNodo} onSimular={onSimular} />
+      </div>
       {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
     </div>
   );

@@ -12,6 +12,7 @@ import type { ModeloBim } from "../../lib/presupuesto/types";
 import { conLimite, modeloMasUsado, UI_OCULTA, unirModelos, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
 import { baseInput, C, message, Notice } from "./ui";
 import ElegirModelos from "./ElegirModelos";
+import m from "./modus.module.css";
 import { leerElementosModelo } from "./leerModelo";
 
 /** Fixed categorical order (the colour follows the level or the partida, never its position on screen). */
@@ -64,6 +65,8 @@ export default function VisorBim({
   onSeleccion,
   simulacion4d,
   debajo,
+  derecha,
+  verTabla = true,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "modelosBim" | "elementosDe" | "carpeta">;
   projectId: string;
@@ -81,6 +84,10 @@ export default function VisorBim({
   simulacion4d?: Simulacion4D | null;
   /** Shown right under the viewer's buttons, before the table (the BIM steps and the 4D simulation). */
   debajo?: ReactNode;
+  /** Two columns (the assistant's steps): the viewer stays on the left and this goes on the right, with its own scroll. */
+  derecha?: ReactNode;
+  /** Shows the table of types of element under the right column (two columns only). */
+  verTabla?: boolean;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -101,6 +108,9 @@ export default function VisorBim({
   const [leido, setLeido] = useState<ModeloLeido | null>(null);
   const [colorPor, setColorPor] = useState<"nivel" | "partida" | null>(null);
   const [tocado, setTocado] = useState("");
+  /** The level shown alone in the viewer (null: everything). */
+  const [aislado, setAislado] = useState<string | null>(null);
+  const [nivelElegido, setNivelElegido] = useState("");
   /** Rows of the table lit by the viewer's selection (or clicked). */
   const [filasSel, setFilasSel] = useState<number[]>([]);
   /** The row clicked: when the viewer reports the selection it made, only that row stays lit. */
@@ -281,6 +291,23 @@ export default function VisorBim({
     }
   }
 
+  /** Shows only one level's elements (null: everything again). Nothing is written in the model. */
+  async function aislar(nivel: string | null) {
+    const v = ws.current?.viewer;
+    const md = leidoRef.current;
+    if (!v || !md) return;
+    await v.setObjectState(undefined, { visible: !nivel }).catch(() => undefined);
+    if (nivel) {
+      const lista = md.elementos.filter((e) => md.nivelDe.get(e) === nivel);
+      if (lista.length) {
+        const selector = selectorDe(lista);
+        await v.setObjectState(selector, { visible: true }).catch(() => undefined);
+        await v.setCamera(selector, { animationTime: 400 }).catch(() => undefined);
+      }
+    }
+    setAislado(nivel);
+  }
+
   /** Selects these elements in the viewer and frames them. */
   async function seleccionar(lista: ElementoBim[]) {
     const v = ws.current?.viewer;
@@ -331,45 +358,45 @@ export default function VisorBim({
 
   const leyenda = leido && colorPor ? (colorPor === "nivel" ? leido.niveles : [...new Set(leido.filas.map((f) => f.partida).filter((p): p is string => !!p))].sort()) : [];
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.border}`, padding: 10, background: "#fff" }}>
-      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
-        <strong>Modelos:</strong>
-        {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>{listo ? (api.carpeta ? "Ninguno en la lista: búsquelos en las carpetas del proyecto con «📁 Buscar modelos…»." : "El proyecto no tiene modelos que el visor pueda abrir.") : "Buscando los modelos del proyecto..."}</span>}
-        {modelos.map((m) => (
-          <label key={m.fileId} style={{ display: "flex", gap: 4, alignItems: "center" }}>
-            <input
-              type="checkbox"
-              disabled={ocupado}
-              checked={elegidos.has(m.fileId)}
-              onChange={(e) =>
-                setElegidos((s) => {
-                  const x = new Set(s);
-                  if (e.target.checked) x.add(m.fileId);
-                  else x.delete(m.fileId);
-                  return x;
-                })
-              }
-            />
-            {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>{m.elementos ? `(${m.elementos} asociados)` : "(sin asociar)"}</span>
-          </label>
-        ))}
-        {api.carpeta && (
-          <button type="button" style={boton} disabled={!listo || ocupado} onClick={() => setBuscar(true)} title="Recorrer las carpetas del proyecto y elegir los modelos BIM (IFC, Revit, Tekla, etc.) que se cargan en este visor">
-            📁 Buscar modelos…
-          </button>
-        )}
-        <button type="button" style={boton} disabled={!listo || ocupado || !elegidos.size} onClick={() => void cargarYLeer()}>
-          {ocupado ? "Leyendo..." : "Cargar y leer"}
+  const modelosBarra = (
+    <div className={derecha !== undefined ? m.asisModelos : undefined} style={derecha !== undefined ? undefined : { display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+      <strong>Modelos:</strong>
+      {modelos.length === 0 && <span style={{ color: "var(--tc-gray-500)" }}>{listo ? (api.carpeta ? "Ninguno en la lista: búsquelos en las carpetas del proyecto con «📁 Buscar modelos…»." : "El proyecto no tiene modelos que el visor pueda abrir.") : "Buscando los modelos del proyecto..."}</span>}
+      {modelos.map((m) => (
+        <label key={m.fileId} style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          <input
+            type="checkbox"
+            disabled={ocupado}
+            checked={elegidos.has(m.fileId)}
+            onChange={(e) =>
+              setElegidos((s) => {
+                const x = new Set(s);
+                if (e.target.checked) x.add(m.fileId);
+                else x.delete(m.fileId);
+                return x;
+              })
+            }
+          />
+          {m.nombre} <span style={{ color: "var(--tc-gray-500)" }}>{m.elementos ? `(${m.elementos} asociados)` : "(sin asociar)"}</span>
+        </label>
+      ))}
+      {api.carpeta && (
+        <button type="button" style={boton} disabled={!listo || ocupado} onClick={() => setBuscar(true)} title="Recorrer las carpetas del proyecto y elegir los modelos BIM (IFC, Revit, Tekla, etc.) que se cargan en este visor">
+          📁 Buscar modelos…
         </button>
-        {listo && (
-          <button type="button" style={boton} onClick={() => void ocultarBarras()} title="Si Trimble volvió a mostrar sus barras o paneles">
-            Ocultar barras
-          </button>
-        )}
-      </div>
-      {error && <Notice kind="error">{error}</Notice>}
-      {estado && <span style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>{estado}</span>}
+      )}
+      <button type="button" style={boton} disabled={!listo || ocupado || !elegidos.size} onClick={() => void cargarYLeer()}>
+        {ocupado ? "Leyendo..." : "Cargar y leer"}
+      </button>
+      {listo && (
+        <button type="button" style={boton} onClick={() => void ocultarBarras()} title="Si Trimble volvió a mostrar sus barras o paneles">
+          Ocultar barras
+        </button>
+      )}
+    </div>
+  );
+  const ventanaModelos = (
+    <>
       {buscar && api.carpeta && (
         <ElegirModelos
           api={{ carpeta: api.carpeta }}
@@ -387,6 +414,116 @@ export default function VisorBim({
           onClose={() => setBuscar(false)}
         />
       )}
+    </>
+  );
+
+  if (derecha !== undefined) {
+    const etiqueta = tocado
+      ? tocado
+      : simulacion4d
+        ? "Simulación 4D"
+        : colorPor === "nivel"
+          ? "Colores por nivel"
+          : colorPor === "partida"
+            ? "Colores por partida (gris: sin partida)"
+            : "Selección: lo que elija en la tabla o en una propuesta de la IA";
+    const niveles = leido ? leido.niveles.filter((n) => n !== SIN_NIVEL_BIM) : [];
+    const nivel = nivelElegido && niveles.includes(nivelElegido) ? nivelElegido : niveles[0] ?? "";
+    return (
+      <div className={m.asisCuerpo}>
+        <div className={m.asisIzq}>
+          {modelosBarra}
+          {error && <Notice kind="error">{error}</Notice>}
+          {estado && <span className={m.asisAviso}>{estado}</span>}
+          {ventanaModelos}
+          <div className={m.asisSeg} role="group" aria-label="Qué iluminar en el modelo">
+            <button type="button" aria-pressed={colorPor === "nivel"} disabled={!leido || !!simulacion4d} onClick={() => void colorear("nivel")}>
+              Por nivel
+            </button>
+            <button type="button" aria-pressed={colorPor === "partida"} disabled={!leido || !!simulacion4d} onClick={() => void colorear("partida")}>
+              Por partida
+            </button>
+            <button type="button" aria-pressed={!!leido && colorPor === null} disabled={!leido || !!simulacion4d} onClick={() => void colorear(null)} title="Sin colores: se ve iluminado lo que elija en las tablas o en las propuestas de la IA">
+              Selección IA
+            </button>
+          </div>
+          <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title="Visor 3D" className={m.asisVisor} allow="fullscreen" />
+          <div className={m.asisEtiqueta} title={etiqueta}>
+            Iluminado: <b>{etiqueta}</b>
+          </div>
+          {leido && (
+            <div className={m.asisFila}>
+              {niveles.length > 0 && !aislado && (
+                <select value={nivel} onChange={(e) => setNivelElegido(e.target.value)} style={baseInput} aria-label="Nivel a aislar">
+                  {niveles.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {niveles.length > 0 && (
+                <button type="button" style={boton} onClick={() => void aislar(aislado ? null : nivel)} title={aislado ? "Volver a ver todo el modelo" : "Ver solo los elementos de este nivel"}>
+                  {aislado ? `Ver todo (aislado: ${aislado})` : `Aislar ${nivel}`}
+                </button>
+              )}
+            </div>
+          )}
+          {leido && (
+            <>
+            {simulacion4d ? (
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
+                <strong>Simulación 4D:</strong>
+                <Muestra color="#d8dde6" borde texto="Construido (sus colores)" />
+                <Muestra color={NARANJA} texto="En ejecución" />
+                <Muestra color="rgba(150,160,175,0.3)" texto={simulacion4d.pendiente === "oculto" ? "Por construir (oculto)" : "Por construir (transparente)"} />
+                <Muestra color="rgba(190,190,190,0.45)" texto="Sin actividad en la programación" />
+              </div>
+            ) : (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <button type="button" style={{ ...boton, ...(colorPor === "nivel" ? activo : {}) }} onClick={() => void colorear("nivel")}>
+                Colorear por nivel
+              </button>
+              <button type="button" style={{ ...boton, ...(colorPor === "partida" ? activo : {}) }} onClick={() => void colorear("partida")} title="Gris: sin partida asociada">
+                Colorear por partida
+              </button>
+              <button type="button" style={boton} onClick={() => void colorear(null)}>
+                Quitar colores
+              </button>
+            </div>
+            )}
+            {!simulacion4d && leyenda.length > 0 && (
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
+                {leyenda.map((k, i) => (
+                  <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ width: 10, height: 10, background: k === SIN_NIVEL_BIM ? GRIS : COLORES[i % COLORES.length] }} />
+                    {colorPor === "nivel" ? k : nombrePartida(k)}
+                  </span>
+                ))}
+                {colorPor === "partida" && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ width: 10, height: 10, background: GRIS }} /> Sin partida
+                  </span>
+                )}
+              </div>
+            )}
+            </>
+          )}
+        </div>
+        <div className={m.asisDer}>
+          {derecha}
+          {leido && verTabla && <TablaResumen leido={leido} nombrePartida={nombrePartida} marcadas={filasSel} onClic={clicFila} />}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.border}`, padding: 10, background: "#fff" }}>
+      {modelosBarra}
+      {error && <Notice kind="error">{error}</Notice>}
+      {estado && <span style={{ fontSize: 13, color: "var(--tc-gray-700)" }}>{estado}</span>}
+      {ventanaModelos}
       <iframe ref={marco} src={URL_VISOR_INCRUSTADO} onLoad={() => void conectar()} title="Visor 3D" style={{ width: "100%", height: 460, border: `1px solid ${C.border}`, background: "#eef1f5" }} allow="fullscreen" />
       {tocado && <div style={{ fontSize: 12.5 }}>👆 {tocado}</div>}
       {leido && (

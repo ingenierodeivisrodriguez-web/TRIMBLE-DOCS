@@ -35,6 +35,7 @@ import VisorBim, { type ModeloLeido, type Simulacion4D } from "./VisorBim";
 import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
+import m from "./modus.module.css";
 
 const nuevoId = () => globalThis.crypto.randomUUID();
 
@@ -755,7 +756,9 @@ function ProgramaIADialog({
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
   // BIM models (phase 1): Trimble's clean viewer and what the AI will get from them.
-  const [verModelos, setVerModelos] = useState(!!actividadInicial || !!conModelo);
+  // The three steps (21-12-2026): an activity's sheet lives in step 2.
+  const [paso, setPaso] = useState<1 | 2 | 3>(actividadInicial ? 2 : 1);
+  void conModelo;
   const [modeloLeido, setModeloLeido] = useState<ModeloLeido | null>(null);
   const [seleccionBim, setSeleccionBim] = useState<{ guids: string[] } | null>(null);
   const [enVisor, setEnVisor] = useState<string[]>([]);
@@ -846,9 +849,24 @@ function ProgramaIADialog({
     }
   }
 
-  return (
-    <Modal title="Proponer paquetes y secuencia con IA" onClose={onClose} width={1100} height="92vh">
-      <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10, fontSize: 13.5, overflow: "auto" }}>
+  const NOMBRES_PASO = ["Modelo y EDT", "Asociar Partidas (IA)", "Secuencia y 4D"] as const;
+  const conVisor = !!(api.tokenTrimble && api.modelosBim);
+  const sinModelo = (
+    <p className={m.asisAviso}>
+      {conVisor ? "Primero cargue y lea un modelo a la izquierda (📁 Buscar modelos… y «Cargar y leer»)." : "Este paso trabaja con los modelos BIM, que no se pueden abrir aquí."}
+      {paso !== 1 && (
+        <>
+          {" "}
+          <button type="button" style={botonSec} onClick={() => setPaso(1)}>
+            Ir al paso 1
+          </button>
+        </>
+      )}
+    </p>
+  );
+  const derecha = (
+    <>
+      <div className={m.asisGrupo} hidden={paso !== 1}>
         <p style={{ margin: 0, lineHeight: 1.5 }}>
           El asistente agrupa las actividades en paquetes de trabajo (por entregable y ubicación) y propone sus predecesoras con la lógica constructiva
           colombiana. No cambia duraciones ni costos. Se envían el nombre, la unidad, la cantidad, la duración y el paquete actual de cada actividad, y la
@@ -885,44 +903,6 @@ function ProgramaIADialog({
             {ocupado && !borrador ? "Proponiendo..." : "Proponer"}
           </button>
         </div>
-        {api.tokenTrimble && api.modelosBim && (
-          <div>
-            <button type="button" style={botonSec} onClick={() => setVerModelos((v) => !v)} title="Ver los modelos BIM (Revit o IFC) y lo que la IA va a recibir de ellos">
-              {verModelos ? "Ocultar los modelos BIM" : "🏗️ Modelos BIM: visor y lo que la IA va a recibir"}
-            </button>
-          </div>
-        )}
-        {verModelos && (
-          <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d}
-            debajo={modeloLeido ? (
-              <SecuenciaBim
-                api={api}
-                leido={modeloLeido}
-                onLeido={setModeloLeido}
-                partidasPresupuesto={partidasPresupuesto}
-                partidasAlcance={partidasAlcance}
-                alcance={alcance}
-                nombreAlcance={alcance ? rutaNodo(edt, alcance) : ""}
-                setProg={setProg}
-                bloqueo={!estado ? "Cargando el asistente..." : bloqueo}
-                onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
-                onSeleccionar={(guids) => setSeleccionBim({ guids })}
-                seleccionVisor={enVisor}
-                res={res}
-                nombreNodo={nombreNodo}
-                onSimular={setSim4d}
-                actividades={prog.actividades ?? []}
-                rutaDe={(id) => rutaNodo(edt, id)}
-                edt={edt}
-                jornada={prog.calendario.jornada}
-                redondeo={prog.redondeo}
-                actividadInicial={actividadInicial}
-                contexto={contexto}
-              />
-            ) : null}
-          />
-        )}
-
         {nota && <Notice kind={nota.kind}>{nota.texto}</Notice>}
         {borrador && (
           <>
@@ -977,6 +957,88 @@ function ProgramaIADialog({
           </>
         )}
       </div>
+      {modeloLeido ? (
+        <SecuenciaBim
+          api={api}
+          leido={modeloLeido}
+          onLeido={setModeloLeido}
+          partidasPresupuesto={partidasPresupuesto}
+          partidasAlcance={partidasAlcance}
+          alcance={alcance}
+          nombreAlcance={alcance ? rutaNodo(edt, alcance) : ""}
+          setProg={setProg}
+          bloqueo={!estado ? "Cargando el asistente..." : bloqueo}
+          onCupo={(cupo) => estado && setEstado({ ...estado, cupo })}
+          onSeleccionar={(guids) => setSeleccionBim({ guids })}
+          seleccionVisor={enVisor}
+          res={res}
+          nombreNodo={nombreNodo}
+          onSimular={setSim4d}
+          actividades={prog.actividades ?? []}
+          rutaDe={(id) => rutaNodo(edt, id)}
+          edt={edt}
+          jornada={prog.calendario.jornada}
+          redondeo={prog.redondeo}
+          actividadInicial={actividadInicial}
+          contexto={contexto}
+          paso={paso}
+        />
+      ) : (
+        sinModelo
+      )}
+    </>
+  );
+  const pasos = (
+    <nav className={m.asisPasos} aria-label="Pasos del asistente">
+      {NOMBRES_PASO.map((nombre, i) => {
+        const n = (i + 1) as 1 | 2 | 3;
+        return (
+          <span key={n} style={{ display: "contents" }}>
+            {i > 0 && <span className={m.asisLinea} data-hecho={paso > i ? "si" : "no"} aria-hidden />}
+            <button type="button" className={m.asisPaso} data-estado={paso === n ? "activo" : paso > n ? "hecho" : "pendiente"} aria-current={paso === n ? "step" : undefined} onClick={() => setPaso(n)}>
+              <span className={m.asisBola}>{paso > n ? "✓" : n}</span>
+              {n}. {nombre}
+            </button>
+          </span>
+        );
+      })}
+    </nav>
+  );
+  const pie = (
+    <div className={m.asisPie}>
+      <span>
+        Paso {paso} de 3 · nada se guarda hasta pulsar «Guardar» en la programación
+      </span>
+      <button type="button" style={botonSec} onClick={onClose}>
+        Cerrar
+      </button>
+      <button type="button" style={{ ...botonSec, ...(paso === 1 ? apagado : {}) }} disabled={paso === 1} onClick={() => setPaso((p) => (p > 1 ? ((p - 1) as 1 | 2) : p))}>
+        ← Atrás
+      </button>
+      {paso < 3 ? (
+        <button type="button" style={{ ...acceptButton, padding: "6px 14px", fontSize: 14 }} onClick={() => setPaso((p) => (p < 3 ? ((p + 1) as 2 | 3) : p))}>
+          Siguiente: {NOMBRES_PASO[paso as 1 | 2]} →
+        </button>
+      ) : (
+        <button type="button" style={{ ...acceptButton, padding: "6px 14px", fontSize: 14 }} onClick={onClose}>
+          Terminar
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <Modal title="✦ Asistente IA: Paquetes EDT y Secuencia" onClose={onClose} width={1240} height="92vh" toolbar={pasos} footer={pie}>
+      {conVisor ? (
+        <VisorBim api={api} projectId={projectId} partidaIds={partidasAlcance} nombrePartida={(id) => nombresPresupuesto.get(id) ?? nombresPartida.get(id) ?? id} onLeido={setModeloLeido} leidoExterno={modeloLeido} seleccionExterna={seleccionBim} onSeleccion={setEnVisor} simulacion4d={sim4d} derecha={derecha} verTabla={paso === 2} />
+      ) : (
+        <div className={m.asisCuerpo}>
+          <div className={m.asisIzq}>
+            <p className={m.asisAviso}>El visor 3D no está disponible aquí: ábralo desde Trimble Connect para trabajar con los modelos BIM.</p>
+          </div>
+          <div className={m.asisDer}>{derecha}</div>
+        </div>
+      )}
     </Modal>
   );
 }

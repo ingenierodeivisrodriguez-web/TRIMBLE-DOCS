@@ -176,3 +176,4 @@ Protocolo completo de prueba en Trimble real: README, sección "Protocolo de
 prueba en Trimble real" de Flujo de aprobación.
 
 - **Programación, barra de arriba (21-12-2026):** a la derecha quedan «Más ▾», «+ Paquete EDT», «✦ Asistente IA» y «Guardar». La línea base con el último corte y los paquetes anulados están en «Más ▾».
+- **Asistente IA en 3 pasos (21-12-2026):** la ventana «Paquetes EDT y Secuencia» tiene arriba los pasos (Modelo y EDT, Asociar Partidas, Secuencia y 4D), el visor fijo a la izquierda con «Aislar <nivel>» y el trabajo de cada paso a la derecha; abajo Atrás y Siguiente.
