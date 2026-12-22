@@ -22,8 +22,9 @@ import { aplicarPartes, claveParte } from "../../lib/presupuesto/partidasActivid
 import type { PartidaPropuesta } from "../../lib/presupuesto/ligarActividad";
 import { EVENTO_ELEMENTOS_ACTIVIDAD } from "./useProgramacion";
 import BarraReproductor4D from "./BarraReproductor4D";
-import { useReproductor4D } from "./useReproductor4D";
-import { rangoDeActividades } from "../../lib/presupuesto/reproductor4d";
+import { useModo4D, useReproductor4D } from "./useReproductor4D";
+import { rangoDeActividades, rangoDePasos } from "../../lib/presupuesto/reproductor4d";
+import { esProvisional, filasPorPaso, nombresDePasos, pasosDeSecuencia } from "../../lib/presupuesto/secuencia4d";
 import { actividadesEnCurso, estadosEn, fechasDeVinculados, type Estado4D } from "../../lib/presupuesto/simulacion4d";
 import { ListaCapturas, TarjetaSincronizada, useCapturas360 } from "./Avance360";
 import IaPredecesoras, { tipoPropuesta, type ItemPropuesta } from "./IaPredecesoras";
@@ -303,8 +304,33 @@ export default function Programacion({
   const [error4d, setError4d] = useState("");
   /** Every activity of the table (the «3D» column counts their elements). */
   const tareasProy = useMemo(() => (res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia).map(tareaBaseDe) : []), [res]);
-  const tareas4d = useMemo(() => (sim4d && res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia && f.inicio && f.fin).map(tareaBaseDe) : []), [sim4d, res]);
-  const rango4d = useMemo(() => (sim4d && res ? rangoDeActividades(tareas4d, (d) => res.cal.horasDel(d)) : null), [sim4d, res, tareas4d]);
+  // «Por secuencia» (22-12-2026): while some activity's duration is provisional (the schedule's 1 day),
+  // the player walks steps from the links instead of dates; the Gantt keeps its dates and highlights
+  // the step's rows instead of drawing the date line. See secuencia4d.ts.
+  const filasProy = useMemo(() => (res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia) : []), [res]);
+  const provisionales4d = useMemo(() => filasProy.filter(esProvisional).length, [filasProy]);
+  const modo4d = useModo4D(provisionales4d);
+  const porPasos = sim4d && modo4d.modo === "secuencia";
+  const pasos4d = useMemo(() => (porPasos ? pasosDeSecuencia(filasProy) : null), [porPasos, filasProy]);
+  const nombresPasos4d = useMemo(() => {
+    if (!pasos4d || !res) return [];
+    const nodos = new Map((prog?.edt ?? []).map((n) => [n.id, n]));
+    // A schedule that follows the budget has no EDT: its titles name the steps.
+    return nombresDePasos(filasProy, pasos4d, (id) => nodos.get(id) ?? (res.porId.get(id) ? { nombre: res.porId.get(id)!.descripcion } : undefined));
+  }, [pasos4d, filasProy, prog?.edt, res]);
+  const tareas4d = useMemo(
+    () =>
+      !sim4d || !res
+        ? []
+        : pasos4d
+          ? filasPorPaso(tareasProy, pasos4d)
+          : res.filas.filter((f) => f.tipo === "partida" && !f.vacia && f.inicio && f.fin).map(tareaBaseDe),
+    [sim4d, res, pasos4d, tareasProy]
+  );
+  const rango4d = useMemo(
+    () => (!sim4d || !res ? null : pasos4d ? rangoDePasos(nombresPasos4d) : rangoDeActividades(tareas4d, (d) => res.cal.horasDel(d))),
+    [sim4d, res, pasos4d, nombresPasos4d, tareas4d]
+  );
   const rep4d = useReproductor4D(rango4d);
   // The model elements of the activities — of their partidas, and linked to them by IFCGUID —, read
   // once when the tab opens, for the «3D» column and the 4D (and again if the activities or their
@@ -366,10 +392,26 @@ export default function Programacion({
     [sim4d, vinculados4d, elementos4d, estados4d, pendiente4d]
   );
   const enCurso4d = useMemo(() => actividadesEnCurso(rep4d.fecha, tareas4d, fechas4d), [rep4d.fecha, tareas4d, fechas4d]);
+  // By dates the Gantt draws the time line; by sequence it highlights the current step's rows (and their groups).
   const linea4d = useMemo(
-    () => (sim4d ? { rango: rep4d.rango, escuchar: rep4d.escuchar, posicion: rep4d.posicion, irAFecha: rep4d.irAFecha } : null),
-    [sim4d, rep4d.rango, rep4d.escuchar, rep4d.posicion, rep4d.irAFecha]
+    () => (sim4d && !pasos4d ? { rango: rep4d.rango, escuchar: rep4d.escuchar, posicion: rep4d.posicion, irAFecha: rep4d.irAFecha } : null),
+    [sim4d, pasos4d, rep4d.rango, rep4d.escuchar, rep4d.posicion, rep4d.irAFecha]
   );
+  const paso4dGantt = useMemo(() => {
+    if (!pasos4d || !rep4d.rango) return null;
+    const n = rep4d.indice + 1;
+    const delPaso = filasProy.filter((f) => pasos4d.get(f.id) === n);
+    return { actividades: new Set(delPaso.map((f) => f.id)), grupos: new Set(delPaso.flatMap((f) => f.ancestros)), n };
+  }, [pasos4d, rep4d.rango, rep4d.indice, filasProy]);
+  const notaModo4d = !sim4d
+    ? ""
+    : pasos4d
+      ? provisionales4d > 0
+        ? "Las duraciones actuales son provisionales (1 paso por bloque) para validar únicamente el orden constructivo en 3D. El Gantt conserva sus fechas: se resaltan las filas del paso."
+        : "Por secuencia cada actividad ocupa un paso, tenga la duración que tenga: sirve para revisar el orden constructivo en 3D. El Gantt conserva sus fechas: se resaltan las filas del paso."
+      : provisionales4d > 0
+        ? `${provisionales4d.toLocaleString("es-CO")} actividad${provisionales4d === 1 ? "" : "es"} sin duración real cuenta${provisionales4d === 1 ? "" : "n"} 1 día: estas fechas todavía no son reales.`
+        : "";
   const aviso4d = error4d
     ? `No se pudieron leer los elementos del modelo: ${error4d}. La línea recorre solo el Gantt.`
     : vinculados4d === null
@@ -1185,7 +1227,13 @@ export default function Programacion({
             <div className={m.barra4dGantt}>
               <BarraReproductor4D
                 rep={rep4d}
-                aviso={aviso4d}
+                modo={{ valor: modo4d.modo, elegir: modo4d.elegir }}
+                aviso={
+                  <>
+                    {notaModo4d && <div className={m.rp4dNota}>{notaModo4d}</div>}
+                    <div>{aviso4d}</div>
+                  </>
+                }
                 onSalir={() => setSim4d(false)}
                 extra={
                   fechas4d.size > 0 && (
@@ -1325,6 +1373,7 @@ export default function Programacion({
           editable={editaGantt}
           borrador={marcas}
           linea4d={linea4d}
+          paso4d={paso4dGantt}
           enfocar={enfoque}
           vinculo3d={cuentas3d}
           vinculo3dError={error4d || undefined}
@@ -1482,7 +1531,7 @@ export default function Programacion({
               <div style={{ minWidth: 0 }}>
                 <h3 className={asistente ? m.iaTitulo : undefined}>{asistente ? "✦ Asistente IA" : sim4d ? "▶ Simulación 4D" : "Auditoría 3D y Avance 360°"}</h3>
                 {sim4d && !asistente ? (
-                  <p className={m.texto}>El modelo de todo el proyecto, día por día según la programación</p>
+                  <p className={m.texto}>{pasos4d ? "El modelo de todo el proyecto, paso por paso según el orden de las actividades" : "El modelo de todo el proyecto, día por día según la programación"}</p>
                 ) : (
                 <p className={m.texto} title={filaSel ? `${filaSel.numero} ${filaSel.descripcion}` : undefined}>
                   {filaSel ? `${actividadSel ? "Actividad" : "Grupo"} ${filaSel.numero}: ${filaSel.descripcion}` : "Ninguna actividad elegida"}

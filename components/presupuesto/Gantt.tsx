@@ -137,6 +137,11 @@ export interface GanttProps {
   borrador?: Map<string, { nuevo: boolean; similar: { numero: string; descripcion: string } | null }> | null;
   /** The 4D player (Simulación 4D): its time line over the chart; a click on the dates picks the day. */
   linea4d?: Linea4D | null;
+  /**
+   * The 4D player «Por secuencia»: the current step's activities (and the groups that hold them),
+   * highlighted instead of a date line; a new `n` (step) brings its first row into view.
+   */
+  paso4d?: { actividades: Set<string>; grupos: Set<string>; n: number } | null;
   /** A row to bring into view with its bar centred on its dates (a new `n` asks again; waits until the row shows). */
   enfocar?: { id: string; n: number } | null;
   /** The «3D» column: model elements of each activity (null: being read). With onVinculo3d the column shows. */
@@ -148,6 +153,9 @@ export interface GanttProps {
 }
 
 const NARANJA_4D = "#e67e00";
+/** «Por secuencia»: the current step's activity rows, and (lighter) the groups that hold them. */
+const FONDO_PASO_4D = "#fff1de";
+const FONDO_GRUPO_4D = "#fff8ee";
 
 /**
  * The 4D time line (solid orange, unlike the dashed red «Hoy»): in the header with its date, or
@@ -282,6 +290,27 @@ export default function Gantt(props: GanttProps) {
     const x0 = x(f.es, "inicio");
     if (x0 < r.scrollLeft + 20 || x0 > r.scrollLeft + r.clientWidth - 80) r.scrollLeft = Math.max(0, x0 - 60);
   }
+
+  // «Por secuencia»: each new step brings its first activity row into view (or, if they are all folded, its group).
+  const pasoVisto = useRef(0);
+  useEffect(() => {
+    const p = props.paso4d;
+    const r = der.current;
+    if (!p || !r) {
+      pasoVisto.current = 0;
+      return;
+    }
+    if (p.n === pasoVisto.current) return;
+    pasoVisto.current = p.n;
+    let primero = Infinity;
+    for (const id of p.actividades) primero = Math.min(primero, indice.get(id) ?? Infinity);
+    if (primero === Infinity) for (const id of p.grupos) primero = Math.min(primero, indice.get(id) ?? Infinity);
+    if (primero === Infinity) return;
+    const visible = r.clientHeight - HEAD_H;
+    const y = primero * ROW_H;
+    if (y < r.scrollTop || y + ROW_H > r.scrollTop + visible) r.scrollTop = Math.max(0, y - ROW_H * 2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.paso4d, indice]);
 
   // A row picked from elsewhere (an element clicked in the model): scroll to it and centre its bar.
   const enfocado = useRef(0);
@@ -439,8 +468,18 @@ export default function Gantt(props: GanttProps) {
                     width: ANCHO_TABLA,
                     height: ROW_H,
                     display: "flex",
-                    background: sel ? "#ebf5fc" : props.borrador?.has(f.id) ? "#f5f0ff" : esPartida ? "#fff" : "#f3f3f7",
-                    boxShadow: sel ? "inset 3px 0 0 #0063a3" : undefined,
+                    background: sel
+                      ? "#ebf5fc"
+                      : props.paso4d?.actividades.has(f.id)
+                        ? FONDO_PASO_4D
+                        : props.borrador?.has(f.id)
+                          ? "#f5f0ff"
+                          : esPartida
+                            ? props.paso4d?.grupos.has(f.id) ? FONDO_GRUPO_4D : "#fff"
+                            : props.paso4d?.grupos.has(f.id)
+                              ? FONDO_GRUPO_4D
+                              : "#f3f3f7",
+                    boxShadow: sel ? "inset 3px 0 0 #0063a3" : props.paso4d?.actividades.has(f.id) ? `inset 3px 0 0 ${NARANJA_4D}` : undefined,
                     borderBottom: `1px solid ${C.grid}`,
                     fontWeight: esPartida ? 400 : 700,
                     fontSize: 13,
@@ -672,6 +711,11 @@ export default function Gantt(props: GanttProps) {
                 <rect key={d.left} x={d.left} y={0} width={pxDia} height={altoCuerpo} fill={d.festivo ? COLOR.festivo : d.parcial ? COLOR.parcial : COLOR.noLaborable} />
               ))}
             </svg>
+            {/* «Por secuencia»: the current step's rows across the chart */}
+            {props.paso4d &&
+              [...props.paso4d.actividades].map((id) =>
+                indice.has(id) ? <div key={`p4d-${id}`} data-paso4d style={{ position: "absolute", left: 0, width: ancho, top: indice.get(id)! * ROW_H, height: ROW_H, background: "rgba(230,126,0,0.12)", pointerEvents: "none" }} /> : null
+              )}
             {/* the selected row */}
             {selectedId && indice.has(selectedId) && (
               <div style={{ position: "absolute", left: 0, width: ancho, top: indice.get(selectedId)! * ROW_H, height: ROW_H, background: "rgba(0,99,163,0.08)" }} />

@@ -2186,6 +2186,16 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   o día 1. «Por fechas» con provisionales avisa «N actividades sin duración real cuentan 1 día: estas
   fechas todavía no son reales.». El aviso violeta del mini-Gantt dice ahora «N nuevas o cambiadas en esta
   ventana», que es lo que cuenta (antes «cambiadas por la propuesta»). Sin cambios en Supabase.
+  **En la pestaña Programación (fase 2):** la barra de «▶ Simulación 4D» trae el mismo selector, con la
+  misma regla sobre todas las actividades del proyecto (arranca «Por secuencia» si al menos una es
+  provisional; los pasos se nombran con los pisos de la EDT o, en una programación que sigue al
+  presupuesto, con sus títulos). El Gantt conserva sus fechas, porque es la programación oficial: «Por
+  secuencia» no dibuja la línea de fecha, sino que resalta en naranja claro las filas del paso actual (y
+  un poco más claro los grupos que las contienen) y baja hasta la primera en cada paso (`paso4d` del
+  Gantt). El modelo del panel se pinta por paso con la misma regla y el subtítulo del panel dice «paso por
+  paso según el orden de las actividades». La nota de duraciones provisionales va bajo la barra; en «Por
+  fechas» con provisionales, el aviso de cuántas cuentan 1 día. Al escribir la duración de la última
+  provisional, la barra pasa sola a «Por fechas», salvo que la persona haya elegido el modo a mano.
 - **Elementos ligados a cada actividad (22-12-2026, plan de 3 fases; fase 1):** una actividad podía
   tener elementos del modelo ligados directamente por IFCGUID (tabla `presupuesto_actividad_elementos`,
   que llena «Analizar el modelo»), pero el panel, el semáforo y la 4D solo miraban los elementos de sus
