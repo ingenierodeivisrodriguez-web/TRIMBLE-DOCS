@@ -7,7 +7,9 @@ import { cambiarElementos, fichaActividad } from "../../lib/presupuesto/fichaAct
 import { aplicarPartes, cambioDe, claveParte, partesDeActividades } from "../../lib/presupuesto/partidasActividad";
 import type { Programado } from "../../lib/presupuesto/programacion";
 import { CONTEO, type Actividad, type ElementoActividad, type NodoEdt, type Programacion, type RedondeoDuracion } from "../../lib/presupuesto/types";
+import { unirVinculos } from "../../lib/presupuesto/avance";
 import type { PartidaDelPresupuesto } from "./SecuenciaBim";
+import type { ElementosPendientes } from "./useProgramacion";
 import { baseInput, C, message, Notice } from "./ui";
 import type { ModeloLeido } from "./VisorBim";
 
@@ -31,6 +33,8 @@ export default function FichaActividadBim({
   onSeleccionar,
   seleccionVisor,
   inicial,
+  vinculosPendientes,
+  vinculosGuardados = 0,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -46,9 +50,15 @@ export default function FichaActividadBim({
   seleccionVisor: string[];
   /** The activity to open with (from the EDT's activity detail). */
   inicial?: string | null;
+  /** Model elements linked to activities and not saved yet (shown and counted; they are written with «Guardar»). */
+  vinculosPendientes?: ElementosPendientes;
+  /** Goes up when links were written on the server (they are read again). */
+  vinculosGuardados?: number;
 }) {
   const [elegida, setElegida] = useState<string>(inicial ?? "");
-  const [elementos, setElementos] = useState<ElementoActividad[] | null>(null);
+  /** The links saved on the server. */
+  const [guardados, setElementos] = useState<ElementoActividad[] | null>(null);
+  const elementos = useMemo(() => (guardados ? unirVinculos(guardados, vinculosPendientes ?? {}) : null), [guardados, vinculosPendientes]);
   const [conteo, setConteo] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
@@ -65,9 +75,9 @@ export default function FichaActividadBim({
       setElementos([]);
       setNota({ kind: "error", texto: message(err) });
     }
-    // Reload only when the set of activities changes.
+    // Reload only when the set of activities changes, or links were saved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, idsClave]);
+  }, [api, idsClave, vinculosGuardados]);
   useEffect(() => {
     cargar();
   }, [cargar]);
@@ -127,7 +137,9 @@ export default function FichaActividadBim({
     return p ? `${p.numero} ${p.descripcion}` : id;
   };
   const cambio = cambiarElementos(propios, seleccionVisor, []);
-  const aQuitar = cambiarElementos(propios, [], seleccionVisor).quitados;
+  // Only saved links are taken off here (one linked and not saved yet goes with «Descartar» of the AI draft).
+  const guardadosPropios = useMemo(() => (guardados ?? []).filter((e) => e.actividadId === elegida).map((e) => e.ifcGuid), [guardados, elegida]);
+  const aQuitar = cambiarElementos(guardadosPropios, [], seleccionVisor).quitados;
 
   async function guardarElementos(anadir: string[], quitar: string[]) {
     if (!actividad || !api.guardarElementosActividad) return;

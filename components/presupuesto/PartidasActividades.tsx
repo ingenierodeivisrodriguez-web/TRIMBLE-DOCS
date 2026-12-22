@@ -6,7 +6,10 @@ import { fmt } from "../../lib/presupuesto/format";
 import { camposMedibles, etiquetaCampo, sugerirCampo } from "../../lib/presupuesto/medicion";
 import { medir } from "../../lib/presupuesto/actividadElementos";
 import { aplicarPartes, cambioDe, claveParte, partesDeActividades, tiposDeActividad, type EnlacePartida, type ParteActividad } from "../../lib/presupuesto/partidasActividad";
-import { CONTEO, type Actividad, type ElementoActividad, type Medicion, type Programacion } from "../../lib/presupuesto/types";
+import { CONTEO, type Actividad, type ElementoActividad, type Medicion, type NodoEdt, type Programacion } from "../../lib/presupuesto/types";
+import { unirVinculos } from "../../lib/presupuesto/avance";
+import ElementosDeActividades, { type LoteElementos } from "./ElementosDeActividades";
+import { EVENTO_ELEMENTOS_ACTIVIDAD, type ElementosPendientes } from "./useProgramacion";
 import { useAccionesPresupuesto, type PartidaNueva } from "./AccionesPresupuesto";
 import type { PartidaDelPresupuesto } from "./SecuenciaBim";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
@@ -44,11 +47,20 @@ export default function PartidasActividades({
   contexto,
   bloqueoIA,
   onCupo,
+  edt = [],
+  vinculosPendientes,
+  vinculosGuardados = 0,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
   onLeido: (m: ModeloLeido) => void;
   actividades: Actividad[];
+  /** The EDT (each activity's groups name its level in the model). */
+  edt?: NodoEdt[];
+  /** Model elements linked to activities and not saved yet. */
+  vinculosPendientes?: ElementosPendientes;
+  /** Goes up when links were written on the server (they are read again). */
+  vinculosGuardados?: number;
   setProg: (cambio: (p: Programacion) => Programacion) => void;
   partidasPresupuesto: PartidaDelPresupuesto[];
   /** Where an EDT node is ("Torre A › Piso 1 › Estructura"). */
@@ -71,6 +83,7 @@ export default function PartidasActividades({
   const [aceptadas, setAceptadas] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState(false);
   const [nota, setNota] = useState<{ kind: "info" | "warning" | "error"; texto: string } | null>(null);
+  const [notaLigar, setNotaLigar] = useState<string>("");
 
   const ids = useMemo(() => actividades.map((a) => a.id), [actividades]);
   const idsClave = ids.join(",");
@@ -84,9 +97,9 @@ export default function PartidasActividades({
       setElementos([]);
       setNota({ kind: "error", texto: message(err) });
     }
-    // Reload only when the set of activities changes.
+    // Reload only when the set of activities changes, or links were saved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, idsClave]);
+  }, [api, idsClave, vinculosGuardados]);
   useEffect(() => {
     cargar();
   }, [cargar]);
@@ -97,7 +110,9 @@ export default function PartidasActividades({
   const campos = useMemo(() => camposMedibles(leido.datasets), [leido.datasets]);
   const medicionDe = useMemo(() => new Map(mediciones.map((m) => [m.itemId, m])), [mediciones]);
   const modeloDe = useMemo(() => new Map(leido.elementos.filter((e) => e.guid).map((e) => [e.guid!, e.modelId])), [leido.elementos]);
-  const tipos = useMemo(() => tiposDeActividad(actividades, elementos ?? []), [actividades, elementos]);
+  /** Each activity's elements: saved on the server and linked here but not saved yet. */
+  const vinculos = useMemo(() => (elementos ? unirVinculos(elementos, vinculosPendientes ?? {}) : null), [elementos, vinculosPendientes]);
+  const tipos = useMemo(() => tiposDeActividad(actividades, vinculos ?? []), [actividades, vinculos]);
   const actividadPorId = useMemo(() => new Map(actividades.map((a) => [a.id, a])), [actividades]);
 
   /** How a partida's elements are measured: its saved measure, or the one its unit suggests. */
@@ -138,9 +153,9 @@ export default function PartidasActividades({
   const porConteo = (itemId: string) => medicionDe.get(itemId)?.campo === CONTEO;
   const conElementos = useMemo(() => actividades.filter((a) => tipos.some((t) => t.actividadIds.includes(a.id))), [actividades, tipos]);
   const partes = useMemo(
-    () => partesDeActividades(conElementos, elementos ?? [], [...leido.asociados, ...pendientes], porConteo),
+    () => partesDeActividades(conElementos, vinculos ?? [], [...leido.asociados, ...pendientes], porConteo),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [conElementos, elementos, leido.asociados, pendientes, medicionDe]
+    [conElementos, vinculos, leido.asociados, pendientes, medicionDe]
   );
   const nuevasPartidas = tipos.flatMap((t) => (elecciones[t.nombre] ?? []).filter((e) => e.fuente !== "presupuesto"));
   const porAplicar = partes.filter((p) => cambioDe(p) === "nueva" || (cambioDe(p) === "cambia" && aceptadas.has(claveParte(p)))).length;
@@ -244,16 +259,52 @@ export default function PartidasActividades({
     }
   }
 
+  /**
+   * ✓ in «Elementos del modelo de cada actividad»: the elements are linked to the activity (kept until
+   * the schedule is saved) and the partidas they carry enter it with its share by metrado. A % the
+   * activity already has is never changed here: if it would, it shows below to be ticked.
+   */
+  function ligar(lote: LoteElementos[]) {
+    const conAlgo = lote.filter((l) => l.elementos.length);
+    if (!conAlgo.length) return;
+    const nuevos = conAlgo.flatMap((l) => l.elementos.map((e) => ({ actividadId: l.actividadId, ifcGuid: e.ifcGuid, modelId: e.modelId })));
+    const elegidas = new Set(conAlgo.map((l) => l.actividadId));
+    const nuevas = partesDeActividades(
+      actividades.filter((a) => elegidas.has(a.id)),
+      [...(vinculos ?? []), ...nuevos],
+      leido.asociados,
+      porConteo
+    ).filter((p) => cambioDe(p) === "nueva");
+    // The schedule first: an AI draft starting here keeps the links it had before (for «Descartar»).
+    if (nuevas.length) setProg((x) => aplicarPartes(x, nuevas, new Set()).prog);
+    window.dispatchEvent(new CustomEvent(EVENTO_ELEMENTOS_ACTIVIDAD, { detail: Object.fromEntries(conAlgo.map((l) => [l.actividadId, l.elementos])) }));
+    const quien = conAlgo.length === 1 ? `«${actividadPorId.get(conAlgo[0].actividadId)?.nombre ?? ""}»` : `${conAlgo.length} actividades`;
+    setNotaLigar(
+      `${quien}: ${nuevos.length.toLocaleString("es-CO")} elemento(s) ligados${nuevas.length ? ` y ${nuevas.length} partida(s) agregadas con su % por metrado` : ""}. Se guardan con «Guardar» (si el asistente dejó un borrador, después de «Autorizar cambios»). Si el % de una partida que ya tenía cambiaría, aparece abajo para que lo marques.`
+    );
+  }
+
+  const bloqueElementos = (
+    <>
+      <ElementosDeActividades actividades={actividades} edt={edt} leido={leido} vinculos={vinculos ?? []} rutaDe={rutaDe} onSeleccionar={onSeleccionar} onLigar={ligar} />
+      {notaLigar && (
+        <Notice kind="info" style={{ marginBottom: 8 }}>
+          {notaLigar}
+        </Notice>
+      )}
+    </>
+  );
+
   if (elementos === null) return <Paso>Buscando los elementos de las actividades...</Paso>;
   if (!tipos.length) {
     return (
       <Paso>
+        {bloqueElementos}
         <span style={{ color: "var(--tc-gray-500)" }}>
-          Ninguna actividad tiene elementos del modelo todavía. Crea la EDT desde el modelo (paso 1) y guarda la programación; luego{" "}
+          Ninguna actividad tiene elementos del modelo todavía: líguelos arriba, o cree la EDT desde el modelo (paso 1).{" "}
           <button type="button" style={enlace} onClick={cargar}>
-            vuelve a buscar
+            Volver a buscar
           </button>
-          .
         </span>
       </Paso>
     );
@@ -261,6 +312,7 @@ export default function PartidasActividades({
 
   return (
     <Paso>
+      {bloqueElementos}
       <div style={{ color: "var(--tc-gray-500)", fontSize: 12.5, marginBottom: 6 }}>
         Cada tipo de actividad recibe sus partidas una vez; cada partida se reparte entre sus actividades según la cantidad de sus elementos en cada una. Los precios no cambian aquí.{" "}
         <button type="button" style={enlace} onClick={cargar} disabled={ocupado}>
@@ -456,7 +508,7 @@ export default function PartidasActividades({
 function Paso({ children }: { children: React.ReactNode }) {
   return (
     <div>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Partidas de las actividades</div>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>2. Elementos y partidas de las actividades</div>
       {children}
     </div>
   );

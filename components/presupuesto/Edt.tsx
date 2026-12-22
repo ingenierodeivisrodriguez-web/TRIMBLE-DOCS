@@ -1090,6 +1090,8 @@ function ProgramaIADialog({
           contexto={contexto}
           paso={paso}
           onIluminar={setVioleta}
+          vinculosPendientes={vinculosPendientes}
+          vinculosGuardados={vinculosGuardados}
         />
       ) : (
         sinModelo

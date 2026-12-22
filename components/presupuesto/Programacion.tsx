@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Resolver, SubpresupuestoCalculado } from "../../lib/presupuesto/calc";
 import { fechaCorta } from "../../lib/presupuesto/calendario";
 import { exportarExcel, nombreSeguro } from "../../lib/presupuesto/excel";
@@ -46,7 +46,7 @@ import { estirarFin, moverInicio, type ResultadoArrastre } from "../../lib/presu
 import { pesoGuardado, type SemaforoProgramacionResponse, type SemaforoTarea } from "../../lib/inspeccion-360/seguimiento";
 import { todayIso } from "../../lib/propiedades/values";
 import type { useAvance } from "./useAvance";
-import type { useProgramacion } from "./useProgramacion";
+import type { ElementosPendientes, useProgramacion } from "./useProgramacion";
 
 /** A window of the schedule that the budget screen can open directly (its module tabs). */
 export type VentanaProgramacion = "calendario" | "valorizado" | "insumos" | "curva" | "lineaBase" | "avance" | "valorGanado";
@@ -255,8 +255,15 @@ export default function Programacion({
   }, [borradorIA, prog, res, doc, calculados]);
   const enBorrador = !!borradorIA;
   const editaGantt = canEdit && !enBorrador;
+  /** The model links not saved yet when the AI draft started: «Descartar» goes back to them. */
+  const vinculosAlEmpezar = useRef<ElementosPendientes>({});
   function cambiarBorrador(cambio: (x: ProgramacionDoc) => ProgramacionDoc) {
+    if (!borradorIA) vinculosAlEmpezar.current = p.vinculosPendientes;
     setBorradorIA((b) => (b ?? prog ? cambio((b ?? prog)!) : b));
+  }
+  function descartarBorrador() {
+    p.restaurarVinculos(vinculosAlEmpezar.current);
+    setBorradorIA(null);
   }
   function cerrarAsistenteEdt() {
     // Nothing changed: no draft left behind.
@@ -966,7 +973,7 @@ export default function Programacion({
               <button type="button" className={m.borradorEditar} onClick={() => setDialogo({ tipo: "iaEdt", modelo: true })}>
                 Volver a editar en IA
               </button>
-              <button type="button" className={m.btn} onClick={() => setBorradorIA(null)}>
+              <button type="button" className={m.btn} onClick={descartarBorrador} title="Descarta los cambios del borrador y los elementos del modelo que se ligaron en él">
                 Descartar
               </button>
             </div>

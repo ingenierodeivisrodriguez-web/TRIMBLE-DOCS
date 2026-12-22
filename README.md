@@ -2181,6 +2181,22 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   (`vinculosPendientes` de `useProgramacion`) y se escriben al guardar; si la actividad solo existe en un
   borrador IA abierto, se conservan hasta «Autorizar cambios» y «Guardar». Ctrl+S ya no guarda mientras
   hay un borrador IA abierto, igual que el botón Guardar. Sin cambios en Supabase.
+- **Elementos del modelo de cada actividad en el paso 2 del asistente (22-12-2026, fase 2):** el paso 2
+  («Elementos y partidas de las actividades») abre con un bloque que propone, para cada actividad, los
+  elementos del modelo leído que le tocan (`proponerElementos` en `lib/presupuesto/propuestaElementos.ts`):
+  los de su nombre (cada palabra del nombre en la familia, la clase IFC en palabras o la actividad que les
+  daría «Analizar el modelo»; singular y plural valen, y las palabras de sus grupos no cuentan, así que
+  «Columnas piso 1» bajo «PISO 1» sigue siendo columnas) en el nivel que nombra su grupo de la EDT
+  («PISO 1» ↔ el nivel «Piso 1»; «PISO 01» también). Si ningún grupo se llama como un nivel del modelo,
+  valen todos los niveles y se dice. La propuesta sale por familia con una casilla para quitar la que no
+  corresponda, «ver» (los selecciona en el visor), «✓ Ligar N» por actividad y «✓ Ligar todas las
+  propuestas». Nada se liga sin ese clic. Al confirmar, los elementos quedan ligados a la actividad por
+  IFCGUID (pendientes hasta «Guardar», que también se activa; sirve con actividades aún sin guardar) y las
+  partidas que miden esos elementos entran a la actividad con su % por metrado; un % que la actividad ya
+  tenía nunca se cambia aquí: si cambiaría, sale abajo para marcarlo. Lo ya ligado no se vuelve a
+  proponer («ya tiene N»). La lista de partidas del paso 2 y la ficha de la actividad cuentan los vínculos
+  sin guardar. «Descartar» del borrador IA devuelve los vínculos a como estaban al empezar el borrador.
+  Sin cambios en Supabase.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»

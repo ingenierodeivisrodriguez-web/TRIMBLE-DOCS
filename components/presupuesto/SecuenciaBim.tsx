@@ -24,6 +24,7 @@ import { acceptButton, baseInput, C, message, Notice } from "./ui";
 import { conAsociados, type ModeloLeido } from "./VisorBim";
 import m from "./modus.module.css";
 import AsociarFamilias from "./AsociarFamilias";
+import type { ElementosPendientes } from "./useProgramacion";
 
 export interface PartidaDelPresupuesto {
   id: string;
@@ -67,6 +68,8 @@ export default function SecuenciaBim({
   contexto,
   paso,
   onIluminar,
+  vinculosPendientes,
+  vinculosGuardados,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -102,6 +105,10 @@ export default function SecuenciaBim({
   paso?: 1 | 2 | 3;
   /** Lights elements in violet in the viewer (step 2's families). */
   onIluminar?: (x: { guids: string[]; etiqueta: string } | null) => void;
+  /** Model elements linked to activities and not saved yet. */
+  vinculosPendientes?: ElementosPendientes;
+  /** Goes up when links were written on the server. */
+  vinculosGuardados?: number;
 }) {
   const ver = (n: 1 | 2 | 3) => paso === undefined || paso === n;
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
@@ -228,7 +235,22 @@ export default function SecuenciaBim({
       {paso !== undefined && (
         <AsociarFamilias api={api} leido={leido} onLeido={onLeido} partidasPresupuesto={partidasPresupuesto} onIluminar={onIluminar ?? (() => undefined)} bloqueoIA={bloqueo} onCupo={onCupo} />
       )}
-      <PartidasActividades api={api} leido={leido} onLeido={onLeido} actividades={actividades} setProg={setProg} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} contexto={contexto} bloqueoIA={bloqueo} onCupo={onCupo} />
+      <PartidasActividades
+        api={api}
+        leido={leido}
+        onLeido={onLeido}
+        actividades={actividades}
+        setProg={setProg}
+        partidasPresupuesto={partidasPresupuesto}
+        rutaDe={rutaDe}
+        onSeleccionar={onSeleccionar}
+        contexto={contexto}
+        bloqueoIA={bloqueo}
+        onCupo={onCupo}
+        edt={edt}
+        vinculosPendientes={vinculosPendientes}
+        vinculosGuardados={vinculosGuardados}
+      />
 
       <FichaActividadBim
         api={api}
@@ -244,6 +266,8 @@ export default function SecuenciaBim({
         onSeleccionar={onSeleccionar}
         seleccionVisor={seleccionVisor}
         inicial={actividadInicial}
+        vinculosPendientes={vinculosPendientes}
+        vinculosGuardados={vinculosGuardados}
       />
 
       <div hidden={paso !== undefined}>

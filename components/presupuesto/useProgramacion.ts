@@ -45,7 +45,15 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
   useEffect(() => {
     const onPendientes = (e: Event) => {
       const detalle = (e as CustomEvent<ElementosPendientes>).detail;
-      if (detalle) ponerPendientes({ ...pendientes.current, ...detalle });
+      if (!detalle) return;
+      // Added to what each activity already had (once per IFCGUID); the schedule must be saved to keep them.
+      const junto: ElementosPendientes = { ...pendientes.current };
+      for (const [actividadId, lista] of Object.entries(detalle)) {
+        const ya = new Set((junto[actividadId] ?? []).map((x) => x.ifcGuid));
+        junto[actividadId] = [...(junto[actividadId] ?? []), ...lista.filter((x) => !ya.has(x.ifcGuid) && ya.add(x.ifcGuid))];
+      }
+      ponerPendientes(junto);
+      if (ref.current && Object.values(detalle).some((l) => l.length)) setDirty(true);
     };
     window.addEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
     return () => window.removeEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
@@ -153,5 +161,5 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar, nueva, conflicto, vinculosPendientes, vinculosGuardados };
+  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar, nueva, conflicto, vinculosPendientes, vinculosGuardados, restaurarVinculos: ponerPendientes };
 }
