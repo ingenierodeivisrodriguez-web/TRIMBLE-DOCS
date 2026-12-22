@@ -2,10 +2,10 @@
 // the schedule activity that builds it (its partida, on its level when the
 // partida is split by level), and on a given day it is built, being built or
 // still to come. Pure logic: the viewer only paints what this says.
-import { asignacionesDe, cumpleUbicacion } from "./avance";
+import { asignacionesDe, elementosDeTarea, porPartidaDe } from "./avance";
 import { plegar } from "./format";
 import { SIN_NIVEL_BIM, type ElementoBim } from "./modeloBim";
-import type { ElementoVinculado, TareaBase } from "./types";
+import type { ElementoActividad, ElementoVinculado, TareaBase } from "./types";
 
 export type Estado4D = "hecho" | "curso" | "pendiente";
 
@@ -28,21 +28,28 @@ export const claveElemento = (e: Pick<ElementoBim, "modelId" | "id">) => `${e.mo
 /**
  * The dates of each element: for each of its partidas, the activity of that
  * partida in a package named like its level, or every activity of the partida
- * when none is (from the first start to the last finish). Elements of no
- * scheduled activity are left out.
+ * when none is (from the first start to the last finish); plus the activities
+ * it is linked to straight by IFCGUID (`propios`: activity ids by IFCGUID).
+ * Elements of no scheduled activity are left out.
  */
 export function fechasDeElementos(
   elementos: ElementoBim[],
   nivelDe: Map<ElementoBim, string>,
   partidasDe: Map<string, string[]>,
-  actividades: Actividad4D[]
+  actividades: Actividad4D[],
+  propios: ReadonlyMap<string, readonly string[]> = new Map()
 ): Map<string, { inicio: string; fin: string; actividades: string[] }> {
   const porPartida = new Map<string, Actividad4D[]>();
   for (const a of actividades) for (const p of a.partidas) porPartida.set(p, [...(porPartida.get(p) ?? []), a]);
+  const porId = new Map(actividades.map((a) => [a.id, a]));
   const out = new Map<string, { inicio: string; fin: string; actividades: string[] }>();
   for (const e of elementos) {
     const nivel = nivelDe.get(e) ?? SIN_NIVEL_BIM;
     const elegidas: Actividad4D[] = [];
+    for (const id of (e.guid && propios.get(e.guid)) || []) {
+      const a = porId.get(id);
+      if (a) elegidas.push(a);
+    }
     for (const p of (e.guid && partidasDe.get(e.guid)) || []) {
       const todas = porPartida.get(p) ?? [];
       const delNivel = nivel === SIN_NIVEL_BIM ? [] : todas.filter((a) => a.paquetes.some((x) => clave(x) === clave(nivel)));
@@ -112,26 +119,27 @@ export function actividadesEnCurso<T extends { id: string; inicio: string; fin: 
 }
 
 /**
- * Programación's 4D (the official schedule): each element linked to a partida,
- * by IFCGUID, takes the dates of the activities that do that partida in its
- * place (the same rule as the activity's 3D view), from the first start to the
- * last finish. Elements of no dated activity are left out.
+ * Programación's 4D (the official schedule): each element takes the dates of
+ * the activities it belongs to — linked to them by IFCGUID, or of their
+ * partidas in their place, the same rule as the activity's 3D view (see
+ * elementosDeTarea) —, from the first start to the last finish, with its model.
+ * Elements of no dated activity are left out.
  */
 export function fechasDeVinculados(
   tareas: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion" | "inicio" | "fin">[],
-  elementos: Pick<ElementoVinculado, "itemId" | "ifcGuid" | "memoria">[]
-): Map<string, { inicio: string; fin: string; actividades: string[] }> {
-  const porPartida = new Map<string, typeof tareas>();
+  elementos: Pick<ElementoVinculado, "itemId" | "ifcGuid" | "modelId" | "memoria">[],
+  propios: readonly ElementoActividad[] = []
+): Map<string, { inicio: string; fin: string; actividades: string[]; modelId: string }> {
+  const porPartida = porPartidaDe(elementos);
+  const propiosDe = new Map<string, ElementoActividad[]>();
+  for (const e of propios) propiosDe.set(e.actividadId, [...(propiosDe.get(e.actividadId) ?? []), e]);
+  const out = new Map<string, { inicio: string; fin: string; actividades: string[]; modelId: string }>();
   for (const t of tareas) {
     if (!t.inicio || !t.fin) continue;
-    for (const a of asignacionesDe(t as TareaBase)) porPartida.set(a.partida, [...(porPartida.get(a.partida) ?? []), t]);
-  }
-  const out = new Map<string, { inicio: string; fin: string; actividades: string[] }>();
-  for (const e of elementos) {
-    for (const t of porPartida.get(e.itemId) ?? []) {
-      if (!cumpleUbicacion(e.memoria, t.ubicacion)) continue;
+    const { partidas, sueltos } = elementosDeTarea(t, porPartida, propiosDe.get(t.id));
+    for (const e of [...partidas.flatMap((p) => p.elementos), ...sueltos]) {
       const r = out.get(e.ifcGuid);
-      if (!r) out.set(e.ifcGuid, { inicio: t.inicio, fin: t.fin, actividades: [t.id] });
+      if (!r) out.set(e.ifcGuid, { inicio: t.inicio, fin: t.fin, actividades: [t.id], modelId: e.modelId });
       else {
         if (t.inicio < r.inicio) r.inicio = t.inicio;
         if (t.fin > r.fin) r.fin = t.fin;

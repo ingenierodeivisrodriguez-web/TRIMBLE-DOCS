@@ -14,9 +14,9 @@
 //   revisión, posible no conformidad, no verificable or no state at all: not measured (counted as 0
 //   in the earned value, and shown apart).
 
-import { asignacionesDe, cumpleUbicacion, fraccionPlaneada, Medidor } from "../presupuesto/avance";
+import { asignacionesDe, cumpleUbicacion, elementosDeTarea, fraccionPlaneada, Medidor, porPartidaDe } from "../presupuesto/avance";
 import type { Tabla } from "../presupuesto/excel";
-import type { LineaBaseDatos, Memoria } from "../presupuesto/types";
+import type { ElementoActividad, LineaBaseDatos, Memoria } from "../presupuesto/types";
 import { NOMBRE_ESTADO } from "./estados";
 import type { Estado } from "./estados";
 import { enBogota } from "./fechas";
@@ -475,8 +475,10 @@ export interface AvanceTareaFotos {
 /**
  * Each partida task of the baseline, by the photos: for each of its partidas, the elements in the
  * task's place, weighted by the task's cost of that partida shared by quantity (or by count), as the
- * cuadro de seguimiento does. Only the measured elements make the %; the coverage says how much of
- * the task that is. Tasks without elements are left out.
+ * cuadro de seguimiento does. Elements linked straight to the task by IFCGUID (`propios`) count too:
+ * in their partida when they have one of the task's, else one each while the task has no partida
+ * element (see elementosDeTarea). Only the measured elements make the %; the coverage says how much
+ * of the task that is. Tasks without elements are left out.
  */
 export function avanceDeFotos(
   base: LineaBaseDatos,
@@ -485,9 +487,11 @@ export function avanceDeFotos(
   fechaCaptura: Map<string, number>,
   dia: string,
   pesoEnEjecucion: number,
+  propios: readonly ElementoActividad[] = [],
 ): AvanceTareaFotos[] {
-  const porPartida = new Map<string, ElementoPartida[]>();
-  for (const e of elementos) porPartida.set(e.itemId, [...(porPartida.get(e.itemId) ?? []), e]);
+  const porPartida = porPartidaDe(elementos);
+  const propiosDe = new Map<string, ElementoActividad[]>();
+  for (const e of propios) propiosDe.set(e.actividadId, [...(propiosDe.get(e.actividadId) ?? []), e]);
   const porGuid = new Map<string, ValidacionFoto[]>();
   for (const v of validaciones) porGuid.set(v.guid, [...(porGuid.get(v.guid) ?? []), v]);
   const pctDe = new Map<string, number | null>();
@@ -506,8 +510,9 @@ export function avanceDeFotos(
     let ganado = 0;
     const vistos = new Set<string>();
     const medidos = new Set<string>();
-    for (const a of asignacionesDe(t)) {
-      const els = (porPartida.get(a.partida) ?? []).filter((e) => cumpleUbicacion(e.memoria, t.ubicacion));
+    const { partidas, sueltos } = elementosDeTarea(t, porPartida, propiosDe.get(t.id));
+    for (const a of partidas) {
+      const els = a.elementos;
       if (!els.length) continue;
       const porCantidad = els.some((e) => (e.cantidad ?? 0) > 0);
       const w = (e: ElementoPartida) => (porCantidad ? Math.max(e.cantidad ?? 0, 0) : 1);
@@ -524,6 +529,19 @@ export function avanceDeFotos(
         pesoMedido += we;
         ganado += (we * p) / 100;
       }
+    }
+    // Linked only to the task (no cost): they weigh one each while no partida element did.
+    const sinPartidas = peso <= EPS;
+    for (const e of sueltos) {
+      if (vistos.has(e.ifcGuid)) continue;
+      vistos.add(e.ifcGuid);
+      const we = sinPartidas ? 1 : 0;
+      peso += we;
+      const p = pctElemento(e.ifcGuid);
+      if (p === null) continue;
+      medidos.add(e.ifcGuid);
+      pesoMedido += we;
+      ganado += (we * p) / 100;
     }
     if (!vistos.size) continue;
     out.push({

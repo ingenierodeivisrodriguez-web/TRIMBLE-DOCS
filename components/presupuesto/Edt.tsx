@@ -39,6 +39,8 @@ import { useReproductor4D } from "./useReproductor4D";
 import { useSimulacion4D } from "./useSimulacion4D";
 import { rango4D } from "../../lib/presupuesto/reproductor4d";
 import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
+import { unirVinculos } from "../../lib/presupuesto/avance";
+import type { ElementosPendientes } from "./useProgramacion";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { acceptButton, baseInput, C, message, Modal, Notice, NumInput, TextCommit } from "./ui";
 import m from "./modus.module.css";
@@ -209,6 +211,8 @@ export function ProgramaIAVentana({
   alcance,
   actividad,
   conModelo,
+  vinculosPendientes,
+  vinculosGuardados = 0,
   onClose,
 }: {
   prog: Programacion;
@@ -221,10 +225,29 @@ export function ProgramaIAVentana({
   alcance: string | null;
   actividad?: string | null;
   conModelo?: boolean;
+  /** Model elements linked to activities and not saved yet. */
+  vinculosPendientes?: ElementosPendientes;
+  /** Goes up when links were written on the server (they are read again). */
+  vinculosGuardados?: number;
   onClose: () => void;
 }) {
   const partidas = useMemo(() => partidasDelPresupuesto(doc, calculados), [doc, calculados]);
-  return <ProgramaIADialog prog={prog} setProg={setProg} res={res} api={api} projectId={projectId} alcanceInicial={alcance} actividadInicial={actividad ?? null} conModelo={conModelo} partidasPresupuesto={partidas} onClose={onClose} />;
+  return (
+    <ProgramaIADialog
+      prog={prog}
+      setProg={setProg}
+      res={res}
+      api={api}
+      projectId={projectId}
+      alcanceInicial={alcance}
+      actividadInicial={actividad ?? null}
+      conModelo={conModelo}
+      partidasPresupuesto={partidas}
+      vinculosPendientes={vinculosPendientes}
+      vinculosGuardados={vinculosGuardados}
+      onClose={onClose}
+    />
+  );
 }
 
 /** A group's own data in the schedule's side panel: name, responsible, place in the model. */
@@ -729,6 +752,8 @@ function ProgramaIADialog({
   actividadInicial,
   conModelo,
   partidasPresupuesto,
+  vinculosPendientes,
+  vinculosGuardados = 0,
   onClose,
 }: {
   prog: Programacion;
@@ -736,6 +761,8 @@ function ProgramaIADialog({
   res: Programado;
   api: PresupuestoApi;
   projectId: string;
+  vinculosPendientes?: ElementosPendientes;
+  vinculosGuardados?: number;
   alcanceInicial: string | null;
   /** Opens with the model viewer and this activity's sheet. */
   actividadInicial?: string | null;
@@ -872,7 +899,28 @@ function ProgramaIADialog({
   const rango4d = useMemo(() => (mini ? rango4D(mini.inicio, mini.fin, (d) => res.cal.horasDel(d)) : null), [mini, res.cal]);
   const rep4d = useReproductor4D(rango4d);
   const nombrePaquete = useCallback((id: string) => nombreNodo(id) ?? res.porId.get(id)?.descripcion, [nombreNodo, res]);
-  const sim = useSimulacion4D({ leido: paso === 3 ? modeloLeido : null, filas: res.filas, nombrePaquete, fecha: rep4d.fecha, pendiente: pendiente4d });
+  // The elements linked straight to activities (by IFCGUID) also take their dates: those saved, read
+  // once step 3 has a model, and those made in this window and not saved yet.
+  const [vinculosServidor, setVinculosServidor] = useState<{ actividadId: string; ifcGuid: string; modelId: string }[]>([]);
+  const idsActividades = useMemo(() => (prog.actividades ?? []).map((a) => a.id).sort().join("|"), [prog.actividades]);
+  const conModeloPaso3 = paso === 3 && !!modeloLeido;
+  useEffect(() => {
+    if (!conModeloPaso3 || !idsActividades || !api.elementosDeActividades) return;
+    let vivo = true;
+    api
+      .elementosDeActividades({ actividadIds: idsActividades.split("|") })
+      .then((l) => vivo && setVinculosServidor(l))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [conModeloPaso3, idsActividades, vinculosGuardados, api]);
+  const propios4d = useMemo(() => {
+    const porGuid = new Map<string, string[]>();
+    for (const e of unirVinculos(vinculosServidor, vinculosPendientes ?? {})) porGuid.set(e.ifcGuid, [...(porGuid.get(e.ifcGuid) ?? []), e.actividadId]);
+    return porGuid;
+  }, [vinculosServidor, vinculosPendientes]);
+  const sim = useSimulacion4D({ leido: paso === 3 ? modeloLeido : null, filas: res.filas, nombrePaquete, fecha: rep4d.fecha, pendiente: pendiente4d, propios: propios4d });
   const conVisor = !!(api.tokenTrimble && api.modelosBim);
   const aviso4d = !conVisor
     ? "La vista 3D no está disponible aquí: la línea recorre solo el Gantt."

@@ -1663,7 +1663,7 @@ lo que la **línea base vigente** planea a **hoy**:
 - **Rojo «15 % Atrasada»**: por debajo de lo planeado.
 - **Gris «Por iniciar»**: no debía empezar y no ha empezado.
 - **Amarillo «Sin medir»**: tiene elementos, pero ninguno validado desde una foto validada.
-- **Rayado azul «Sin vínculo 3D»**: ningún elemento del modelo vinculado a sus partidas en su ubicación.
+- **Rayado azul «Sin vínculo 3D»**: ningún elemento del modelo ligado a la actividad ni de sus partidas en su ubicación.
 - **«—»**: la actividad no está en la línea base vigente.
 
 Dentro de la barra, lo validado va en verde y lo que falta en el color del estado, con el %
@@ -2165,6 +2165,22 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   (`fechasDeVinculados` en `simulacion4d.ts`). Mientras está prendida, elegir otra fila no cambia el
   panel; al salir, el visor vuelve a la actividad elegida sin recargarse. Sin elementos vinculados, la
   línea recorre el Gantt igual y el aviso dice que la vista 3D se activará cuando se vinculen.
+- **Elementos ligados a cada actividad (22-12-2026, plan de 3 fases; fase 1):** una actividad podía
+  tener elementos del modelo ligados directamente por IFCGUID (tabla `presupuesto_actividad_elementos`,
+  que llena «Analizar el modelo»), pero el panel, el semáforo y la 4D solo miraban los elementos de sus
+  partidas en su ubicación. Por eso una actividad hecha a mano sin partidas («1.2.1 columnas») salía con
+  «Modelo 3D (0)» y «0 elementos IFC». Ahora rige una sola regla (`elementosDeTarea` en
+  `lib/presupuesto/avance.ts`): los elementos de una actividad son los ligados a ella por IFCGUID más los
+  de sus partidas en su ubicación; un elemento ligado a ella y de una de sus partidas cuenta en esa
+  partida aunque esté fuera de su ubicación. Se aplica en el panel «Auditoría 3D y Avance 360°» (la
+  cuenta de «Modelo 3D (N)» y «N elementos IFC», sus colores y el metrado validado), en el semáforo
+  «Sin vínculo 3D» (servidor, `avanceDeFotos`) y en las dos simulaciones 4D (`fechasDeVinculados` y
+  `fechasDeElementos`). Los ligados que no son de ninguna partida de la actividad no tienen costo: en el %
+  pesan uno cada uno solo si la actividad no tiene elementos de partida; si los tiene, se ven pero no
+  mueven el %. Los vínculos que deja el asistente se cuentan desde antes de «Guardar»
+  (`vinculosPendientes` de `useProgramacion`) y se escriben al guardar; si la actividad solo existe en un
+  borrador IA abierto, se conservan hasta «Autorizar cambios» y «Guardar». Ctrl+S ya no guarda mientras
+  hay un borrador IA abierto, igual que el botón Guardar. Sin cambios en Supabase.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»

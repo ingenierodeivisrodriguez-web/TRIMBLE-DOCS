@@ -396,6 +396,68 @@ export function cumpleUbicacion(memoria: Memoria | null | undefined, filtros: Fi
   });
 }
 
+/** An element linked straight to an activity, by IFCGUID (presupuesto_actividad_elementos). */
+export type ElementoPropio = { ifcGuid: string; modelId: string };
+
+/**
+ * An activity's elements (owner's rule, 22-12-2026): those linked to it by IFCGUID plus those of
+ * its partidas in its place. By partida, in the order of its partidas: an element linked to the
+ * activity and to one of its partidas counts in that partida even outside its place. `sueltos` are
+ * its own elements of none of its partidas (no quantity, no cost), once each.
+ */
+export function elementosDeTarea<E extends { itemId: string; ifcGuid: string; memoria?: Memoria | null }>(
+  t: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">,
+  porPartida: ReadonlyMap<string, readonly E[]>,
+  propios: readonly ElementoPropio[] = [],
+): { partidas: { partida: string; costo: number; elementos: E[] }[]; sueltos: ElementoPropio[] } {
+  const mios = new Set(propios.map((e) => e.ifcGuid));
+  const partidas = asignacionesDe(t as TareaBase).map((a) => ({
+    partida: a.partida,
+    costo: a.costo,
+    elementos: (porPartida.get(a.partida) ?? []).filter((e) => mios.has(e.ifcGuid) || cumpleUbicacion(e.memoria, t.ubicacion)),
+  }));
+  const vistos = new Set(partidas.flatMap((p) => p.elementos.map((e) => e.ifcGuid)));
+  const sueltos: ElementoPropio[] = [];
+  for (const e of propios) {
+    if (vistos.has(e.ifcGuid)) continue;
+    vistos.add(e.ifcGuid);
+    sueltos.push({ ifcGuid: e.ifcGuid, modelId: e.modelId });
+  }
+  return { partidas, sueltos };
+}
+
+/**
+ * An activity's links saved on the server and those still to save (made before «Guardar»), as one
+ * list by activity: once per activity and IFCGUID, the saved one first.
+ */
+export function unirVinculos(
+  guardados: readonly { actividadId: string; ifcGuid: string; modelId: string }[],
+  pendientes: Readonly<Record<string, readonly ElementoPropio[]>>,
+): { actividadId: string; ifcGuid: string; modelId: string }[] {
+  const vistos = new Set<string>();
+  const out: { actividadId: string; ifcGuid: string; modelId: string }[] = [];
+  const poner = (actividadId: string, e: ElementoPropio) => {
+    const k = `${actividadId}|${e.ifcGuid}`;
+    if (vistos.has(k)) return;
+    vistos.add(k);
+    out.push({ actividadId, ifcGuid: e.ifcGuid, modelId: e.modelId });
+  };
+  for (const e of guardados) poner(e.actividadId, e);
+  for (const [actividadId, l] of Object.entries(pendientes)) for (const e of l) poner(actividadId, e);
+  return out;
+}
+
+/** Elements grouped by partida (the shape elementosDeTarea reads). */
+export function porPartidaDe<E extends { itemId: string }>(elementos: readonly E[]): Map<string, E[]> {
+  const m = new Map<string, E[]>();
+  for (const e of elementos) {
+    const l = m.get(e.itemId);
+    if (l) l.push(e);
+    else m.set(e.itemId, [e]);
+  }
+  return m;
+}
+
 export type ElementoAvance = { itemId: string; ifcGuid: string; modelId: string; cantidad?: number | null; ejecutado?: string | null; memoria?: Memoria | null };
 
 /**

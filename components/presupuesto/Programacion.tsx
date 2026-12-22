@@ -12,7 +12,7 @@ import type { Actividad, Programacion as ProgramacionDoc } from "../../lib/presu
 import { marcasBorrador } from "../../lib/presupuesto/borradorIA";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe } from "../../lib/presupuesto/avance";
+import { asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
@@ -194,7 +194,7 @@ export default function Programacion({
   const [propuestas, setPropuestas] = useState<ItemPropuesta[]>([]);
   // «Sin vínculo 3D · Filtrar»: only the activities without model elements (and their groups).
   const [soloSinVinculo, setSoloSinVinculo] = useState(false);
-  const [vistaSel, setVistaSel] = useState<{ vista: VistaActividad; elementos: ElementoVinculado[] } | null>(null);
+  const [vistaSel, setVistaSel] = useState<{ vista: VistaActividad; elementos: ElementoVinculado[]; propios: ElementoPropio[] } | null>(null);
   const capturas = useCapturas360(api, vistaSel?.vista ?? null);
   // The viewer opens with the first chosen activity and then stays (switching activities doesn't reload it).
   const [visorVisto, setVisorVisto] = useState(false);
@@ -287,37 +287,53 @@ export default function Programacion({
   const [sim4d, setSim4d] = useState(false);
   const [pendiente4d, setPendiente4d] = useState<Simulacion4DProyecto["pendiente"]>("transparente");
   const [vinculados4d, setVinculados4d] = useState<ElementoVinculado[] | null>(null);
+  /** Elements linked straight to the activities (by IFCGUID), saved on the server. */
+  const [propios4d, setPropios4d] = useState<{ actividadId: string; ifcGuid: string; modelId: string }[]>([]);
   const [error4d, setError4d] = useState("");
   const tareas4d = useMemo(() => (sim4d && res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia && f.inicio && f.fin).map(tareaBaseDe) : []), [sim4d, res]);
   const rango4d = useMemo(() => (sim4d && res ? rangoDeActividades(tareas4d, (d) => res.cal.horasDel(d)) : null), [sim4d, res, tareas4d]);
   const rep4d = useReproductor4D(rango4d);
-  // The linked elements of the activities' partidas, read when it starts (and again if the partidas change).
+  // The model elements of the activities — of their partidas, and linked to them by IFCGUID —, read
+  // when it starts (and again if the activities or their partidas change, or links were saved).
   const partidas4d = useMemo(() => [...new Set(tareas4d.flatMap((t) => asignacionesDe(t).map((a) => a.partida)))].sort().join("|"), [tareas4d]);
+  const actividades4d = useMemo(() => tareas4d.map((t) => t.id).sort().join("|"), [tareas4d]);
   useEffect(() => {
     setError4d("");
-    if (!sim4d) return setVinculados4d(null);
+    if (!sim4d) {
+      setVinculados4d(null);
+      setPropios4d([]);
+      return;
+    }
     const ids = partidas4d ? partidas4d.split("|") : [];
-    if (!ids.length) return setVinculados4d([]);
+    const actividades = actividades4d ? actividades4d.split("|") : [];
     let vivo = true;
     setVinculados4d(null);
-    api
-      .elementosDe({ itemIds: ids })
-      .then((l) => vivo && setVinculados4d(l))
+    Promise.all([
+      ids.length ? api.elementosDe({ itemIds: ids }) : Promise.resolve([]),
+      actividades.length && api.elementosDeActividades ? api.elementosDeActividades({ actividadIds: actividades }) : Promise.resolve([]),
+    ])
+      .then(([l, propios]) => {
+        if (!vivo) return;
+        setPropios4d(propios);
+        setVinculados4d(l);
+      })
       .catch((err) => {
         if (!vivo) return;
         setError4d(message(err));
+        setPropios4d([]);
         setVinculados4d([]);
       });
     return () => {
       vivo = false;
     };
-  }, [sim4d, partidas4d, api, recarga3d]);
-  const fechas4d = useMemo(() => fechasDeVinculados(tareas4d, vinculados4d ?? []), [tareas4d, vinculados4d]);
+  }, [sim4d, partidas4d, actividades4d, api, recarga3d, p.vinculosGuardados]);
+  const vinculos4d = useMemo(() => unirVinculos(propios4d, p.vinculosPendientes), [propios4d, p.vinculosPendientes]);
+  const fechas4d = useMemo(() => fechasDeVinculados(tareas4d, vinculados4d ?? [], vinculos4d), [tareas4d, vinculados4d, vinculos4d]);
   // The elements with dates, one per IFCGUID; kept while the same ones (the viewer loads their models once).
-  const lista4d = useMemo(() => {
-    const vistos = new Set<string>();
-    return (vinculados4d ?? []).filter((e) => fechas4d.has(e.ifcGuid) && !vistos.has(e.ifcGuid) && vistos.add(e.ifcGuid)).map((e) => ({ ifcGuid: e.ifcGuid, modelId: e.modelId }));
-  }, [vinculados4d, fechas4d]);
+  const lista4d = useMemo(
+    () => [...fechas4d].map(([ifcGuid, r]) => ({ ifcGuid, modelId: r.modelId })).sort((a, b) => (a.ifcGuid < b.ifcGuid ? -1 : a.ifcGuid > b.ifcGuid ? 1 : 0)),
+    [fechas4d]
+  );
   const clave4d = lista4d.map((e) => e.ifcGuid).join("|");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const elementos4d = useMemo(() => lista4d, [clave4d]);
@@ -375,12 +391,13 @@ export default function Programacion({
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (canEdit && p.dirty && !p.saving) p.save();
+        // Not during the AI draft, like the Guardar button: it would save without the draft.
+        if (canEdit && p.dirty && !p.saving && !enBorrador) p.save();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canEdit, p]);
+  }, [canEdit, p, enBorrador]);
 
   /** Changes a task's settings (a partida's, or an activity's); empty settings are dropped. */
   function setTarea(id: string, cambio: (t: TareaProgramada) => TareaProgramada) {
@@ -608,14 +625,16 @@ export default function Programacion({
       setEditor(null);
     } else setErrorEditor("No se guardó: lea el aviso de arriba. Sus cambios siguen en pantalla.");
   }
-  const alVista = useMemo(() => (vista: VistaActividad, elementos: ElementoVinculado[]) => setVistaSel({ vista, elementos }), []);
+  const alVista = useMemo(() => (vista: VistaActividad, elementos: ElementoVinculado[], propios: ElementoPropio[]) => setVistaSel({ vista, elementos, propios }), []);
+  /** The chosen activity's elements linked to it and not saved yet (the panel counts them). */
+  const pendientesSel = actividadSel ? p.vinculosPendientes[actividadSel.id] : undefined;
   // The synced card's figures: ahead/behind today against the schedule, and the validated quantity.
   const sinc = useMemo(() => {
     if (!vistaSel || !filaSel || !actividadSel || !res || !prog) return null;
     const horaFinHoy = res.cal.horaDe(sumarDias(todayIso(), 1));
     return {
       adelanto: adelantoDias(filaSel, vistaSel.vista.pct, horaFinHoy, prog.calendario.jornada || 8),
-      metrado: metradoValidado(actividadSel, vistaSel.elementos, datos360?.estados ?? []),
+      metrado: metradoValidado(actividadSel, vistaSel.elementos, datos360?.estados ?? [], 50, vistaSel.propios),
     };
   }, [vistaSel, filaSel, actividadSel, res, prog, datos360]);
   // Someone else saved meanwhile: what they changed, task by task, against what is on screen.
@@ -1351,7 +1370,8 @@ export default function Programacion({
                     onTotal={setTotal3d}
                     onVista={alVista}
                     onVisor={setVisorPanel}
-                    recarga={recarga3d}
+                    recarga={recarga3d + p.vinculosGuardados}
+                    propiosPendientes={pendientesSel}
                     colorUnico={!!actividadEdt && !verSemaforo}
                   />
                 </div>
@@ -1579,7 +1599,7 @@ export default function Programacion({
         );
       case "iaEdt":
         return res ? (
-          <ProgramaIAVentana prog={borradorIA ?? prog} setProg={cambiarBorrador} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} onClose={cerrarAsistenteEdt} />
+          <ProgramaIAVentana prog={borradorIA ?? prog} setProg={cambiarBorrador} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} vinculosPendientes={p.vinculosPendientes} vinculosGuardados={p.vinculosGuardados} onClose={cerrarAsistenteEdt} />
         ) : null;
       case "balance":
         return res ? <LineaBalanceDialog res={res} avancePct={avancePct} onClose={close} /> : null;

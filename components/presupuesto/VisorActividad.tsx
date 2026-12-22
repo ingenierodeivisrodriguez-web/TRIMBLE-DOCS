@@ -16,6 +16,7 @@ import { fmt } from "../../lib/presupuesto/format";
 import { message } from "./ui";
 import ElegirModelos, { type ModeloElegido } from "./ElegirModelos";
 import { visual4D, type Estado4D, type Visual4D } from "../../lib/presupuesto/simulacion4d";
+import { unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
 import { ESTILO_4D, MUESTRA_4D } from "./estilo4D";
 
 /** Programación's 4D simulation in this viewer: the project's elements with dates, and each one's state on the player's day (by IFCGUID). */
@@ -48,8 +49,9 @@ export default function VisorActividad({
   colorUnico = false,
   aisladoInicial = false,
   simulacion4d = null,
+  propiosPendientes,
 }: {
-  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta">;
+  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta" | "elementosDeActividades">;
   projectId: string;
   /** null: no activity (only the 4D simulation). */
   tarea: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion"> | null;
@@ -58,8 +60,8 @@ export default function VisorActividad({
   datos360: Estados360Response | null;
   /** How many model elements the activity has (for the tab's name). */
   onTotal?: (n: number) => void;
-  /** The activity's view and its elements, for the photos tab and the synced card. */
-  onVista?: (v: VistaActividad, elementos: ElementoVinculado[]) => void;
+  /** The activity's view, its partidas' elements and those linked to it, for the photos tab and the synced card. */
+  onVista?: (v: VistaActividad, elementos: ElementoVinculado[], propios: ElementoPropio[]) => void;
   /** The viewer once open (the assistant reads the model and paints its candidates in it). */
   onVisor?: (v: WorkspaceAPI.WorkspaceAPI["viewer"] | null) => void;
   /** Changes when elements were linked elsewhere: the activity's elements are read again. */
@@ -70,6 +72,8 @@ export default function VisorActividad({
   aisladoInicial?: boolean;
   /** While set, the viewer shows the whole project's 4D simulation instead of the activity. */
   simulacion4d?: Simulacion4DProyecto | null;
+  /** Elements linked to the activity and not saved yet (they count before «Guardar»). */
+  propiosPendientes?: readonly ElementoPropio[];
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -82,6 +86,8 @@ export default function VisorActividad({
   const [error, setError] = useState("");
   const [nota, setNota] = useState("");
   const [elementos, setElementos] = useState<ElementoVinculado[] | null>(null);
+  /** Elements linked straight to the activity by IFCGUID, saved on the server. */
+  const [propiosGuardados, setPropiosGuardados] = useState<ElementoPropio[] | null>(null);
   const [grupos, setGrupos] = useState<Map<ColorActividad, Map<string, number[]>>>(new Map());
   const [aislado, setAislado] = useState(aisladoInicial);
   const [rayosX, setRayosX] = useState(false);
@@ -95,9 +101,13 @@ export default function VisorActividad({
     const a = tarea.asignaciones?.map((x) => x.partida) ?? (tarea.tipo === "partida" ? [tarea.id] : []);
     return [...new Set(a)];
   }, [tarea]);
+  const propios = useMemo(
+    () => (tarea && propiosGuardados ? unirVinculos(propiosGuardados.map((e) => ({ ...e, actividadId: tarea.id })), { [tarea.id]: propiosPendientes ?? [] }) : null),
+    [tarea, propiosGuardados, propiosPendientes],
+  );
   const vista = useMemo(
-    () => (tarea && elementos ? vistaActividad(tarea, elementos, datos360?.estados ?? [], datos360?.puntos ?? []) : null),
-    [tarea, elementos, datos360],
+    () => (tarea && elementos && propios ? vistaActividad(tarea, elementos, datos360?.estados ?? [], datos360?.puntos ?? [], 50, propios) : null),
+    [tarea, elementos, propios, datos360],
   );
   const modo4d = !!simulacion4d;
   const elementos4d = simulacion4d?.elementos ?? null;
@@ -125,10 +135,32 @@ export default function VisorActividad({
     };
   }, [api, partidas, recarga]);
 
+  // The elements linked straight to the activity (owner's rule, 22-12-2026: they count with its partidas').
+  const tareaId = tarea?.id ?? null;
+  useEffect(() => {
+    let vivo = true;
+    setPropiosGuardados(null);
+    if (!tareaId || !api.elementosDeActividades) {
+      setPropiosGuardados([]);
+      return;
+    }
+    api
+      .elementosDeActividades({ actividadIds: [tareaId] })
+      .then((l) => vivo && setPropiosGuardados(l.map((e) => ({ ifcGuid: e.ifcGuid, modelId: e.modelId }))))
+      .catch((err) => {
+        if (!vivo) return;
+        setError(message(err));
+        setPropiosGuardados([]);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [api, tareaId, recarga]);
+
   useEffect(() => {
     if (vista) onTotal?.(vista.total);
-    if (vista && elementos) onVista?.(vista, elementos);
-  }, [vista, elementos, onTotal, onVista]);
+    if (vista && elementos && propios) onVista?.(vista, elementos, propios);
+  }, [vista, elementos, propios, onTotal, onVista]);
 
   async function ocultarBarras() {
     for (const name of UI_OCULTA) await conLimite(ws.current!.ui.setUI({ name, state: "hidden" }), 10_000, "sin respuesta").catch(() => undefined);
@@ -171,7 +203,7 @@ export default function VisorActividad({
       iconos.current = [];
       const todos = ORDEN.flatMap((c) => vista.grupos[c]);
       if (!todos.length) {
-        setEstado(`La actividad no tiene elementos del modelo vinculados a sus partidas en su ubicación.${api.carpeta ? " Para ver un modelo, ábralo con «📁 Modelos…»." : ""}`);
+        setEstado(`La actividad no tiene elementos del modelo: ninguno ligado a ella ni de sus partidas en su ubicación.${api.carpeta ? " Para ver un modelo, ábralo con «📁 Modelos…»." : ""}`);
         return;
       }
       setEstado("Cargando los modelos...");

@@ -188,8 +188,12 @@ async function leerAvanceFotos(
   // states set by hand without a photo, or from a photo not validated, are left out of the cut.
   const fechaCaptura = new Map(fotos.map((x) => [x.id, Date.parse(x.tomadaEn)]));
   validaciones = validaciones.filter((v) => v.capturaId !== null && fechaCaptura.has(v.capturaId));
-  const elementos = await ctx.store.elementosEjecucion(ctx.projectId);
-  const tareas = calcularAvanceFotos(base, elementos, validaciones, fechaCaptura, f, p);
+  // An activity's elements: those of its partidas in its place plus those linked to it by IFCGUID.
+  const [elementos, propios] = await Promise.all([
+    ctx.store.elementosEjecucion(ctx.projectId),
+    ctx.store.getElementosActividad(ctx.projectId, { actividadIds: base.tareas.filter((t) => t.tipo === "partida").map((t) => t.id) }),
+  ]);
+  const tareas = calcularAvanceFotos(base, elementos, validaciones, fechaCaptura, f, p, propios);
   if (!validaciones.length) {
     return {
       ...vacio(

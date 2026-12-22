@@ -5,6 +5,7 @@ import { calcularSubpresupuesto, SubpresupuestoCalculado } from "./calc";
 import {
   corteAnterior,
   curvaValorGanado,
+  elementosDeTarea,
   estadoAvance,
   estadoElementos,
   filasControl,
@@ -14,6 +15,8 @@ import {
   Medidor,
   nuevoCorte,
   pctDelModelo,
+  porPartidaDe,
+  unirVinculos,
 } from "./avance";
 import { documentoVacio, resolverPresupuesto } from "./doc";
 import { programacionVacia, programar } from "./programacion";
@@ -243,5 +246,32 @@ describe("el modelo coloreado por avance", () => {
     );
     assert.equal(estadoElementos([e("b", "g3")], "2026-10-09", base).get("g3")?.estado, "pendiente");
     assert.equal(estadoElementos([e("b", "g3")], "2026-10-09", null).get("g3")?.estado, "pendiente");
+  });
+});
+
+describe("elementos de una actividad: ligados a ella y de sus partidas (22-12-2026)", () => {
+  const el = (itemId: string, ifcGuid: string, piso: string) => ({ itemId, ifcGuid, modelId: "m", memoria: { piso } });
+
+  it("une los de sus partidas en su ubicación con los ligados a ella; los ligados sin partida suya quedan sueltos", () => {
+    const t = { id: "a1", tipo: "partida" as const, costo: 10, asignaciones: [{ partida: "col", pct: 100, costo: 10 }], ubicacion: [{ columna: "piso", valor: "P1" }] };
+    const r = elementosDeTarea(t, porPartidaDe([el("col", "g1", "P1"), el("col", "g2", "P2"), el("col", "g3", "P2"), el("viga", "g4", "P1")]), [
+      { ifcGuid: "g2", modelId: "m" },
+      { ifcGuid: "g4", modelId: "m" },
+      { ifcGuid: "g9", modelId: "m2" },
+      { ifcGuid: "g9", modelId: "m2" },
+    ]);
+    // g2 is outside its place but linked to it: counts in its partida. g3 stays out.
+    assert.deepEqual(r.partidas.map((p) => [p.partida, p.elementos.map((e) => e.ifcGuid)]), [["col", ["g1", "g2"]]]);
+    assert.deepEqual(r.sueltos, [{ ifcGuid: "g4", modelId: "m" }, { ifcGuid: "g9", modelId: "m2" }]);
+  });
+
+  it("sin partidas ni vínculos no tiene elementos, como las actividades hechas a mano", () => {
+    const r = elementosDeTarea({ id: "columnas", tipo: "partida", costo: 0, asignaciones: [] }, porPartidaDe([el("col", "g1", "P1")]));
+    assert.deepEqual(r, { partidas: [], sueltos: [] });
+  });
+
+  it("los vínculos sin guardar se suman a los guardados, una vez por actividad y elemento", () => {
+    const l = unirVinculos([{ actividadId: "a1", ifcGuid: "g1", modelId: "m" }], { a1: [{ ifcGuid: "g1", modelId: "m" }, { ifcGuid: "g2", modelId: "m" }], a2: [{ ifcGuid: "g1", modelId: "m" }] });
+    assert.deepEqual(l.map((e) => `${e.actividadId}|${e.ifcGuid}`), ["a1|g1", "a1|g2", "a2|g1"]);
   });
 });

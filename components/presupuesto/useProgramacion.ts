@@ -33,15 +33,23 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
   const cargando = useRef(false);
   /** Elements of activities not saved yet (the server only links saved activities). */
   const pendientes = useRef<ElementosPendientes>({});
+  /** The same, for the screen: the panel and the 4D count them before saving. */
+  const [vinculosPendientes, setVinculosPendientes] = useState<ElementosPendientes>({});
+  /** Goes up each time links are written on the server, to read them again. */
+  const [vinculosGuardados, setVinculosGuardados] = useState(0);
+  const ponerPendientes = useCallback((p: ElementosPendientes) => {
+    pendientes.current = p;
+    setVinculosPendientes(p);
+  }, []);
 
   useEffect(() => {
     const onPendientes = (e: Event) => {
       const detalle = (e as CustomEvent<ElementosPendientes>).detail;
-      if (detalle) pendientes.current = { ...pendientes.current, ...detalle };
+      if (detalle) ponerPendientes({ ...pendientes.current, ...detalle });
     };
     window.addEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
     return () => window.removeEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
-  }, []);
+  }, [ponerPendientes]);
 
   const cargar = useCallback(async () => {
     cargando.current = true;
@@ -93,23 +101,26 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
       setMeta({ version: r.version, updatedAt: new Date().toISOString(), updatedBy: usuario });
       // Now the new activities exist on the server: link their model elements.
       const guardadas = new Set((actual.actividades ?? []).map((a) => a.id));
-      for (const [actividadId, elementos] of Object.entries(pendientes.current)) {
-        if (!guardadas.has(actividadId)) {
-          // Removed before saving: nothing to link.
-          const { [actividadId]: _quitada, ...resto } = pendientes.current;
-          pendientes.current = resto;
-          continue;
+      let escritos = false;
+      try {
+        for (const [actividadId, elementos] of Object.entries(pendientes.current)) {
+          // Removed before saving: nothing to link. Kept while it is only in an open AI draft
+          // (not in the saved schedule yet): it is linked when the draft is authorized and saved.
+          if (!guardadas.has(actividadId)) continue;
+          try {
+            if (elementos.length && api.guardarElementosActividad) await api.guardarElementosActividad(actividadId, elementos, []);
+            escritos = true;
+            const { [actividadId]: _hecha, ...resto } = pendientes.current;
+            ponerPendientes(resto);
+          } catch (err) {
+            // Still something to save: the button stays on to retry.
+            setDirty(true);
+            setSaveError({ text: `La programación se guardó, pero faltan elementos del modelo por ligar a sus actividades (${message(err)}). Vuelve a guardar para reintentar.`, conflict: false });
+            return false;
+          }
         }
-        try {
-          if (elementos.length && api.guardarElementosActividad) await api.guardarElementosActividad(actividadId, elementos, []);
-          const { [actividadId]: _hecha, ...resto } = pendientes.current;
-          pendientes.current = resto;
-        } catch (err) {
-          // Still something to save: the button stays on to retry.
-          setDirty(true);
-          setSaveError({ text: `La programación se guardó, pero faltan elementos del modelo por ligar a sus actividades (${message(err)}). Vuelve a guardar para reintentar.`, conflict: false });
-          return false;
-        }
+      } finally {
+        if (escritos) setVinculosGuardados((n) => n + 1);
       }
       return true;
     } catch (err) {
@@ -129,7 +140,7 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     } finally {
       setSaving(false);
     }
-  }, [api, meta.version, usuario, conflicto]);
+  }, [api, meta.version, usuario, conflicto, ponerPendientes]);
 
   // Warn before leaving with unsaved changes.
   useEffect(() => {
@@ -142,5 +153,5 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar, nueva, conflicto };
+  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar, nueva, conflicto, vinculosPendientes, vinculosGuardados };
 }

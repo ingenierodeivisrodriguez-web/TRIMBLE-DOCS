@@ -3,7 +3,7 @@
 // nothing here is saved.
 import type { Estado } from "../inspeccion-360/estados";
 import { estadoAlDia, pctDeEstado, type ValidacionFoto } from "../inspeccion-360/seguimiento";
-import { asignacionesDe, cumpleUbicacion } from "./avance";
+import { elementosDeTarea, porPartidaDe, type ElementoPropio } from "./avance";
 import type { ElementoVinculado, TareaBase } from "./types";
 
 /** How an element of the activity is painted. */
@@ -83,8 +83,8 @@ export interface VistaActividad {
 }
 
 /**
- * The elements of an activity — those of its partidas in its place (EDT activities) — painted by
- * their validated state, with the 360° points that see them.
+ * The elements of an activity — those linked to it by IFCGUID plus those of its partidas in its
+ * place (see elementosDeTarea) — painted by their validated state, with the 360° points that see them.
  */
 export function vistaActividad(
   tarea: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">,
@@ -92,27 +92,27 @@ export function vistaActividad(
   estados: Estado360[],
   puntos: Punto360[],
   pesoEnEjecucion = 50,
+  propios: readonly ElementoPropio[] = [],
 ): VistaActividad {
   const grupos: VistaActividad["grupos"] = { ejecutado: [], en_ejecucion: [], no_iniciado: [], sin_validar: [] };
   const estadoDe = new Map(estados.map((e) => [e.guid, e]));
-  const asignaciones = asignacionesDe(tarea as TareaBase);
-  const costoDe = new Map(asignaciones.map((a) => [a.partida, a.costo > 0 ? a.costo : 1]));
+  const { partidas, sueltos } = elementosDeTarea(tarea, porPartidaDe(elementos), propios);
   const vistos = new Set<string>();
   let peso = 0;
   let ganado = 0;
   let medidos = 0;
-  const mios = elementos.filter((e) => costoDe.has(e.itemId) && cumpleUbicacion(e.memoria, tarea.ubicacion));
   // Each partida weighs by its cost in the activity (m² and ML can't be added); inside it, each
-  // element by its quantity — the same rule as the Gantt's traffic light.
-  const porPartida = new Map<string, ElementoVinculado[]>();
-  for (const e of mios) porPartida.set(e.itemId, [...(porPartida.get(e.itemId) ?? []), e]);
-  const pesoDe = new Map<ElementoVinculado, number>();
-  for (const [partida, els] of porPartida) {
+  // element by its quantity — the same rule as the Gantt's traffic light. Elements linked only to
+  // the activity have no cost: one each while the activity has no partida element, else nothing.
+  const mios: { ifcGuid: string; modelId: string; w: number }[] = [];
+  for (const { costo, elementos: els } of partidas) {
     const porCantidad = els.some((e) => (e.cantidad ?? 0) > 0);
     const w = (e: ElementoVinculado) => (porCantidad ? Math.max(e.cantidad ?? 0, 0) : 1);
     const total = els.reduce((s, e) => s + w(e), 0);
-    for (const e of els) pesoDe.set(e, total > 0 ? (costoDe.get(partida)! * w(e)) / total : 0);
+    for (const e of els) mios.push({ ifcGuid: e.ifcGuid, modelId: e.modelId, w: total > 0 ? ((costo > 0 ? costo : 1) * w(e)) / total : 0 });
   }
+  const sinPartidas = mios.length === 0;
+  for (const e of sueltos) mios.push({ ...e, w: sinPartidas ? 1 : 0 });
   for (const e of mios) {
     if (vistos.has(e.ifcGuid)) continue;
     vistos.add(e.ifcGuid);
@@ -120,10 +120,9 @@ export function vistaActividad(
     grupos[colorDe(est)].push({ ifcGuid: e.ifcGuid, modelId: e.modelId });
     const p = pctDeEstado(est?.estado, pesoEnEjecucion, est?.porcentaje);
     if (p === null) continue;
-    const w = pesoDe.get(e) ?? 0;
     medidos++;
-    peso += w;
-    ganado += (w * p) / 100;
+    peso += e.w;
+    ganado += (e.w * p) / 100;
   }
   const lista = puntos
     .map((p) => ({ ...p, ven: p.guids.filter((g) => vistos.has(g)).length }))
@@ -183,14 +182,15 @@ export function metradoValidado(
   elementos: ElementoVinculado[],
   estados: Estado360[],
   pesoEnEjecucion = 50,
+  propios: readonly ElementoPropio[] = [],
 ): { validado: number; total: number } | null {
-  const partidas = new Set(asignacionesDe(tarea as TareaBase).map((a) => a.partida));
   const estadoDe = new Map(estados.map((e) => [e.guid, e]));
   const vistos = new Set<string>();
   let total = 0;
   let validado = 0;
-  for (const e of elementos) {
-    if (!partidas.has(e.itemId) || !cumpleUbicacion(e.memoria, tarea.ubicacion) || vistos.has(e.ifcGuid)) continue;
+  // Only elements of its partidas carry a quantity (those linked only to the activity have none).
+  for (const e of elementosDeTarea({ ...tarea, costo: 0 }, porPartidaDe(elementos), propios).partidas.flatMap((p) => p.elementos)) {
+    if (vistos.has(e.ifcGuid)) continue;
     vistos.add(e.ifcGuid);
     const q = Math.max(e.cantidad ?? 0, 0);
     total += q;

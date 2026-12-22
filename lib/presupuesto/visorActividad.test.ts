@@ -56,6 +56,33 @@ describe("modelo 3D de la actividad (rediseño de Programación, fase 5)", () =>
     assert.equal(v.pct, 62.5);
   });
 
+  it("los elementos ligados a la actividad por IFCGUID también se ven: sin partidas pesan uno cada uno", () => {
+    // «columnas» made by hand: no partidas, two elements linked to it straight.
+    const columnas = { id: "columnas", tipo: "partida" as const, costo: 0, asignaciones: [] };
+    const estados = [{ guid: G(1), modelId: "m1", estado: "ejecutado_visualmente" as const, porcentaje: null }];
+    const v = vistaActividad(columnas, [], estados, [], 50, [{ ifcGuid: G(1), modelId: "m1" }, { ifcGuid: G(2), modelId: "m1" }, { ifcGuid: G(2), modelId: "m1" }]);
+    assert.equal(v.total, 2);
+    assert.deepEqual([v.grupos.ejecutado.map((e) => e.ifcGuid), v.grupos.sin_validar.map((e) => e.ifcGuid)], [[G(1)], [G(2)]]);
+    assert.equal(v.pct, 100);
+    // Before: by its partidas only, nothing.
+    assert.equal(vistaActividad(columnas, [], estados, []).total, 0);
+  });
+
+  it("con partidas, un elemento ligado a la actividad cuenta en su partida aunque esté fuera de su ubicación; los demás solo se ven", () => {
+    const tarea = { id: "a1", tipo: "partida" as const, costo: 100, asignaciones: [{ partida: "mam", pct: 100, costo: 100 }], ubicacion: [{ columna: "piso", valor: "P01" }] };
+    const estados = [
+      { guid: G(1), modelId: "m1", estado: "ejecutado_visualmente" as const, porcentaje: null },
+      { guid: G(4), modelId: "m1", estado: "no_iniciado" as const, porcentaje: null },
+      { guid: G(9), modelId: "m1", estado: "no_iniciado" as const, porcentaje: null },
+    ];
+    // Element 4 is in P02 but linked to the activity; element 9 has no partida of it.
+    const v = vistaActividad(tarea, [el(1, "mam", 30), el(4, "mam", 10, "P02")], estados, [], 50, [{ ifcGuid: G(4), modelId: "m1" }, { ifcGuid: G(9), modelId: "m1" }]);
+    assert.equal(v.total, 3);
+    // (30 × 100 % + 10 × 0 %) / 40 = 75 %: element 9 has no cost and doesn't move the %.
+    assert.equal(v.pct, 75);
+    assert.deepEqual(metradoValidado(tarea, [el(1, "mam", 30), el(4, "mam", 10, "P02")], estados, 50, [{ ifcGuid: G(4), modelId: "m1" }]), { validado: 30, total: 40 });
+  });
+
   it("una partida del presupuesto es su propia actividad; sin estados validados el % no existe", () => {
     const v = vistaActividad({ id: "panete", tipo: "partida", costo: 5 }, [el(5, "panete", null), el(6, "panete", null)], [], []);
     assert.equal(v.total, 2);

@@ -41,6 +41,17 @@ describe("simulación 4D", () => {
     assert.deepEqual(f.get("m|9"), { inicio: "2026-11-02", fin: "2026-11-20", actividades: ["c1", "c2"] });
   });
 
+  it("un elemento ligado a una actividad por IFCGUID toma sus fechas, tenga o no partida", () => {
+    // The wall (no scheduled partida) linked to «l»; column 1 also linked to «c2»; an unknown activity is ignored.
+    const propios = new Map([["g4", ["l"]], ["g1", ["c2"]], ["g3", ["borrada"]]]);
+    const f = fechasDeElementos(e, nivelDe, partidasDe, actividades, propios);
+    assert.deepEqual(f.get("m|4"), { inicio: "2026-11-09", fin: "2026-11-13", actividades: ["l"] });
+    assert.deepEqual(f.get("m|1"), { inicio: "2026-11-02", fin: "2026-11-20", actividades: ["c2", "c1"] });
+    assert.deepEqual(f.get("m|3")?.actividades, ["l"]);
+    // Without a GUID it can't be linked.
+    assert.equal(f.has("m|5"), false);
+  });
+
   it("en una fecha: por venir, en ejecución (inicio y fin incluidos) o construido", () => {
     const r = { inicio: "2026-11-02", fin: "2026-11-06" };
     assert.deepEqual(["2026-11-01", "2026-11-02", "2026-11-06", "2026-11-07"].map((d) => estadoEn(d, r)), ["pendiente", "curso", "curso", "hecho"]);
@@ -78,13 +89,13 @@ describe("simulación 4D de la pestaña Programación", () => {
     { id: "losa", tipo: "partida" as const, costo: 8, inicio: "2026-11-09", fin: "2026-11-13" },
     { id: "sinFecha", tipo: "partida" as const, costo: 1, asignaciones: [{ partida: "muro", pct: 100, costo: 1 }], inicio: "", fin: "" },
   ];
-  const v = (itemId: string, ifcGuid: string, nivel: string | null) => ({ itemId, ifcGuid, memoria: nivel ? { nivel } : null });
+  const v = (itemId: string, ifcGuid: string, nivel: string | null) => ({ itemId, ifcGuid, modelId: "m", memoria: nivel ? { nivel } : null });
 
   it("cada elemento vinculado toma las fechas de la actividad de su partida en su ubicación", () => {
     const f = fechasDeVinculados(tareas, [v("col", "g1", "PISO 1"), v("col", "g2", "Piso 2"), v("losa", "g3", null), v("muro", "g4", "Piso 1"), v("col", "g5", "Sótano")]);
-    assert.deepEqual(f.get("g1"), { inicio: "2026-11-02", fin: "2026-11-06", actividades: ["p1"] });
-    assert.deepEqual(f.get("g2"), { inicio: "2026-11-16", fin: "2026-11-20", actividades: ["p2"] });
-    assert.deepEqual(f.get("g3"), { inicio: "2026-11-09", fin: "2026-11-13", actividades: ["losa"] });
+    assert.deepEqual(f.get("g1"), { inicio: "2026-11-02", fin: "2026-11-06", actividades: ["p1"], modelId: "m" });
+    assert.deepEqual(f.get("g2"), { inicio: "2026-11-16", fin: "2026-11-20", actividades: ["p2"], modelId: "m" });
+    assert.deepEqual(f.get("g3"), { inicio: "2026-11-09", fin: "2026-11-13", actividades: ["losa"], modelId: "m" });
     // Its activity has no dates, or no activity is in its place: left out.
     assert.equal(f.has("g4"), false);
     assert.equal(f.has("g5"), false);
@@ -92,7 +103,23 @@ describe("simulación 4D de la pestaña Programación", () => {
 
   it("un elemento de dos partidas va del primer inicio al último fin", () => {
     const f = fechasDeVinculados(tareas, [v("col", "g1", "Piso 1"), v("losa", "g1", "Piso 1")]);
-    assert.deepEqual(f.get("g1"), { inicio: "2026-11-02", fin: "2026-11-13", actividades: ["p1", "losa"] });
+    assert.deepEqual(f.get("g1"), { inicio: "2026-11-02", fin: "2026-11-13", actividades: ["p1", "losa"], modelId: "m" });
+  });
+
+  it("los elementos ligados a una actividad por IFCGUID toman sus fechas aunque la actividad no tenga partidas", () => {
+    // «columnas» of PISO 1 made by hand: no partidas, its elements linked to it straight.
+    const columnas = { id: "columnas", tipo: "partida" as const, costo: 0, asignaciones: [], inicio: "2026-11-23", fin: "2026-11-27" };
+    const propios = [
+      { actividadId: "columnas", ifcGuid: "g7", modelId: "m2" },
+      // Also of p2's partida, but outside its place: being linked to p2 it counts there too.
+      { actividadId: "p2", ifcGuid: "g5", modelId: "m" },
+      // Its activity has no dates: left out.
+      { actividadId: "sinFecha", ifcGuid: "g8", modelId: "m" },
+    ];
+    const f = fechasDeVinculados([...tareas, columnas], [v("col", "g5", "Sótano")], propios);
+    assert.deepEqual(f.get("g7"), { inicio: "2026-11-23", fin: "2026-11-27", actividades: ["columnas"], modelId: "m2" });
+    assert.deepEqual(f.get("g5"), { inicio: "2026-11-16", fin: "2026-11-20", actividades: ["p2"], modelId: "m" });
+    assert.equal(f.has("g8"), false);
   });
 
   it("cómo se ve cada estado en el visor", () => {

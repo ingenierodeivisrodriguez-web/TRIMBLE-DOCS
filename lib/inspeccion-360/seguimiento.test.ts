@@ -279,6 +279,38 @@ describe("semáforo de la programación (rediseño, fase 3)", () => {
     assert.equal(semaforoProgramacion(BASE3, [fila("muro", 50)], "2026-10-07")[0].semaforo, "atrasada");
   });
 
+  it("los elementos ligados a la actividad por IFCGUID cuentan: sin partida suya, uno cada uno; con elementos de partida, solo se ven", () => {
+    const fechas = new Map([C0, C1, C2].map((c) => [c.id, Date.parse(c.tomadaEn)]));
+    const d = datos();
+    const propios = [
+      // Windows has no element of its partida: Muro 1 (built) and the door (not started), one each.
+      { actividadId: "ventana", ifcGuid: "A1", modelId: "m1" },
+      { actividadId: "ventana", ifcGuid: "X1", modelId: "m1" },
+      // Muros has elements of its partida: the pañete element only shows.
+      { actividadId: "muro", ifcGuid: "B1", modelId: "m1" },
+    ];
+    assert.deepEqual(avanceDeFotos(BASE3, d.elementosPresupuesto, d.estados, fechas, "2026-10-07", 50, propios), [
+      { tareaId: "muro", pct: 87.5, medidos: 2, total: 3, cobertura: 100 },
+      { tareaId: "panete", pct: null, medidos: 0, total: 1, cobertura: 0 },
+      { tareaId: "ventana", pct: 50, medidos: 2, total: 2, cobertura: 100 },
+    ]);
+  });
+
+  it("el servicio lee los elementos ligados a cada actividad: con ellos ya no sale sin vínculo", async () => {
+    const P = "BUJGfcZ3AEI";
+    const store = presupuestoMemoria();
+    const ctx = {
+      projectId: P,
+      caller: { id: "u", name: "Ana", isAdmin: false } as Caller,
+      store,
+      deps: { callerIn: async () => { throw new Error("no"); }, projectName: async () => "", inspeccion360: () => memoriaInspeccion360({ [P]: { validaciones: datos().estados, fotos: [C0, C1].map((c) => ({ id: c.id, tomadaEn: c.tomadaEn })) } }) },
+    };
+    await store.crearLineaBase(P, { id: "00000000-0000-4000-8000-000000000001", nombre: "LB", inicio: BASE3.inicio, fin: BASE3.fin, total: 4500, partidas: 3, datos: BASE3 }, "Ana");
+    await store.saveElementosActividad(P, "ventana", [{ ifcGuid: "A1", modelId: "m1" }], [], "Ana");
+    const r = await servicioSemaforo(ctx, "2026-10-07", "50");
+    assert.deepEqual(r.tareas.map((t) => [t.tareaId, t.pct, t.semaforo]), [["muro", null, "sin_vinculo"], ["panete", null, "sin_vinculo"], ["ventana", 100, "completa"]]);
+  });
+
   it("el servicio lo entrega aunque no haya estados validados: las actividades sin elementos salen sin vínculo y el aviso dice por qué", async () => {
     const P = "BUJGfcZ3AEI";
     const store = presupuestoMemoria();
