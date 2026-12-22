@@ -2210,6 +2210,28 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   (modelos IFC) o de la propiedad IfcGUID (Revit) (`MapaGuids.guidsDe` en `lib/presupuesto/viewerMap.ts`).
   Con la simulación 4D prendida se marca la fila sin cambiar el panel; con el Asistente IA abierto no se
   busca (el asistente selecciona sus propios candidatos). Sin cambios en Supabase.
+- **Ligar desde el panel de Programación (22-12-2026, plan de 2 fases; fase 1):** el visor del panel
+  «Auditoría 3D y Avance 360°» tiene ahora «＋ Ligar» y «− Quitar», como «＋ Vincular» y «− Desvincular»
+  del minivisor de Presupuesto (los dos visores abren Trimble con la misma pieza,
+  `components/presupuesto/visorConexion.ts`). Una actividad sin elementos abre sola los modelos del
+  presupuesto (los de `modelosBim`, hasta 5) y queda «ligando»: lo que se selecciona en el visor es para
+  ella y el Gantt no salta a otras actividades; en una actividad con elementos, «＋ Ligar» sin nada
+  seleccionado entra en ese modo, y «Terminar» lo apaga. «＋ Ligar (N)» liga por IFCGUID lo seleccionado
+  que la actividad no tenía (`planLigar` en `lib/presupuesto/ligarActividad.ts`): si la actividad ya está
+  guardada se escribe al instante en `presupuesto_actividad_elementos`; si es nueva, queda pendiente
+  hasta «Guardar». «− Quitar» pide confirmación y solo quita lo ligado a mano (`planQuitar`); lo que llega
+  por una partida se quita en Presupuesto. Con el borrador IA abierto los dos botones están apagados.
+  Bajo el visor, «Partidas que miden los elementos ligados» propone las partidas de esos elementos, cada
+  una con el % del metrado que son sus elementos ligados (`partidasDeLoLigado`); las nuevas salen
+  marcadas, un % que la actividad ya tenía solo cambia si se marca, y nada entra sin «✓ Agregar a la
+  actividad» (luego falta «Guardar»). **Ajuste de la regla de los elementos:** una actividad sin
+  ubicación que tiene ligados algunos elementos de una de sus partidas toma de esa partida solo los
+  ligados (antes tomaba todos). Así «columnas» con 12 columnas ligadas y el 25 % del concreto cuenta esas
+  12, no las 48 de la partida; sin nada ligado de la partida, sigue tomándola completa
+  (`elementosDePartidaEnActividad` en `lib/presupuesto/avance.ts`, que usan el panel, el semáforo, la 4D,
+  la búsqueda del modelo al Gantt y la columna IFC de «Impacto en el presupuesto»). En la búsqueda del
+  modelo al Gantt, si la actividad que se ve ya tiene el elemento tocado, el panel se queda en ella (para
+  quitarlo, o ver las demás en la franja). Sin cambios en Supabase.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»

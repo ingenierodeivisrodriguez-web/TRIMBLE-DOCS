@@ -16,7 +16,8 @@ import { fichaDeElemento, type FichaElemento } from "../../lib/presupuesto/propi
 import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
 import { CONTEO, FORMULA, type ColumnaMemoria, type ElementoVinculado, type Medicion, type Memoria } from "../../lib/presupuesto/types";
 import { MapaGuids, selector, type Ubicados } from "../../lib/presupuesto/viewerMap";
-import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
+import { conLimite, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
+import { abrirVisorIncrustado, ocultarBarras as ocultarBarrasDe } from "./visorConexion";
 import m from "./modus.module.css";
 import { ConfirmDialog } from "./SimpleDialogs";
 import { baseInput, message } from "./ui";
@@ -39,8 +40,8 @@ interface Pregunta {
   continuar: (campo: string) => Promise<void>;
 }
 
-/** For the browser test page only: a stand-in for Trimble's viewer (the real one only opens inside Trimble Connect). */
-export const visorDePrueba: { conectar: null | ((alEvento: (evento: string) => void) => Promise<WorkspaceAPI.WorkspaceAPI>) } = { conectar: null };
+// The browser test pages replace the viewer through this (it lives with the shared connection).
+export { visorDePrueba } from "./visorConexion";
 
 /**
  * Trimble's 3D viewer inside the budget's side panel (redesign, phase 3): it
@@ -102,7 +103,7 @@ export default function MiniVisor({
   aisladoRef.current = aislado;
 
   async function ocultarBarras() {
-    for (const name of UI_OCULTA) await conLimite(ws.current!.ui.setUI({ name, state: "hidden" }), 10_000, "sin respuesta").catch(() => undefined);
+    await ocultarBarrasDe(ws.current!);
   }
 
   async function contarSeleccion() {
@@ -155,17 +156,9 @@ export default function MiniVisor({
     if (!el || conectando.current || ws.current || !api.tokenTrimble) return;
     conectando.current = true;
     try {
-      ws.current = await (visorDePrueba.conectar ?? ((cb: (evento: string) => void) => WorkspaceAPI.connect(el, cb, 30000)))(
-        (evento: string) => {
-          if (/session\.?invalid/i.test(evento)) void api.tokenTrimble?.(true).then((t) => (t ? ws.current?.embed.setTokens({ accessToken: t }) : undefined));
-          if (evento === "viewer.onSelectionChanged") void contarSeleccion();
-        }
-      );
-      const token = await api.tokenTrimble();
-      if (!token) throw new Error("No hay una sesión de Trimble disponible: recargue Trimble Connect (F5).");
-      if (!(await conLimite(ws.current.embed.setTokens({ accessToken: token }), 45_000, "El visor no respondió al entregarle la sesión."))) throw new Error("El visor no aceptó la sesión.");
-      if (!(await conLimite(ws.current.embed.init3DViewer({ projectId }), 45_000, "El visor no respondió al abrir el proyecto."))) throw new Error("El visor no abrió el proyecto.");
-      await ocultarBarras();
+      ws.current = await abrirVisorIncrustado(el, projectId, api.tokenTrimble, (evento) => {
+        if (evento === "viewer.onSelectionChanged") void contarSeleccion();
+      });
       setListo(true);
     } catch (err) {
       setError(message(err));

@@ -9,7 +9,7 @@ import { FechaCampo } from "./ProgramacionDialogs";
 import { NumInput } from "./ui";
 import { coincide, fmt } from "../../lib/presupuesto/format";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
-import { cumpleUbicacion } from "../../lib/presupuesto/avance";
+import { elementosDePartidaEnActividad } from "../../lib/presupuesto/avance";
 import { fechaCorta } from "../../lib/presupuesto/calendario";
 import { disponible, historialDe, partidasQuitadas, repartoActividad, type FilaReparto, type PartidaReparto } from "../../lib/presupuesto/paquete";
 import type { Actividad, ActividadAnulada, ElementoVinculado, EventoPaquete, FiltroUbicacion } from "../../lib/presupuesto/types";
@@ -42,11 +42,11 @@ export function useElementosPartidas(api: Pick<PresupuestoApi, "elementosDe">, i
   return useMemo(() => (version >= 0 && cache.current.size ? new Map(cache.current) : null), [version]);
 }
 
-/** IFC elements of a partida in the activity's place (null: not read yet). */
-export function ifcDe(els: Map<string, ElementoVinculado[]> | null, partida: string, ubicacion: FiltroUbicacion[] | undefined): number | null {
+/** IFC elements of a partida that are the activity's: in its place, or linked to it (`mios`); null: not read yet. */
+export function ifcDe(els: Map<string, ElementoVinculado[]> | null, partida: string, ubicacion: FiltroUbicacion[] | undefined, mios: ReadonlySet<string> = new Set()): number | null {
   const l = els?.get(partida);
   if (!l) return null;
-  return new Set(l.filter((e) => cumpleUbicacion(e.memoria, ubicacion)).map((e) => e.ifcGuid)).size;
+  return new Set(elementosDePartidaEnActividad(l, mios, ubicacion).map((e) => e.ifcGuid)).size;
 }
 
 const pctTxt = (n: number) => `${fmt(n, 2)} %`;

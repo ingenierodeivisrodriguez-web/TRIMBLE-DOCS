@@ -150,6 +150,11 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     }
   }, [api, meta.version, usuario, conflicto, ponerPendientes]);
 
+  /** The activity is in the schedule as saved on the server (its model links can be written now). */
+  const actividadGuardada = useCallback((id: string) => !!(baseRef.current?.actividades ?? []).some((a) => a.id === id), []);
+  /** Links were written on the server outside «Guardar» (the panel's «＋ Ligar»): read them again. */
+  const avisarVinculos = useCallback(() => setVinculosGuardados((n) => n + 1), []);
+
   // Warn before leaving with unsaved changes.
   useEffect(() => {
     if (!dirty) return;
@@ -161,5 +166,22 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  return { prog, setProg, meta, dirty, saving, loadError, saveError, save, recargar: cargar, nueva, conflicto, vinculosPendientes, vinculosGuardados, restaurarVinculos: ponerPendientes };
+  return {
+    prog,
+    setProg,
+    meta,
+    dirty,
+    saving,
+    loadError,
+    saveError,
+    save,
+    recargar: cargar,
+    nueva,
+    conflicto,
+    vinculosPendientes,
+    vinculosGuardados,
+    restaurarVinculos: ponerPendientes,
+    actividadGuardada,
+    avisarVinculos,
+  };
 }

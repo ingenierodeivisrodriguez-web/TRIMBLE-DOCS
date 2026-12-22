@@ -6,11 +6,14 @@ import type { CameraMode, PointIcon } from "trimble-connect-workspace-api";
 import { ICONOS } from "../inspeccion-360/iconos";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { modelosDe } from "../../lib/presupuesto/miniVisor";
-import type { ElementoVinculado, TareaBase } from "../../lib/presupuesto/types";
+import type { ElementoVinculado, ModeloBim, TareaBase } from "../../lib/presupuesto/types";
+import { planLigar, planQuitar, type PlanQuitar } from "../../lib/presupuesto/ligarActividad";
+import { readSelection } from "../../lib/propiedades/selection";
+import { ConfirmDialog } from "./SimpleDialogs";
 import { MapaGuids, selector } from "../../lib/presupuesto/viewerMap";
 import { COLOR_ACTIVIDAD, vistaActividad, type ColorActividad, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
-import { conLimite, UI_OCULTA, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
-import { visorDePrueba } from "./MiniVisor";
+import { conLimite, URL_VISOR_INCRUSTADO } from "../../lib/presupuesto/visorIncrustado";
+import { abrirVisorIncrustado, ocultarBarras as ocultarBarrasDe } from "./visorConexion";
 import m from "./modus.module.css";
 import { fmt } from "../../lib/presupuesto/format";
 import { message } from "./ui";
@@ -30,6 +33,18 @@ const AZUL_TRIMBLE = { r: 0, g: 99, b: 163, a: 255 };
 const ORDEN: ColorActividad[] = ["ejecutado", "en_ejecucion", "no_iniciado", "sin_validar"];
 /** The rest of the model in «Rayos X»: grey and see-through, for context. */
 const GRIS = { r: 150, g: 156, b: 166, a: 38 };
+/** At most this many of the budget's models open by themselves for an activity without elements. */
+const MAX_MODELOS_SOLOS = 5;
+
+/** «＋ Ligar» / «− Quitar» in the viewer: Programación writes the links (at once, or on «Guardar» for a new activity). */
+export interface LigarEnVisor {
+  /** Links these elements to the activity; returns what to tell the person. */
+  onLigar: (anadir: { ifcGuid: string; modelId: string }[]) => Promise<string>;
+  /** Takes these elements (linked by hand) off the activity; returns what to tell the person. */
+  onQuitar: (guids: string[]) => Promise<string>;
+  /** Why the buttons are off now (the AI draft is open…); null: on. */
+  bloqueado?: string | null;
+}
 
 /**
  * Trimble's 3D viewer in Programación's side panel (redesign, phase 5): it loads the models of the
@@ -52,8 +67,10 @@ export default function VisorActividad({
   propiosPendientes,
   rayosXInicial = false,
   onSeleccionModelo,
+  abrirModelosSiVacia = false,
+  ligar,
 }: {
-  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta" | "elementosDeActividades">;
+  api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta" | "elementosDeActividades" | "modelosBim">;
   projectId: string;
   /** null: no activity (only the 4D simulation). */
   tarea: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion"> | null;
@@ -80,6 +97,10 @@ export default function VisorActividad({
   rayosXInicial?: boolean;
   /** Elements picked by hand in the viewer: their IFCGUIDs (empty when none could be read) and how many were picked. */
   onSeleccionModelo?: (x: { guids: string[]; seleccionados: number }) => void;
+  /** An activity without elements opens the budget's models by itself (to pick its elements in them). */
+  abrirModelosSiVacia?: boolean;
+  /** Shows «＋ Ligar» and «− Quitar» (who can edit the schedule). */
+  ligar?: LigarEnVisor;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -101,6 +122,17 @@ export default function VisorActividad({
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
   const alSeleccionarRef = useRef(onSeleccionModelo);
   alSeleccionarRef.current = onSeleccionModelo;
+  const [seleccionados, setSeleccionados] = useState(0);
+  const [ocupado, setOcupado] = useState(false);
+  /** What «＋ Ligar» / «− Quitar» did: kept while the activity's elements are read again. */
+  const [avisoLigar, setAvisoLigar] = useState("");
+  const [confirmarQuitar, setConfirmarQuitar] = useState<PlanQuitar | null>(null);
+  /** «Ligando»: what is picked in the viewer is for «＋ Ligar», so it doesn't move the Gantt to another activity. */
+  const [ligando, setLigando] = useState(false);
+  const ligandoRef = useRef(false);
+  ligandoRef.current = ligando;
+  /** The models with elements linked to partidas (read once, for an activity without elements). */
+  const modelosPresupuesto = useRef<ModeloBim[] | null>(null);
   const modos = useRef({ aislado, rayosX, colorUnico });
   modos.current = { aislado, rayosX, colorUnico };
 
@@ -146,6 +178,11 @@ export default function VisorActividad({
   // The elements linked straight to the activity (owner's rule, 22-12-2026: they count with its partidas').
   const tareaId = tarea?.id ?? null;
   useEffect(() => {
+    setAvisoLigar("");
+    setConfirmarQuitar(null);
+    setLigando(false);
+  }, [tareaId]);
+  useEffect(() => {
     let vivo = true;
     setPropiosGuardados(null);
     if (!tareaId || !api.elementosDeActividades) {
@@ -171,7 +208,7 @@ export default function VisorActividad({
   }, [vista, elementos, propios, onTotal, onVista]);
 
   async function ocultarBarras() {
-    for (const name of UI_OCULTA) await conLimite(ws.current!.ui.setUI({ name, state: "hidden" }), 10_000, "sin respuesta").catch(() => undefined);
+    await ocultarBarrasDe(ws.current!);
   }
 
   /** When the embedded page loads: connect, hand over the session, open the project, hide Trimble's bars. */
@@ -180,15 +217,9 @@ export default function VisorActividad({
     if (!el || conectando.current || ws.current || !api.tokenTrimble) return;
     conectando.current = true;
     try {
-      ws.current = await (visorDePrueba.conectar ?? ((cb: (evento: string) => void) => WorkspaceAPI.connect(el, cb, 30000)))((evento: string) => {
-        if (/session\.?invalid/i.test(evento)) void api.tokenTrimble?.(true).then((t) => (t ? ws.current?.embed.setTokens({ accessToken: t }) : undefined));
+      ws.current = await abrirVisorIncrustado(el, projectId, api.tokenTrimble, (evento) => {
         if (evento === "viewer.onSelectionChanged") void alSeleccionar();
       });
-      const token = await api.tokenTrimble();
-      if (!token) throw new Error("No hay una sesión de Trimble disponible: recargue Trimble Connect (F5).");
-      if (!(await conLimite(ws.current.embed.setTokens({ accessToken: token }), 45_000, "El visor no respondió al entregarle la sesión."))) throw new Error("El visor no aceptó la sesión.");
-      if (!(await conLimite(ws.current.embed.init3DViewer({ projectId }), 45_000, "El visor no respondió al abrir el proyecto."))) throw new Error("El visor no abrió el proyecto.");
-      await ocultarBarras();
       setListo(true);
       onVisor?.(ws.current.viewer);
     } catch (err) {
@@ -201,10 +232,11 @@ export default function VisorActividad({
   /** A click on the model: the IFCGUIDs of what is selected now, for whoever listens (the Gantt finds its activities). */
   async function alSeleccionar() {
     const v = ws.current?.viewer;
-    if (!v || !alSeleccionarRef.current) return;
+    if (!v) return;
     const sel = ((await v.getSelection().catch(() => [])) ?? []) as { modelId: string; objectRuntimeIds?: number[] }[];
     const seleccionados = sel.reduce((n, x) => n + (x.objectRuntimeIds?.length ?? 0), 0);
-    if (!seleccionados) return;
+    setSeleccionados(seleccionados);
+    if (!seleccionados || !alSeleccionarRef.current || ligandoRef.current) return;
     const guids = await mapa.current.guidsDe(v, sel).catch(() => [] as string[]);
     alSeleccionarRef.current?.({ guids, seleccionados });
   }
@@ -223,7 +255,21 @@ export default function VisorActividad({
       iconos.current = [];
       const todos = ORDEN.flatMap((c) => vista.grupos[c]);
       if (!todos.length) {
-        setEstado(`La actividad no tiene elementos del modelo: ninguno ligado a ella ni de sus partidas en su ubicación.${api.carpeta ? " Para ver un modelo, ábralo con «📁 Modelos…»." : ""}`);
+        const abiertosAhora = abrirModelosSiVacia ? await abrirModelosDelPresupuesto(vigente) : [];
+        if (!vigente()) return;
+        if (!abiertosAhora.length) {
+          setEstado(`La actividad no tiene elementos del modelo: ninguno ligado a ella ni de sus partidas en su ubicación.${api.carpeta ? " Para ver un modelo, ábralo con «📁 Modelos…»." : ""}`);
+          return;
+        }
+        // Nothing of it yet: what is picked now is for it.
+        if (ligar && !ligar.bloqueado) setLigando(true);
+        const cuales = abiertosAhora.length === 1 ? `Está abierto «${abiertosAhora[0].nombre}», el modelo del presupuesto` : `Están abiertos los ${abiertosAhora.length} modelos del presupuesto`;
+        const resto = (modelosPresupuesto.current?.length ?? 0) > abiertosAhora.length && api.carpeta ? " Los demás se abren con «📁 Modelos…»." : "";
+        setEstado(
+          `La actividad todavía no tiene elementos del modelo. ${cuales}` +
+            (ligar ? ": selecciónelos en el visor y pulse «＋ Ligar»." : ".") +
+            resto,
+        );
         return;
       }
       setEstado("Cargando los modelos...");
@@ -259,6 +305,99 @@ export default function VisorActividad({
       if (!vigente()) return;
       setError(message(err));
       setEstado("");
+    }
+  }
+
+  /** Opens the models the budget's partidas have elements in (the ones the budget's viewer uses), framed. */
+  async function abrirModelosDelPresupuesto(vigente: () => boolean): Promise<ModeloBim[]> {
+    const v = ws.current?.viewer;
+    if (!v || !api.modelosBim) return [];
+    if (!modelosPresupuesto.current) modelosPresupuesto.current = await api.modelosBim().catch(() => [] as ModeloBim[]);
+    const lista = modelosPresupuesto.current.slice(0, MAX_MODELOS_SOLOS);
+    if (!lista.length || !vigente()) return [];
+    setEstado(lista.length === 1 ? `Abriendo «${lista[0].nombre}», el modelo del presupuesto...` : `Abriendo los ${lista.length} modelos del presupuesto...`);
+    const ids = lista.map((x) => x.fileId);
+    await conLimite(v.toggleModel(ids, true, true), 180_000, "El visor no abrió los modelos en 3 minutos.");
+    setAbiertos((a) => new Set([...a, ...ids]));
+    await ocultarBarras();
+    return lista;
+  }
+
+  /** The activity's elements now (from its partidas and linked to it), by IFCGUID. */
+  function deLaActividad(): Set<string> {
+    const out = new Set<string>(vista ? ORDEN.flatMap((c) => vista.grupos[c].map((e) => e.ifcGuid)) : []);
+    for (const e of propios ?? []) out.add(e.ifcGuid);
+    return out;
+  }
+
+  /** «＋ Ligar»: what is selected in the viewer goes to the activity (only what it doesn't have yet). */
+  async function ligarSeleccion() {
+    const v = ws.current?.viewer;
+    if (!v || !ligar) return;
+    setOcupado(true);
+    setAvisoLigar("");
+    setError("");
+    try {
+      const sel = ((await v.getSelection().catch(() => [])) ?? []) as { modelId: string; objectRuntimeIds?: number[] }[];
+      if (!sel.some((g) => g.objectRuntimeIds?.length)) {
+        setAvisoLigar("Seleccione primero en el visor los elementos que quiere ligar a la actividad (clic; Ctrl + clic para varios).");
+        return;
+      }
+      const r = await readSelection(v, sel, (hechos, total) => setAvisoLigar(`Leyendo la selección: ${hechos} de ${total}...`));
+      const plan = planLigar(
+        r.elements.map((e) => ({ guid: e.resolution.guid, modelId: e.fileId })),
+        deLaActividad(),
+      );
+      const otros: string[] = [];
+      if (plan.yaEstaban) otros.push(`${plan.yaEstaban} ya eran de la actividad y se dejaron como estaban.`);
+      if (plan.sinGuid) otros.push(`${plan.sinGuid} no tienen IFCGUID y no se pueden ligar.`);
+      if (!plan.anadir.length) {
+        setAvisoLigar(otros.join(" ") || "No hay elementos nuevos que ligar.");
+        return;
+      }
+      const texto = await ligar.onLigar(plan.anadir);
+      setAvisoLigar([texto, ...otros].join(" "));
+    } catch (err) {
+      setAvisoLigar("");
+      setError(message(err));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** «− Quitar»: asks before taking off the selected elements that were linked to the activity by hand. */
+  async function prepararQuitar() {
+    const v = ws.current?.viewer;
+    if (!v || !ligar) return;
+    setAvisoLigar("");
+    setError("");
+    const sel = ((await v.getSelection().catch(() => [])) ?? []) as { modelId: string; objectRuntimeIds?: number[] }[];
+    if (!sel.some((g) => g.objectRuntimeIds?.length)) {
+      setAvisoLigar("Seleccione primero en el visor los elementos que quiere quitar de la actividad.");
+      return;
+    }
+    const guids = await mapa.current.guidsDe(v, sel).catch(() => [] as string[]);
+    const plan = planQuitar(guids, (propios ?? []).map((e) => e.ifcGuid), deLaActividad());
+    if (!plan.quitar.length) {
+      const partes = ["Lo seleccionado no está ligado a mano a la actividad."];
+      if (plan.dePartida) partes.push(`${plan.dePartida} llegan por sus partidas: se quitan en Presupuesto, en la partida.`);
+      setAvisoLigar(partes.join(" "));
+      return;
+    }
+    setConfirmarQuitar(plan);
+  }
+
+  async function quitar(plan: PlanQuitar) {
+    if (!ligar) return;
+    setConfirmarQuitar(null);
+    setOcupado(true);
+    try {
+      const texto = await ligar.onQuitar(plan.quitar);
+      setAvisoLigar(texto + (plan.dePartida ? ` ${plan.dePartida} llegan por sus partidas y se quedan.` : ""));
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setOcupado(false);
     }
   }
 
@@ -473,9 +612,53 @@ export default function VisorActividad({
         <button type="button" className={rayosX ? m.visorBtnActivo : m.visorBtn} aria-pressed={rayosX} disabled={!listo || !hay || modo4d} onClick={() => setRayosX((x) => !x)} title={rayosX ? "Volver a los colores del modelo" : "El resto del modelo en gris transparente, para ver la actividad a través"}>
           ◌ Rayos X
         </button>
+        {ligar && tarea && !modo4d && (
+          <>
+            <button
+              type="button"
+              className={m.visorBtn}
+              disabled={!listo || ocupado || !!ligar.bloqueado}
+              onClick={() => {
+                // Nothing picked yet: from now on the viewer's picks are for this activity.
+                if (!seleccionados) setLigando(true);
+                else void ligarSeleccion();
+              }}
+              title={
+                ligar.bloqueado ??
+                (seleccionados
+                  ? "Ligar a la actividad los elementos seleccionados en el visor (por su IFCGUID)"
+                  : "Elegir en el visor los elementos de la actividad: mientras tanto el Gantt no salta a otras actividades")
+              }
+            >
+              ＋ Ligar{seleccionados > 0 ? ` (${seleccionados.toLocaleString("es-CO")})` : ""}
+            </button>
+            <button
+              type="button"
+              className={m.visorBtn}
+              disabled={!listo || ocupado || !!ligar.bloqueado || !(propios ?? []).length}
+              onClick={() => void prepararQuitar()}
+              title={ligar.bloqueado ?? "Quitar de la actividad los elementos seleccionados que se ligaron a mano"}
+            >
+              − Quitar
+            </button>
+          </>
+        )}
       </div>
       {estado && <div className={m.visorEstado}>{estado}</div>}
       {nota && <div className={m.visorNota}>{nota}</div>}
+      {ligar && ligando && !modo4d && (
+        <div className={m.visorNota} role="status">
+          Ligando a <b>{nombre}</b>: seleccione en el visor sus elementos (clic; Ctrl + clic para varios) y pulse «＋ Ligar». Mientras tanto, lo que seleccione no cambia la actividad del Gantt.{" "}
+          <button type="button" className={m.visorBtn} onClick={() => setLigando(false)} title="Volver a que un clic en el modelo busque su actividad en el Gantt">
+            Terminar
+          </button>
+        </div>
+      )}
+      {avisoLigar && (
+        <div className={m.visorNota} role="status">
+          {avisoLigar}
+        </div>
+      )}
       {error && (
         <div className={m.error} role="alert">
           {error}
@@ -532,6 +715,13 @@ export default function VisorActividad({
         </div>
       )}
       {!modo4d && datos360?.aviso && <div className={m.visorNota}>{datos360.aviso}</div>}
+      {confirmarQuitar && (
+        <ConfirmDialog title="Quitar elementos de la actividad" confirmLabel="Quitar" danger onConfirm={() => void quitar(confirmarQuitar)} onClose={() => setConfirmarQuitar(null)}>
+          ¿Quitar {confirmarQuitar.quitar.length.toLocaleString("es-CO")} elemento(s) de <b>{nombre}</b>? Dejan de contar en su avance, su semáforo y la simulación 4D.
+          {confirmarQuitar.dePartida > 0 && ` ${confirmarQuitar.dePartida} llegan por sus partidas y se quedan.`}
+          {confirmarQuitar.ajenos > 0 && ` ${confirmarQuitar.ajenos} no son de la actividad y no se tocan.`}
+        </ConfirmDialog>
+      )}
       {elegir && api.carpeta && <ElegirModelos api={{ carpeta: api.carpeta }} cargados={abiertos} onElegir={(l) => void abrirModelos(l)} onClose={() => setElegir(false)} />}
     </div>
   );

@@ -400,10 +400,25 @@ export function cumpleUbicacion(memoria: Memoria | null | undefined, filtros: Fi
 export type ElementoPropio = { ifcGuid: string; modelId: string };
 
 /**
+ * Which of a partida's elements are an activity's (see elementosDeTarea): those linked to it, and
+ * those in its place; without a place, only the linked ones once it has any of the partida's.
+ */
+export function elementosDePartidaEnActividad<E extends { ifcGuid: string; memoria?: Memoria | null }>(
+  todos: readonly E[],
+  mios: ReadonlySet<string>,
+  ubicacion: FiltroUbicacion[] | undefined,
+): E[] {
+  const soloLigados = !ubicacion?.length && todos.some((e) => mios.has(e.ifcGuid));
+  return todos.filter((e) => mios.has(e.ifcGuid) || (!soloLigados && cumpleUbicacion(e.memoria, ubicacion)));
+}
+
+/**
  * An activity's elements (owner's rule, 22-12-2026): those linked to it by IFCGUID plus those of
  * its partidas in its place. By partida, in the order of its partidas: an element linked to the
- * activity and to one of its partidas counts in that partida even outside its place. `sueltos` are
- * its own elements of none of its partidas (no quantity, no cost), once each.
+ * activity and to one of its partidas counts in that partida even outside its place. An activity
+ * without a place that has some of a partida's elements linked takes only those from it (they are
+ * its share: «columnas» of Piso 1 with 12 of the 48 columns of the formwork, not all 48).
+ * `sueltos` are its own elements of none of its partidas (no quantity, no cost), once each.
  */
 export function elementosDeTarea<E extends { itemId: string; ifcGuid: string; memoria?: Memoria | null }>(
   t: Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">,
@@ -414,7 +429,7 @@ export function elementosDeTarea<E extends { itemId: string; ifcGuid: string; me
   const partidas = asignacionesDe(t as TareaBase).map((a) => ({
     partida: a.partida,
     costo: a.costo,
-    elementos: (porPartida.get(a.partida) ?? []).filter((e) => mios.has(e.ifcGuid) || cumpleUbicacion(e.memoria, t.ubicacion)),
+    elementos: elementosDePartidaEnActividad(porPartida.get(a.partida) ?? [], mios, t.ubicacion),
   }));
   const vistos = new Set(partidas.flatMap((p) => p.elementos.map((e) => e.ifcGuid)));
   const sueltos: ElementoPropio[] = [];
@@ -450,7 +465,10 @@ export function unirVinculos(
 /**
  * The activities a model element (or several) belongs to, by the same rule as `elementosDeTarea`:
  * linked to them by IFCGUID, or of one of their partidas in their place. Earliest start first (the
- * schedule's order breaks ties). `elementos` and `propios` only need the links of those IFCGUIDs.
+ * schedule's order breaks ties). `elementos` and `propios` need the links of those IFCGUIDs, and
+ * also, for an activity without a place, all its links and all the elements of its partidas: whether
+ * it takes a partida's elements in full or only the linked ones depends on them (see
+ * actividadesCandidatas).
  */
 export function actividadesDeElementos<E extends { itemId: string; ifcGuid: string; memoria?: Memoria | null }>(
   tareas: readonly Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion" | "es">[],
@@ -459,10 +477,9 @@ export function actividadesDeElementos<E extends { itemId: string; ifcGuid: stri
   propios: readonly { actividadId: string; ifcGuid: string; modelId: string }[],
 ): string[] {
   const buscados = new Set(guids);
-  const porPartida = porPartidaDe(elementos.filter((e) => buscados.has(e.ifcGuid)));
+  const porPartida = porPartidaDe(elementos);
   const propiosDe = new Map<string, ElementoPropio[]>();
   for (const e of propios) {
-    if (!buscados.has(e.ifcGuid)) continue;
     const l = propiosDe.get(e.actividadId);
     if (l) l.push(e);
     else propiosDe.set(e.actividadId, [e]);
@@ -471,9 +488,22 @@ export function actividadesDeElementos<E extends { itemId: string; ifcGuid: stri
   tareas.forEach((t, orden) => {
     if (t.tipo !== "partida") return;
     const { partidas, sueltos } = elementosDeTarea(t, porPartida, propiosDe.get(t.id) ?? []);
-    if (sueltos.length || partidas.some((p) => p.elementos.length)) out.push({ id: t.id, es: t.es, orden });
+    const tiene = (e: { ifcGuid: string }) => buscados.has(e.ifcGuid);
+    if (sueltos.some(tiene) || partidas.some((p) => p.elementos.some(tiene))) out.push({ id: t.id, es: t.es, orden });
   });
   return out.sort((a, b) => a.es - b.es || a.orden - b.orden).map((x) => x.id);
+}
+
+/**
+ * The activities whose share of these partidas depends on what is linked to them (no place, and one
+ * of the partidas assigned): actividadesDeElementos needs all their links and all those partidas' elements.
+ */
+export function actividadesCandidatas(
+  tareas: readonly Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">[],
+  partidas: Iterable<string>,
+): string[] {
+  const ps = new Set(partidas);
+  return tareas.filter((t) => t.tipo === "partida" && !t.ubicacion?.length && asignacionesDe(t as TareaBase).some((a) => ps.has(a.partida))).map((t) => t.id);
 }
 
 /** Elements grouped by partida (the shape elementosDeTarea reads). */

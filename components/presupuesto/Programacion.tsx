@@ -12,11 +12,15 @@ import type { Actividad, Programacion as ProgramacionDoc } from "../../lib/presu
 import { marcasBorrador } from "../../lib/presupuesto/borradorIA";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { actividadesDeElementos, asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
+import { actividadesCandidatas, actividadesDeElementos, asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
-import VisorActividad, { type Simulacion4DProyecto } from "./VisorActividad";
+import VisorActividad, { type LigarEnVisor, type Simulacion4DProyecto } from "./VisorActividad";
+import PartidasDeLoLigado from "./PartidasDeLoLigado";
+import { aplicarPartes, claveParte } from "../../lib/presupuesto/partidasActividad";
+import type { PartidaPropuesta } from "../../lib/presupuesto/ligarActividad";
+import { EVENTO_ELEMENTOS_ACTIVIDAD } from "./useProgramacion";
 import BarraReproductor4D from "./BarraReproductor4D";
 import { useReproductor4D } from "./useReproductor4D";
 import { rangoDeActividades } from "../../lib/presupuesto/reproductor4d";
@@ -556,7 +560,23 @@ export default function Programacion({
   );
   const elementosPaq = useElementosPartidas(api, idsIfc);
   const ubicacionPaq = paqueteVisto ? res?.porId.get(paqueteVisto.id)?.ubicacion : undefined;
-  const ifcPaq = (partida: string) => ifcDe(elementosPaq, partida, ubicacionPaq);
+  // The package's elements linked to it by hand (saved and not yet): they mark its share of each partida.
+  const [propiosPaq, setPropiosPaq] = useState<string[]>([]);
+  const idPaq = paqueteVisto?.id ?? null;
+  useEffect(() => {
+    let vivo = true;
+    setPropiosPaq([]);
+    if (!idPaq || !api.elementosDeActividades) return;
+    api
+      .elementosDeActividades({ actividadIds: [idPaq] })
+      .then((l) => vivo && setPropiosPaq(l.map((e) => e.ifcGuid)))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [api, idPaq, recarga3d, p.vinculosGuardados]);
+  const miosPaq = useMemo(() => new Set([...propiosPaq, ...(idPaq ? p.vinculosPendientes[idPaq] ?? [] : []).map((e) => e.ifcGuid)]), [propiosPaq, idPaq, p.vinculosPendientes]);
+  const ifcPaq = (partida: string) => ifcDe(elementosPaq, partida, ubicacionPaq, miosPaq);
   // What the editor's 3D preview shows: the draft package's partidas in its place.
   const tareaPrevia = useMemo(() => {
     if (!editor || !repartoVisto) return null;
@@ -636,6 +656,43 @@ export default function Programacion({
   /** The chosen activity's elements linked to it and not saved yet (the panel counts them). */
   const pendientesSel = actividadSel ? p.vinculosPendientes[actividadSel.id] : undefined;
 
+  // «＋ Ligar» / «− Quitar» in the panel's viewer (22-12-2026, phase 1): written at once, like
+  // «＋ Vincular» in the budget, when the activity is saved; a new one keeps them until «Guardar».
+  const sinLigarEnBorrador = "Autorice o descarte el borrador IA antes de ligar elementos del modelo.";
+  async function ligarEnActividad(actividadId: string, nombre: string, anadir: ElementoPropio[]): Promise<string> {
+    const n = anadir.length.toLocaleString("es-CO");
+    if (p.actividadGuardada(actividadId) && api.guardarElementosActividad) {
+      await api.guardarElementosActividad(actividadId, anadir, []);
+      p.avisarVinculos();
+      return `Se ligaron ${n} elemento(s) a «${nombre}» y quedaron guardados.`;
+    }
+    window.dispatchEvent(new CustomEvent<ElementosPendientes>(EVENTO_ELEMENTOS_ACTIVIDAD, { detail: { [actividadId]: anadir } }));
+    return `Se ligaron ${n} elemento(s) a «${nombre}». La actividad todavía no está guardada: quedan ligados al pulsar «Guardar».`;
+  }
+  async function quitarDeActividad(actividadId: string, nombre: string, guids: string[]): Promise<string> {
+    const fuera = new Set(guids);
+    const pend = p.vinculosPendientes[actividadId] ?? [];
+    if (pend.some((e) => fuera.has(e.ifcGuid))) p.restaurarVinculos({ ...p.vinculosPendientes, [actividadId]: pend.filter((e) => !fuera.has(e.ifcGuid)) });
+    if (p.actividadGuardada(actividadId) && api.guardarElementosActividad) {
+      await api.guardarElementosActividad(actividadId, [], guids);
+      p.avisarVinculos();
+    }
+    return `Se quitaron ${guids.length.toLocaleString("es-CO")} elemento(s) de «${nombre}».`;
+  }
+  const ligarPanel: LigarEnVisor | undefined =
+    actividadEdt && canEdit
+      ? {
+          onLigar: (anadir) => ligarEnActividad(actividadEdt.id, actividadEdt.nombre, anadir),
+          onQuitar: (guids) => quitarDeActividad(actividadEdt.id, actividadEdt.nombre, guids),
+          bloqueado: enBorrador ? sinLigarEnBorrador : null,
+        }
+      : undefined;
+  /** The partidas the person ticked under the viewer, with the % their linked elements make up. */
+  function agregarPartidas(actividadId: string, elegidas: PartidaPropuesta[]) {
+    const partes = elegidas.map((x) => ({ actividadId, partida: x.partida, pct: x.pct, actual: x.actual }));
+    setProg((x) => aplicarPartes(x, partes, new Set(partes.map(claveParte))).prog);
+  }
+
   // From the model to the Gantt (22-12-2026, phase 3): an element picked in the panel's viewer
   // selects its activity, opens its groups and brings its row and bar into view.
   const [enfoque, setEnfoque] = useState<{ id: string; n: number } | null>(null);
@@ -669,9 +726,21 @@ export default function Programacion({
       ]);
       if (turno !== seqModelo.current) return;
       const tareas = res.filas.filter((f) => f.tipo === "partida" && !f.vacia).map(tareaBaseDe);
-      const ids = actividadesDeElementos(tareas, guids, partidas, unirVinculos(propios, p.vinculosPendientes));
+      // An activity without a place takes only its linked elements of a partida once it has some:
+      // it needs all its links and all those partidas' elements to decide.
+      const itemIds = [...new Set(partidas.map((e) => e.itemId))];
+      const candidatas = actividadesCandidatas(tareas, itemIds);
+      const [todos, deCandidatas] = candidatas.length
+        ? await Promise.all([
+            api.elementosDe({ itemIds }),
+            api.elementosDeActividades ? api.elementosDeActividades({ actividadIds: candidatas }) : Promise.resolve([]),
+          ])
+        : [partidas, []];
+      if (turno !== seqModelo.current) return;
+      const ids = actividadesDeElementos(tareas, guids, todos, unirVinculos([...propios, ...deCandidatas], p.vinculosPendientes));
       setDelModelo({ ids, seleccionados });
-      if (ids.length) enfocarFila(ids[0]);
+      // The activity on screen already has it: stay there (to «− Quitar» it, or see the others in the strip).
+      if (ids.length && !(selectedId && ids.includes(selectedId))) enfocarFila(ids[0]);
     } catch (err) {
       if (turno === seqModelo.current) setDelModelo({ ids: [], seleccionados, texto: `No se pudo buscar la actividad de lo seleccionado: ${message(err)}` });
     }
@@ -1455,8 +1524,21 @@ export default function Programacion({
                     colorUnico={!!actividadEdt && !verSemaforo}
                     rayosXInicial
                     onSeleccionModelo={alSeleccionarModelo}
+                    abrirModelosSiVacia={!asistente && !sim4d}
+                    ligar={!asistente && !sim4d ? ligarPanel : undefined}
                   />
                 </div>
+              )}
+              {!asistente && !sim4d && canEdit && actividadEdt && pestana3d === "modelo" && (
+                <PartidasDeLoLigado
+                  api={api}
+                  actividad={actividadEdt}
+                  pendientes={p.vinculosPendientes[actividadEdt.id] ?? []}
+                  recarga={recarga3d + p.vinculosGuardados}
+                  infoPartidas={infoPartidas}
+                  bloqueado={enBorrador ? sinLigarEnBorrador : null}
+                  onAgregar={(l) => agregarPartidas(actividadEdt.id, l)}
+                />
               )}
               {asistente && (
                 <IaPredecesoras

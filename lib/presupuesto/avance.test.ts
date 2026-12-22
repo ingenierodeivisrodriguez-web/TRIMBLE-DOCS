@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { Caller, ServiceError } from "../propiedades/service";
 import { calcularSubpresupuesto, SubpresupuestoCalculado } from "./calc";
 import {
+  actividadesCandidatas,
   actividadesDeElementos,
   corteAnterior,
   curvaValorGanado,
@@ -266,6 +267,17 @@ describe("elementos de una actividad: ligados a ella y de sus partidas (22-12-20
     assert.deepEqual(r.sueltos, [{ ifcGuid: "g4", modelId: "m" }, { ifcGuid: "g9", modelId: "m2" }]);
   });
 
+  it("sin ubicación, una partida con elementos ligados a la actividad aporta solo esos (su parte)", () => {
+    // «columnas» of Piso 1: 2 of the formwork's 4 columns linked by hand; the beams' partida, none linked.
+    const t = { id: "columnas", tipo: "partida" as const, costo: 10, asignaciones: [{ partida: "col", pct: 50, costo: 5 }, { partida: "viga", pct: 100, costo: 5 }] };
+    const r = elementosDeTarea(t, porPartidaDe([el("col", "c1", "P1"), el("col", "c2", "P1"), el("col", "c3", "P2"), el("col", "c4", "P2"), el("viga", "v1", "P1"), el("viga", "v2", "P2")]), [
+      { ifcGuid: "c1", modelId: "m" },
+      { ifcGuid: "c2", modelId: "m" },
+    ]);
+    assert.deepEqual(r.partidas.map((p) => [p.partida, p.elementos.map((e) => e.ifcGuid)]), [["col", ["c1", "c2"]], ["viga", ["v1", "v2"]]]);
+    assert.deepEqual(r.sueltos, []);
+  });
+
   it("sin partidas ni vínculos no tiene elementos, como las actividades hechas a mano", () => {
     const r = elementosDeTarea({ id: "columnas", tipo: "partida", costo: 0, asignaciones: [] }, porPartidaDe([el("col", "g1", "P1")]));
     assert.deepEqual(r, { partidas: [], sueltos: [] });
@@ -304,5 +316,16 @@ describe("del modelo al Gantt: las actividades de un elemento (vínculo activida
 
   it("un elemento de ninguna actividad no da ninguna", () => {
     assert.deepEqual(actividadesDeElementos(TAREAS, ["x1"], ELEMENTOS, []), []);
+  });
+
+  it("sin ubicación y con columnas ligadas, la actividad no reclama las demás columnas de su partida", () => {
+    // «columnas» has no place, does part of the concrete and has c1 linked by hand: c9 (Piso 2) is not its.
+    const tareas = [...TAREAS, tarea("columnas", 4, ["conc"])];
+    const propios = [{ actividadId: "columnas", ifcGuid: "c1", modelId: "m" }];
+    assert.deepEqual(actividadesCandidatas(tareas, ["conc"]), ["columnas"]);
+    assert.deepEqual(actividadesDeElementos(tareas, ["c9"], ELEMENTOS, propios), ["concreto2"]);
+    assert.deepEqual(actividadesDeElementos(tareas, ["c1"], ELEMENTOS, propios), ["concreto", "columnas", "acero", "encofrado"]);
+    // Without links it takes the whole partida.
+    assert.deepEqual(actividadesDeElementos(tareas, ["c9"], ELEMENTOS, []), ["columnas", "concreto2"]);
   });
 });
