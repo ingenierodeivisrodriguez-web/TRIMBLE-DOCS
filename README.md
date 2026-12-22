@@ -2197,6 +2197,19 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   proponer («ya tiene N»). La lista de partidas del paso 2 y la ficha de la actividad cuentan los vínculos
   sin guardar. «Descartar» del borrador IA devuelve los vínculos a como estaban al empezar el borrador.
   Sin cambios en Supabase.
+- **Selección en los dos sentidos entre el Gantt y el modelo (22-12-2026, fase 3):** al elegir una fila,
+  el visor del panel resalta los elementos de la actividad y deja el resto del modelo en Rayos X (gris
+  transparente; el botón «◌ Rayos X» lo apaga), con la cuenta real en «Modelo 3D (N)». En sentido
+  contrario, al tocar uno o varios elementos en ese visor, el Gantt busca sus actividades con la misma
+  regla del panel (`actividadesDeElementos` en `lib/presupuesto/avance.ts`: ligados a ella por IFCGUID o
+  de sus partidas en su ubicación, contando los vínculos sin guardar): elige la que empieza primero, abre
+  sus grupos plegados (y apaga el filtro «Sin vínculo 3D» si la escondía), baja hasta la fila y corre la
+  línea de tiempo para centrar su barra. Una franja sobre el Gantt dice en cuántas actividades está y
+  tiene un botón por actividad («1.2.2 acero columnas · 16-10-2026») para saltar entre ellas; si no es de
+  ninguna, lo dice. El IFCGUID del elemento tocado sale de lo que el visor ya ubicó, del id externo
+  (modelos IFC) o de la propiedad IfcGUID (Revit) (`MapaGuids.guidsDe` en `lib/presupuesto/viewerMap.ts`).
+  Con la simulación 4D prendida se marca la fila sin cambiar el panel; con el Asistente IA abierto no se
+  busca (el asistente selecciona sus propios candidatos). Sin cambios en Supabase.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»

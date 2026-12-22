@@ -50,6 +50,8 @@ export default function VisorActividad({
   aisladoInicial = false,
   simulacion4d = null,
   propiosPendientes,
+  rayosXInicial = false,
+  onSeleccionModelo,
 }: {
   api: Pick<PresupuestoApi, "tokenTrimble" | "elementosDe" | "carpeta" | "elementosDeActividades">;
   projectId: string;
@@ -74,6 +76,10 @@ export default function VisorActividad({
   simulacion4d?: Simulacion4DProyecto | null;
   /** Elements linked to the activity and not saved yet (they count before «Guardar»). */
   propiosPendientes?: readonly ElementoPropio[];
+  /** Start with the rest of the model grey and see-through (the activity stands out). */
+  rayosXInicial?: boolean;
+  /** Elements picked by hand in the viewer: their IFCGUIDs (empty when none could be read) and how many were picked. */
+  onSeleccionModelo?: (x: { guids: string[]; seleccionados: number }) => void;
 }) {
   const marco = useRef<HTMLIFrameElement>(null);
   const ws = useRef<WorkspaceAPI.WorkspaceAPI | null>(null);
@@ -90,9 +96,11 @@ export default function VisorActividad({
   const [propiosGuardados, setPropiosGuardados] = useState<ElementoPropio[] | null>(null);
   const [grupos, setGrupos] = useState<Map<ColorActividad, Map<string, number[]>>>(new Map());
   const [aislado, setAislado] = useState(aisladoInicial);
-  const [rayosX, setRayosX] = useState(false);
+  const [rayosX, setRayosX] = useState(rayosXInicial);
   const [elegir, setElegir] = useState(false);
   const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const alSeleccionarRef = useRef(onSeleccionModelo);
+  alSeleccionarRef.current = onSeleccionModelo;
   const modos = useRef({ aislado, rayosX, colorUnico });
   modos.current = { aislado, rayosX, colorUnico };
 
@@ -174,6 +182,7 @@ export default function VisorActividad({
     try {
       ws.current = await (visorDePrueba.conectar ?? ((cb: (evento: string) => void) => WorkspaceAPI.connect(el, cb, 30000)))((evento: string) => {
         if (/session\.?invalid/i.test(evento)) void api.tokenTrimble?.(true).then((t) => (t ? ws.current?.embed.setTokens({ accessToken: t }) : undefined));
+        if (evento === "viewer.onSelectionChanged") void alSeleccionar();
       });
       const token = await api.tokenTrimble();
       if (!token) throw new Error("No hay una sesión de Trimble disponible: recargue Trimble Connect (F5).");
@@ -187,6 +196,17 @@ export default function VisorActividad({
       setEstado("");
     }
     conectando.current = false;
+  }
+
+  /** A click on the model: the IFCGUIDs of what is selected now, for whoever listens (the Gantt finds its activities). */
+  async function alSeleccionar() {
+    const v = ws.current?.viewer;
+    if (!v || !alSeleccionarRef.current) return;
+    const sel = ((await v.getSelection().catch(() => [])) ?? []) as { modelId: string; objectRuntimeIds?: number[] }[];
+    const seleccionados = sel.reduce((n, x) => n + (x.objectRuntimeIds?.length ?? 0), 0);
+    if (!seleccionados) return;
+    const guids = await mapa.current.guidsDe(v, sel).catch(() => [] as string[]);
+    alSeleccionarRef.current?.({ guids, seleccionados });
   }
 
   /** Loads the activity's models, finds its elements, paints them by state and shows the 360° points. */

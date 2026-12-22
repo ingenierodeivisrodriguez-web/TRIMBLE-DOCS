@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { Caller, ServiceError } from "../propiedades/service";
 import { calcularSubpresupuesto, SubpresupuestoCalculado } from "./calc";
 import {
+  actividadesDeElementos,
   corteAnterior,
   curvaValorGanado,
   elementosDeTarea,
@@ -273,5 +274,35 @@ describe("elementos de una actividad: ligados a ella y de sus partidas (22-12-20
   it("los vínculos sin guardar se suman a los guardados, una vez por actividad y elemento", () => {
     const l = unirVinculos([{ actividadId: "a1", ifcGuid: "g1", modelId: "m" }], { a1: [{ ifcGuid: "g1", modelId: "m" }, { ifcGuid: "g2", modelId: "m" }], a2: [{ ifcGuid: "g1", modelId: "m" }] });
     assert.deepEqual(l.map((e) => `${e.actividadId}|${e.ifcGuid}`), ["a1|g1", "a1|g2", "a2|g1"]);
+  });
+});
+
+describe("del modelo al Gantt: las actividades de un elemento (vínculo actividad ↔ elementos, fase 3)", () => {
+  const el = (itemId: string, ifcGuid: string, piso: string) => ({ itemId, ifcGuid, modelId: "m", memoria: { piso } });
+  const tarea = (id: string, es: number, partidas: string[], piso?: string) => ({
+    id,
+    tipo: "partida" as const,
+    costo: 10,
+    es,
+    asignaciones: partidas.map((partida) => ({ partida, pct: 100, costo: 10 })),
+    ...(piso ? { ubicacion: [{ columna: "piso", valor: piso }] } : {}),
+  });
+  // A column of Piso 1 is in the formwork, steel and concrete of Piso 1; concrete starts first here.
+  const TAREAS = [tarea("encofrado", 16, ["enc"], "P1"), tarea("acero", 8, ["acero"], "P1"), tarea("concreto", 0, ["conc"], "P1"), tarea("concreto2", 40, ["conc"], "P2")];
+  const ELEMENTOS = [el("enc", "c1", "P1"), el("acero", "c1", "P1"), el("conc", "c1", "P1"), el("conc", "c9", "P2")];
+
+  it("un elemento en varias actividades: la que empieza primero va adelante", () => {
+    assert.deepEqual(actividadesDeElementos(TAREAS, ["c1"], ELEMENTOS, []), ["concreto", "acero", "encofrado"]);
+  });
+
+  it("cuenta lo ligado a la actividad aunque no sea de sus partidas, y respeta la ubicación de las partidas", () => {
+    const tareas = [...TAREAS, tarea("columnas", 4, [])];
+    const propios = [{ actividadId: "columnas", ifcGuid: "c9", modelId: "m" }];
+    // c9 is concrete of Piso 2 (not of «concreto», which is Piso 1) and linked by hand to «columnas».
+    assert.deepEqual(actividadesDeElementos(tareas, ["c9"], ELEMENTOS, propios), ["columnas", "concreto2"]);
+  });
+
+  it("un elemento de ninguna actividad no da ninguna", () => {
+    assert.deepEqual(actividadesDeElementos(TAREAS, ["x1"], ELEMENTOS, []), []);
   });
 });

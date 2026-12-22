@@ -447,6 +447,35 @@ export function unirVinculos(
   return out;
 }
 
+/**
+ * The activities a model element (or several) belongs to, by the same rule as `elementosDeTarea`:
+ * linked to them by IFCGUID, or of one of their partidas in their place. Earliest start first (the
+ * schedule's order breaks ties). `elementos` and `propios` only need the links of those IFCGUIDs.
+ */
+export function actividadesDeElementos<E extends { itemId: string; ifcGuid: string; memoria?: Memoria | null }>(
+  tareas: readonly Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion" | "es">[],
+  guids: readonly string[],
+  elementos: readonly E[],
+  propios: readonly { actividadId: string; ifcGuid: string; modelId: string }[],
+): string[] {
+  const buscados = new Set(guids);
+  const porPartida = porPartidaDe(elementos.filter((e) => buscados.has(e.ifcGuid)));
+  const propiosDe = new Map<string, ElementoPropio[]>();
+  for (const e of propios) {
+    if (!buscados.has(e.ifcGuid)) continue;
+    const l = propiosDe.get(e.actividadId);
+    if (l) l.push(e);
+    else propiosDe.set(e.actividadId, [e]);
+  }
+  const out: { id: string; es: number; orden: number }[] = [];
+  tareas.forEach((t, orden) => {
+    if (t.tipo !== "partida") return;
+    const { partidas, sueltos } = elementosDeTarea(t, porPartida, propiosDe.get(t.id) ?? []);
+    if (sueltos.length || partidas.some((p) => p.elementos.length)) out.push({ id: t.id, es: t.es, orden });
+  });
+  return out.sort((a, b) => a.es - b.es || a.orden - b.orden).map((x) => x.id);
+}
+
 /** Elements grouped by partida (the shape elementosDeTarea reads). */
 export function porPartidaDe<E extends { itemId: string }>(elementos: readonly E[]): Map<string, E[]> {
   const m = new Map<string, E[]>();

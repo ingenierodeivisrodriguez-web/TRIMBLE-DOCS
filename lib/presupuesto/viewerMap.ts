@@ -131,6 +131,45 @@ export class MapaGuids {
     }
     return out;
   }
+
+  /**
+   * The IFCGUIDs of a viewer selection (a click on the model): from what this map already learned,
+   * else the objects' external ids (IFC models), else their GUID property (Revit's IfcGUID). At most
+   * `max` objects per model are read.
+   */
+  async guidsDe(viewer: Visor, seleccion: { modelId: string; objectRuntimeIds?: number[] }[], max = 200): Promise<string[]> {
+    const out = new Set<string>();
+    for (const s of seleccion) {
+      const ids = (s.objectRuntimeIds ?? []).slice(0, max);
+      if (!ids.length) continue;
+      const conocidos = new Map<number, string>();
+      for (const [fileId, m] of this.guids) {
+        if (fileId !== s.modelId && this.alias.get(fileId) !== s.modelId) continue;
+        for (const [g, rt] of m) conocidos.set(rt, g);
+      }
+      let faltan = ids.filter((id) => {
+        const g = conocidos.get(id);
+        if (g) out.add(g);
+        return !g;
+      });
+      if (faltan.length) {
+        const ext = await readObjectGuids(viewer, s.modelId, faltan).catch(() => new Map<number, string>());
+        faltan = faltan.filter((id) => {
+          const g = normalizeGuid(ext.get(id));
+          if (g) out.add(g);
+          return !g;
+        });
+      }
+      if (faltan.length) {
+        const raws = (((await viewer.getObjectProperties(s.modelId, faltan).catch(() => [])) ?? []) as RawObject[]);
+        for (const o of raws) {
+          const g = resolveIfcGuid(null, o.properties ?? []).guid;
+          if (g) out.add(g);
+        }
+      }
+    }
+    return [...out];
+  }
 }
 
 /** The properties of some objects of a model, as a dataset (to measure them). */

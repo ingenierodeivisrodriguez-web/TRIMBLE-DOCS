@@ -133,6 +133,8 @@ export interface GanttProps {
   borrador?: Map<string, { nuevo: boolean; similar: { numero: string; descripcion: string } | null }> | null;
   /** The 4D player (Simulación 4D): its time line over the chart; a click on the dates picks the day. */
   linea4d?: Linea4D | null;
+  /** A row to bring into view with its bar centred on its dates (a new `n` asks again; waits until the row shows). */
+  enfocar?: { id: string; n: number } | null;
 }
 
 const NARANJA_4D = "#e67e00";
@@ -269,6 +271,23 @@ export default function Gantt(props: GanttProps) {
     const x0 = x(f.es, "inicio");
     if (x0 < r.scrollLeft + 20 || x0 > r.scrollLeft + r.clientWidth - 80) r.scrollLeft = Math.max(0, x0 - 60);
   }
+
+  // A row picked from elsewhere (an element clicked in the model): scroll to it and centre its bar.
+  const enfocado = useRef(0);
+  useEffect(() => {
+    const e = props.enfocar;
+    const r = der.current;
+    if (!e || !r || e.n === enfocado.current) return;
+    const i = indice.get(e.id);
+    if (i === undefined) return;
+    enfocado.current = e.n;
+    const visible = r.clientHeight - HEAD_H;
+    const y = i * ROW_H;
+    if (y < r.scrollTop || y + ROW_H > r.scrollTop + visible) r.scrollTop = Math.max(0, y - (visible - ROW_H) / 2);
+    const f = filas[i];
+    if (!f.vacia) r.scrollLeft = Math.max(0, (x(f.es, "inicio") + x(f.ef, "fin")) / 2 - r.clientWidth / 2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.enfocar, indice]);
 
   /** Where the pointer is, in the chart's body. */
   function punto(e: { clientX: number; clientY: number }) {

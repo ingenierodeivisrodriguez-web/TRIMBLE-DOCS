@@ -12,7 +12,7 @@ import type { Actividad, Programacion as ProgramacionDoc } from "../../lib/presu
 import { marcasBorrador } from "../../lib/presupuesto/borradorIA";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
+import { actividadesDeElementos, asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
@@ -635,6 +635,47 @@ export default function Programacion({
   const alVista = useMemo(() => (vista: VistaActividad, elementos: ElementoVinculado[], propios: ElementoPropio[]) => setVistaSel({ vista, elementos, propios }), []);
   /** The chosen activity's elements linked to it and not saved yet (the panel counts them). */
   const pendientesSel = actividadSel ? p.vinculosPendientes[actividadSel.id] : undefined;
+
+  // From the model to the Gantt (22-12-2026, phase 3): an element picked in the panel's viewer
+  // selects its activity, opens its groups and brings its row and bar into view.
+  const [enfoque, setEnfoque] = useState<{ id: string; n: number } | null>(null);
+  const [delModelo, setDelModelo] = useState<{ ids: string[]; seleccionados: number; texto?: string } | null>(null);
+  const seqModelo = useRef(0);
+  function enfocarFila(id: string) {
+    const f = res?.porId.get(id);
+    if (!f) return;
+    setCollapsed((c) => {
+      if (!f.ancestros.some((a) => c.has(a))) return c;
+      const n = new Set(c);
+      for (const a of f.ancestros) n.delete(a);
+      return n;
+    });
+    if (filtroSinVinculo && !sinVinculo.has(id)) setSoloSinVinculo(false);
+    setSelectedId(id);
+    setEnfoque((e) => ({ id, n: (e?.n ?? 0) + 1 }));
+  }
+  async function alSeleccionarModelo({ guids, seleccionados }: { guids: string[]; seleccionados: number }) {
+    // The assistant selects its own candidates in the viewer: those clicks are not for the Gantt.
+    if (asistente || !res) return;
+    const turno = ++seqModelo.current;
+    if (!guids.length) {
+      setDelModelo({ ids: [], seleccionados, texto: "No se pudo leer el IFCGUID de lo seleccionado en el modelo: no se puede buscar su actividad." });
+      return;
+    }
+    try {
+      const [partidas, propios] = await Promise.all([
+        api.elementosDe({ ifcGuids: guids }),
+        api.elementosDeActividades ? api.elementosDeActividades({ ifcGuids: guids }) : Promise.resolve([]),
+      ]);
+      if (turno !== seqModelo.current) return;
+      const tareas = res.filas.filter((f) => f.tipo === "partida" && !f.vacia).map(tareaBaseDe);
+      const ids = actividadesDeElementos(tareas, guids, partidas, unirVinculos(propios, p.vinculosPendientes));
+      setDelModelo({ ids, seleccionados });
+      if (ids.length) enfocarFila(ids[0]);
+    } catch (err) {
+      if (turno === seqModelo.current) setDelModelo({ ids: [], seleccionados, texto: `No se pudo buscar la actividad de lo seleccionado: ${message(err)}` });
+    }
+  }
   // The synced card's figures: ahead/behind today against the schedule, and the validated quantity.
   const sinc = useMemo(() => {
     if (!vistaSel || !filaSel || !actividadSel || !res || !prog) return null;
@@ -1079,6 +1120,37 @@ export default function Programacion({
               />
             </div>
           )}
+          {delModelo && res && (
+            <div className={m.barraEdt} role="status" aria-label="Actividades de lo seleccionado en el modelo">
+              <span className={m.texto}>
+                {delModelo.texto ??
+                  (delModelo.ids.length === 0
+                    ? `${delModelo.seleccionados === 1 ? "El elemento seleccionado" : `Los ${delModelo.seleccionados.toLocaleString("es-CO")} elementos seleccionados`} en el modelo no ${delModelo.seleccionados === 1 ? "pertenece" : "pertenecen"} a ninguna actividad de la programación.`
+                    : `${delModelo.seleccionados === 1 ? "El elemento seleccionado" : `Los ${delModelo.seleccionados.toLocaleString("es-CO")} elementos seleccionados`} en el modelo ${delModelo.ids.length === 1 ? (delModelo.seleccionados === 1 ? "es de" : "son de") : `${delModelo.seleccionados === 1 ? "está" : "están"} en ${delModelo.ids.length} actividades:`}`)}
+              </span>
+              {delModelo.ids.map((id) => {
+                const f = res.porId.get(id);
+                if (!f) return null;
+                const actual = id === selectedId;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={m.btn}
+                    aria-pressed={actual}
+                    style={actual ? { borderColor: "var(--tc-blue-500)", background: "#e8f1fb", fontWeight: 600 } : undefined}
+                    onClick={() => enfocarFila(id)}
+                    title={`Ir a esta actividad en el Gantt (${fechaCorta(f.inicio)} a ${fechaCorta(f.fin)})`}
+                  >
+                    {f.numero} {f.descripcion} · {fechaCorta(f.inicio)}
+                  </button>
+                );
+              })}
+              <button type="button" className={m.icono} onClick={() => setDelModelo(null)} aria-label="Cerrar el aviso">
+                ×
+              </button>
+            </div>
+          )}
           {avisoEdt && (
             <div className={m.barraEdt} role="status">
               <span className={m.texto}>{avisoEdt}</span>
@@ -1175,6 +1247,7 @@ export default function Programacion({
           editable={editaGantt}
           borrador={marcas}
           linea4d={linea4d}
+          enfocar={enfoque}
           onDuracion={(id, v) =>
             setTarea(id, (t) => {
               if (v === null) delete t.duracion;
@@ -1380,6 +1453,8 @@ export default function Programacion({
                     recarga={recarga3d + p.vinculosGuardados}
                     propiosPendientes={pendientesSel}
                     colorUnico={!!actividadEdt && !verSemaforo}
+                    rayosXInicial
+                    onSeleccionModelo={alSeleccionarModelo}
                   />
                 </div>
               )}
