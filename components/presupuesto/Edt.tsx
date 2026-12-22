@@ -32,12 +32,13 @@ import type { Actividad, ColumnaMemoria, NodoEdt, PresupuestoDoc, Programacion }
 import { bloqueadoPor, conReintento } from "./AsistenteIAFases";
 import SecuenciaBim from "./SecuenciaBim";
 import MiniGantt from "./MiniGantt";
-import { miniGantt } from "../../lib/presupuesto/miniGantt";
+import { miniGantt, miniGanttPasos } from "../../lib/presupuesto/miniGantt";
 import VisorBim, { type ModeloLeido, type Simulacion4D } from "./VisorBim";
 import BarraReproductor4D from "./BarraReproductor4D";
-import { useReproductor4D } from "./useReproductor4D";
+import { useModo4D, useReproductor4D } from "./useReproductor4D";
 import { useSimulacion4D } from "./useSimulacion4D";
-import { rango4D } from "../../lib/presupuesto/reproductor4d";
+import { rango4D, rangoDePasos } from "../../lib/presupuesto/reproductor4d";
+import { esProvisional, filasPorPaso, nombresDePasos, pasosDeSecuencia } from "../../lib/presupuesto/secuencia4d";
 import { SIN_NIVEL_BIM } from "../../lib/presupuesto/modeloBim";
 import { unirVinculos } from "../../lib/presupuesto/avance";
 import type { ElementosPendientes } from "./useProgramacion";
@@ -888,15 +889,31 @@ function ProgramaIADialog({
   const enAlcance = (f: Programado["filas"][number]) => !alcance || f.ancestros.includes(alcance) || f.id === alcance;
   const alAbrir = useRef<Map<string, string> | null>(null);
   if (!alAbrir.current) alAbrir.current = new Map(res.filas.map((f) => [f.id, `${f.inicio}|${f.fin}|${f.predecesoras.map((p) => p.id).join(",")}`]));
+  // «Por secuencia» (22-12-2026): while some activity in scope has a provisional duration (the
+  // schedule's 1 day), the player walks steps from the links instead of dates; see secuencia4d.ts.
+  const actividadesAlcance = useMemo(
+    () => (paso === 3 ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia && enAlcance(f)) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paso, res, alcance]
+  );
+  const provisionales4d = useMemo(() => actividadesAlcance.filter(esProvisional).length, [actividadesAlcance]);
+  const modo4d = useModo4D(provisionales4d);
+  const porPasos = modo4d.modo === "secuencia";
+  const nodosEdt = useMemo(() => new Map((prog.edt ?? []).map((n) => [n.id, n])), [prog.edt]);
+  const pasos4d = useMemo(() => (porPasos ? pasosDeSecuencia(actividadesAlcance) : null), [porPasos, actividadesAlcance]);
+  const nombresPasos4d = useMemo(() => (pasos4d ? nombresDePasos(actividadesAlcance, pasos4d, (id) => nodosEdt.get(id)) : []), [pasos4d, actividadesAlcance, nodosEdt]);
   const mini = useMemo(() => {
     if (paso !== 3) return null;
     const filas = res.filas.filter(enAlcance).slice(0, 80);
     const cambiados = new Set(filas.filter((f) => alAbrir.current!.get(f.id) !== `${f.inicio}|${f.fin}|${f.predecesoras.map((p) => p.id).join(",")}`).map((f) => f.id));
-    return miniGantt(filas, (d) => res.cal.horasDel(d), cambiados);
+    return pasos4d ? miniGanttPasos(filas, pasos4d, nombresPasos4d, cambiados) : miniGantt(filas, (d) => res.cal.horasDel(d), cambiados);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paso, res, alcance]);
-  // Step 3's 4D player: it walks the mini-Gantt's working days; the model follows when its elements belong to activities.
-  const rango4d = useMemo(() => (mini ? rango4D(mini.inicio, mini.fin, (d) => res.cal.horasDel(d)) : null), [mini, res.cal]);
+  }, [paso, res, alcance, pasos4d, nombresPasos4d]);
+  // Step 3's 4D player: it walks the mini-Gantt's working days (or its steps); the model follows when its elements belong to activities.
+  const rango4d = useMemo(
+    () => (pasos4d ? rangoDePasos(nombresPasos4d) : mini ? rango4D(mini.inicio, mini.fin, (d) => res.cal.horasDel(d)) : null),
+    [pasos4d, nombresPasos4d, mini, res.cal]
+  );
   const rep4d = useReproductor4D(rango4d);
   const nombrePaquete = useCallback((id: string) => nombreNodo(id) ?? res.porId.get(id)?.descripcion, [nombreNodo, res]);
   // The elements linked straight to activities (by IFCGUID) also take their dates: those saved, read
@@ -920,7 +937,9 @@ function ProgramaIADialog({
     for (const e of unirVinculos(vinculosServidor, vinculosPendientes ?? {})) porGuid.set(e.ifcGuid, [...(porGuid.get(e.ifcGuid) ?? []), e.actividadId]);
     return porGuid;
   }, [vinculosServidor, vinculosPendientes]);
-  const sim = useSimulacion4D({ leido: paso === 3 ? modeloLeido : null, filas: res.filas, nombrePaquete, fecha: rep4d.fecha, pendiente: pendiente4d, propios: propios4d });
+  // By sequence the activities in scope take their step as start and finish (the player's "date" is then a step).
+  const filas4d = useMemo(() => (pasos4d ? filasPorPaso(actividadesAlcance, pasos4d) : res.filas), [pasos4d, actividadesAlcance, res.filas]);
+  const sim = useSimulacion4D({ leido: paso === 3 ? modeloLeido : null, filas: filas4d, nombrePaquete, fecha: rep4d.fecha, pendiente: pendiente4d, propios: propios4d });
   const conVisor = !!(api.tokenTrimble && api.modelosBim);
   const aviso4d = !conVisor
     ? "La vista 3D no está disponible aquí: la línea recorre solo el Gantt."
@@ -931,6 +950,13 @@ function ProgramaIADialog({
         : `Construidos ${sim.cuenta.hecho} · en ejecución ${sim.cuenta.curso} · por construir ${sim.cuenta.pendiente}${
             sim.enCurso.length ? ` · ahora: ${sim.enCurso.slice(0, 3).map((a) => a.nombre).join(", ")}${sim.enCurso.length > 3 ? "…" : ""}` : ""
           }`;
+  const notaModo4d = porPasos
+    ? provisionales4d > 0
+      ? "Las duraciones actuales son provisionales (1 paso por bloque) para validar únicamente el orden constructivo en 3D."
+      : "Por secuencia cada actividad ocupa un paso, tenga la duración que tenga: sirve para revisar el orden constructivo en 3D."
+    : provisionales4d > 0
+      ? `${provisionales4d} actividad${provisionales4d === 1 ? "" : "es"} sin duración real cuenta${provisionales4d === 1 ? "" : "n"} 1 día: estas fechas todavía no son reales.`
+      : "";
   const [antes] = useState(() => {
     const g = miniGantt(res.filas.filter(enAlcance).slice(0, 80), (d) => res.cal.horasDel(d), new Set());
     return g ? { habiles: g.habiles, fin: g.fin } : null;
@@ -958,10 +984,16 @@ function ProgramaIADialog({
       {paso === 3 &&
         (mini ? (
           <>
-            <MiniGantt datos={mini} antes={antes} rep={rep4d} />
+            <MiniGantt datos={mini} antes={antes} rep={rep4d} provisionales={provisionales4d} />
             <BarraReproductor4D
               rep={rep4d}
-              aviso={aviso4d}
+              modo={{ valor: modo4d.modo, elegir: modo4d.elegir }}
+              aviso={
+                <>
+                  {notaModo4d && <div className={m.rp4dNota}>{notaModo4d}</div>}
+                  <div>{aviso4d}</div>
+                </>
+              }
               extra={
                 sim.vinculados > 0 && (
                   <select className={m.rp4dVelocidad} value={pendiente4d} onChange={(e) => setPendiente4d(e.target.value as Simulacion4D["pendiente"])} aria-label="Lo que falta por construir" title="Cómo se ve en el modelo lo que falta por construir">

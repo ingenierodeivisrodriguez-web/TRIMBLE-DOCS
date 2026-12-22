@@ -2165,6 +2165,27 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   (`fechasDeVinculados` en `simulacion4d.ts`). Mientras está prendida, elegir otra fila no cambia el
   panel; al salir, el visor vuelve a la actividad elegida sin recargarse. Sin elementos vinculados, la
   línea recorre el Gantt igual y el aviso dice que la vista 3D se activará cuando se vinculen.
+- **Simulación 4D «Por secuencia» (22-12-2026, plan de 2 fases; fase 1, paso 3 del asistente):** una
+  actividad sin duración escrita y sin partidas con cantidad y rendimiento toma 1 día por omisión
+  (`esProvisional`: `estimada` y sin `estimacion`), así que el cronograma salía irreal (5 pisos en 5 días
+  hábiles). Mientras al menos una actividad del alcance tenga duración provisional, el reproductor arranca
+  «Por secuencia»: recorre pasos en lugar de días. Cada actividad toma un paso solo por sus predecesoras
+  (sin predecesoras, el paso 1; tras una «fin a comienzo», un paso después; con otro tipo de enlace, el
+  mismo paso; no cuentan duraciones ni desfases; `pasosDeSecuencia`), y cada paso se llama como el piso
+  (nodo de la EDT de tipo «nivel») donde está la mayoría de sus actividades, o su paquete si no tienen piso
+  (`nombresDePasos`); todo en `lib/presupuesto/secuencia4d.ts` con sus pruebas. El mini-Gantt cambia
+  «Duración total» por «Secuencia constructiva provisional (duraciones por definir)» y sus columnas son
+  «Paso 1… Paso N» con el piso (`miniGanttPasos`); la barra dice «Paso 3 de 5 · Piso 3», la línea lleva
+  «P3», un clic en una columna lleva a ese paso y a 1x cada paso dura 1,2 s. El modelo se pinta por paso
+  con la misma regla de siempre: cada actividad entra con su paso como inicio y fin (`filasPorPaso`, con
+  claves «paso-00003» que se ordenan como los pasos), así que un elemento de varias actividades va de su
+  primer paso al último. Bajo la barra, la nota «Las duraciones actuales son provisionales (1 paso por
+  bloque) para validar únicamente el orden constructivo en 3D.». El selector «Por secuencia | Por fechas»
+  de la barra (`useModo4D`) pasa solo a «Por fechas» cuando ya no queda ninguna provisional; si la
+  persona lo cambia a mano, se respeta mientras la ventana esté abierta, y cambiar de modo vuelve al paso
+  o día 1. «Por fechas» con provisionales avisa «N actividades sin duración real cuentan 1 día: estas
+  fechas todavía no son reales.». El aviso violeta del mini-Gantt dice ahora «N nuevas o cambiadas en esta
+  ventana», que es lo que cuenta (antes «cambiadas por la propuesta»). Sin cambios en Supabase.
 - **Elementos ligados a cada actividad (22-12-2026, plan de 3 fases; fase 1):** una actividad podía
   tener elementos del modelo ligados directamente por IFCGUID (tabla `presupuesto_actividad_elementos`,
   que llena «Analizar el modelo»), pero el panel, el semáforo y la 4D solo miraban los elementos de sus

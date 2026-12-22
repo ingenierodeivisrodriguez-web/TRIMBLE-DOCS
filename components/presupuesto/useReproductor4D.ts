@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { avanzar, desplazamientoDias, indiceDe, type Rango4D, type Velocidad4D } from "../../lib/presupuesto/reproductor4d";
+import { modoAutomatico, type Modo4D } from "../../lib/presupuesto/secuencia4d";
 
 export interface Reproductor4D {
   rango: Rango4D | null;
@@ -60,10 +61,15 @@ export function useReproductor4D(rango: Rango4D | null): Reproductor4D {
     setReproduciendo(false);
   }, []);
 
-  // A new range (other activities, other dates): keep the day when it still fits.
-  const clave = rango ? `${rango.inicio}|${rango.fin}|${rango.habiles.length}` : "";
+  // A new range (other activities, other dates): keep the day when it still fits. Between
+  // steps and dates («Por secuencia» / «Por fechas») a day is not a step: back to the start.
+  const modo = rango ? (rango.pasos ? "pasos" : "dias") : "";
+  const modoAntes = useRef(modo);
+  const clave = rango ? `${modo}|${rango.inicio}|${rango.fin}|${rango.habiles.length}` : "";
   useEffect(() => {
-    if (!rango) {
+    const cambio = modoAntes.current !== modo;
+    modoAntes.current = modo;
+    if (!rango || cambio) {
       parar();
       mover(0);
       return;
@@ -116,6 +122,16 @@ export function useReproductor4D(rango: Rango4D | null): Reproductor4D {
     () => ({ rango, indice: i, fecha: rango ? rango.habiles[i] : "", reproduciendo, velocidad, setVelocidad, alternar, reiniciar, irA, irAFecha, escuchar, posicion }),
     [rango, i, reproduciendo, velocidad, alternar, reiniciar, irA, irAFecha, escuchar, posicion]
   );
+}
+
+/**
+ * How the 4D player walks: by sequence while some activity's duration is
+ * provisional, by dates once none is; when the person picks one, it stays
+ * while this screen is open.
+ */
+export function useModo4D(provisionales: number): { modo: Modo4D; elegir: (m: Modo4D) => void } {
+  const [elegido, setElegido] = useState<Modo4D | null>(null);
+  return { modo: elegido ?? modoAutomatico(provisionales), elegir: setElegido };
 }
 
 /** What a Gantt needs of the player to draw its time line (stable while the schedule doesn't change). */
