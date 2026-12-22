@@ -495,6 +495,34 @@ export function actividadesDeElementos<E extends { itemId: string; ifcGuid: stri
 }
 
 /**
+ * How many model elements each activity has — the panel's «Modelo 3D (N)», by the same rule
+ * (elementosDeTarea): linked to it by IFCGUID, or of its partidas in its place; one per IFCGUID.
+ * `elementos` holds the elements of the activities' partidas; `propios` their links.
+ */
+export function cuentaElementosPorActividad<E extends { itemId: string; ifcGuid: string; memoria?: Memoria | null }>(
+  tareas: readonly Pick<TareaBase, "id" | "tipo" | "costo" | "asignaciones" | "ubicacion">[],
+  elementos: readonly E[],
+  propios: readonly { actividadId: string; ifcGuid: string; modelId: string }[],
+): Map<string, number> {
+  const porPartida = porPartidaDe(elementos);
+  const propiosDe = new Map<string, ElementoPropio[]>();
+  for (const e of propios) {
+    const l = propiosDe.get(e.actividadId);
+    if (l) l.push(e);
+    else propiosDe.set(e.actividadId, [e]);
+  }
+  const out = new Map<string, number>();
+  for (const t of tareas) {
+    if (t.tipo !== "partida") continue;
+    const { partidas, sueltos } = elementosDeTarea(t, porPartida, propiosDe.get(t.id) ?? []);
+    const guids = new Set<string>(sueltos.map((e) => e.ifcGuid));
+    for (const p of partidas) for (const e of p.elementos) guids.add(e.ifcGuid);
+    out.set(t.id, guids.size);
+  }
+  return out;
+}
+
+/**
  * The activities whose share of these partidas depends on what is linked to them (no place, and one
  * of the partidas assigned): actividadesDeElementos needs all their links and all those partidas' elements.
  */

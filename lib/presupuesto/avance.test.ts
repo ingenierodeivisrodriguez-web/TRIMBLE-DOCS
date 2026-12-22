@@ -4,6 +4,7 @@ import { Caller, ServiceError } from "../propiedades/service";
 import { calcularSubpresupuesto, SubpresupuestoCalculado } from "./calc";
 import {
   actividadesCandidatas,
+  cuentaElementosPorActividad,
   actividadesDeElementos,
   corteAnterior,
   curvaValorGanado,
@@ -327,5 +328,35 @@ describe("del modelo al Gantt: las actividades de un elemento (vínculo activida
     assert.deepEqual(actividadesDeElementos(tareas, ["c1"], ELEMENTOS, propios), ["concreto", "columnas", "acero", "encofrado"]);
     // Without links it takes the whole partida.
     assert.deepEqual(actividadesDeElementos(tareas, ["c9"], ELEMENTOS, []), ["columnas", "concreto2"]);
+  });
+});
+
+describe("columna «3D» del Gantt: cuántos elementos tiene cada actividad (ligar desde el panel, fase 2)", () => {
+  const el = (itemId: string, ifcGuid: string, piso: string) => ({ itemId, ifcGuid, modelId: "m", memoria: { piso } });
+  const tarea = (id: string, partidas: string[], piso?: string) => ({
+    id,
+    tipo: "partida" as const,
+    costo: 10,
+    asignaciones: partidas.map((partida) => ({ partida, pct: 100, costo: 10 })),
+    ...(piso ? { ubicacion: [{ columna: "piso", valor: piso }] } : {}),
+  });
+  // Two columns per floor, each in the formwork and the concrete.
+  const ELEMENTOS = ["enc", "conc"].flatMap((p) => [el(p, "c1", "P1"), el(p, "c2", "P1"), el(p, "c3", "P2"), el(p, "c4", "P2")]);
+
+  it("cuenta una vez cada elemento aunque esté en varias de sus partidas, y respeta la ubicación", () => {
+    const n = cuentaElementosPorActividad([tarea("piso1", ["enc", "conc"], "P1"), tarea("todo", ["conc"])], ELEMENTOS, []);
+    assert.equal(n.get("piso1"), 2);
+    assert.equal(n.get("todo"), 4);
+  });
+
+  it("suma lo ligado a la actividad, y sin ubicación toma de la partida solo lo ligado", () => {
+    const propios = [
+      { actividadId: "columnas", ifcGuid: "c1", modelId: "m" },
+      { actividadId: "suelta", ifcGuid: "x1", modelId: "m" },
+    ];
+    const n = cuentaElementosPorActividad([tarea("columnas", ["conc"]), tarea("suelta", []), tarea("nada", [])], ELEMENTOS, propios);
+    assert.equal(n.get("columnas"), 1);
+    assert.equal(n.get("suelta"), 1);
+    assert.equal(n.get("nada"), 0);
   });
 });

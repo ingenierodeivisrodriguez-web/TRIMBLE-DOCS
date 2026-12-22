@@ -9,6 +9,7 @@ import { parseDisplayDate, todayIso } from "../../lib/propiedades/values";
 import { C, NumInput, TextCommit } from "./ui";
 import { fechaEn } from "../../lib/presupuesto/reproductor4d";
 import { useDesplazamiento4D, type Linea4D } from "./useReproductor4D";
+import m from "./modus.module.css";
 
 const ROW_H = 30;
 const HEAD_H = 50;
@@ -20,6 +21,7 @@ const COLUMNAS: { key: string; titulo: string; ancho: number; align?: "left" | "
   { key: "partida", titulo: "Partida", ancho: 300 },
   { key: "duracion", titulo: "Duración", ancho: 80, align: "right", title: "Días hábiles. Vacío: se estima con metrado ÷ (rendimiento × cuadrillas)" },
   { key: "inicio", titulo: "Inicio", ancho: 112, align: "center", title: "Escribir una fecha fija 'no comenzar antes de'; vacío la quita" },
+  { key: "v3d", titulo: "3D", ancho: 62, align: "center", title: "Elementos del modelo de la actividad: ligados a ella y de sus partidas en su ubicación (la cuenta del panel «Modelo 3D»). Clic: verlos en el panel" },
   { key: "avance360", titulo: "Avance 360°", ancho: 112, align: "center", title: "Avance validado en las fotos 360° frente a lo planeado en la línea base a hoy (solo para mirar: el avance que se guarda entra por el corte)" },
   { key: "fin", titulo: "Fin", ancho: 96, align: "center" },
   { key: "pred", titulo: "Predecesoras", ancho: 124, title: "Filas, p. ej. 4; 6CC+2; 9FF-1 (FC fin-comienzo, CC, FF, CF; + días de espera, - días de adelanto)" },
@@ -32,7 +34,9 @@ const COLUMNAS: { key: string; titulo: string; ancho: number; align?: "left" | "
 export const COLUMNAS_BASICAS = ["fila", "item", "partida", "duracion", "inicio"];
 /** Shown only while the traffic light is on (not in «Más columnas»). */
 const COLUMNA_SEMAFORO = "avance360";
-export const COLUMNAS_EXTRA = COLUMNAS.filter((c) => !COLUMNAS_BASICAS.includes(c.key) && c.key !== COLUMNA_SEMAFORO).map((c) => ({ key: c.key, titulo: c.titulo }));
+/** Always shown where the Gantt gets the activities' element counts (Programación). */
+const COLUMNA_3D = "v3d";
+export const COLUMNAS_EXTRA = COLUMNAS.filter((c) => !COLUMNAS_BASICAS.includes(c.key) && c.key !== COLUMNA_SEMAFORO && c.key !== COLUMNA_3D).map((c) => ({ key: c.key, titulo: c.titulo }));
 
 /** Colours of the traffic light (Modus): the validated part is always green, the rest by the state. */
 const chipBorrador: React.CSSProperties = { flex: "none", marginLeft: 6, padding: "0 6px", borderRadius: 8, background: "#7c3aed", color: "#fff", fontSize: 10.5, fontWeight: 600, lineHeight: "16px" };
@@ -135,6 +139,12 @@ export interface GanttProps {
   linea4d?: Linea4D | null;
   /** A row to bring into view with its bar centred on its dates (a new `n` asks again; waits until the row shows). */
   enfocar?: { id: string; n: number } | null;
+  /** The «3D» column: model elements of each activity (null: being read). With onVinculo3d the column shows. */
+  vinculo3d?: Map<string, number> | null;
+  /** Why the counts could not be read (the column shows «?»). */
+  vinculo3dError?: string;
+  /** A click on a row's «3D» chip: open its elements in the side panel. */
+  onVinculo3d?: (id: string) => void;
 }
 
 const NARANJA_4D = "#e67e00";
@@ -186,14 +196,15 @@ export default function Gantt(props: GanttProps) {
   const izq = useRef<HTMLDivElement>(null);
   const der = useRef<HTMLDivElement>(null);
   const columnasVisibles = useMemo(
-    () => new Set([...COLUMNAS_BASICAS, ...(props.columnasExtra ?? []), ...(semaforo ? [COLUMNA_SEMAFORO] : [])]),
-    [props.columnasExtra, semaforo],
+    () => new Set([...COLUMNAS_BASICAS, ...(props.onVinculo3d ? [COLUMNA_3D] : []), ...(props.columnasExtra ?? []), ...(semaforo ? [COLUMNA_SEMAFORO] : [])]),
+    [props.columnasExtra, semaforo, props.onVinculo3d],
   );
   const ANCHO_TABLA = COLUMNAS.filter((c) => columnasVisibles.has(c.key)).reduce((s, c) => s + c.ancho, 0);
-  // null: as wide as the table, up to 720 px (until the divider is dragged).
+  // null: as wide as the table, up to 790 px (until the divider is dragged).
   const [anchoArrastrado, setAnchoIzq] = useState<number | null>(null);
-  // With every column the table would hide the chart: it opens at most 720 px wide (the divider widens it).
-  const anchoIzq = Math.min(anchoArrastrado ?? Math.min(ANCHO_TABLA + 2, 720), ANCHO_TABLA + 2);
+  // With every column the table would hide the chart: it opens at most 790 px wide (the divider widens it;
+  // the basic ones, «3D» and the traffic light's fit).
+  const anchoIzq = Math.min(anchoArrastrado ?? Math.min(ANCHO_TABLA + 2, 790), ANCHO_TABLA + 2);
   const [vista, setVista] = useState({ top: 0, alto: 600 });
   const [errores, setErrores] = useState<Map<string, string>>(new Map());
   const cuerpo = useRef<HTMLDivElement>(null);
@@ -501,7 +512,34 @@ export default function Gantt(props: GanttProps) {
                       )
                     )}
                   </Celda>
-                  <Celda c={5} title={esPartida && !f.vacia ? (semaforo?.get(f.id) ? ayudaSemaforo(semaforo.get(f.id)!) : "No está en la línea base vigente: guarde una línea base nueva para medirla.") : undefined}>
+                  <Celda c={5}>
+                    {esPartida &&
+                      !f.vacia &&
+                      props.onVinculo3d &&
+                      (() => {
+                        const n = props.vinculo3d?.get(f.id);
+                        if (props.vinculo3dError) return <span style={{ color: "#9aa0a6" }} title={`No se pudieron leer los elementos del modelo: ${props.vinculo3dError}`}>?</span>;
+                        if (n === undefined) return <span style={{ color: "#9aa0a6" }} title="Leyendo los elementos del modelo de las actividades...">…</span>;
+                        return (
+                          <button
+                            type="button"
+                            data-v3d={n}
+                            className={n > 0 ? m.chipActivo : m.chipVinculo}
+                            title={
+                              n > 0
+                                ? `${n.toLocaleString("es-CO")} elemento(s) del modelo: ligados a la actividad y de sus partidas en su ubicación. Clic: verlos en el panel`
+                                : editable
+                                  ? "La actividad no tiene elementos del modelo. Clic: abrir el panel con el modelo para ligarlos"
+                                  : "La actividad no tiene elementos del modelo"
+                            }
+                            onClick={() => props.onVinculo3d!(f.id)}
+                          >
+                            {n > 0 ? `◎ ${n.toLocaleString("es-CO")}` : editable ? "＋ 3D" : "Sin 3D"}
+                          </button>
+                        );
+                      })()}
+                  </Celda>
+                  <Celda c={6} title={esPartida && !f.vacia ? (semaforo?.get(f.id) ? ayudaSemaforo(semaforo.get(f.id)!) : "No está en la línea base vigente: guarde una línea base nueva para medirla.") : undefined}>
                     {esPartida &&
                       !f.vacia &&
                       (() => {
@@ -528,8 +566,8 @@ export default function Gantt(props: GanttProps) {
                         );
                       })()}
                   </Celda>
-                  <Celda c={6}>{!f.vacia && fechaCorta(f.fin)}</Celda>
-                  <Celda c={7} title={error ?? (res.enCiclo.has(f.id) ? "Estas predecesoras forman un ciclo: se ignoran" : undefined)}>
+                  <Celda c={7}>{!f.vacia && fechaCorta(f.fin)}</Celda>
+                  <Celda c={8} title={error ?? (res.enCiclo.has(f.id) ? "Estas predecesoras forman un ciclo: se ignoran" : undefined)}>
                     {esPartida && editable ? (
                       <TextCommit
                         value={textoPredecesoras(f.predecesoras, filaDe)}
@@ -550,16 +588,16 @@ export default function Gantt(props: GanttProps) {
                       esPartida && textoPredecesoras(f.predecesoras, filaDe)
                     )}
                   </Celda>
-                  <Celda c={8}>
+                  <Celda c={9}>
                     {esPartida && editable ? (
                       <NumInput value={f.cuadrillas} decimals={Number.isInteger(f.cuadrillas) ? 0 : 2} allowEmpty ariaLabel={`Cuadrillas de la fila ${f.fila}`} onCommit={(v) => props.onCuadrillas(f.id, v)} style={celdaInput} />
                     ) : (
                       esPartida && fmt(f.cuadrillas, 0)
                     )}
                   </Celda>
-                  <Celda c={9}>{f.rendimiento !== null && fmt(f.rendimiento)}</Celda>
-                  <Celda c={10}>{f.metrado !== null && fmt(f.metrado)}</Celda>
-                  <Celda c={11} style={{ color: f.critica ? COLOR.critica : undefined }}>
+                  <Celda c={10}>{f.rendimiento !== null && fmt(f.rendimiento)}</Celda>
+                  <Celda c={11}>{f.metrado !== null && fmt(f.metrado)}</Celda>
+                  <Celda c={12} style={{ color: f.critica ? COLOR.critica : undefined }}>
                     {!f.vacia && esPartida && fmt(f.holgura, Number.isInteger(f.holgura) ? 0 : 2)}
                   </Celda>
                 </div>

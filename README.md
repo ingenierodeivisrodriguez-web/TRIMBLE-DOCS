@@ -2232,6 +2232,16 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   la búsqueda del modelo al Gantt y la columna IFC de «Impacto en el presupuesto»). En la búsqueda del
   modelo al Gantt, si la actividad que se ve ya tiene el elemento tocado, el panel se queda en ella (para
   quitarlo, o ver las demás en la franja). Sin cambios en Supabase.
+- **Columna «3D» en la tabla del Gantt (22-12-2026, fase 2):** junto a «Inicio», siempre visible (no está
+  en «Más columnas»), cada actividad muestra cuántos elementos del modelo tiene: «◎ N» en azul, o «＋ 3D»
+  en gris si no tiene ninguno («Sin 3D» para quien no puede editar). La cuenta usa la regla del panel
+  (`cuentaElementosPorActividad` en `lib/presupuesto/avance.ts`), así que coincide con «Modelo 3D (N)».
+  Los elementos se leen una vez al abrir la pestaña, en la misma lectura que usa la Simulación 4D (que ya
+  no vuelve a leer al prenderla), y otra vez si cambian las actividades o sus partidas o se guardan
+  vínculos; los vínculos sin guardar cuentan. Mientras se leen sale «…»; si la lectura falla, «?» con el
+  motivo. Un clic en el chip elige la fila y abre el panel en «Modelo 3D»; con «＋ 3D» el panel abre el
+  modelo del presupuesto listo para ligar. La tabla abre hasta 790 px de ancho para que quepan «3D» y la
+  columna del semáforo. Sin cambios en Supabase.
 - **Borrador IA en el Gantt (21-12-2026):** el asistente trabaja sobre una copia de la programación. Al
   cerrarlo con cambios, el Gantt muestra el borrador con una franja violeta «✨ Vista previa borrador IA
   activa» (cuántas filas nuevas, cambiadas y posibles duplicados) y tres botones: «Autorizar cambios»

@@ -12,7 +12,7 @@ import type { Actividad, Programacion as ProgramacionDoc } from "../../lib/presu
 import { marcasBorrador } from "../../lib/presupuesto/borradorIA";
 import { tablaCalendarioInsumos, tablaCalendarioValorizado, tablaCurvaS, tablaProgramacion } from "../../lib/presupuesto/reportes";
 import { ColumnaMemoria, MAX_DURACION_DIAS, PresupuestoDoc, TareaProgramada } from "../../lib/presupuesto/types";
-import { actividadesCandidatas, actividadesDeElementos, asignacionesDe, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
+import { actividadesCandidatas, actividadesDeElementos, asignacionesDe, cuentaElementosPorActividad, cumpleUbicacion, indicadores, Medidor, tareaBaseDe, unirVinculos, type ElementoPropio } from "../../lib/presupuesto/avance";
 import { adelantoDias, metradoValidado, type Estados360Response, type VistaActividad } from "../../lib/presupuesto/visorActividad";
 import type { ElementoVinculado } from "../../lib/presupuesto/types";
 import { sumarDias } from "../../lib/presupuesto/calendario";
@@ -301,20 +301,18 @@ export default function Programacion({
   /** Elements linked straight to the activities (by IFCGUID), saved on the server. */
   const [propios4d, setPropios4d] = useState<{ actividadId: string; ifcGuid: string; modelId: string }[]>([]);
   const [error4d, setError4d] = useState("");
+  /** Every activity of the table (the «3D» column counts their elements). */
+  const tareasProy = useMemo(() => (res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia).map(tareaBaseDe) : []), [res]);
   const tareas4d = useMemo(() => (sim4d && res ? res.filas.filter((f) => f.tipo === "partida" && !f.vacia && f.inicio && f.fin).map(tareaBaseDe) : []), [sim4d, res]);
   const rango4d = useMemo(() => (sim4d && res ? rangoDeActividades(tareas4d, (d) => res.cal.horasDel(d)) : null), [sim4d, res, tareas4d]);
   const rep4d = useReproductor4D(rango4d);
   // The model elements of the activities — of their partidas, and linked to them by IFCGUID —, read
-  // when it starts (and again if the activities or their partidas change, or links were saved).
-  const partidas4d = useMemo(() => [...new Set(tareas4d.flatMap((t) => asignacionesDe(t).map((a) => a.partida)))].sort().join("|"), [tareas4d]);
-  const actividades4d = useMemo(() => tareas4d.map((t) => t.id).sort().join("|"), [tareas4d]);
+  // once when the tab opens, for the «3D» column and the 4D (and again if the activities or their
+  // partidas change, or links were saved).
+  const partidas4d = useMemo(() => [...new Set(tareasProy.flatMap((t) => asignacionesDe(t).map((a) => a.partida)))].sort().join("|"), [tareasProy]);
+  const actividades4d = useMemo(() => tareasProy.map((t) => t.id).sort().join("|"), [tareasProy]);
   useEffect(() => {
     setError4d("");
-    if (!sim4d) {
-      setVinculados4d(null);
-      setPropios4d([]);
-      return;
-    }
     const ids = partidas4d ? partidas4d.split("|") : [];
     const actividades = actividades4d ? actividades4d.split("|") : [];
     let vivo = true;
@@ -337,8 +335,19 @@ export default function Programacion({
     return () => {
       vivo = false;
     };
-  }, [sim4d, partidas4d, actividades4d, api, recarga3d, p.vinculosGuardados]);
+  }, [partidas4d, actividades4d, api, recarga3d, p.vinculosGuardados]);
   const vinculos4d = useMemo(() => unirVinculos(propios4d, p.vinculosPendientes), [propios4d, p.vinculosPendientes]);
+  /** The «3D» column: each activity's elements, by the panel's rule (null while they are read). */
+  const cuentas3d = useMemo(
+    () => (vinculados4d ? cuentaElementosPorActividad(tareasProy, vinculados4d, vinculos4d) : null),
+    [vinculados4d, tareasProy, vinculos4d]
+  );
+  /** A row's «3D» chip: the side panel on its model (with nothing yet, the panel opens the model to link it). */
+  function abrir3d(id: string) {
+    setSelectedId(id);
+    setPestana3d("modelo");
+    setPanelAbierto(true);
+  }
   const fechas4d = useMemo(() => fechasDeVinculados(tareas4d, vinculados4d ?? [], vinculos4d), [tareas4d, vinculados4d, vinculos4d]);
   // The elements with dates, one per IFCGUID; kept while the same ones (the viewer loads their models once).
   const lista4d = useMemo(
@@ -1317,6 +1326,9 @@ export default function Programacion({
           borrador={marcas}
           linea4d={linea4d}
           enfocar={enfoque}
+          vinculo3d={cuentas3d}
+          vinculo3dError={error4d || undefined}
+          onVinculo3d={abrir3d}
           onDuracion={(id, v) =>
             setTarea(id, (t) => {
               if (v === null) delete t.duracion;
