@@ -70,6 +70,8 @@ export default function SecuenciaBim({
   onIluminar,
   vinculosPendientes,
   vinculosGuardados,
+  prog,
+  existentes,
 }: {
   api: PresupuestoApi;
   leido: ModeloLeido;
@@ -109,6 +111,10 @@ export default function SecuenciaBim({
   vinculosPendientes?: ElementosPendientes;
   /** Goes up when links were written on the server. */
   vinculosGuardados?: number;
+  /** The schedule as the assistant edits it (step 1 sees what the EDT already has). */
+  prog?: Programacion;
+  /** The packages outside the AI draft: «Reemplazar» annuls these and removes the draft's own. */
+  existentes?: Set<string>;
 }) {
   const ver = (n: 1 | 2 | 3) => paso === undefined || paso === n;
   const [propuestas, setPropuestas] = useState<PropuestaPartidaBim[] | null>(null);
@@ -227,7 +233,7 @@ export default function SecuenciaBim({
       <div className={m.asisGrupo} hidden={!ver(1)}>
       <VersionModelo api={api} leido={leido} actividades={actividades} partidasPresupuesto={partidasPresupuesto} rutaDe={rutaDe} onSeleccionar={onSeleccionar} />
 
-      <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} />
+      <AnalisisModelo leido={leido} alcance={alcance} nombreAlcance={nombreAlcance} setProg={setProg} onSeleccionar={onSeleccionar} prog={prog} existentes={existentes} />
 
       </div>
 

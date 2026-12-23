@@ -214,6 +214,7 @@ export function ProgramaIAVentana({
   conModelo,
   vinculosPendientes,
   vinculosGuardados = 0,
+  existentes,
   onClose,
 }: {
   prog: Programacion;
@@ -230,6 +231,8 @@ export function ProgramaIAVentana({
   vinculosPendientes?: ElementosPendientes;
   /** Goes up when links were written on the server (they are read again). */
   vinculosGuardados?: number;
+  /** The packages of the schedule outside the AI draft (step 1's «Reemplazar» annuls them). */
+  existentes?: Set<string>;
   onClose: () => void;
 }) {
   const partidas = useMemo(() => partidasDelPresupuesto(doc, calculados), [doc, calculados]);
@@ -246,6 +249,7 @@ export function ProgramaIAVentana({
       partidasPresupuesto={partidas}
       vinculosPendientes={vinculosPendientes}
       vinculosGuardados={vinculosGuardados}
+      existentes={existentes}
       onClose={onClose}
     />
   );
@@ -755,6 +759,7 @@ function ProgramaIADialog({
   partidasPresupuesto,
   vinculosPendientes,
   vinculosGuardados = 0,
+  existentes,
   onClose,
 }: {
   prog: Programacion;
@@ -764,6 +769,7 @@ function ProgramaIADialog({
   projectId: string;
   vinculosPendientes?: ElementosPendientes;
   vinculosGuardados?: number;
+  existentes?: Set<string>;
   alcanceInicial: string | null;
   /** Opens with the model viewer and this activity's sheet. */
   actividadInicial?: string | null;
@@ -1124,6 +1130,8 @@ function ProgramaIADialog({
           onIluminar={setVioleta}
           vinculosPendientes={vinculosPendientes}
           vinculosGuardados={vinculosGuardados}
+          prog={prog}
+          existentes={existentes}
         />
       ) : (
         sinModelo

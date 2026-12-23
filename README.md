@@ -2462,6 +2462,27 @@ sigue activo para reintentar. El diccionario inicial es una plantilla fija por
 sistema (no de la IA) y la secuencia entre sistemas la sigue ordenando
 «Proponer».
 
+**Reemplazar o agregar (23-12-2026):** antes, el árbol del modelo siempre se
+agregaba debajo de lo que ya tenía la EDT, así que grupos viejos o de prueba
+(«CONTRUCCION», «SDSSD») quedaban arriba, mezclados. Ahora, si en el lugar donde
+va el árbol (toda la EDT en la raíz, o lo que tiene el grupo elegido) ya hay
+grupos o paquetes, el paso 1 dice qué hay («2 grupo(s) (CONTRUCCION, SDSSD), sin
+paquetes activos») y deja elegir: **«Reemplazar la EDT actual»** o **«Agregar a
+la EDT actual»** (el comportamiento de antes). Viene marcado «Reemplazar» si en
+ese lugar solo hay grupos vacíos, y «Agregar» si hay paquetes activos; para
+reemplazarlos se elige y se confirma en un aviso que los lista. Al reemplazar,
+los grupos de ese lugar se quitan (un grupo elegido queda, vacío, para recibir
+el árbol); los paquetes que ya existían fuera del borrador IA **no se borran**:
+pasan a anulados con el motivo «Reemplazada por la EDT del modelo», liberan su %
+de cada partida y guardan los enlaces para reactivarlos; los que solo existían en
+el borrador se quitan junto con sus elementos ligados pendientes
+(`EVENTO_QUITAR_ELEMENTOS_ACTIVIDAD`). La regla está en
+`lib/presupuesto/reemplazarEdt.ts` (`contenidoDelLugar`, `vaciarLugar`, con sus
+pruebas). Todo ocurre dentro del borrador IA: nada cambia en la programación
+hasta «Autorizar cambios» y «Guardar», y «Descartar» lo deshace. Un paquete
+anulado cuyo grupo se quitó no se puede reactivar hasta volver a crear el grupo
+(la misma regla de «Eliminar grupo»). Sin cambios en Supabase.
+
 **Fase 4 (partidas de las actividades):** segundo paso de «Con el modelo
 BIM» (`components/presupuesto/PartidasActividades.tsx`,
 `lib/presupuesto/partidasActividad.ts`). Lee los elementos guardados de las

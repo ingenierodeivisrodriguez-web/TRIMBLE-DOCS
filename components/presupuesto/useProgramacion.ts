@@ -10,6 +10,8 @@ import { message } from "./ui";
 
 /** Sent by the model analysis: the elements of new activities, linked when the schedule is saved. */
 export const EVENTO_ELEMENTOS_ACTIVIDAD = "presupuesto:elementos-de-actividades";
+/** Sent when draft-only activities are removed (the EDT replaced): their pending links go too. */
+export const EVENTO_QUITAR_ELEMENTOS_ACTIVIDAD = "presupuesto:quitar-elementos-de-actividades";
 export type ElementosPendientes = Record<string, { ifcGuid: string; modelId: string }[]>;
 
 /**
@@ -55,8 +57,19 @@ export function useProgramacion(api: PresupuestoApi, abierta: boolean, usuario: 
       ponerPendientes(junto);
       if (ref.current && Object.values(detalle).some((l) => l.length)) setDirty(true);
     };
+    const onQuitar = (e: Event) => {
+      const ids = (e as CustomEvent<string[]>).detail;
+      if (!ids?.some((id) => id in pendientes.current)) return;
+      const quedan = { ...pendientes.current };
+      for (const id of ids) delete quedan[id];
+      ponerPendientes(quedan);
+    };
     window.addEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
-    return () => window.removeEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
+    window.addEventListener(EVENTO_QUITAR_ELEMENTOS_ACTIVIDAD, onQuitar);
+    return () => {
+      window.removeEventListener(EVENTO_ELEMENTOS_ACTIVIDAD, onPendientes);
+      window.removeEventListener(EVENTO_QUITAR_ELEMENTOS_ACTIVIDAD, onQuitar);
+    };
   }, [ponerPendientes]);
 
   const cargar = useCallback(async () => {

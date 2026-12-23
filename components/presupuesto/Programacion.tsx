@@ -266,6 +266,8 @@ export default function Programacion({
     if (!borradorIA) vinculosAlEmpezar.current = p.vinculosPendientes;
     setBorradorIA((b) => (b ?? prog ? cambio((b ?? prog)!) : b));
   }
+  /** The packages of the schedule outside the AI draft («Reemplazar» annuls these and removes the draft's own). */
+  const existentesEdt = useMemo(() => new Set((prog?.actividades ?? []).map((a) => a.id)), [prog?.actividades]);
   function descartarBorrador() {
     p.restaurarVinculos(vinculosAlEmpezar.current);
     setBorradorIA(null);
@@ -1824,7 +1826,7 @@ export default function Programacion({
         );
       case "iaEdt":
         return res ? (
-          <ProgramaIAVentana prog={borradorIA ?? prog} setProg={cambiarBorrador} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} vinculosPendientes={p.vinculosPendientes} vinculosGuardados={p.vinculosGuardados} onClose={cerrarAsistenteEdt} />
+          <ProgramaIAVentana prog={borradorIA ?? prog} setProg={cambiarBorrador} res={res} doc={doc} calculados={calculados} api={api} projectId={projectId} alcance={grupoElegido} actividad={dialogo.actividad} conModelo={dialogo.modelo} vinculosPendientes={p.vinculosPendientes} vinculosGuardados={p.vinculosGuardados} existentes={existentesEdt} onClose={cerrarAsistenteEdt} />
         ) : null;
       case "balance":
         return res ? <LineaBalanceDialog res={res} avancePct={avancePct} onClose={close} /> : null;
