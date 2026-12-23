@@ -1,17 +1,25 @@
 "use client";
 
 import { CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { buscarElementos, contarRamas, enRama, enUnidad, parteDe, Rama, rangoLod, siguienteCodigo } from "../../lib/loin/arbol";
 import type { LoinApi } from "../../lib/loin/client";
-import { conteoPorNdi, nombreNdi } from "../../lib/loin/ndi";
-import type { CamposModelo, Disciplina, Elemento, ElementosResponse, EstadoResponse, GrupoTdi, Imagen, Parametro } from "../../lib/loin/types";
+import { etapasOrdenadas, indiceCeldas } from "../../lib/loin/matriz";
+import type { CamposModelo, Disciplina, Elemento, ElementosResponse, EstadoResponse, GrupoTdi, Imagen, MatrizResponse, Parametro, Subdisciplina, Unidad } from "../../lib/loin/types";
 import { CATEGORY_COLORS } from "../../lib/graficos/colors";
-import { acceptButton, C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
-import ElementoDialog from "./ElementoDialog";
+import { coincide } from "../../lib/presupuesto/format";
+import { baseInput, C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
+import ArbolDisciplinas from "./ArbolDisciplinas";
+import BarraUnidades from "./BarraUnidades";
+import ElementoDialog, { Seccion } from "./ElementoDialog";
 import ImportarIdsDialog from "./ImportarIdsDialog";
-import { ayuda, botonPrincipal, botonSecundario, campo, etiquetaNdi, inactivo, linkBtn } from "./estilos";
+import { ayuda, botonPrincipal, botonSecundario, campo, linkBtn } from "./estilos";
+import { Icono } from "./iconos";
+import type { AccionMenu } from "./MenuAcciones";
 import PlantillasDialog from "./PlantillasDialog";
+import TarjetaElemento from "./TarjetaElemento";
+import { useAngosto } from "./useAngosto";
 
-/** Disciplines on the left, the elements to model of the chosen one on the right. */
+/** The tree of disciplines on the left; on the right the elements to model of the branch chosen, in a structural unit or in all. */
 export default function Disciplinas({
   api,
   estado,
@@ -19,6 +27,7 @@ export default function Disciplinas({
   tdiGrupos,
   camposModelo,
   onParametros,
+  onCambio,
 }: {
   api: LoinApi;
   estado: EstadoResponse;
@@ -27,26 +36,42 @@ export default function Disciplinas({
   camposModelo: CamposModelo | null;
   /** Catalog parameters saved here (an IDS import may create some). */
   onParametros: (p: Parametro[]) => void;
+  /** After saving here: the numbers beside the tabs may have changed. */
+  onCambio: () => void;
 }) {
   const [datos, setDatos] = useState<ElementosResponse | null>(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
-  const [elegida, setElegida] = useState<string | null>(null);
+  const [matriz, setMatriz] = useState<MatrizResponse | null>(null);
+  const [rama, setRama] = useState<Rama | null>(null);
+  const [abiertas, setAbiertas] = useState<ReadonlySet<string>>(new Set());
+  const [unidadId, setUnidadId] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState("");
   const [inactivos, setInactivos] = useState(false);
+  const [editarParte, setEditarParte] = useState<{ disciplina: Disciplina; parte: Subdisciplina | null } | null>(null);
+  const [editarUnidad, setEditarUnidad] = useState<Unidad | "nueva" | null>(null);
+  const angosto = useAngosto(860);
   const [editarDisciplina, setEditarDisciplina] = useState<Disciplina | "nueva" | null>(null);
-  const [editarElemento, setEditarElemento] = useState<Elemento | "nuevo" | null>(null);
+  const [editarElemento, setEditarElemento] = useState<{ elemento: Elemento | null; seccion: Seccion } | null>(null);
   const [plantillas, setPlantillas] = useState(false);
   const [importarIds, setImportarIds] = useState(false);
   const [busy, setBusy] = useState(false);
   const puede = estado.canEdit;
   const catalogo = useMemo(() => new Map(parametros.map((p) => [p.id, p])), [parametros]);
+  const etapas = useMemo(() => etapasOrdenadas(matriz?.etapas ?? []), [matriz]);
+  const celdas = useMemo(() => indiceCeldas(matriz?.celdas ?? []), [matriz]);
 
   const cargar = useCallback(async () => {
     setError("");
     try {
-      const d = await api.getElementos();
+      const [d, m] = await Promise.all([api.getElementos(), api.getMatriz()]);
       setDatos(d);
-      setElegida((actual) => (actual && d.disciplinas.some((x) => x.id === actual) ? actual : (d.disciplinas.find((x) => x.activo)?.id ?? null)));
+      setMatriz(m);
+      setRama((actual) => {
+        if (actual && d.disciplinas.some((x) => x.id === actual.disciplinaId)) return actual;
+        const primera = d.disciplinas.find((x) => x.activo);
+        return primera ? { disciplinaId: primera.id, sub: null } : null;
+      });
     } catch (err) {
       setError(message(err));
     }
@@ -68,6 +93,7 @@ export default function Disciplinas({
           : "Todas las disciplinas sugeridas ya están en el proyecto (se reconocen por su código)."
       );
       await cargar();
+      onCambio();
     } catch (err) {
       setError(message(err));
     } finally {
@@ -88,11 +114,74 @@ export default function Disciplinas({
     );
   }
 
-  const disciplinas = datos.disciplinas.filter((d) => inactivos || d.activo);
-  const actual = datos.disciplinas.find((d) => d.id === elegida) ?? null;
-  const elementos = datos.elementos.filter((e) => e.disciplinaId === elegida && (inactivos || e.activo));
+  const enUso = datos.disciplinas.filter((d) => inactivos || d.activo);
+  const subdisciplinas = datos.subdisciplinas.filter((s) => inactivos || s.activo);
+  const unidades = datos.unidades.filter((u) => inactivos || u.activo);
+  const unidad = unidades.find((u) => u.id === unidadId) ?? null;
+  const visibles = datos.elementos.filter((e) => (inactivos || e.activo) && enUso.some((d) => d.id === e.disciplinaId));
+  const deUnidad = visibles.filter((e) => enUnidad(e, unidad?.id ?? null));
+  // The quick search looks in every branch (of the unit chosen).
+  const hallados = busqueda.trim() ? buscarElementos(busqueda, deUnidad, enUso, subdisciplinas) : null;
+  const conteos = contarRamas(hallados ?? deUnidad, subdisciplinas, inactivos);
+  const disciplinas = hallados ? enUso.filter((d) => conteos.has(d.id) || coincide(`${d.codigo} ${d.nombre}`, busqueda)) : enUso;
+  const ramaVisible = rama?.sub && rama.sub !== "sin" && !subdisciplinas.some((s) => s.id === rama.sub) ? { ...rama, sub: null } : rama;
+  const actual = datos.disciplinas.find((d) => d.id === ramaVisible?.disciplinaId) ?? null;
+  const parte = datos.subdisciplinas.find((s) => s.id === ramaVisible?.sub) ?? null;
+  const deRama = (lista: Elemento[]) => (ramaVisible ? lista.filter((e) => enRama(e, ramaVisible, subdisciplinas, inactivos)) : []);
+  const elementos = (hallados ?? deRama(deUnidad)).slice().sort((a, b) => (hallados ? enUso.findIndex((d) => d.id === a.disciplinaId) - enUso.findIndex((d) => d.id === b.disciplinaId) : 0) || a.orden - b.orden || a.codigo.localeCompare(b.codigo));
   const imagenesDe = (id: string) => datos.imagenes.filter((i) => i.elementoId === id);
   const reemplazar = <T extends { id: string }>(lista: T[], x: T) => (lista.some((y) => y.id === x.id) ? lista.map((y) => (y.id === x.id ? x : y)) : [...lista, x]);
+  const abrir = (id: string, abierta: boolean) =>
+    setAbiertas((a) => {
+      const n = new Set(a);
+      if (abierta) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const elegir = (r: Rama) => {
+    setBusqueda("");
+    setRama(r);
+    if (datos.subdisciplinas.some((s) => s.disciplinaId === r.disciplinaId)) abrir(r.disciplinaId, true);
+  };
+  const titulo = hallados ? `Resultados de “${busqueda.trim()}”` : parte ? parte.nombre : ramaVisible?.sub === "sin" ? `${actual?.nombre}: sin subdisciplina` : (actual?.nombre ?? "");
+  const total = hallados ? elementos.length : deRama(visibles).length;
+  const cuenta = `${elementos.length < total ? `${elementos.length} de ${total}` : total} ${total === 1 ? "elemento" : "elementos"}${hallados ? "" : " a modelar"}${unidad ? ` en ${unidad.nombre}` : ""}`;
+
+  /** One change to one element, from its card's menu. */
+  async function cambiar(e: Elemento, patch: Partial<Elemento>, listo: string) {
+    setBusy(true);
+    setError("");
+    setAviso("");
+    try {
+      const guardado = await api.guardarElemento({ ...e, ...patch });
+      setDatos((d) => (d ? { ...d, elementos: reemplazar(d.elementos, guardado) } : d));
+      setAviso(listo);
+      onCambio();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function accionesDe(e: Elemento): AccionMenu[] {
+    const suya = parteDe(e, datos!.subdisciplinas);
+    return [
+      { icono: "lista", texto: "Parámetros exigidos", onClick: () => setEditarElemento({ elemento: e, seccion: "parametros" }) },
+      { icono: "imagen", texto: "Imágenes de referencia", onClick: () => setEditarElemento({ elemento: e, seccion: "imagenes" }) },
+      ...(puede
+        ? [
+            ...datos!.subdisciplinas
+              .filter((s) => s.activo && s.disciplinaId === e.disciplinaId && s.id !== suya?.id)
+              .map((s): AccionMenu => ({ icono: "mover", texto: `Pasar a ${s.codigo} · ${s.nombre}`, onClick: () => cambiar(e, { subdisciplinaId: s.id }, `"${e.nombre}" quedó en ${s.codigo} · ${s.nombre}.`) })),
+            ...(suya ? [{ icono: "mover", texto: `Sacar de ${suya.codigo}`, onClick: () => cambiar(e, { subdisciplinaId: null }, `"${e.nombre}" quedó sin subdisciplina.`) } as AccionMenu] : []),
+            e.activo
+              ? ({ icono: "apagar", texto: "Desactivar", detalle: "No se borra: deja de contarse y de exigirse", onClick: () => cambiar(e, { activo: false }, `"${e.nombre}" quedó inactivo. Para volver a activarlo, marca "Ver inactivos" y usa su menú "…".`) } as AccionMenu)
+              : ({ icono: "confirmar", texto: "Activar", onClick: () => cambiar(e, { activo: true }, `"${e.nombre}" está activo otra vez.`) } as AccionMenu),
+          ]
+        : []),
+    ];
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, minHeight: 0 }}>
@@ -118,98 +207,76 @@ export default function Disciplinas({
         <label style={{ fontSize: 13.5, display: "inline-flex", alignItems: "center", gap: 4 }}>
           <input type="checkbox" checked={inactivos} onChange={(e) => setInactivos(e.target.checked)} /> Ver inactivos
         </label>
+        <label style={{ ...buscador, ...(angosto ? { marginLeft: 0, flex: "1 1 100%" } : {}) }}>
+          <Icono nombre="lupa" style={{ color: "var(--tc-gray-500)" }} />
+          <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar disciplina o elemento" aria-label="Buscar disciplina o elemento" style={entradaBusca} />
+        </label>
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {aviso && <Notice kind="info">{aviso}</Notice>}
       {!estado.imagenesDisponibles && <Notice kind="warning">El servidor no tiene dónde guardar imágenes (falta conectar Supabase): las fichas funcionan, pero sin imágenes de referencia.</Notice>}
 
-      <div style={{ display: "flex", gap: 12, flex: 1, minHeight: 0, flexWrap: "wrap" }}>
-        <aside style={{ flex: "0 0 270px", background: "#fff", border: `1px solid ${C.border}`, borderRadius: 4, overflow: "auto", maxHeight: "calc(100vh - 200px)" }}>
-          {disciplinas.length === 0 && (
+      <div style={{ display: "flex", gap: 14, flex: 1, minHeight: 0, flexDirection: angosto ? "column" : "row", alignItems: "flex-start" }}>
+        <aside style={{ ...panel, flex: angosto ? undefined : "0 0 310px", width: angosto ? "100%" : undefined, overflow: "auto", maxHeight: angosto ? 260 : "calc(100vh - 172px)" }}>
+          {enUso.length === 0 && (
             <p style={{ ...ayuda, padding: 12 }}>{puede ? "Sin disciplinas. Créalas una por una, carga las sugeridas o usa una plantilla." : "Todavía no hay disciplinas en este proyecto."}</p>
           )}
-          {disciplinas.map((d) => {
-            const n = datos.elementos.filter((e) => e.disciplinaId === d.id && e.activo).length;
-            return (
-              <div
-                key={d.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => setElegida(d.id)}
-                onKeyDown={(e) => e.key === "Enter" && setElegida(d.id)}
-                style={{ ...filaDisciplina, background: d.id === elegida ? C.rowSelected : undefined, opacity: d.activo ? 1 : 0.55 }}
-              >
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: d.color, flexShrink: 0 }} />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <strong>{d.codigo}</strong> · {d.nombre} {!d.activo && <span style={inactivo}>Inactiva</span>}
-                  <span style={{ display: "block", fontSize: 12, color: "var(--tc-gray-500)" }}>{n} elemento(s)</span>
-                </span>
-                {puede && (
-                  <button
-                    type="button"
-                    style={{ ...linkBtn, textDecoration: "none" }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditarDisciplina(d);
-                    }}
-                    aria-label={`Editar ${d.nombre}`}
-                    title="Editar la disciplina"
-                  >
-                    ✎
-                  </button>
-                )}
-              </div>
-            );
-          })}
+          {enUso.length > 0 && disciplinas.length === 0 && <p style={{ ...ayuda, padding: 12 }}>Ninguna disciplina coincide.</p>}
+          <ArbolDisciplinas
+            disciplinas={disciplinas}
+            subdisciplinas={subdisciplinas}
+            conteos={conteos}
+            rama={hallados ? null : ramaVisible}
+            abiertas={abiertas}
+            puede={puede}
+            onElegir={elegir}
+            onAbrir={abrir}
+            onEditarDisciplina={setEditarDisciplina}
+            onEditarParte={(disciplina, parte) => setEditarParte({ disciplina, parte })}
+          />
         </aside>
 
-        <section style={{ flex: "1 1 500px", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-          {actual && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <h2 style={{ margin: 0, fontSize: 16, color: "var(--tc-blue-800)" }}>
-                <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, background: actual.color, marginRight: 6 }} />
-                {actual.nombre}: elementos a modelar
-              </h2>
-              {puede && actual.activo && (
-                <button type="button" style={botonPrincipal} onClick={() => setEditarElemento("nuevo")}>
+        {enUso.length > 0 && (
+          <section style={{ ...panel, flex: angosto ? undefined : "1 1 0", width: angosto ? "100%" : undefined, minWidth: 0, display: "flex", flexDirection: "column", maxHeight: angosto ? undefined : "calc(100vh - 172px)" }}>
+            <BarraUnidades unidades={unidades} elegida={unidad?.id ?? null} puede={puede} onElegir={setUnidadId} onEditar={setEditarUnidad} />
+            <div style={{ display: "flex", alignItems: "center", gap: "4px 10px", flexWrap: "wrap", padding: "12px 12px 0" }}>
+              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "#252d37" }}>{titulo}</h2>
+              <span style={{ fontSize: 13, color: "var(--tc-gray-500)" }} aria-live="polite">
+                {cuenta}
+              </span>
+              {puede && !hallados && actual?.activo && (
+                <button type="button" style={{ ...botonPrincipal, marginLeft: "auto" }} onClick={() => setEditarElemento({ elemento: null, seccion: "ficha" })}>
                   + Elemento
                 </button>
               )}
             </div>
-          )}
-          {actual && elementos.length === 0 && <p style={ayuda}>Esta disciplina no tiene elementos todavía.</p>}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 10, overflow: "auto", alignContent: "start" }}>
-            {elementos.map((e) => {
-              const img = imagenesDe(e.id)[0];
-              const conteo = conteoPorNdi(e.parametros, catalogo, []);
-              return (
-                <button key={e.id} type="button" onClick={() => setEditarElemento(e)} style={{ ...tarjeta, opacity: e.activo ? 1 : 0.55 }}>
-                  <span style={miniatura}>
-                    {img?.url ? <img src={img.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 11, color: "var(--tc-gray-500)" }}>Sin imagen</span>}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
-                    <span style={{ display: "block", fontWeight: 600, fontSize: 14 }}>
-                      {e.nombre} {!e.activo && <span style={inactivo}>Inactivo</span>}
-                    </span>
-                    <span style={{ display: "block", fontSize: 12.5, color: "var(--tc-gray-500)" }}>
-                      {e.codigo} · {e.claseIfc || "sin clase IFC"}
-                      {e.tipoPredefinido ? ` (${e.tipoPredefinido})` : ""}
-                    </span>
-                    <span style={{ display: "flex", gap: 4, marginTop: 5, flexWrap: "wrap" }}>
-                      {/* No levels given: the count has only those the element uses. */}
-                      {[...conteo].map(([n, c]) => (
-                        <span key={n} style={etiquetaNdi(n)} title={`${nombreNdi(n, estado.ndiNiveles)}: ${c.obligatorios} obligatorio(s), ${c.opcionales} opcional(es)`}>
-                          NDI-{n}: {c.obligatorios + c.opcionales}
-                        </span>
-                      ))}
-                      {e.parametros.length === 0 && <span style={{ fontSize: 12, color: "#b3261e" }}>Sin parámetros exigidos</span>}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+            {elementos.length === 0 && (
+              <p style={{ ...ayuda, padding: "4px 12px 14px" }}>
+                {hallados ? "Ningún elemento coincide" : total > 0 ? "Ninguno de sus elementos se modela" : "Aquí no hay elementos todavía"}
+                {unidad ? ` en ${unidad.nombre}` : ""}.
+              </p>
+            )}
+            {elementos.length > 0 && (
+              <div style={rejilla}>
+                {elementos.map((e) => (
+                  <TarjetaElemento
+                    key={e.id}
+                    elemento={e}
+                    imagen={imagenesDe(e.id)[0]?.url}
+                    catalogo={catalogo}
+                    niveles={estado.ndiNiveles}
+                    lod={rangoLod(e.id, etapas, celdas)}
+                    unidades={datos.unidades}
+                    acciones={accionesDe(e)}
+                    puede={puede}
+                    busy={busy}
+                    onAbrir={() => setEditarElemento({ elemento: e, seccion: "ficha" })}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       {editarDisciplina && (
@@ -220,26 +287,77 @@ export default function Disciplinas({
           colorSugerido={CATEGORY_COLORS[datos.disciplinas.length % CATEGORY_COLORS.length]}
           onGuardada={(d) => {
             setDatos({ ...datos, disciplinas: reemplazar(datos.disciplinas, d) });
-            setElegida(d.id);
+            elegir({ disciplinaId: d.id, sub: null });
             setEditarDisciplina(null);
+            onCambio();
           }}
           onClose={() => setEditarDisciplina(null)}
         />
       )}
-      {editarElemento && actual && (
+      {editarParte && (
+        <ParteDialog
+          titulo={editarParte.parte ? `Subdisciplina ${editarParte.parte.codigo}` : "Nueva subdisciplina"}
+          detalle={`Dentro de ${editarParte.disciplina.codigo} · ${editarParte.disciplina.nombre}`}
+          inicial={
+            editarParte.parte ?? {
+              codigo: siguienteCodigo(editarParte.disciplina.codigo, datos.subdisciplinas.filter((s) => s.disciplinaId === editarParte.disciplina.id).map((s) => s.codigo)),
+              nombre: "",
+              orden: Math.max(0, ...datos.subdisciplinas.filter((s) => s.disciplinaId === editarParte.disciplina.id).map((s) => s.orden)) + 1,
+              activo: true,
+            }
+          }
+          ejemplo={["ARQ-01", "Acabados y Albañilería"]}
+          alDesactivar={'No se borra: sus elementos se ven en "Sin subdisciplina" hasta que la actives o los pases a otra.'}
+          nueva={!editarParte.parte}
+          onGuardar={async (d) => {
+            const { disciplina, parte } = editarParte;
+            const s = await api.guardarSubdisciplina({ ...d, disciplinaId: disciplina.id, id: parte?.id ?? crypto.randomUUID(), version: parte?.version ?? 0 });
+            setDatos((x) => (x ? { ...x, subdisciplinas: reemplazar(x.subdisciplinas, s) } : x));
+            abrir(disciplina.id, true);
+            setEditarParte(null);
+            if (!parte) setAviso(`${s.codigo} · ${s.nombre} creada. Para llevarle elementos usa "+ Elemento" o el menú "…" de cada tarjeta.`);
+          }}
+          onClose={() => setEditarParte(null)}
+        />
+      )}
+      {editarUnidad && (
+        <ParteDialog
+          titulo={editarUnidad === "nueva" ? "Nueva unidad estructural" : `Unidad ${editarUnidad.codigo}`}
+          detalle="Un bloque, torre o sector de este proyecto"
+          inicial={editarUnidad === "nueva" ? { codigo: "", nombre: "", orden: Math.max(0, ...datos.unidades.map((u) => u.orden)) + 1, activo: true } : editarUnidad}
+          ejemplo={["TA", "Torre A (Bloque 1)"]}
+          alDesactivar="No se borra: deja de verse en la barra, y sus elementos la conservan por si la activas otra vez."
+          nueva={editarUnidad === "nueva"}
+          onGuardar={async (d) => {
+            const actual = editarUnidad === "nueva" ? null : editarUnidad;
+            const u = await api.guardarUnidad({ ...d, id: actual?.id ?? crypto.randomUUID(), version: actual?.version ?? 0 });
+            setDatos((x) => (x ? { ...x, unidades: reemplazar(x.unidades, u) } : x));
+            setEditarUnidad(null);
+            if (!actual) setAviso(`${u.nombre} creada. Los elementos valen para todas las unidades hasta que marques las suyas en su ficha.`);
+          }}
+          onClose={() => setEditarUnidad(null)}
+        />
+      )}
+      {editarElemento && (editarElemento.elemento || actual) && (
         <ElementoDialog
           api={api}
           estado={estado}
           disciplinas={datos.disciplinas}
-          disciplinaId={actual.id}
-          elemento={editarElemento === "nuevo" ? null : editarElemento}
-          siguienteOrden={Math.max(0, ...elementos.map((e) => e.orden)) + 1}
+          subdisciplinas={datos.subdisciplinas}
+          unidades={datos.unidades}
+          nuevoEn={{ disciplinaId: actual?.id ?? "", subdisciplinaId: parte?.activo ? parte.id : null, unidades: unidad ? [unidad.id] : [] }}
+          seccionInicial={editarElemento.seccion}
+          elemento={editarElemento.elemento}
+          siguienteOrden={Math.max(0, ...datos.elementos.filter((e) => e.disciplinaId === actual?.id).map((e) => e.orden)) + 1}
           parametros={parametros}
           tdiGrupos={tdiGrupos}
           camposModelo={camposModelo}
-          imagenes={editarElemento === "nuevo" ? [] : imagenesDe(editarElemento.id)}
+          imagenes={editarElemento.elemento ? imagenesDe(editarElemento.elemento.id) : []}
           puedeEditar={puede}
-          onGuardado={(e) => setDatos((d) => (d ? { ...d, elementos: reemplazar(d.elementos, e) } : d))}
+          onGuardado={(e) => {
+            setDatos((d) => (d ? { ...d, elementos: reemplazar(d.elementos, e) } : d));
+            onCambio();
+          }}
           onImagenes={(elementoId: string, lista: Imagen[]) => setDatos((d) => (d ? { ...d, imagenes: [...d.imagenes.filter((i) => i.elementoId !== elementoId), ...lista] } : d))}
           onClose={() => setEditarElemento(null)}
         />
@@ -252,6 +370,7 @@ export default function Disciplinas({
           onAplicada={async (texto) => {
             setAviso(texto);
             await cargar();
+            onCambio();
           }}
           onClose={() => setPlantillas(false)}
         />
@@ -267,6 +386,7 @@ export default function Disciplinas({
           onListo={async (texto) => {
             if (texto) setAviso(texto);
             await cargar();
+            onCambio();
           }}
           onClose={() => setImportarIds(false)}
         />
@@ -315,8 +435,8 @@ function DisciplinaDialog({
           <button type="button" style={botonSecundario} onClick={onClose} disabled={busy}>
             Cancelar
           </button>
-          <button type="button" style={acceptButton} onClick={guardar} disabled={busy || !d.codigo.trim() || !d.nombre.trim()}>
-            {busy ? "Guardando…" : "Guardar"}
+          <button type="button" style={botonPrincipal} onClick={guardar} disabled={busy || !d.codigo.trim() || !d.nombre.trim()}>
+            {busy ? "Guardando…" : disciplina ? "Guardar" : "Crear"}
           </button>
         </>
       }
@@ -344,17 +464,87 @@ function DisciplinaDialog({
   );
 }
 
-const filaDisciplina: CSSProperties = { display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderBottom: `1px solid ${C.grid}`, cursor: "pointer", fontSize: 14 };
-const tarjeta: CSSProperties = {
-  display: "flex",
-  gap: 10,
-  alignItems: "flex-start",
-  background: "#fff",
-  border: `1px solid ${C.border}`,
-  borderRadius: 6,
-  padding: 8,
-  cursor: "pointer",
-  fontFamily: "inherit",
-  color: "inherit",
-};
-const miniatura: CSSProperties = { width: 64, height: 64, flexShrink: 0, borderRadius: 4, background: "#eef1f5", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" };
+/** A code and a name: a discipline's part or a structural unit. */
+function ParteDialog({
+  titulo,
+  detalle,
+  inicial,
+  ejemplo,
+  alDesactivar,
+  nueva,
+  onGuardar,
+  onClose,
+}: {
+  titulo: string;
+  detalle: string;
+  inicial: { codigo: string; nombre: string; orden: number; activo: boolean };
+  /** Code and name shown in the empty fields. */
+  ejemplo: [string, string];
+  alDesactivar: string;
+  nueva: boolean;
+  onGuardar: (d: { codigo: string; nombre: string; orden: number; activo: boolean }) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [d, setD] = useState(() => ({ codigo: inicial.codigo, nombre: inicial.nombre, orden: inicial.orden, activo: inicial.activo }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const listo = !busy && !!d.codigo.trim() && !!d.nombre.trim();
+
+  async function guardar() {
+    if (!listo) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onGuardar(d);
+    } catch (err) {
+      setError(message(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={titulo}
+      onClose={() => !busy && onClose()}
+      width={480}
+      footer={
+        <>
+          <button type="button" style={botonSecundario} onClick={onClose} disabled={busy}>
+            Cancelar
+          </button>
+          <button type="button" style={botonPrincipal} onClick={guardar} disabled={!listo}>
+            {busy ? "Guardando…" : nueva ? "Crear" : "Guardar"}
+          </button>
+        </>
+      }
+    >
+      <div style={{ padding: 16, display: "grid", gridTemplateColumns: "120px 1fr", gap: 12 }} onKeyDown={(e) => e.key === "Enter" && guardar()}>
+        <p style={{ ...ayuda, margin: 0, gridColumn: "1 / -1" }}>{detalle}</p>
+        {error && <Notice kind="error" style={{ gridColumn: "1 / -1" }}>{error}</Notice>}
+        <label>
+          <span style={labelStyle}>Código</span>
+          <input value={d.codigo} onChange={(e) => setD({ ...d, codigo: e.target.value.toUpperCase().replace(/\s+/g, "") })} maxLength={20} placeholder={ejemplo[0]} style={campo} aria-label="Código" autoFocus={nueva && !inicial.codigo} />
+        </label>
+        <label>
+          <span style={labelStyle}>Nombre</span>
+          <input value={d.nombre} onChange={(e) => setD({ ...d, nombre: e.target.value })} maxLength={120} placeholder={ejemplo[1]} style={campo} aria-label="Nombre" autoFocus={!nueva || !!inicial.codigo} />
+        </label>
+        {!nueva && (
+          <label style={{ gridColumn: "1 / -1", fontSize: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
+            <input type="checkbox" checked={d.activo} onChange={(e) => setD({ ...d, activo: e.target.checked })} />
+            <span>
+              Activa
+              <span style={{ ...ayuda, display: "block", margin: 0 }}>{alDesactivar}</span>
+            </span>
+          </label>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+const panel: CSSProperties = { background: "#fff", border: `1px solid ${C.border}`, borderRadius: 6 };
+const buscador: CSSProperties = { ...baseInput, marginLeft: "auto", flex: "0 1 300px", minWidth: 220, display: "inline-flex", alignItems: "center", gap: 8, height: 34, padding: "0 10px" };
+const entradaBusca: CSSProperties = { flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", font: "inherit", color: "inherit" };
+/** Three wide cards at most, fewer when there is no room for them. */
+const rejilla: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, max(270px, calc((100% - 24px) / 3))), 1fr))", gap: 12, padding: 12, overflow: "auto", alignContent: "start" };

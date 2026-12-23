@@ -30,7 +30,7 @@ const objeto = (runtimeId: number, clase: string, extra: Partial<ObjetoModelo> =
 });
 const disc = (id: string, orden: number, activo = true): Disciplina => ({ id, codigo: id.toUpperCase(), nombre: id, color: "#000000", orden, activo, version: 1, actualizado: "", actualizadoPor: null });
 const elemento = (id: string, disciplinaId: string, regla: ReglaAsociacion | null, extra: Partial<Elemento> = {}): Elemento => ({
-  id, disciplinaId, codigo: id.toUpperCase(), nombre: id, claseIfc: "", tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "", notas: "",
+  id, disciplinaId, codigo: id.toUpperCase(), nombre: id, claseIfc: "", tipoPredefinido: "", subdisciplinaId: null, unidades: [], clasificacionSistema: "", clasificacionCodigo: "", notas: "",
   parametros: [], regla, orden: 0, activo: true, version: 1, actualizado: "", actualizadoPor: null, ...extra,
 });
 const regla = (modo: "todas" | "alguna", ...condiciones: [string, ReglaAsociacion["condiciones"][number]["operador"], string][]): ReglaAsociacion => ({

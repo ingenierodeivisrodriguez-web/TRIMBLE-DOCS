@@ -14,6 +14,7 @@ import {
   ModeloDisciplina,
   VisorResponse,
   CatalogoResponse,
+  ConteosResponse,
   CeldaData,
   CeldaMatriz,
   Etapa,
@@ -33,11 +34,16 @@ import {
   Parametro,
   ParametroData,
   Plantilla,
+  Subdisciplina,
+  SubdisciplinaData,
+  Unidad,
+  UnidadData,
 } from "./types";
 
 /** What the Requisitos BIM screens need from the data service. */
 export interface LoinApi {
   getEstado(): Promise<EstadoResponse>;
+  getConteos(): Promise<ConteosResponse>;
   updateConfig(patch: { baseProjectId?: string | null; editores?: Responsable[]; valoresBasura?: string[] | null; umbralAmarillo?: number | null }): Promise<EstadoResponse>;
   getContacts(): Promise<ProjectContacts>;
   getCatalogo(): Promise<CatalogoResponse>;
@@ -47,6 +53,8 @@ export interface LoinApi {
   guardarParametros(filas: ConVersion<ParametroData>[], onProgress?: (hechos: number) => void): Promise<Parametro[]>;
   getElementos(): Promise<ElementosResponse>;
   guardarDisciplina(fila: ConVersion<DisciplinaData>): Promise<Disciplina>;
+  guardarSubdisciplina(fila: ConVersion<SubdisciplinaData>): Promise<Subdisciplina>;
+  guardarUnidad(fila: ConVersion<UnidadData>): Promise<Unidad>;
   guardarElemento(fila: ConVersion<ElementoData>): Promise<Elemento>;
   cargarSugeridas(): Promise<{ disciplinas: number; elementos: number; yaExistian: string[] }>;
   subirImagen(elementoId: string, archivo: { blob: Blob; nombre: string; ancho: number; alto: number }): Promise<Imagen>;
@@ -131,6 +139,7 @@ export function loinApi(projectId: string, auth: TokenSource): LoinApi {
   return {
     getEstado: () => request("/estado"),
     updateConfig: (patch) => request("/config", send("PUT", patch)),
+    getConteos: () => request("/conteos"),
     getContacts: () => request("/contactos"),
     getCatalogo: () => request("/catalogo"),
     guardarGruposTdi: (grupos) => request<{ tdiGrupos: GrupoTdi[] }>("/catalogo/tdi", send("PUT", { grupos })).then((r) => r.tdiGrupos),
@@ -146,6 +155,8 @@ export function loinApi(projectId: string, auth: TokenSource): LoinApi {
     },
     getElementos: () => request("/elementos"),
     guardarDisciplina: (fila) => request<{ disciplina: Disciplina }>("/disciplinas", send("PUT", fila)).then((r) => r.disciplina),
+    guardarSubdisciplina: (fila) => request<{ subdisciplina: Subdisciplina }>("/subdisciplinas", send("PUT", fila)).then((r) => r.subdisciplina),
+    guardarUnidad: (fila) => request<{ unidad: Unidad }>("/unidades", send("PUT", fila)).then((r) => r.unidad),
     guardarElemento: (fila) => request<{ elemento: Elemento }>("/elementos", send("PUT", fila)).then((r) => r.elemento),
     cargarSugeridas: () => request("/elementos/sugeridas", { method: "POST" }),
     subirImagen: (elementoId, a) => {

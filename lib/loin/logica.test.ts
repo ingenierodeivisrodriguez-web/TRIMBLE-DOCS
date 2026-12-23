@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buscarValor, coincideGrupo, leerAlias, leerListaAlias, PropiedadesObjeto, textoListaAlias } from "./alias";
+import { buscarValor, coincideGrupo, leerAlias, leerListaAlias, PropiedadesObjeto, resumenAlias, textoAlias, textoListaAlias } from "./alias";
 import { agregarGrupo, conteoPorNdi, exigidosHasta, nivelesCon, nivelesLibres, nombreNdi, textoUsos, usosDeNiveles } from "./ndi";
 import { codigoLibre, contenidoPlantilla, elementosDePlantilla } from "./plantillas";
 import { errorPatron, leerBooleano, leerFecha, leerNumero, revisarValor, VALORES_BASURA_INICIALES } from "./reglas";
 import { codigoDyco, disciplinasSugeridas, parametrosDyco, TDI_INICIALES } from "./semilla";
-import { Disciplina, Elemento, Parametro, Plantilla, REGLA_VACIA } from "./types";
+import { Disciplina, Elemento, Parametro, Plantilla, REGLA_VACIA, Subdisciplina } from "./types";
 
 const parametro = (p: Partial<Parametro>): Parametro => ({
   id: "p1", codigo: "P-1", numero: 1, nombre: "Altura", descripcion: "", tdi: "B", ndi: 1, origen: "automatica", tipoDato: "texto",
@@ -103,6 +103,21 @@ describe("regla de valor", () => {
     assert.equal(!revisarValor(texto, regla, "Cocina", basura).ok, true);
     assert.equal(errorPatron("[A-Z"), "El patrón no es una expresión regular válida (Invalid regular expression: /^(?:[A-Z)$/u: Unterminated character class).");
     assert.equal(errorPatron(""), null);
+  });
+});
+
+describe("equivalencias en la tabla del catálogo", () => {
+  const ver = (texto: string) => {
+    const r = resumenAlias(leerListaAlias(texto).alias);
+    return [r.visibles.map(textoAlias), r.mas];
+  };
+  it("muestra la propia y la primera sugerida, y cuántas más hay", () => {
+    assert.deepEqual(ver("*.Tipo de cordón; Pset_FastenerWeld.Type1 (sugerida); Pset_FastenerWeld.Type2 (sugerida)"), [["*.Tipo de cordón", "Pset_FastenerWeld.Type1"], 1]);
+    assert.deepEqual(ver("*.Descripción; *.Decripcion; @Description (sugerida)"), [["*.Descripción", "@Description"], 1]);
+  });
+  it("sin sugeridas muestra las dos primeras", () => {
+    assert.deepEqual(ver("*.A; *.B; *.C"), [["*.A", "*.B"], 1]);
+    assert.deepEqual(ver("*.A"), [["*.A"], 0]);
   });
 });
 
@@ -220,15 +235,18 @@ describe("semilla DYCO", () => {
 describe("plantillas de disciplina", () => {
   const disciplina: Disciplina = { id: "d1", codigo: "ARQ", nombre: "Arquitectura", color: "#2a78d6", orden: 1, activo: true, version: 1, actualizado: "", actualizadoPor: null };
   const elemento = (e: Partial<Elemento>): Elemento => ({
-    id: "e1", disciplinaId: "d1", codigo: "MUR", nombre: "Muro", claseIfc: "IfcWall", tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "",
+    id: "e1", disciplinaId: "d1", subdisciplinaId: null, unidades: [], codigo: "MUR", nombre: "Muro", claseIfc: "IfcWall", tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "",
     notas: "Por capas", parametros: [{ parametroId: "a", obligatorio: true, ndi: null, regla: null }, { parametroId: "z", obligatorio: true, ndi: null, regla: null }],
     regla: null, orden: 2, activo: true, version: 3, actualizado: "", actualizadoPor: null, ...e,
   });
 
+  const parte = (id: string, codigo: string, activo = true): Subdisciplina => ({ id, disciplinaId: "d1", codigo, nombre: codigo, orden: 0, activo, version: 1, actualizado: "", actualizadoPor: null });
+
   it("guarda los elementos activos de la disciplina con sus imágenes copiadas aparte", () => {
     const { contenido, copias } = contenidoPlantilla(
       disciplina,
-      [elemento({}), elemento({ id: "e2", codigo: "VIEJO", activo: false }), elemento({ id: "e3", disciplinaId: "otra" }), elemento({ id: "e4", codigo: "PUE", orden: 1 })],
+      [parte("s1", "ARQ-01"), parte("s2", "ARQ-02", false), { ...parte("s3", "EST-01"), disciplinaId: "otra" }],
+      [elemento({ subdisciplinaId: "s1", unidades: ["torre-a"] }), elemento({ id: "e2", codigo: "VIEJO", activo: false }), elemento({ id: "e3", disciplinaId: "otra" }), elemento({ id: "e4", codigo: "PUE", orden: 1 })],
       [{ id: "i1", elementoId: "e1", ruta: "p/e1/i1.webp", nombre: "muro.webp", tipo: "image/webp", ancho: 800, alto: 600, bytes: 9000 }],
       (img) => `plantillas/t1/${img.id}.webp`
     );
@@ -236,7 +254,13 @@ describe("plantillas de disciplina", () => {
     assert.deepEqual(copias, [{ desde: "p/e1/i1.webp", hacia: "plantillas/t1/i1.webp" }]);
     assert.equal(contenido.elementos[1].imagenes[0].ruta, "plantillas/t1/i1.webp");
 
-    const { elementos, parametrosQuitados } = elementosDePlantilla(contenido, "nueva", new Set(["a"]));
+    // Its active subdisciplines go by code; the units are each project's.
+    assert.deepEqual(contenido.subdisciplinas, [{ codigo: "ARQ-01", nombre: "ARQ-01" }]);
+    assert.deepEqual(contenido.elementos.map((e) => e.subdisciplina), [undefined, "ARQ-01"]);
+    assert.ok(!("unidades" in contenido.elementos[1]));
+
+    const { elementos, parametrosQuitados } = elementosDePlantilla(contenido, "nueva", new Set(["a"]), new Map([["ARQ-01", "nueva-01"]]));
+    assert.deepEqual(elementos.map((e) => [e.datos.subdisciplinaId, e.datos.unidades]), [[null, []], ["nueva-01", []]]);
     assert.equal(parametrosQuitados, 2);
     assert.equal(elementos[1].datos.disciplinaId, "nueva");
     assert.deepEqual(elementos[1].datos.parametros.map((p) => p.parametroId), ["a"]);

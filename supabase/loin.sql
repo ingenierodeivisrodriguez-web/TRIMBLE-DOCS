@@ -1,6 +1,6 @@
--- Requisitos BIM (LOIN): catálogo de parámetros, disciplinas, elementos a
--- modelar con sus imágenes de referencia y parámetros exigidos, y plantillas
--- de disciplina, etapas y matriz LOIN, modelos por disciplina, reglas y
+-- Requisitos BIM (LOIN): catálogo de parámetros, disciplinas (con sus
+-- subdisciplinas), unidades estructurales, elementos a modelar con sus
+-- imágenes de referencia y parámetros exigidos, y plantillas de disciplina, etapas y matriz LOIN, modelos por disciplina, reglas y
 -- asociaciones manuales con los objetos de los modelos, auditorías y
 -- excepciones. Se puede ejecutar varias veces sin perder datos (Supabase →
 -- SQL Editor → pegar y ejecutar).
@@ -80,6 +80,40 @@ create table if not exists public.loin_disciplinas (
 );
 create unique index if not exists loin_disciplinas_codigo_unico on public.loin_disciplinas (project_id, lower(btrim(codigo)));
 
+-- Partes de una disciplina (un solo nivel): agrupan sus elementos en el árbol.
+create table if not exists public.loin_subdisciplinas (
+  id              uuid        primary key,
+  project_id      text        not null,
+  disciplina_id   uuid        not null references public.loin_disciplinas (id),
+  codigo          text        not null check (length(btrim(codigo)) between 1 and 20),
+  nombre          text        not null check (length(btrim(nombre)) between 1 and 120),
+  orden           integer     not null default 0,
+  activo          boolean     not null default true,
+  version         integer     not null default 1,
+  creado          timestamptz not null default now(),
+  creado_por      text,
+  actualizado     timestamptz not null default now(),
+  actualizado_por text
+);
+create unique index if not exists loin_subdisciplinas_codigo_unico on public.loin_subdisciplinas (disciplina_id, lower(btrim(codigo)));
+create index if not exists loin_subdisciplinas_proyecto on public.loin_subdisciplinas (project_id);
+
+-- Unidades estructurales del proyecto (torres, bloques, sectores).
+create table if not exists public.loin_unidades (
+  id              uuid        primary key,
+  project_id      text        not null,
+  codigo          text        not null check (length(btrim(codigo)) between 1 and 20),
+  nombre          text        not null check (length(btrim(nombre)) between 1 and 120),
+  orden           integer     not null default 0,
+  activo          boolean     not null default true,
+  version         integer     not null default 1,
+  creado          timestamptz not null default now(),
+  creado_por      text,
+  actualizado     timestamptz not null default now(),
+  actualizado_por text
+);
+create unique index if not exists loin_unidades_codigo_unico on public.loin_unidades (project_id, lower(btrim(codigo)));
+
 create table if not exists public.loin_elementos (
   id                    uuid        primary key,
   project_id            text        not null,
@@ -104,6 +138,10 @@ create table if not exists public.loin_elementos (
 create unique index if not exists loin_elementos_codigo_unico on public.loin_elementos (disciplina_id, lower(btrim(codigo)));
 -- Regla de asociación con los objetos de los modelos: {"modo": "todas"|"alguna", "condiciones": [...]}.
 alter table public.loin_elementos add column if not exists regla jsonb check (regla is null or jsonb_typeof(regla) = 'object');
+-- La subdisciplina (de su misma disciplina; vacía = ninguna) y las unidades
+-- estructurales donde se modela: ["uuid", …], vacío = en todas.
+alter table public.loin_elementos add column if not exists subdisciplina_id uuid references public.loin_subdisciplinas (id);
+alter table public.loin_elementos add column if not exists unidades jsonb not null default '[]'::jsonb check (jsonb_typeof(unidades) = 'array');
 create index if not exists loin_elementos_proyecto on public.loin_elementos (project_id);
 
 -- Imágenes de referencia: el archivo va al bucket privado "loin-imagenes" de
@@ -449,6 +487,10 @@ drop trigger if exists loin_parametros_sin_borrar on public.loin_parametros;
 create trigger loin_parametros_sin_borrar before delete on public.loin_parametros for each row execute function public.loin_sin_borrar();
 drop trigger if exists loin_disciplinas_sin_borrar on public.loin_disciplinas;
 create trigger loin_disciplinas_sin_borrar before delete on public.loin_disciplinas for each row execute function public.loin_sin_borrar();
+drop trigger if exists loin_subdisciplinas_sin_borrar on public.loin_subdisciplinas;
+create trigger loin_subdisciplinas_sin_borrar before delete on public.loin_subdisciplinas for each row execute function public.loin_sin_borrar();
+drop trigger if exists loin_unidades_sin_borrar on public.loin_unidades;
+create trigger loin_unidades_sin_borrar before delete on public.loin_unidades for each row execute function public.loin_sin_borrar();
 drop trigger if exists loin_elementos_sin_borrar on public.loin_elementos;
 create trigger loin_elementos_sin_borrar before delete on public.loin_elementos for each row execute function public.loin_sin_borrar();
 drop trigger if exists loin_plantillas_sin_borrar on public.loin_plantillas;
@@ -546,6 +588,84 @@ exception when unique_violation then
 end;
 $$;
 
+-- Una subdisciplina no cambia de disciplina después de creada.
+create or replace function public.loin_guardar_subdisciplina(p_project_id text, p_fila jsonb, p_usuario text)
+returns public.loin_subdisciplinas
+language plpgsql
+set search_path = public
+as $$
+declare
+  r public.loin_subdisciplinas;
+  v_restriccion text;
+begin
+  -- The discipline must be one of the project's.
+  perform 1 from public.loin_disciplinas where id = (p_fila ->> 'disciplina_id')::uuid and project_id = p_project_id;
+  if not found then
+    raise exception 'loin-disciplina-ajena';
+  end if;
+  if (p_fila ->> 'version')::integer = 0 then
+    insert into public.loin_subdisciplinas (id, project_id, disciplina_id, codigo, nombre, orden, activo, creado_por, actualizado_por)
+    values ((p_fila ->> 'id')::uuid, p_project_id, (p_fila ->> 'disciplina_id')::uuid, btrim(p_fila ->> 'codigo'), btrim(p_fila ->> 'nombre'),
+            coalesce((p_fila ->> 'orden')::integer, 0), coalesce((p_fila ->> 'activo')::boolean, true), p_usuario, p_usuario)
+    returning * into r;
+  else
+    update public.loin_subdisciplinas
+       set codigo = btrim(p_fila ->> 'codigo'), nombre = btrim(p_fila ->> 'nombre'),
+           orden = coalesce((p_fila ->> 'orden')::integer, 0), activo = coalesce((p_fila ->> 'activo')::boolean, true),
+           version = version + 1, actualizado = now(), actualizado_por = p_usuario
+     where id = (p_fila ->> 'id')::uuid and project_id = p_project_id and version = (p_fila ->> 'version')::integer
+    returning * into r;
+    if not found then
+      raise exception 'version-conflict';
+    end if;
+  end if;
+  return r;
+exception when unique_violation then
+  get stacked diagnostics v_restriccion = constraint_name;
+  if v_restriccion like '%_pkey' then
+    raise exception 'version-conflict';
+  end if;
+  raise exception 'duplicate-code';
+end;
+$$;
+
+create or replace function public.loin_guardar_unidad(p_project_id text, p_fila jsonb, p_usuario text)
+returns public.loin_unidades
+language plpgsql
+set search_path = public
+as $$
+declare
+  r public.loin_unidades;
+  v_restriccion text;
+begin
+  if (p_fila ->> 'version')::integer = 0 then
+    insert into public.loin_unidades (id, project_id, codigo, nombre, orden, activo, creado_por, actualizado_por)
+    values ((p_fila ->> 'id')::uuid, p_project_id, btrim(p_fila ->> 'codigo'), btrim(p_fila ->> 'nombre'),
+            coalesce((p_fila ->> 'orden')::integer, 0), coalesce((p_fila ->> 'activo')::boolean, true), p_usuario, p_usuario)
+    returning * into r;
+  else
+    update public.loin_unidades
+       set codigo = btrim(p_fila ->> 'codigo'), nombre = btrim(p_fila ->> 'nombre'),
+           orden = coalesce((p_fila ->> 'orden')::integer, 0), activo = coalesce((p_fila ->> 'activo')::boolean, true),
+           version = version + 1, actualizado = now(), actualizado_por = p_usuario
+     where id = (p_fila ->> 'id')::uuid and project_id = p_project_id and version = (p_fila ->> 'version')::integer
+    returning * into r;
+    if not found then
+      raise exception 'version-conflict';
+    end if;
+  end if;
+  return r;
+exception when unique_violation then
+  get stacked diagnostics v_restriccion = constraint_name;
+  if v_restriccion like '%_pkey' then
+    raise exception 'version-conflict';
+  end if;
+  raise exception 'duplicate-code';
+end;
+$$;
+
+-- El elemento: su disciplina, su subdisciplina (de esa disciplina) y sus
+-- unidades deben ser del proyecto ('loin-disciplina-ajena').
 create or replace function public.loin_guardar_elemento(p_project_id text, p_fila jsonb, p_usuario text)
 returns public.loin_elementos
 language plpgsql
@@ -560,10 +680,24 @@ begin
   if not found then
     raise exception 'loin-disciplina-ajena';
   end if;
+  if p_fila ->> 'subdisciplina_id' is not null then
+    perform 1 from public.loin_subdisciplinas
+      where id = (p_fila ->> 'subdisciplina_id')::uuid and disciplina_id = (p_fila ->> 'disciplina_id')::uuid and project_id = p_project_id;
+    if not found then
+      raise exception 'loin-disciplina-ajena';
+    end if;
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements_text(coalesce(p_fila -> 'unidades', '[]'::jsonb)) u
+     where not exists (select 1 from public.loin_unidades x where x.id = u::uuid and x.project_id = p_project_id)
+  ) then
+    raise exception 'loin-disciplina-ajena';
+  end if;
   if (p_fila ->> 'version')::integer = 0 then
-    insert into public.loin_elementos (id, project_id, disciplina_id, codigo, nombre, clase_ifc, tipo_predefinido, clasificacion_sistema, clasificacion_codigo,
+    insert into public.loin_elementos (id, project_id, disciplina_id, subdisciplina_id, unidades, codigo, nombre, clase_ifc, tipo_predefinido, clasificacion_sistema, clasificacion_codigo,
                                        notas, parametros, regla, orden, activo, creado_por, actualizado_por)
-    values ((p_fila ->> 'id')::uuid, p_project_id, (p_fila ->> 'disciplina_id')::uuid, btrim(p_fila ->> 'codigo'), btrim(p_fila ->> 'nombre'),
+    values ((p_fila ->> 'id')::uuid, p_project_id, (p_fila ->> 'disciplina_id')::uuid, (p_fila ->> 'subdisciplina_id')::uuid,
+            coalesce(p_fila -> 'unidades', '[]'::jsonb), btrim(p_fila ->> 'codigo'), btrim(p_fila ->> 'nombre'),
             coalesce(p_fila ->> 'clase_ifc', ''), coalesce(p_fila ->> 'tipo_predefinido', ''), coalesce(p_fila ->> 'clasificacion_sistema', ''),
             coalesce(p_fila ->> 'clasificacion_codigo', ''), coalesce(p_fila ->> 'notas', ''), coalesce(p_fila -> 'parametros', '[]'::jsonb),
             nullif(p_fila -> 'regla', 'null'::jsonb),
@@ -571,7 +705,8 @@ begin
     returning * into r;
   else
     update public.loin_elementos
-       set disciplina_id = (p_fila ->> 'disciplina_id')::uuid, codigo = btrim(p_fila ->> 'codigo'), nombre = btrim(p_fila ->> 'nombre'),
+       set disciplina_id = (p_fila ->> 'disciplina_id')::uuid, subdisciplina_id = (p_fila ->> 'subdisciplina_id')::uuid,
+           unidades = coalesce(p_fila -> 'unidades', '[]'::jsonb), codigo = btrim(p_fila ->> 'codigo'), nombre = btrim(p_fila ->> 'nombre'),
            clase_ifc = coalesce(p_fila ->> 'clase_ifc', ''), tipo_predefinido = coalesce(p_fila ->> 'tipo_predefinido', ''),
            clasificacion_sistema = coalesce(p_fila ->> 'clasificacion_sistema', ''), clasificacion_codigo = coalesce(p_fila ->> 'clasificacion_codigo', ''),
            notas = coalesce(p_fila ->> 'notas', ''), parametros = coalesce(p_fila -> 'parametros', '[]'::jsonb),
@@ -726,6 +861,8 @@ alter table public.loin_config enable row level security;
 alter table public.loin_catalogos enable row level security;
 alter table public.loin_parametros enable row level security;
 alter table public.loin_disciplinas enable row level security;
+alter table public.loin_subdisciplinas enable row level security;
+alter table public.loin_unidades enable row level security;
 alter table public.loin_elementos enable row level security;
 alter table public.loin_imagenes enable row level security;
 alter table public.loin_plantillas enable row level security;
@@ -747,6 +884,8 @@ revoke all on function public.loin_guardar_parametros(text, jsonb, text) from pu
 revoke all on function public.loin_guardar_etapa(text, jsonb, text) from public;
 revoke all on function public.loin_guardar_matriz(text, jsonb, text) from public;
 revoke all on function public.loin_guardar_disciplina(text, jsonb, text) from public;
+revoke all on function public.loin_guardar_subdisciplina(text, jsonb, text) from public;
+revoke all on function public.loin_guardar_unidad(text, jsonb, text) from public;
 revoke all on function public.loin_guardar_elemento(text, jsonb, text) from public;
 revoke all on function public.loin_guardar_plantilla(text, jsonb, text) from public;
 do $$
@@ -754,6 +893,8 @@ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     revoke all on function public.loin_guardar_parametros(text, jsonb, text) from anon, authenticated;
     revoke all on function public.loin_guardar_disciplina(text, jsonb, text) from anon, authenticated;
+    revoke all on function public.loin_guardar_subdisciplina(text, jsonb, text) from anon, authenticated;
+    revoke all on function public.loin_guardar_unidad(text, jsonb, text) from anon, authenticated;
     revoke all on function public.loin_guardar_elemento(text, jsonb, text) from anon, authenticated;
     revoke all on function public.loin_guardar_plantilla(text, jsonb, text) from anon, authenticated;
     revoke all on function public.loin_guardar_etapa(text, jsonb, text) from anon, authenticated;
@@ -768,6 +909,8 @@ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public.loin_guardar_parametros(text, jsonb, text) to service_role;
     grant execute on function public.loin_guardar_disciplina(text, jsonb, text) to service_role;
+    grant execute on function public.loin_guardar_subdisciplina(text, jsonb, text) to service_role;
+    grant execute on function public.loin_guardar_unidad(text, jsonb, text) to service_role;
     grant execute on function public.loin_guardar_elemento(text, jsonb, text) to service_role;
     grant execute on function public.loin_guardar_plantilla(text, jsonb, text) to service_role;
     grant execute on function public.loin_guardar_etapa(text, jsonb, text) to service_role;

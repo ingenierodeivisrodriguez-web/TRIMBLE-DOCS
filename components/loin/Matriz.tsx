@@ -26,15 +26,28 @@ import {
 } from "../../lib/loin/matriz";
 import { CeldaMatriz, Disciplina, Elemento, ElementosResponse, Etapa, EstadoResponse, Lod, LODS, MatrizResponse, Ndi, NivelNdi, Parametro, Requerimiento } from "../../lib/loin/types";
 import { coincide } from "../../lib/presupuesto/format";
-import { acceptButton, C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
+import { C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
 import EtapasDialog from "./EtapasDialog";
 import ExportarIdsDialog from "./ExportarIdsDialog";
-import { ayuda, botonSecundario, campo, linkBtn, select } from "./estilos";
+import { acceptButton, ayuda, botonSecundario, campo, linkBtn, select } from "./estilos";
 
 type Masivo = { tipo: "disciplina"; disciplina: Disciplina; etapa: Etapa } | { tipo: "copiar"; desde: Etapa; hacia: Etapa };
 
 /** Elements × stages: the geometric level (LOD), the information level (NDI), the purpose and who delivers it. */
-export default function Matriz({ api, estado, parametros, proyecto }: { api: LoinApi; estado: EstadoResponse; parametros: Parametro[]; proyecto: string }) {
+export default function Matriz({
+  api,
+  estado,
+  parametros,
+  proyecto,
+  onCambio,
+}: {
+  api: LoinApi;
+  estado: EstadoResponse;
+  parametros: Parametro[];
+  proyecto: string;
+  /** After saving here: the numbers beside the tabs may have changed. */
+  onCambio: () => void;
+}) {
   const [elems, setElems] = useState<ElementosResponse | null>(null);
   const [matriz, setMatriz] = useState<MatrizResponse | null>(null);
   const [error, setError] = useState("");
@@ -72,7 +85,8 @@ export default function Matriz({ api, estado, parametros, proyecto }: { api: Loi
       for (const c of guardadas) porId.set(c.id, c);
       return { ...m, celdas: [...porId.values()] };
     });
-  }, []);
+    onCambio();
+  }, [onCambio]);
 
   const etapas = useMemo(() => (matriz ? etapasOrdenadas(matriz.etapas) : []), [matriz]);
   const celdas = useMemo(() => indiceCeldas(matriz?.celdas ?? []), [matriz]);
@@ -235,7 +249,7 @@ export default function Matriz({ api, estado, parametros, proyecto }: { api: Loi
       {idsDlg && (
         <ExportarIdsDialog proyecto={proyecto} etapas={etapas} disciplinas={elems.disciplinas} elementos={elems.elementos} celdas={celdas} catalogo={catalogo} onClose={() => setIdsDlg(false)} />
       )}
-      {etapasDlg && <EtapasDialog api={api} etapas={matriz.etapas} puedeEditar={puede} onCambio={cargar} onClose={() => setEtapasDlg(false)} />}
+      {etapasDlg && <EtapasDialog api={api} etapas={matriz.etapas} puedeEditar={puede} onCambio={() => cargar().then(onCambio)} onClose={() => setEtapasDlg(false)} />}
     </div>
   );
 }

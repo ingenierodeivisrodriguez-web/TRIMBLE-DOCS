@@ -27,6 +27,7 @@ import {
   Ctx,
   eliminarImagen,
   getCatalogo,
+  getConteos,
   getElementos,
   getEstado,
   guardarDisciplina,
@@ -34,6 +35,8 @@ import {
   guardarGruposTdi,
   guardarNivelesNdi,
   guardarParametros,
+  guardarSubdisciplina,
+  guardarUnidad,
   subirImagen,
   updateConfig,
 } from "./service";
@@ -334,6 +337,57 @@ describe("servicio de Requisitos BIM", () => {
     await rechaza(getAuditoria(ctx(store, ADMIN, "OBRA2"), id), 404);
   });
 
+  it("los elementos van a una subdisciplina de su disciplina y a unidades de su proyecto; nada se borra, se desactiva", async () => {
+    const store = memoryStore();
+    const c = ctx(store, ADMIN);
+    const disc = async (codigo: string) => (await guardarDisciplina(c, { id: uuid(), version: 0, codigo, nombre: codigo, color: "#2a78d6" })).disciplina;
+    const [arq, est] = [await disc("ARQ"), await disc("EST")];
+    const nueva = { id: uuid(), version: 0, disciplinaId: arq.id, codigo: "ARQ-01", nombre: "Acabados y Albañilería" };
+    await rechaza(guardarSubdisciplina(ctx(store, MIEMBRO), nueva), 403, "not-editor");
+    const { subdisciplina: sub } = await guardarSubdisciplina(c, nueva);
+    await rechaza(guardarSubdisciplina(c, { ...nueva, id: uuid(), codigo: "arq-01" }), 409, "duplicate-code");
+    await rechaza(guardarSubdisciplina(c, { ...nueva, id: uuid(), disciplinaId: uuid() }), 400, "disciplina-ajena");
+    await rechaza(guardarUnidad(ctx(store, MIEMBRO), { id: uuid(), version: 0, codigo: "TA", nombre: "Torre A" }), 403, "not-editor");
+    const { unidad: torre } = await guardarUnidad(c, { id: uuid(), version: 0, codigo: "TA", nombre: "Torre A (Bloque 1)" });
+    const { unidad: ajena } = await guardarUnidad(ctx(store, ADMIN, "OBRA2"), { id: uuid(), version: 0, codigo: "TA", nombre: "Otra obra" });
+
+    const base = { id: uuid(), version: 0, disciplinaId: arq.id, codigo: "MUR", nombre: "Muro" };
+    const { elemento: muro } = await guardarElemento(c, { ...base, subdisciplinaId: sub.id, unidades: [torre.id, torre.id] });
+    assert.deepEqual([muro.subdisciplinaId, muro.unidades], [sub.id, [torre.id]]);
+    await rechaza(guardarElemento(c, { ...muro, disciplinaId: est.id }), 400); // moved, but its part is ARQ's
+    await rechaza(guardarElemento(c, { ...muro, unidades: [ajena.id] }), 400);
+    // Without the fields: in no part and in every unit.
+    const { elemento: puerta } = await guardarElemento(c, { ...base, id: uuid(), codigo: "PUE" });
+    assert.deepEqual([puerta.subdisciplinaId, puerta.unidades], [null, []]);
+
+    const { subdisciplina: fuera } = await guardarSubdisciplina(c, { ...sub, activo: false });
+    assert.deepEqual([fuera.activo, fuera.version], [false, 2]);
+    const todo = await getElementos(ctx(store, MIEMBRO));
+    assert.deepEqual([todo.subdisciplinas.length, todo.unidades.map((u) => u.nombre)], [1, ["Torre A (Bloque 1)"]]);
+    assert.equal(todo.elementos.find((e) => e.codigo === "MUR")!.subdisciplinaId, sub.id);
+  });
+
+  it("los contadores de las pestañas cuentan solo lo activo, las celdas que exigen algo y las auditorías completas", async () => {
+    const store = memoryStore();
+    const c = ctx(store, ADMIN);
+    assert.deepEqual(await getConteos(ctx(store, MIEMBRO)), { disciplinas: 0, elementos: 0, celdas: 0, auditorias: 0 });
+    const disc = async (codigo: string, activo = true) => (await guardarDisciplina(c, { id: uuid(), version: 0, codigo, nombre: codigo, color: "#2a78d6", activo })).disciplina;
+    const [arq, vieja] = [await disc("ARQ"), await disc("VIE", false)];
+    const elem = async (disciplinaId: string, codigo: string, activo = true) => (await guardarElemento(c, { id: uuid(), version: 0, disciplinaId, codigo, nombre: codigo, activo })).elemento;
+    const [muro, , deVieja] = [await elem(arq.id, "MUR"), await elem(arq.id, "PUE", false), await elem(vieja.id, "X")];
+    const { etapa } = await guardarEtapa(c, { id: uuid(), version: 0, codigo: "PRO", nombre: "Proyecto" });
+    const { etapa: otra } = await guardarEtapa(c, { id: uuid(), version: 0, codigo: "ANT", nombre: "Anteproyecto" });
+    const celda = (elementoId: string, etapaId: string, lod: number | null) => ({ id: uuid(), version: 0, elementoId, etapaId, lod, ndi: null });
+    await guardarMatriz(c, { celdas: [celda(muro.id, etapa.id, 300), celda(muro.id, otra.id, null), celda(deVieja.id, etapa.id, 200)] });
+    const resumen = { etapa: { id: etapa.id }, total: { pct: 60 }, disciplinas: [], elementos: [] };
+    const id = uuid();
+    await crearAuditoria(c, { id, etapaId: etapa.id, resumen });
+    assert.deepEqual(await getConteos(c), { disciplinas: 1, elementos: 1, celdas: 1, auditorias: 0 });
+    await agregarResultados(c, id, { lotes: [{ parte: 1, elementoId: null, objetos: [] }] });
+    await cerrarAuditoria(c, id, { partes: 1 });
+    assert.equal((await getConteos(c)).auditorias, 1);
+  });
+
   it("las excepciones piden justificación, no se repiten vigentes y se revocan sin borrarse", async () => {
     const store = memoryStore();
     const [p] = await conDyco(store);
@@ -354,8 +408,9 @@ describe("servicio de Requisitos BIM", () => {
     const store = memoryStore();
     const parametros = await conDyco(store);
     const { disciplina } = await guardarDisciplina(ctx(store, ADMIN), { id: uuid(), version: 0, codigo: "ARQ", nombre: "Arquitectura", color: "#2a78d6" });
+    const { subdisciplina } = await guardarSubdisciplina(ctx(store, ADMIN), { id: uuid(), version: 0, disciplinaId: disciplina.id, codigo: "ARQ-01", nombre: "Albañilería" });
     const { elemento } = await guardarElemento(ctx(store, ADMIN), {
-      id: uuid(), version: 0, disciplinaId: disciplina.id, codigo: "MUR", nombre: "Muro", claseIfc: "IfcWall", notas: "Por capas",
+      id: uuid(), version: 0, disciplinaId: disciplina.id, subdisciplinaId: subdisciplina.id, codigo: "MUR", nombre: "Muro", claseIfc: "IfcWall", notas: "Por capas",
       parametros: [{ parametroId: parametros[0].id, obligatorio: true }],
     });
     await subirImagen(ctx(store, ADMIN), { elementoId: elemento.id, nombre: "muro.webp", ancho: "800", alto: "600", tipo: "image/webp" }, WEBP);
@@ -373,6 +428,8 @@ describe("servicio de Requisitos BIM", () => {
     const copia = await getElementos(p2);
     const muro = copia.elementos.find((e) => e.disciplinaId === r.disciplina.id)!;
     assert.equal(muro.notas, "Por capas");
+    const [parte] = copia.subdisciplinas;
+    assert.deepEqual([parte.codigo, parte.nombre, parte.disciplinaId, muro.subdisciplinaId], ["ARQ-01", "Albañilería", r.disciplina.id, parte.id]);
     assert.equal(copia.imagenes.filter((i) => i.elementoId === muro.id).length, 1);
 
     // Templates are deactivated, not deleted; a deactivated one can't be applied.

@@ -8,19 +8,22 @@ import { describirRegla, errorPatron } from "../../lib/loin/reglas";
 import { textoAlias } from "../../lib/loin/alias";
 import { CLASES_IFC, textoRegla } from "../../lib/loin/clasificacion";
 import ReglaEditor from "./ReglaEditor";
-import { CamposModelo, Disciplina, Elemento, ElementoData, EstadoResponse, GrupoTdi, Imagen, MAX_IMAGENES_ELEMENTO, Ndi, NivelNdi, Parametro, ParametroExigido, REGLA_VACIA, ReglaValor } from "../../lib/loin/types";
+import { CamposModelo, Disciplina, Elemento, ElementoData, EstadoResponse, GrupoTdi, Imagen, MAX_IMAGENES_ELEMENTO, Ndi, NivelNdi, Parametro, ParametroExigido, REGLA_VACIA, ReglaValor, Subdisciplina, Unidad } from "../../lib/loin/types";
 import { coincide, fecha } from "../../lib/presupuesto/format";
-import { acceptButton, baseInput, C, labelStyle, message, Modal, Notice, NumInput } from "../presupuesto/ui";
-import { area, ayuda, botonPeligro, botonSecundario, campo, etiquetaNdi, inactivo, linkBtn, select, td, th } from "./estilos";
+import { baseInput, C, labelStyle, message, Modal, Notice, NumInput } from "../presupuesto/ui";
+import { acceptButton, area, ayuda, botonPeligro, botonSecundario, campo, etiquetaNdi, inactivo, linkBtn, select, td, th } from "./estilos";
 
-type Seccion = "ficha" | "parametros" | "imagenes";
+export type Seccion = "ficha" | "parametros" | "imagenes";
 
 /** One element to model: its sheet, the parameters it must carry and its reference images. */
 export default function ElementoDialog({
   api,
   estado,
   disciplinas,
-  disciplinaId,
+  subdisciplinas,
+  unidades,
+  nuevoEn,
+  seccionInicial = "ficha",
   elemento,
   siguienteOrden,
   parametros,
@@ -35,7 +38,11 @@ export default function ElementoDialog({
   api: LoinApi;
   estado: EstadoResponse;
   disciplinas: Disciplina[];
-  disciplinaId: string;
+  subdisciplinas: Subdisciplina[];
+  unidades: Unidad[];
+  /** Where a new element starts: the branch and the unit chosen. */
+  nuevoEn: Pick<ElementoData, "disciplinaId" | "subdisciplinaId" | "unidades">;
+  seccionInicial?: Seccion;
   elemento: Elemento | null;
   siguienteOrden: number;
   parametros: Parametro[];
@@ -51,10 +58,10 @@ export default function ElementoDialog({
   const [d, setD] = useState<ElementoData>(() =>
     elemento
       ? structuredClone(elemento)
-      : { disciplinaId, codigo: "", nombre: "", claseIfc: "", tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "", notas: "", parametros: [], regla: null, orden: siguienteOrden, activo: true }
+      : { ...nuevoEn, codigo: "", nombre: "", claseIfc: "", tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "", notas: "", parametros: [], regla: null, orden: siguienteOrden, activo: true }
   );
   const [fotos, setFotos] = useState<Imagen[]>(imagenes);
-  const [seccion, setSeccion] = useState<Seccion>("ficha");
+  const [seccion, setSeccion] = useState<Seccion>(seccionInicial);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [ok, setOk] = useState("");
@@ -127,7 +134,7 @@ export default function ElementoDialog({
       <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
         {error && <Notice kind="error">{error}</Notice>}
         {ok && <Notice kind="info">{ok}</Notice>}
-        {seccion === "ficha" && <Ficha d={d} set={set} ro={ro} disciplinas={disciplinas} camposModelo={camposModelo} />}
+        {seccion === "ficha" && <Ficha d={d} set={set} ro={ro} disciplinas={disciplinas} subdisciplinas={subdisciplinas} unidades={unidades} camposModelo={camposModelo} />}
         {seccion === "parametros" && <Exigidos d={d} set={set} ro={ro} parametros={parametros} catalogo={catalogo} tdiGrupos={tdiGrupos} niveles={estado.ndiNiveles} conteo={conteo} />}
         {seccion === "imagenes" && (
           <Imagenes
@@ -155,14 +162,20 @@ function Ficha({
   set,
   ro,
   disciplinas,
+  subdisciplinas,
+  unidades,
   camposModelo,
 }: {
   d: ElementoData;
   set: (p: Partial<ElementoData>) => void;
   ro: boolean;
   disciplinas: Disciplina[];
+  subdisciplinas: Subdisciplina[];
+  unidades: Unidad[];
   camposModelo: CamposModelo | null;
 }) {
+  const partes = subdisciplinas.filter((s) => s.disciplinaId === d.disciplinaId && (s.activo || s.id === d.subdisciplinaId));
+  const lugares = unidades.filter((u) => u.activo || d.unidades.includes(u.id));
   const campos = useMemo(() => (camposModelo?.campos ?? []).slice(0, 600).map((c) => textoAlias({ grupo: c.grupo, propiedad: c.propiedad })), [camposModelo]);
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: "10px 12px" }}>
@@ -176,7 +189,7 @@ function Ficha({
       </label>
       <label style={{ gridColumn: "span 2" }}>
         <span style={labelStyle}>Disciplina</span>
-        <select value={d.disciplinaId} onChange={(e) => set({ disciplinaId: e.target.value })} disabled={ro} style={{ ...select, width: "100%" }} aria-label="Disciplina">
+        <select value={d.disciplinaId} onChange={(e) => set({ disciplinaId: e.target.value, subdisciplinaId: null })} disabled={ro} style={{ ...select, width: "100%" }} aria-label="Disciplina">
           {disciplinas.filter((x) => x.activo || x.id === d.disciplinaId).map((x) => (
             <option key={x.id} value={x.id}>
               {x.codigo} · {x.nombre}
@@ -184,6 +197,33 @@ function Ficha({
           ))}
         </select>
       </label>
+      <label style={{ gridColumn: "span 2" }}>
+        <span style={labelStyle}>Subdisciplina</span>
+        <select value={d.subdisciplinaId ?? ""} onChange={(e) => set({ subdisciplinaId: e.target.value || null })} disabled={ro || partes.length === 0} style={{ ...select, width: "100%" }} aria-label="Subdisciplina">
+          <option value="">Sin subdisciplina</option>
+          {partes.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.codigo} · {s.nombre}
+              {s.activo ? "" : " (inactiva)"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div style={{ gridColumn: "span 4" }} role="group" aria-label="Unidades estructurales">
+        <span style={labelStyle}>Unidades estructurales donde se modela</span>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", minHeight: 30, alignItems: "center", fontSize: 14 }}>
+          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={d.unidades.length === 0} onChange={() => set({ unidades: [] })} disabled={ro || d.unidades.length === 0} /> Todas
+          </label>
+          {lugares.map((u) => (
+            <label key={u.id} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={d.unidades.includes(u.id)} onChange={(e) => set({ unidades: e.target.checked ? [...d.unidades, u.id] : d.unidades.filter((x) => x !== u.id) })} disabled={ro} /> {u.nombre}
+              {u.activo ? "" : " (inactiva)"}
+            </label>
+          ))}
+          {lugares.length === 0 && <span style={{ ...ayuda, margin: 0 }}>El proyecto no tiene unidades: se crean con &quot;+ Unidad&quot; en la pestaña.</span>}
+        </div>
+      </div>
       <label style={{ gridColumn: "span 2" }}>
         <span style={labelStyle}>Clase IFC</span>
         <input value={d.claseIfc} onChange={(e) => set({ claseIfc: e.target.value.trim() })} readOnly={ro} list="loin-clases-ifc" placeholder="IfcWall" style={campo} aria-label="Clase IFC" />

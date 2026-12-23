@@ -6,8 +6,8 @@ import { etapasOrdenadas, fechaCorta } from "../../lib/loin/matriz";
 import type { Etapa } from "../../lib/loin/types";
 import { parseDisplayDate } from "../../lib/propiedades/values";
 import DateField from "../propiedades/DateField";
-import { acceptButton, C, message, Modal, Notice } from "../presupuesto/ui";
-import { ayuda, botonSecundario, campo, inactivo, linkBtn, td, th } from "./estilos";
+import { C, message, Modal, Notice } from "../presupuesto/ui";
+import { acceptButton, ayuda, botonSecundario, campo, inactivo, linkBtn, td, th } from "./estilos";
 
 interface Fila {
   id: string;

@@ -9,8 +9,8 @@ import type { EstadoResponse, GrupoTdi, NivelNdi } from "../../lib/loin/types";
 import { describeResponsables, withCurrentNames } from "../../lib/propiedades/responsables";
 import type { ProjectContacts, Responsable } from "../../lib/propiedades/types";
 import ResponsablesPicker from "../propiedades/ResponsablesPicker";
-import { acceptButton, baseInput, message, Modal, Notice, NumInput } from "../presupuesto/ui";
-import { area, ayuda, botonSecundario, campo, etiquetaNdi, h3, linkBtn, parrafo } from "./estilos";
+import { baseInput, message, Modal, Notice, NumInput } from "../presupuesto/ui";
+import { acceptButton, area, ayuda, botonSecundario, campo, etiquetaNdi, h3, linkBtn, parrafo } from "./estilos";
 
 /** "https://web.connect.trimble.com/projects/AbC123/data" or "AbC123" -> "AbC123". */
 function projectIdFrom(text: string): string {

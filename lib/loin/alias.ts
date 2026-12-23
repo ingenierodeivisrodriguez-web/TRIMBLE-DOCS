@@ -125,6 +125,16 @@ export function buscarValor(objeto: PropiedadesObjeto, alias: Alias[]): Hallazgo
   return vacio;
 }
 
+/**
+ * What a table shows of a parameter's aliases: two at most, one of them a
+ * suggested one while any waits to be confirmed, and how many more it has.
+ */
+export function resumenAlias(alias: Alias[]): { visibles: Alias[]; mas: number } {
+  const sugerida = alias.find((a) => a.sugerida);
+  const visibles = sugerida ? alias.filter((a) => a === sugerida || a === alias.find((x) => !x.sugerida)) : alias.slice(0, 2);
+  return { visibles, mas: alias.length - visibles.length };
+}
+
 export function estaVacio(valor: unknown): boolean {
   return valor === null || valor === undefined || (typeof valor === "string" && valor.trim() === "");
 }

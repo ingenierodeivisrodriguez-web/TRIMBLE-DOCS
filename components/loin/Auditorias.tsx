@@ -8,8 +8,8 @@ import { exportarAuditoriaExcel, exportarAuditoriaPdf, imagenesParaPdf } from ".
 import { etapasOrdenadas, fechaCorta } from "../../lib/loin/matriz";
 import type { Auditoria, ElementosResponse, EstadoResponse, Etapa, Excepcion, Parametro } from "../../lib/loin/types";
 import { fecha } from "../../lib/presupuesto/format";
-import { acceptButton, C, message, Notice } from "../presupuesto/ui";
-import { ayuda, botonSecundario, campo, etiqueta, inactivo, linkBtn, select, td, th } from "./estilos";
+import { C, message, Notice } from "../presupuesto/ui";
+import { acceptButton, ayuda, botonSecundario, campo, etiqueta, inactivo, linkBtn, select, td, th } from "./estilos";
 import VistaResumenAuditoria, { BarraPct } from "./VistaResumenAuditoria";
 
 type Seccion = "historial" | "excepciones";

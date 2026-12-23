@@ -6,8 +6,8 @@ import { claseBase, nombreClaseIfc } from "../../lib/loin/clasificacion";
 import { aplicarFilas, elementoDesdeEspecificacion, FilaPlan, filasEspecificacion, IdsLeido, leerIds, planIds } from "../../lib/loin/importarIds";
 import { nivelesCon, nombreNdi } from "../../lib/loin/ndi";
 import { Elemento, ElementosResponse, EstadoResponse, GrupoTdi, Ndi, Parametro, TIPOS_DATO } from "../../lib/loin/types";
-import { acceptButton, C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
-import { ayuda, botonSecundario, etiqueta, select, td, th } from "./estilos";
+import { C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
+import { acceptButton, ayuda, botonSecundario, etiqueta, select, td, th } from "./estilos";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const NO_IMPORTAR = "";

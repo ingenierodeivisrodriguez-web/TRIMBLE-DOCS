@@ -106,6 +106,37 @@ export interface Disciplina extends DisciplinaData {
   actualizadoPor: string | null;
 }
 
+/** A part of a discipline ("ARQ-01 · Acabados y Albañilería"), one level only: it groups its elements in the tree. */
+export interface SubdisciplinaData {
+  disciplinaId: string;
+  codigo: string;
+  nombre: string;
+  orden: number;
+  activo: boolean;
+}
+
+export interface Subdisciplina extends SubdisciplinaData {
+  id: string;
+  version: number;
+  actualizado: string;
+  actualizadoPor: string | null;
+}
+
+/** A tower, block or sector of the project ("Torre A (Bloque 1)"): it filters what is modeled there. */
+export interface UnidadData {
+  codigo: string;
+  nombre: string;
+  orden: number;
+  activo: boolean;
+}
+
+export interface Unidad extends UnidadData {
+  id: string;
+  version: number;
+  actualizado: string;
+  actualizadoPor: string | null;
+}
+
 /** A catalog parameter required for an element; `ndi` / `regla` null take the catalog's. */
 export interface ParametroExigido {
   parametroId: string;
@@ -116,6 +147,10 @@ export interface ParametroExigido {
 
 export interface ElementoData {
   disciplinaId: string;
+  /** One of its discipline's (null: none). */
+  subdisciplinaId: string | null;
+  /** The structural units where it is modeled (empty: all of them). */
+  unidades: string[];
   codigo: string;
   nombre: string;
   /** "IfcWall" ("" = not set). */
@@ -324,7 +359,10 @@ export interface Elemento extends ElementoData {
 /** A discipline copied whole, kept in the base project so other projects using the same catalog can use it. */
 export interface ContenidoPlantilla {
   disciplina: { codigo: string; nombre: string; color: string };
-  elementos: (Omit<ElementoData, "disciplinaId" | "activo"> & { imagenes: ImagenPlantilla[] })[];
+  /** Missing in the templates saved before there were subdisciplines. */
+  subdisciplinas?: { codigo: string; nombre: string }[];
+  /** `subdisciplina`: the code of one of the above. The units are each project's, so they aren't kept. */
+  elementos: (Omit<ElementoData, "disciplinaId" | "subdisciplinaId" | "unidades" | "activo"> & { subdisciplina?: string; imagenes: ImagenPlantilla[] })[];
 }
 
 export interface ImagenPlantilla {
@@ -382,6 +420,16 @@ export interface EstadoResponse {
   user: { id: string; name: string };
 }
 
+/** The numbers beside the tabs (the catalog's comes with the catalog). */
+export interface ConteosResponse {
+  disciplinas: number;
+  elementos: number;
+  /** Matrix cells that require something. */
+  celdas: number;
+  /** Complete ones. */
+  auditorias: number;
+}
+
 export interface CatalogoResponse {
   baseProjectId: string;
   parametros: Parametro[];
@@ -390,6 +438,8 @@ export interface CatalogoResponse {
 
 export interface ElementosResponse {
   disciplinas: Disciplina[];
+  subdisciplinas: Subdisciplina[];
+  unidades: Unidad[];
   elementos: Elemento[];
   imagenes: Imagen[];
 }
@@ -447,6 +497,8 @@ export interface MatrizResponse {
 export const MAX_CELDAS_POR_ENVIO = 500;
 export const MAX_PROPOSITOS = 12;
 
+export const MAX_SUBDISCIPLINAS = 500;
+export const MAX_UNIDADES = 100;
 export const MAX_EDITORES = 50;
 export const MAX_PARAMETROS_POR_ENVIO = 200;
 export const MAX_PARAMETROS_CATALOGO = 3000;

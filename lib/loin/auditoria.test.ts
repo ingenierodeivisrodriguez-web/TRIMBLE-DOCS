@@ -24,7 +24,7 @@ const porId = new Map(catalogo.map((p) => [p.id, p]));
 const regla = (clase: string): ReglaAsociacion => ({ modo: "todas", condiciones: [{ campo: "@clase", operador: "igual", valor: clase }] });
 const exigido = (id: string, obligatorio = true, extra = {}) => ({ parametroId: id, obligatorio, ndi: null, regla: null, ...extra });
 const elemento = (id: string, clase: string, parametros: Elemento["parametros"]): Elemento => ({
-  id, disciplinaId: "arq", codigo: id.toUpperCase(), nombre: id, claseIfc: clase, tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "", notas: "",
+  id, disciplinaId: "arq", codigo: id.toUpperCase(), nombre: id, claseIfc: clase, tipoPredefinido: "", subdisciplinaId: null, unidades: [], clasificacionSistema: "", clasificacionCodigo: "", notas: "",
   parametros, regla: regla(clase), orden: 0, activo: true, version: 1, actualizado: "", actualizadoPor: null,
 });
 const elementos = [

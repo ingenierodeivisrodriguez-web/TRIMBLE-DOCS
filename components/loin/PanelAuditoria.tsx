@@ -11,8 +11,8 @@ import { etapasOrdenadas, fechaCorta, indiceCeldas } from "../../lib/loin/matriz
 import type { Disciplina, ElementosResponse, EstadoObjeto, EstadoResponse, Excepcion, MatrizResponse, Parametro } from "../../lib/loin/types";
 import { readSelection, SelectedElement } from "../../lib/propiedades/selection";
 import type { PropiedadesViewer } from "../../lib/propiedades/selection";
-import { acceptButton, C, message } from "../presupuesto/ui";
-import { area, ayuda, botonSecundario, campo, linkBtn, select } from "./estilos";
+import { C, message } from "../presupuesto/ui";
+import { acceptButton, area, ayuda, botonSecundario, campo, linkBtn, select } from "./estilos";
 import VistaResumenAuditoria, { ChipEstado } from "./VistaResumenAuditoria";
 
 type ViewerSelection = { modelId: string; objectRuntimeIds?: number[] }[];

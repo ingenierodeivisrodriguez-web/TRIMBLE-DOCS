@@ -3,7 +3,7 @@
 // project that uses the same catalog can copy it. The copy is independent:
 // changing it doesn't change the template or other projects.
 import { plegar } from "../presupuesto/format";
-import type { ContenidoPlantilla, Disciplina, Elemento, ElementoData, ImagenPlantilla } from "./types";
+import type { ContenidoPlantilla, Disciplina, Elemento, ElementoData, ImagenPlantilla, Subdisciplina } from "./types";
 
 export interface ImagenOrigen {
   id: string;
@@ -16,19 +16,24 @@ export interface ImagenOrigen {
   bytes: number;
 }
 
-/** What a template keeps of a discipline: its active elements, in order, and where each image's copy goes. */
+/** What a template keeps of a discipline: its active subdisciplines and elements, in order, and where each image's copy goes. */
 export function contenidoPlantilla(
   disciplina: Disciplina,
+  subdisciplinas: Subdisciplina[],
   elementos: Elemento[],
   imagenes: ImagenOrigen[],
   rutaCopia: (img: ImagenOrigen) => string
 ): { contenido: ContenidoPlantilla; copias: { desde: string; hacia: string }[] } {
   const copias: { desde: string; hacia: string }[] = [];
+  const partes = subdisciplinas.filter((s) => s.disciplinaId === disciplina.id && s.activo).sort((a, b) => a.orden - b.orden || a.codigo.localeCompare(b.codigo));
+  const codigoParte = new Map(partes.map((s) => [s.id, s.codigo]));
   const propios = elementos.filter((e) => e.disciplinaId === disciplina.id && e.activo).sort((a, b) => a.orden - b.orden || a.codigo.localeCompare(b.codigo));
   return {
     contenido: {
       disciplina: { codigo: disciplina.codigo, nombre: disciplina.nombre, color: disciplina.color },
+      subdisciplinas: partes.map((s) => ({ codigo: s.codigo, nombre: s.nombre })),
       elementos: propios.map((e) => ({
+        subdisciplina: codigoParte.get(e.subdisciplinaId ?? ""),
         codigo: e.codigo,
         nombre: e.nombre,
         claseIfc: e.claseIfc,
@@ -60,15 +65,16 @@ export interface ElementoCopiado {
 /**
  * The elements a template creates in a discipline of a project. Required
  * parameters that the project's catalog doesn't have (it uses another base,
- * or they were removed) are left out and counted.
+ * or they were removed) are left out and counted. `subdisciplinas`: the ids
+ * of the ones created for it, by code.
  */
-export function elementosDePlantilla(contenido: ContenidoPlantilla, disciplinaId: string, parametrosDelCatalogo: Set<string>): { elementos: ElementoCopiado[]; parametrosQuitados: number } {
+export function elementosDePlantilla(contenido: ContenidoPlantilla, disciplinaId: string, parametrosDelCatalogo: Set<string>, subdisciplinas: Map<string, string>): { elementos: ElementoCopiado[]; parametrosQuitados: number } {
   let parametrosQuitados = 0;
   const elementos = contenido.elementos.map((e) => {
     const parametros = e.parametros.filter((p) => parametrosDelCatalogo.has(p.parametroId));
     parametrosQuitados += e.parametros.length - parametros.length;
-    const { imagenes, ...resto } = e;
-    return { datos: { ...resto, parametros, disciplinaId, activo: true }, imagenes };
+    const { imagenes, subdisciplina, ...resto } = e;
+    return { datos: { ...resto, parametros, disciplinaId, subdisciplinaId: subdisciplinas.get(subdisciplina ?? "") ?? null, unidades: [], activo: true }, imagenes };
   });
   return { elementos, parametrosQuitados };
 }

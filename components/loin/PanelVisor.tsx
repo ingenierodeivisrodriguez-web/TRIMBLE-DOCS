@@ -21,8 +21,8 @@ import { OTHER_COLOR } from "../../lib/graficos/colors";
 import { readSelection, SelectedElement } from "../../lib/propiedades/selection";
 import type { PropiedadesViewer } from "../../lib/propiedades/selection";
 import type { ViewerEventListener } from "../trimble/ExtensionShell";
-import { acceptButton, C, message, Notice } from "../presupuesto/ui";
-import { ayuda, botonSecundario, etiqueta, linkBtn, select } from "./estilos";
+import { C, message, Notice } from "../presupuesto/ui";
+import { acceptButton, ayuda, botonSecundario, etiqueta, linkBtn, select } from "./estilos";
 import PanelAuditoria from "./PanelAuditoria";
 import ReglaEditor from "./ReglaEditor";
 

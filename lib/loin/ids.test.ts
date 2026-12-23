@@ -14,7 +14,7 @@ const parametro = (id: string, p: Partial<Parametro>): Parametro => ({
 });
 const exigido = (parametroId: string, obligatorio = true, extra: Partial<ParametroExigido> = {}): ParametroExigido => ({ parametroId, obligatorio, ndi: null, regla: null, ...extra });
 const elemento = (id: string, disciplinaId: string, claseIfc: string, parametros: ParametroExigido[], extra: Partial<Elemento> = {}): Elemento => ({
-  id, disciplinaId, codigo: id.toUpperCase(), nombre: id[0].toUpperCase() + id.slice(1), claseIfc, tipoPredefinido: "", clasificacionSistema: "", clasificacionCodigo: "", notas: "",
+  id, disciplinaId, codigo: id.toUpperCase(), nombre: id[0].toUpperCase() + id.slice(1), claseIfc, tipoPredefinido: "", subdisciplinaId: null, unidades: [], clasificacionSistema: "", clasificacionCodigo: "", notas: "",
   parametros, regla: null, orden: 0, activo: true, version: 1, actualizado: "", actualizadoPor: null, ...extra,
 });
 const disciplina = (id: string, codigo: string): Disciplina => ({ id, codigo, nombre: codigo, color: "#2a78d6", orden: 0, activo: true, version: 1, actualizado: "", actualizadoPor: null });

@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import type { LoinApi } from "../../lib/loin/client";
 import { NOMBRE_CAMPO, PlanImportacion } from "../../lib/loin/importar";
 import type { Parametro } from "../../lib/loin/types";
-import { acceptButton, C, message, Modal, Notice } from "../presupuesto/ui";
-import { botonSecundario, etiqueta, linkBtn, td, th } from "./estilos";
+import { C, message, Modal, Notice } from "../presupuesto/ui";
+import { acceptButton, botonSecundario, etiqueta, linkBtn, td, th } from "./estilos";
 
 /**
  * What an import (Excel or the DYCO list) would do, row by row. New

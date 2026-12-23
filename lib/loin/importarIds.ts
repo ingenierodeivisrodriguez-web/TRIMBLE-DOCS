@@ -501,6 +501,8 @@ export function elementoDesdeEspecificacion(s: EspecificacionLeida, disciplina: 
   const claseIfc = s.clase ? nombreClaseIfc(s.clase) : "";
   return {
     disciplinaId: disciplina.id,
+    subdisciplinaId: null,
+    unidades: [],
     codigo: codigoLibre(base, usados),
     nombre,
     claseIfc,

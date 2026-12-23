@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import { descargarIds, generarIds, ResultadoIds, VERSIONES_IFC, VersionIfc } from "../../lib/loin/ids";
 import { clave, fechaCorta } from "../../lib/loin/matriz";
 import type { CeldaMatriz, Disciplina, Elemento, Etapa, Parametro } from "../../lib/loin/types";
-import { acceptButton, C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
-import { ayuda, botonSecundario, select } from "./estilos";
+import { C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
+import { acceptButton, ayuda, botonSecundario, select } from "./estilos";
 
 const hoyIso = () => {
   const d = new Date();

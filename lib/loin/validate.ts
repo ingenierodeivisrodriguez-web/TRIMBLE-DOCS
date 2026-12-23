@@ -16,6 +16,9 @@ import {
   Lod,
   LODS,
   MAX_PROPOSITOS,
+  MAX_UNIDADES,
+  SubdisciplinaData,
+  UnidadData,
   DisciplinaData,
   ElementoData,
   GrupoTdi,
@@ -181,6 +184,38 @@ export function leerDisciplina(v: unknown): DisciplinaData {
   };
 }
 
+export function leerSubdisciplina(v: unknown): SubdisciplinaData {
+  const o = objeto(v, "Subdisciplina");
+  const codigo = texto(o.codigo, "Código de la subdisciplina", 20, true);
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(codigo)) bad("El código de la subdisciplina solo lleva letras, números, punto, guion o guion bajo (sin espacios).");
+  return {
+    disciplinaId: leerId(o.disciplinaId, "Disciplina"),
+    codigo,
+    nombre: texto(o.nombre, "Nombre de la subdisciplina", 120, true),
+    orden: o.orden === undefined ? 0 : entero(o.orden, "Orden", -100000, 100000),
+    activo: booleano(o.activo, "Subdisciplina", true),
+  };
+}
+
+export function leerUnidad(v: unknown): UnidadData {
+  const o = objeto(v, "Unidad estructural");
+  const codigo = texto(o.codigo, "Código de la unidad", 20, true);
+  if (!/^[\p{L}\p{N}_.-]+$/u.test(codigo)) bad("El código de la unidad solo lleva letras, números, punto, guion o guion bajo (sin espacios).");
+  return {
+    codigo,
+    nombre: texto(o.nombre, "Nombre de la unidad", 120, true),
+    orden: o.orden === undefined ? 0 : entero(o.orden, "Orden", -100000, 100000),
+    activo: booleano(o.activo, "Unidad estructural", true),
+  };
+}
+
+function leerIdsUnidades(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) bad("Unidades estructurales: se esperaba una lista.");
+  if (v.length > MAX_UNIDADES) bad(`Máximo ${MAX_UNIDADES} unidades estructurales por elemento.`);
+  return [...new Set(v.map((x, i) => leerId(x, `Unidad estructural ${i + 1}`)))];
+}
+
 function leerExigidos(v: unknown): ParametroExigido[] {
   if (v === undefined) return [];
   if (!Array.isArray(v)) bad("Parámetros exigidos: se esperaba una lista.");
@@ -237,6 +272,8 @@ export function leerElemento(v: unknown): ElementoData {
   if (tipoPredefinido && !/^[A-Z0-9_]+$/.test(tipoPredefinido)) bad("El tipo predefinido se escribe en mayúsculas sin espacios (p. ej. SOLIDWALL, FLOOR).");
   return {
     disciplinaId: leerId(o.disciplinaId, "Disciplina"),
+    subdisciplinaId: o.subdisciplinaId === null || o.subdisciplinaId === undefined ? null : leerId(o.subdisciplinaId, "Subdisciplina"),
+    unidades: leerIdsUnidades(o.unidades),
     codigo,
     nombre: texto(o.nombre, "Nombre del elemento", MAX_CORTO, true),
     claseIfc,

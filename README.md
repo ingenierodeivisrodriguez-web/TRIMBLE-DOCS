@@ -4192,6 +4192,14 @@ IDS). Un solo manifiesto (`manifest-loin.json`) la pone en el menú
 lateral del proyecto (`/loin`) y en el panel de extensiones del visor;
 `manifest-loin-visor.json` (`/loin/visor`) es el respaldo solo para el visor.
 
+La barra azul dice el proyecto, quién eres y tu rol, y lleva a ⚙ Configuración.
+Cada pestaña con datos tiene un **contador** (al pasar el mouse dice qué
+cuenta): parámetros activos; disciplinas y elementos activos ("10 · 52");
+celdas de la matriz con exigencia (de elementos y etapas activos); y
+auditorías guardadas completas. Se actualizan al guardar y al cambiar de
+pestaña. En una ventana angosta las pestañas se deslizan y Configuración queda
+solo con su icono.
+
 Reglas que no cambian:
 
 - **Nunca escribe en los Property Sets ni en los UDA de Trimble Connect.** La
@@ -4199,8 +4207,8 @@ Reglas que no cambian:
   Supabase, ligado a cada objeto por su IFCGUID.
 - **Las auditorías guardadas no se borran ni se cambian**, y las excepciones
   no se borran: se revocan con su motivo.
-- **Nada del catálogo, las disciplinas, los elementos ni las plantillas se
-  borra: se desactiva.** La base de datos también rechaza el borrado. Las
+- **Nada del catálogo, las disciplinas, las subdisciplinas, las unidades, los
+  elementos ni las plantillas se borra: se desactiva.** La base de datos también rechaza el borrado. Las
   imágenes sí se pueden quitar (son una ayuda, no un requisito).
 - **Nada se sobrescribe en silencio**: al importar, lo que cambiaría un
   parámetro existente se muestra y se decide fila por fila.
@@ -4209,9 +4217,22 @@ Reglas que no cambian:
 
 ### Catálogo de parámetros (diccionario de datos)
 
-Pestaña **Catálogo de parámetros**: buscador (código, N°, nombre,
-descripción) y filtros por TDI, NDI, origen del dato, "equivalencias por
-confirmar" e inactivos. Un clic en una fila abre la ficha del parámetro.
+Pestaña **Catálogo de parámetros**: arriba el buscador (código, N°, nombre,
+descripción) y los botones; debajo los filtros por TDI, NDI, origen del dato,
+"equivalencias por confirmar" (con cuántas quedan) e inactivos. Un filtro en
+uso se ve en azul y "Quitar filtros" los limpia. La tabla va por páginas (10,
+25, 50 o 100 filas).
+
+- Un clic en una fila, o su lápiz, abre la ficha del parámetro. El menú "…"
+  confirma de una vez las equivalencias sugeridas de esa fila y la desactiva o
+  activa. La columna Acciones queda fija si la tabla no cabe.
+- El TDI va en violeta y el NDI en verde, más oscuro mientras más alto es el
+  nivel. De las equivalencias se ven dos (la primera sugerida, si hay) y "+n";
+  todas salen al pasar el mouse.
+- Las casillas marcan filas, también entre páginas. Por ahora solo se cuentan:
+  son para las acciones en lote que vengan.
+- Quien solo consulta no ve casillas ni botones de editar: abre la ficha en
+  modo lectura y exporta.
 
 - **Cargar listado DYCO** compara los 89 parámetros del listado DYCO con el
   catálogo: los que faltan entran (marcados) y los que existen con datos
@@ -4287,9 +4308,27 @@ confirmar" e inactivos. Un clic en una fila abre la ficha del parámetro.
 
 ### Disciplinas y elementos
 
-Pestaña **Disciplinas y elementos**: las disciplinas a la izquierda (código,
-nombre, color) y los elementos a modelar de la elegida a la derecha, cada uno
-con su miniatura, clase IFC y cuántos parámetros exige por NDI.
+Pestaña **Disciplinas y elementos**: a la izquierda el árbol de disciplinas y
+a la derecha los elementos a modelar de la rama elegida, en tarjetas (tres por
+fila, menos si no caben) con su imagen o un dibujo de su clase IFC, código,
+clase, cuántos parámetros exige por NDI, su LOD y dónde se modela.
+
+- **Subdisciplinas** (un solo nivel): "+ Subdisciplina" al final de cada
+  disciplina abierta, con el código siguiente propuesto (ARQ-03). Al elegir la
+  disciplina se ven todos sus elementos; al elegir una rama, solo los suyos.
+  Los que no tienen quedan en "Sin subdisciplina" y se pasan desde el menú "…"
+  de la tarjeta o en la ficha. Si una subdisciplina se desactiva, sus
+  elementos se ven en "Sin subdisciplina". Solo organizan: la matriz, los
+  modelos y la auditoría siguen siendo por disciplina.
+- **Unidades estructurales** (torres, bloques, sectores del proyecto): la
+  barra sobre las tarjetas filtra las tarjetas y los conteos del árbol; "+
+  Unidad" crea una y el lápiz de la elegida la renombra o desactiva. Un
+  elemento puede estar en varias; **sin ninguna marcada vale para todas**. La
+  unidad **solo filtra**: lo que se exige (LOD, NDI) es el mismo en todas.
+- **LOD de la tarjeta**: el LOD es de cada etapa de la matriz, así que se
+  muestra el rango ("LOD 100–350") y al pasar el mouse el de cada etapa.
+- **Buscador** (a la derecha): busca por elemento, clase IFC, disciplina o
+  subdisciplina en todo el proyecto, dentro de la unidad elegida.
 
 - **Cargar disciplinas sugeridas** agrega las que el proyecto no tenga
   (se reconocen por código): General, Arquitectura, Estructura,
@@ -4299,7 +4338,8 @@ con su miniatura, clase IFC y cuántos parámetros exige por NDI.
   (General, IfcProject), que exige los 14 parámetros TDI-A NDI-1: los datos
   del proyecto se piden a ese objeto y no a cada muro.
 - Ficha del elemento, en tres pestañas:
-  - **Ficha**: código, nombre, disciplina, clase IFC (con lista de las
+  - **Ficha**: código, nombre, disciplina, subdisciplina, unidades
+    estructurales donde se modela, clase IFC (con lista de las
     usuales), tipo predefinido, clasificación (OmniClass / Uniclass y código)
     y notas de modelado (por capas, por nivel, uniones, qué no se modela).
   - **Parámetros exigidos**: se agregan del catálogo con buscador, o con
@@ -4316,8 +4356,9 @@ con su miniatura, clase IFC y cuántos parámetros exige por NDI.
     revisa que el archivo sea de verdad una imagen (por sus primeros bytes) y
     lo guarda en el bucket **privado** `loin-imagenes` de Supabase Storage;
     el navegador solo recibe enlaces firmados que vencen en una hora.
-- **Plantillas…**: una disciplina completa (elementos, parámetros exigidos,
-  notas e imágenes) se guarda como plantilla en el proyecto base del catálogo
+- **Plantillas…**: una disciplina completa (subdisciplinas, elementos,
+  parámetros exigidos, notas e imágenes; no las unidades, que son de cada
+  proyecto) se guarda como plantilla en el proyecto base del catálogo
   y cualquier proyecto con la misma base la copia con **Usar en este
   proyecto**. La copia es independiente; si el código ya existe se le agrega
   -2, -3…; los parámetros que el catálogo del proyecto no tenga se dejan
@@ -4584,7 +4625,7 @@ agrega. **Nada existente cambia sin marcarlo.**
 | Acción | Quién |
 |---|---|
 | Ver catálogo, disciplinas, elementos, imágenes y plantillas | Cualquier miembro del proyecto |
-| Editar disciplinas, elementos e imágenes, etapas y matriz LOIN, usar plantillas, valores de relleno y umbral; en el visor: disciplinas de los modelos, reglas, asociación manual y nombres de propiedades | Administradores del proyecto y **editores** elegidos en ⚙ Configuración |
+| Editar disciplinas, subdisciplinas, unidades estructurales, elementos e imágenes, etapas y matriz LOIN, usar plantillas, valores de relleno y umbral; en el visor: disciplinas de los modelos, reglas, asociación manual y nombres de propiedades | Administradores del proyecto y **editores** elegidos en ⚙ Configuración |
 | Probar reglas, clasificar y auditar en el visor, exportar (Excel, PDF, IDS), ver el historial y las excepciones | Cualquier miembro (solo lee) |
 | Importar un IDS (los parámetros nuevos además piden editar el catálogo base) | Administradores del proyecto y editores |
 | Guardar auditorías, aceptar y revocar excepciones | Administradores del proyecto y editores |
@@ -4607,7 +4648,9 @@ políticas: solo el servidor (clave de servicio) lee y escribe.
 | `loin_catalogos` | Por proyecto base: los grupos TDI y los niveles NDI (`ndi_niveles`; vacío = NDI-1 a NDI-3) |
 | `loin_parametros` | El catálogo (código único por base, sin importar mayúsculas; NDI del 1 al 9), con versión |
 | `loin_disciplinas` | Por proyecto (código único), con versión |
-| `loin_elementos` | Por proyecto (código único dentro de su disciplina); los parámetros exigidos van en la misma fila (`parametros` jsonb), con versión |
+| `loin_subdisciplinas` | Partes de una disciplina (código único dentro de ella; no cambian de disciplina), con versión |
+| `loin_unidades` | Unidades estructurales del proyecto (código único), con versión |
+| `loin_elementos` | Por proyecto (código único dentro de su disciplina); los parámetros exigidos van en la misma fila (`parametros` jsonb), con versión. `subdisciplina_id` (vacía = ninguna) y `unidades` (jsonb de ids, vacío = todas) |
 | `loin_imagenes` | Dónde está cada imagen en el bucket, sus medidas y quién la subió |
 | `loin_plantillas` | Por proyecto base; el contenido no cambia después de guardarla |
 | `loin_etapas` | Por proyecto (código único): nombre, fecha del hito, orden, activa; con versión |
@@ -4625,8 +4668,8 @@ políticas: solo el servidor (clave de servicio) lee y escribe.
 | `loin_crear_excepciones`, `loin_revocar_excepcion` | Crea varias (la etapa debe ser del proyecto) / revoca una con su motivo |
 | `loin_auditoria_inmutable()` | Trigger: una auditoría completa no cambia, los resultados no cambian y de una excepción solo se puede revocar |
 | `loin_guardar_parametros(base, filas, usuario)` | Guarda varios: todos o ninguno (`version-conflict`, `duplicate-code`) |
-| `loin_guardar_disciplina`, `loin_guardar_elemento`, `loin_guardar_plantilla` | Crean (versión 0) o cambian si la versión coincide; el elemento debe ser de una disciplina del proyecto |
-| `loin_sin_borrar()` | Trigger que rechaza borrar parámetros, disciplinas, elementos, plantillas, etapas, celdas de la matriz, auditorías, sus resultados y excepciones |
+| `loin_guardar_disciplina`, `loin_guardar_subdisciplina`, `loin_guardar_unidad`, `loin_guardar_elemento`, `loin_guardar_plantilla` | Crean (versión 0) o cambian si la versión coincide; el elemento debe ser de una disciplina del proyecto, su subdisciplina de esa disciplina y sus unidades del proyecto |
+| `loin_sin_borrar()` | Trigger que rechaza borrar parámetros, disciplinas, subdisciplinas, unidades, elementos, plantillas, etapas, celdas de la matriz, auditorías, sus resultados y excepciones |
 | Bucket `loin-imagenes` | Privado, 2 MB por archivo, solo PNG / JPG / WebP |
 
 ### API
@@ -4637,15 +4680,18 @@ comprueban que sea miembro del proyecto (`lib/loin/routes.ts`).
 | Ruta | Qué hace |
 |---|---|
 | `GET /api/loin/estado` | Configuración, grupos TDI, niveles NDI y qué puede hacer quien llama |
+| `GET /api/loin/conteos` | Los contadores de las pestañas |
 | `PUT /api/loin/config` | Editores y base (administradores); valores de relleno y umbral (editores) |
 | `GET /api/loin/contactos` | Personas y grupos del proyecto, para elegir editores |
 | `GET /api/loin/catalogo` | Parámetros y grupos TDI del proyecto base |
 | `POST /api/loin/catalogo/parametros` | Crea o cambia parámetros (todos o ninguno) |
 | `PUT /api/loin/catalogo/tdi` | Nombres de los grupos TDI |
 | `PUT /api/loin/catalogo/ndi` | Niveles NDI del catálogo (no quita uno en uso) |
-| `GET/PUT /api/loin/elementos` | Disciplinas, elementos e imágenes (con enlaces firmados) / guarda un elemento |
+| `GET/PUT /api/loin/elementos` | Disciplinas, subdisciplinas, unidades, elementos e imágenes (con enlaces firmados) / guarda un elemento |
 | `POST /api/loin/elementos/sugeridas` | Agrega las disciplinas sugeridas que falten |
 | `PUT /api/loin/disciplinas` | Guarda una disciplina |
+| `PUT /api/loin/subdisciplinas` | Guarda una subdisciplina |
+| `PUT /api/loin/unidades` | Guarda una unidad estructural |
 | `POST /api/loin/imagenes` | Sube una imagen (el cuerpo es la imagen ya reducida) |
 | `DELETE /api/loin/imagenes/[id]` | Quita una imagen |
 | `GET/POST/PUT /api/loin/plantillas` | Lista, crea desde una disciplina, renombra o desactiva |
@@ -4665,12 +4711,15 @@ comprueban que sea miembro del proyecto (`lib/loin/routes.ts`).
 Lógica pura con pruebas en `lib/loin/` (`alias.ts`, `reglas.ts`, `ndi.ts`,
 `semilla.ts`, `importar.ts`, `plantillas.ts`, `excel.ts`, `matriz.ts`,
 `exportarMatriz.ts`, `clasificacion.ts`, `auditoria.ts`,
-`exportarAuditoria.ts`, `ids.ts`, `importarIds.ts`, `xml.ts`) y servicio
+`exportarAuditoria.ts`, `ids.ts`, `importarIds.ts`, `xml.ts`, `arbol.ts`,
+`conteos.ts`, `paginas.ts`) y servicio
 probado contra `memoryStore()` (`service.test.ts`). La lectura del visor
 (`lecturaVisor.ts`) usa los lectores de Gráficos de Modelos.
 
 ### Lo que sigue
 
+- **Rediseño de las pantallas** (23-12-2026): hechos el encabezado, el
+  catálogo y disciplinas; faltan la matriz LOIN y Auditorías con el visor 3D.
 - **ToDos / BCF** para los objetos que no cumplen: opcional y solo con
   confirmación del dueño.
 

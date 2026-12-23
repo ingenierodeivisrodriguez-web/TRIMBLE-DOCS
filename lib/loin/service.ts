@@ -4,6 +4,7 @@ import { StoreError } from "../propiedades/store";
 import type { Responsable } from "../propiedades/types";
 import { plegar } from "../presupuesto/format";
 import { reglaDesdeClase } from "./clasificacion";
+import { contarRequisitos } from "./conteos";
 import { ETAPAS_SUGERIDAS } from "./matriz";
 import { textoUsos, usosDeNiveles } from "./ndi";
 import { codigoLibre, contenidoPlantilla, elementosDePlantilla } from "./plantillas";
@@ -30,6 +31,7 @@ import {
   MatrizResponse,
   MAX_CELDAS_POR_ENVIO,
   ConfigLoin,
+  ConteosResponse,
   Disciplina,
   Elemento,
   ElementosResponse,
@@ -47,6 +49,10 @@ import {
   Parametro,
   ParametroData,
   Plantilla,
+  MAX_SUBDISCIPLINAS,
+  MAX_UNIDADES,
+  Subdisciplina,
+  Unidad,
 } from "./types";
 import {
   bad,
@@ -59,7 +65,9 @@ import {
   leerId,
   leerNivelesNdi,
   leerParametro,
+  leerSubdisciplina,
   leerUmbral,
+  leerUnidad,
   leerValoresBasura,
   leerVersion,
 } from "./validate";
@@ -100,7 +108,7 @@ export function traducir(err: unknown): unknown {
     );
   }
   if (err.message === "duplicate-code") return new ServiceError("Ya existe otro registro con ese código. Los códigos no se pueden repetir.", 409, "duplicate-code");
-  if (err.message === "disciplina-ajena") return new ServiceError("Esa disciplina, elemento o etapa no es de este proyecto.", 400, "disciplina-ajena");
+  if (err.message === "disciplina-ajena") return new ServiceError("Esa disciplina, subdisciplina, unidad, elemento o etapa no es de este proyecto.", 400, "disciplina-ajena");
   if (err.message === "auditoria-cerrada") return new ServiceError("Esa auditoría ya está cerrada (o no es de este proyecto): no se le pueden agregar resultados.", 409, "auditoria-cerrada");
   if (err.message === "auditoria-incompleta") {
     return new ServiceError("A la auditoría le faltan partes por guardar: vuelve a intentar guardarla.", 409, "auditoria-incompleta");
@@ -305,6 +313,18 @@ export async function guardarNivelesNdi(ctx: Ctx, body: unknown): Promise<{ ndiN
   return { ndiNiveles: niveles };
 }
 
+/** The numbers beside the tabs. */
+export async function getConteos(ctx: Ctx): Promise<ConteosResponse> {
+  const [disciplinas, elementos, etapas, celdas, auditorias] = await Promise.all([
+    ctx.store.listDisciplinas(ctx.projectId),
+    ctx.store.listElementos(ctx.projectId),
+    ctx.store.listEtapas(ctx.projectId),
+    ctx.store.listMatriz(ctx.projectId),
+    ctx.store.contarAuditorias(ctx.projectId),
+  ]);
+  return { ...contarRequisitos(disciplinas, elementos, etapas, celdas), auditorias };
+}
+
 // ---------------------------------------------------------------- the parameter catalog
 
 export async function getCatalogo(ctx: Ctx): Promise<CatalogoResponse> {
@@ -357,12 +377,14 @@ async function conUrls(ctx: Ctx, imagenes: ImagenGuardada[]): Promise<Imagen[]> 
 }
 
 export async function getElementos(ctx: Ctx): Promise<ElementosResponse> {
-  const [disciplinas, elementos, imagenes] = await Promise.all([
+  const [disciplinas, subdisciplinas, unidades, elementos, imagenes] = await Promise.all([
     ctx.store.listDisciplinas(ctx.projectId),
+    ctx.store.listSubdisciplinas(ctx.projectId),
+    ctx.store.listUnidades(ctx.projectId),
     ctx.store.listElementos(ctx.projectId),
     ctx.store.listImagenes(ctx.projectId),
   ]);
-  return { disciplinas, elementos, imagenes: await conUrls(ctx, imagenes) };
+  return { disciplinas, subdisciplinas, unidades, elementos, imagenes: await conUrls(ctx, imagenes) };
 }
 
 function conId(body: unknown): { id: string; version: number } {
@@ -377,10 +399,34 @@ export async function guardarDisciplina(ctx: Ctx, body: unknown): Promise<{ disc
   return { disciplina: await guardando(ctx.store.saveDisciplina(ctx.projectId, fila, ctx.caller.name)) };
 }
 
+/** Creates (version 0) or changes a part of a discipline; to take one out of use, `activo: false`. */
+export async function guardarSubdisciplina(ctx: Ctx, body: unknown): Promise<{ subdisciplina: Subdisciplina }> {
+  await requireEdit(ctx);
+  const fila = { ...leerSubdisciplina(body), ...conId(body) };
+  if (fila.version === 0 && (await ctx.store.listSubdisciplinas(ctx.projectId)).length >= MAX_SUBDISCIPLINAS) bad(`Un proyecto admite hasta ${MAX_SUBDISCIPLINAS} subdisciplinas.`);
+  return { subdisciplina: await guardando(ctx.store.saveSubdisciplina(ctx.projectId, fila, ctx.caller.name)) };
+}
+
+/** Creates (version 0) or changes a structural unit of the project; to take one out of use, `activo: false`. */
+export async function guardarUnidad(ctx: Ctx, body: unknown): Promise<{ unidad: Unidad }> {
+  await requireEdit(ctx);
+  const fila = { ...leerUnidad(body), ...conId(body) };
+  if (fila.version === 0 && (await ctx.store.listUnidades(ctx.projectId)).length >= MAX_UNIDADES) bad(`Un proyecto admite hasta ${MAX_UNIDADES} unidades estructurales.`);
+  return { unidad: await guardando(ctx.store.saveUnidad(ctx.projectId, fila, ctx.caller.name)) };
+}
+
 /** Creates or changes an element; its required parameters must be in the project's catalog. */
 export async function guardarElemento(ctx: Ctx, body: unknown): Promise<{ elemento: Elemento }> {
   const config = await requireEdit(ctx);
   const fila = { ...leerElemento(body), ...conId(body) };
+  if (fila.subdisciplinaId) {
+    const sub = (await ctx.store.listSubdisciplinas(ctx.projectId)).find((s) => s.id === fila.subdisciplinaId);
+    if (sub?.disciplinaId !== fila.disciplinaId) bad("La subdisciplina elegida no es de la disciplina del elemento: elige otra o deja \"Sin subdisciplina\".");
+  }
+  if (fila.unidades.length) {
+    const propias = new Set((await ctx.store.listUnidades(ctx.projectId)).map((u) => u.id));
+    if (fila.unidades.some((u) => !propias.has(u))) bad("Una de las unidades estructurales no es de este proyecto. Recarga la página.");
+  }
   if (fila.parametros.length) {
     const catalogo = new Set((await ctx.store.listParametros(config.baseProjectId)).map((p) => p.id));
     const ajeno = fila.parametros.find((p) => !catalogo.has(p.parametroId));
@@ -421,6 +467,8 @@ export async function cargarSugeridas(ctx: Ctx): Promise<{ disciplinas: number; 
             id: nuevoId(ctx),
             version: 0,
             disciplinaId: d.id,
+            subdisciplinaId: null,
+            unidades: [],
             codigo: e.codigo,
             nombre: e.nombre,
             claseIfc: e.claseIfc,
@@ -726,8 +774,9 @@ export async function crearPlantilla(ctx: Ctx, body: unknown): Promise<{ plantil
   const nombre = typeof o.nombre === "string" ? o.nombre.trim().slice(0, 120) : "";
   if (!nombre) bad("Falta el nombre de la plantilla.");
   const descripcion = typeof o.descripcion === "string" ? o.descripcion.trim().slice(0, 1000) : "";
-  const [disciplinas, elementos, imagenes] = await Promise.all([
+  const [disciplinas, subdisciplinas, elementos, imagenes] = await Promise.all([
     ctx.store.listDisciplinas(ctx.projectId),
+    ctx.store.listSubdisciplinas(ctx.projectId),
     ctx.store.listElementos(ctx.projectId),
     ctx.store.listImagenes(ctx.projectId),
   ]);
@@ -736,7 +785,7 @@ export async function crearPlantilla(ctx: Ctx, body: unknown): Promise<{ plantil
   if (elementos.filter((e) => e.disciplinaId === disciplinaId && e.activo).length > MAX_ELEMENTOS_PLANTILLA) bad(`Una plantilla admite hasta ${MAX_ELEMENTOS_PLANTILLA} elementos.`);
 
   const id = nuevoId(ctx);
-  const { contenido, copias } = contenidoPlantilla(disciplina, elementos, imagenes, (img) => `plantillas/${baseId}/${id}/${img.id}.${extension(img.tipo)}`);
+  const { contenido, copias } = contenidoPlantilla(disciplina, subdisciplinas, elementos, imagenes, (img) => `plantillas/${baseId}/${id}/${img.id}.${extension(img.tipo)}`);
   const fallidas = new Set<string>();
   for (const c of copias) await ctx.store.archivos.copiar(c.desde, c.hacia).catch(() => fallidas.add(c.hacia));
   if (fallidas.size) for (const e of contenido.elementos) e.imagenes = e.imagenes.filter((i) => !fallidas.has(i.ruta));
@@ -800,7 +849,12 @@ export async function aplicarPlantilla(
       ctx.caller.name
     )
   );
-  const { elementos, parametrosQuitados } = elementosDePlantilla(plantilla.contenido, disciplina.id, new Set(parametros.map((p) => p.id)));
+  const subPorCodigo = new Map<string, string>();
+  for (const [i, s] of (plantilla.contenido.subdisciplinas ?? []).entries()) {
+    const fila = { id: nuevoId(ctx), version: 0, disciplinaId: disciplina.id, codigo: s.codigo, nombre: s.nombre, orden: i + 1, activo: true };
+    subPorCodigo.set(s.codigo, (await guardando(ctx.store.saveSubdisciplina(ctx.projectId, fila, ctx.caller.name))).id);
+  }
+  const { elementos, parametrosQuitados } = elementosDePlantilla(plantilla.contenido, disciplina.id, new Set(parametros.map((p) => p.id)), subPorCodigo);
   let imagenesOmitidas = 0;
   for (const e of elementos) {
     const elemento = await guardando(ctx.store.saveElemento(ctx.projectId, { ...e.datos, id: nuevoId(ctx), version: 0 }, ctx.caller.name));

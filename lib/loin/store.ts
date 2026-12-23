@@ -12,6 +12,10 @@ import type {
   ParametroData,
   Plantilla,
   PlantillaData,
+  Subdisciplina,
+  SubdisciplinaData,
+  Unidad,
+  UnidadData,
   CeldaData,
   CeldaMatriz,
   Etapa,
@@ -85,7 +89,14 @@ export interface LoinStore {
 
   listDisciplinas(projectId: string): Promise<Disciplina[]>;
   saveDisciplina(projectId: string, fila: ConVersion<DisciplinaData>, user: string): Promise<Disciplina>;
+  /** Empty also while the database hasn't its table yet (an older loin.sql). */
+  listSubdisciplinas(projectId: string): Promise<Subdisciplina[]>;
+  /** The discipline must be the project's; once created it doesn't move to another one. */
+  saveSubdisciplina(projectId: string, fila: ConVersion<SubdisciplinaData>, user: string): Promise<Subdisciplina>;
+  listUnidades(projectId: string): Promise<Unidad[]>;
+  saveUnidad(projectId: string, fila: ConVersion<UnidadData>, user: string): Promise<Unidad>;
   listElementos(projectId: string): Promise<Elemento[]>;
+  /** Its discipline, subdiscipline (of that discipline) and units must be the project's ("disciplina-ajena"). */
   saveElemento(projectId: string, fila: ConVersion<ElementoData>, user: string): Promise<Elemento>;
 
   listImagenes(projectId: string): Promise<ImagenGuardada[]>;
@@ -113,6 +124,8 @@ export interface LoinStore {
 
   /** Newest first, without their objects. */
   listAuditorias(projectId: string): Promise<Auditoria[]>;
+  /** How many complete audits there are, without reading them. */
+  contarAuditorias(projectId: string): Promise<number>;
   getAuditoria(projectId: string, id: string): Promise<{ auditoria: Auditoria; lotes: LoteAuditoria[] } | null>;
   /** The header, in state "guardando"; the stage must be the project's. */
   crearAuditoria(projectId: string, a: { id: string; etapaId: string; resumen: ResumenAuditoria; nota: string }, user: string): Promise<Auditoria>;
@@ -230,9 +243,49 @@ const disciplinaDeFila = (r: DisciplinaRow): Disciplina => ({
   actualizadoPor: r.actualizado_por,
 });
 
+interface SubdisciplinaRow {
+  id: string;
+  disciplina_id: string;
+  codigo: string;
+  nombre: string;
+  orden: number;
+  activo: boolean;
+  version: number;
+  actualizado: string;
+  actualizado_por: string | null;
+}
+
+const subdisciplinaDeFila = (r: SubdisciplinaRow): Subdisciplina => ({
+  id: r.id,
+  disciplinaId: r.disciplina_id,
+  codigo: r.codigo,
+  nombre: r.nombre,
+  orden: r.orden,
+  activo: r.activo,
+  version: r.version,
+  actualizado: r.actualizado,
+  actualizadoPor: r.actualizado_por,
+});
+
+type UnidadRow = Omit<SubdisciplinaRow, "disciplina_id">;
+
+const unidadDeFila = (r: UnidadRow): Unidad => ({
+  id: r.id,
+  codigo: r.codigo,
+  nombre: r.nombre,
+  orden: r.orden,
+  activo: r.activo,
+  version: r.version,
+  actualizado: r.actualizado,
+  actualizadoPor: r.actualizado_por,
+});
+
 interface ElementoRow {
   id: string;
   disciplina_id: string;
+  /** Missing while the database has an older loin.sql, like `unidades`. */
+  subdisciplina_id?: string | null;
+  unidades?: string[];
   codigo: string;
   nombre: string;
   clase_ifc: string;
@@ -252,6 +305,8 @@ interface ElementoRow {
 const elementoDeFila = (r: ElementoRow): Elemento => ({
   id: r.id,
   disciplinaId: r.disciplina_id,
+  subdisciplinaId: r.subdisciplina_id ?? null,
+  unidades: r.unidades ?? [],
   codigo: r.codigo,
   nombre: r.nombre,
   claseIfc: r.clase_ifc,
@@ -272,6 +327,8 @@ const filaDeElemento = (e: ConVersion<ElementoData>) => ({
   id: e.id,
   version: e.version,
   disciplina_id: e.disciplinaId,
+  subdisciplina_id: e.subdisciplinaId,
+  unidades: e.unidades,
   codigo: e.codigo,
   nombre: e.nombre,
   clase_ifc: e.claseIfc,
@@ -517,6 +574,15 @@ function supabaseStore(): LoinStore | null {
   const rpc = <T>(fn: string, body: unknown) => json<T>(`/rpc/${fn}`, { method: "POST", body: JSON.stringify(body) });
   const upsert = (tabla: string, fila: Record<string, unknown>, conflicto: string) =>
     call(`/${tabla}?on_conflict=${conflicto}`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(fila) });
+  /** The rows of a table a newer loin.sql adds: none while it hasn't been run, so the screens that already worked still do. */
+  const siExiste = async <T>(path: string): Promise<T[]> => {
+    try {
+      return await all<T>(path);
+    } catch (err) {
+      if (err instanceof StoreError && err.message === SETUP_HINT) return [];
+      throw err;
+    }
+  };
 
   return {
     async getConfig(projectId) {
@@ -582,6 +648,20 @@ function supabaseStore(): LoinStore | null {
     async saveDisciplina(projectId, d, user) {
       const fila = { id: d.id, version: d.version, codigo: d.codigo, nombre: d.nombre, color: d.color, orden: d.orden, activo: d.activo };
       return disciplinaDeFila(await rpc<DisciplinaRow>("loin_guardar_disciplina", { p_project_id: projectId, p_fila: fila, p_usuario: user }));
+    },
+    async listSubdisciplinas(projectId) {
+      return (await siExiste<SubdisciplinaRow>(`/loin_subdisciplinas?project_id=${eq(projectId)}&select=*&order=orden.asc,codigo.asc`)).map(subdisciplinaDeFila);
+    },
+    async saveSubdisciplina(projectId, s, user) {
+      const fila = { id: s.id, version: s.version, disciplina_id: s.disciplinaId, codigo: s.codigo, nombre: s.nombre, orden: s.orden, activo: s.activo };
+      return subdisciplinaDeFila(await rpc<SubdisciplinaRow>("loin_guardar_subdisciplina", { p_project_id: projectId, p_fila: fila, p_usuario: user }));
+    },
+    async listUnidades(projectId) {
+      return (await siExiste<UnidadRow>(`/loin_unidades?project_id=${eq(projectId)}&select=*&order=orden.asc,codigo.asc`)).map(unidadDeFila);
+    },
+    async saveUnidad(projectId, u, user) {
+      const fila = { id: u.id, version: u.version, codigo: u.codigo, nombre: u.nombre, orden: u.orden, activo: u.activo };
+      return unidadDeFila(await rpc<UnidadRow>("loin_guardar_unidad", { p_project_id: projectId, p_fila: fila, p_usuario: user }));
     },
     async listElementos(projectId) {
       return (await all<ElementoRow>(`/loin_elementos?project_id=${eq(projectId)}&select=*&order=orden.asc,codigo.asc`)).map(elementoDeFila);
@@ -662,6 +742,11 @@ function supabaseStore(): LoinStore | null {
 
     async listAuditorias(projectId) {
       return (await all<AuditoriaRow>(`/loin_auditorias?project_id=${eq(projectId)}&select=id,etapa_id,estado,creada,creada_por,nota,resumen&order=creada.desc`)).map(auditoriaDeFila);
+    },
+    async contarAuditorias(projectId) {
+      const res = await call(`/loin_auditorias?project_id=${eq(projectId)}&estado=eq.completa&select=id`, { method: "HEAD", headers: { Prefer: "count=exact" } });
+      // "0-2/3", or "*/0" when there are none.
+      return Number(res.headers.get("content-range")?.split("/")[1]) || 0;
     },
     async getAuditoria(projectId, id) {
       const rows = await json<AuditoriaRow[]>(`/loin_auditorias?project_id=${eq(projectId)}&id=${eq(id)}&select=id,etapa_id,estado,creada,creada_por,nota,resumen`);
@@ -747,6 +832,8 @@ export function memoryStore(archivos: Archivos = archivosEnMemoria()): LoinStore
   const ndi = new Map<string, NivelNdi[]>();
   const parametros = new Map<string, Parametro & { baseId: string }>();
   const disciplinas = new Map<string, Disciplina & { projectId: string }>();
+  const subdisciplinas = new Map<string, Subdisciplina & { projectId: string }>();
+  const unidades = new Map<string, Unidad & { projectId: string }>();
   const elementos = new Map<string, Elemento & { projectId: string }>();
   const imagenes = new Map<string, ImagenGuardada & { projectId: string }>();
   const plantillas = new Map<string, Plantilla & { baseId: string }>();
@@ -842,11 +929,37 @@ export function memoryStore(archivos: Archivos = archivosEnMemoria()): LoinStore
       disciplinas.set(f.id, d);
       return sin(d, "projectId");
     },
+    async listSubdisciplinas(projectId) {
+      return [...subdisciplinas.values()].filter((s) => s.projectId === projectId).sort((a, b) => a.orden - b.orden || a.codigo.localeCompare(b.codigo)).map((s) => sin(s, "projectId"));
+    },
+    async saveSubdisciplina(projectId, f, user) {
+      const actual = revisarVersion(subdisciplinas, f.id, f.version, (s) => s.projectId === projectId);
+      const disciplinaId = actual?.disciplinaId ?? f.disciplinaId;
+      if (disciplinas.get(disciplinaId)?.projectId !== projectId) throw rechazo("disciplina-ajena");
+      if ([...subdisciplinas.values()].some((s) => s.disciplinaId === disciplinaId && s.id !== f.id && codigoClave(s.codigo) === codigoClave(f.codigo))) throw rechazo("duplicate-code");
+      const { version: _, ...datos } = f;
+      const s = { ...structuredClone(datos), disciplinaId, projectId, version: (actual?.version ?? 0) + 1, actualizado: ahora(), actualizadoPor: user };
+      subdisciplinas.set(f.id, s);
+      return sin(s, "projectId");
+    },
+    async listUnidades(projectId) {
+      return [...unidades.values()].filter((u) => u.projectId === projectId).sort((a, b) => a.orden - b.orden || a.codigo.localeCompare(b.codigo)).map((u) => sin(u, "projectId"));
+    },
+    async saveUnidad(projectId, f, user) {
+      const actual = revisarVersion(unidades, f.id, f.version, (u) => u.projectId === projectId);
+      if ([...unidades.values()].some((u) => u.projectId === projectId && u.id !== f.id && codigoClave(u.codigo) === codigoClave(f.codigo))) throw rechazo("duplicate-code");
+      const { version: _, ...datos } = f;
+      const u = { ...structuredClone(datos), projectId, version: (actual?.version ?? 0) + 1, actualizado: ahora(), actualizadoPor: user };
+      unidades.set(f.id, u);
+      return sin(u, "projectId");
+    },
     async listElementos(projectId) {
       return [...elementos.values()].filter((e) => e.projectId === projectId).sort((a, b) => a.orden - b.orden || a.codigo.localeCompare(b.codigo)).map((e) => sin(e, "projectId"));
     },
     async saveElemento(projectId, f, user) {
       if (disciplinas.get(f.disciplinaId)?.projectId !== projectId) throw rechazo("disciplina-ajena");
+      if (f.subdisciplinaId && subdisciplinas.get(f.subdisciplinaId)?.disciplinaId !== f.disciplinaId) throw rechazo("disciplina-ajena");
+      if (f.unidades.some((u) => unidades.get(u)?.projectId !== projectId)) throw rechazo("disciplina-ajena");
       const actual = revisarVersion(elementos, f.id, f.version, (e) => e.projectId === projectId);
       if ([...elementos.values()].some((e) => e.disciplinaId === f.disciplinaId && e.id !== f.id && codigoClave(e.codigo) === codigoClave(f.codigo))) throw rechazo("duplicate-code");
       const { version: _, ...datos } = f;
@@ -948,6 +1061,9 @@ export function memoryStore(archivos: Archivos = archivosEnMemoria()): LoinStore
 
     async listAuditorias(projectId) {
       return [...auditorias.values()].filter((a) => a.projectId === projectId).sort((a, b) => b.creada.localeCompare(a.creada)).map((a) => sin(a, "projectId"));
+    },
+    async contarAuditorias(projectId) {
+      return [...auditorias.values()].filter((a) => a.projectId === projectId && a.estado === "completa").length;
     },
     async getAuditoria(projectId, id) {
       const a = auditorias.get(id);

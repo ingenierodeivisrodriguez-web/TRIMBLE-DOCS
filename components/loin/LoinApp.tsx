@@ -1,15 +1,17 @@
 "use client";
 
-import { CSSProperties, useCallback, useEffect, useState } from "react";
+import { CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
 import type { LoinApi } from "../../lib/loin/client";
-import type { CamposModelo, CatalogoResponse, EstadoResponse, Parametro } from "../../lib/loin/types";
+import type { CamposModelo, CatalogoResponse, ConteosResponse, EstadoResponse, Parametro } from "../../lib/loin/types";
 import { C, message, Notice } from "../presupuesto/ui";
 import Auditorias from "./Auditorias";
 import Catalogo from "./Catalogo";
 import ConfigDialog from "./ConfigDialog";
 import Disciplinas from "./Disciplinas";
 import { linkBtn } from "./estilos";
+import { Icono } from "./iconos";
 import Matriz from "./Matriz";
+import { useAngosto } from "./useAngosto";
 
 type Pestana = "catalogo" | "elementos" | "matriz" | "auditorias";
 
@@ -21,6 +23,13 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
   const [pestana, setPestana] = useState<Pestana>("catalogo");
   const [config, setConfig] = useState(false);
   const [camposModelo, setCamposModelo] = useState<CamposModelo | null>(null);
+  const [conteos, setConteos] = useState<ConteosResponse | null>(null);
+  const angosto = useAngosto(620);
+
+  /** The numbers beside the tabs: an extra, so a failure just leaves them as they were. */
+  const contar = useCallback(() => {
+    api.getConteos().then(setConteos, () => {});
+  }, [api]);
 
   const cargar = useCallback(async () => {
     setError("");
@@ -33,7 +42,8 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
     }
     // Optional: the property names read in the 3D viewer (to pick aliases and rule fields).
     api.getCamposModelo().then(setCamposModelo, () => setCamposModelo(null));
-  }, [api]);
+    contar();
+  }, [api, contar]);
 
   useEffect(() => {
     cargar();
@@ -49,30 +59,51 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
     });
   }, []);
 
-  const pestanas: { id: Pestana; nombre: string }[] = [
-    { id: "catalogo", nombre: "Catálogo de parámetros" },
-    { id: "elementos", nombre: "Disciplinas y elementos" },
-    { id: "matriz", nombre: "Matriz LOIN" },
-    { id: "auditorias", nombre: "Auditorías" },
+  const activos = useMemo(() => catalogo?.parametros.filter((p) => p.activo).length ?? 0, [catalogo]);
+  const c = conteos;
+  // Without data a tab has no number (`cuenta` empty).
+  const pestanas: { id: Pestana; nombre: string; cuenta: string; detalle: string }[] = [
+    { id: "catalogo", nombre: "Catálogo de parámetros", cuenta: activos ? String(activos) : "", detalle: plural(activos, "parámetro activo", "parámetros activos") },
+    {
+      id: "elementos",
+      nombre: "Disciplinas y elementos",
+      cuenta: c?.disciplinas ? `${c.disciplinas} · ${c.elementos}` : "",
+      detalle: c ? `${plural(c.disciplinas, "disciplina", "disciplinas")} · ${plural(c.elementos, "elemento activo", "elementos activos")}` : "",
+    },
+    { id: "matriz", nombre: "Matriz LOIN", cuenta: c?.celdas ? String(c.celdas) : "", detalle: c ? plural(c.celdas, "celda con exigencia", "celdas con exigencia") : "" },
+    { id: "auditorias", nombre: "Auditorías", cuenta: c?.auditorias ? String(c.auditorias) : "", detalle: c ? plural(c.auditorias, "auditoría guardada", "auditorías guardadas") : "" },
   ];
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", background: "#f7f8fa" }}>
-      <header style={{ background: C.header, color: "#fff", display: "flex", alignItems: "center", gap: 12, padding: "8px 16px", flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>Requisitos BIM (LOIN)</h1>
-        <span style={{ opacity: 0.85, fontSize: 14 }}>{projectName || projectId}</span>
+      <header style={{ background: C.header, color: "#fff", display: "flex", alignItems: "center", gap: "8px 14px", minHeight: 52, padding: "8px 16px", flexWrap: "wrap" }}>
+        <h1 style={{ margin: 0, fontSize: angosto ? 16 : 18, fontWeight: 600, whiteSpace: "nowrap" }}>Requisitos BIM (LOIN)</h1>
+        <span style={{ ...proyecto, order: angosto ? 3 : undefined }} title={`Proyecto: ${projectName || projectId}`}>
+          <Icono nombre="carpeta" />
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{projectName || projectId}</span>
+        </span>
         <span style={{ flex: 1 }} />
         {estado && (
-          <span style={{ fontSize: 13 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13.5, order: angosto ? 4 : undefined, marginLeft: angosto ? "auto" : undefined }}>
+            {!angosto && <Icono nombre="persona" />}
             {estado.user.name}
-            <span style={chip}>{estado.canEdit ? (estado.isAdmin ? "Administrador" : "Editor") : "Consulta"}</span>
+            <span style={rol}>{estado.canEdit ? (estado.isAdmin ? "Administrador" : "Editor") : "Consulta"}</span>
           </span>
         )}
+        {estado && !angosto && <span style={{ width: 1, height: 24, background: "rgba(255,255,255,0.3)" }} />}
         {estado && (
-          <button type="button" onClick={() => setConfig(true)} style={botonHeader} title="Editores, proyecto base del catálogo, grupos TDI, niveles NDI, valores de relleno y umbral">
-            ⚙ Configuración
+          <button
+            type="button"
+            onClick={() => setConfig(true)}
+            style={{ ...botonHeader, padding: angosto ? "0 8px" : "0 12px" }}
+            title="Configuración: editores, proyecto base del catálogo, grupos TDI, niveles NDI, valores de relleno y umbral"
+            aria-label="Configuración"
+          >
+            <Icono nombre="ajustes" />
+            {!angosto && "Configuración"}
           </button>
         )}
+        {angosto && <span style={{ flexBasis: "100%", order: 2 }} />}
       </header>
 
       {error && (
@@ -89,17 +120,29 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
 
       {estado && catalogo && (
         <>
-          <nav style={{ display: "flex", gap: 2, padding: "0 12px", borderBottom: `1px solid ${C.border}`, background: "#fff" }} aria-label="Secciones">
+          <nav style={{ display: "flex", gap: 4, padding: angosto ? "0 4px" : "0 12px", borderBottom: `1px solid ${C.border}`, background: "#fff", overflowX: "auto", scrollbarWidth: "none" }} aria-label="Secciones">
             {pestanas.map((p) => (
-              <button key={p.id} type="button" onClick={() => setPestana(p.id)} style={tab(p.id === pestana)} aria-current={p.id === pestana ? "page" : undefined}>
+              <button
+                key={p.id}
+                type="button"
+                onClick={(e) => {
+                  setPestana(p.id);
+                  contar();
+                  e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                }}
+                style={tab(p.id === pestana)}
+                aria-current={p.id === pestana ? "page" : undefined}
+                title={p.cuenta ? p.detalle : undefined}
+              >
                 {p.nombre}
+                {p.cuenta && <span style={contador(p.id === pestana)}>{p.cuenta}</span>}
               </button>
             ))}
           </nav>
           <main style={{ flex: 1, minHeight: 0, padding: 16, display: "flex", flexDirection: "column" }}>
             {pestana === "catalogo" && <Catalogo api={api} estado={estado} catalogo={catalogo} proyecto={projectName || projectId} camposModelo={camposModelo} onGuardados={alGuardar} />}
-            {pestana === "elementos" && <Disciplinas api={api} estado={estado} parametros={catalogo.parametros} tdiGrupos={catalogo.tdiGrupos} camposModelo={camposModelo} onParametros={alGuardar} />}
-            {pestana === "matriz" && <Matriz api={api} estado={estado} parametros={catalogo.parametros} proyecto={projectName || projectId} />}
+            {pestana === "elementos" && <Disciplinas api={api} estado={estado} parametros={catalogo.parametros} tdiGrupos={catalogo.tdiGrupos} camposModelo={camposModelo} onParametros={alGuardar} onCambio={contar} />}
+            {pestana === "matriz" && <Matriz api={api} estado={estado} parametros={catalogo.parametros} proyecto={projectName || projectId} onCambio={contar} />}
             {pestana === "auditorias" && <Auditorias api={api} estado={estado} parametros={catalogo.parametros} />}
           </main>
         </>
@@ -121,15 +164,54 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
   );
 }
 
-const chip: CSSProperties = { marginLeft: 8, background: "rgba(255,255,255,0.18)", borderRadius: 10, padding: "2px 9px", fontSize: 12 };
-const botonHeader: CSSProperties = { border: "1px solid rgba(255,255,255,0.5)", background: "transparent", color: "#fff", borderRadius: 4, padding: "5px 10px", fontSize: 13, cursor: "pointer", fontFamily: "inherit" };
+const plural = (n: number, uno: string, varios: string) => `${n.toLocaleString("es")} ${n === 1 ? uno : varios}`;
+
+const proyecto: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 7, height: 28, maxWidth: 320, padding: "0 11px", borderRadius: 14, background: "rgba(255,255,255,0.14)", fontSize: 13.5, whiteSpace: "nowrap" };
+const rol: CSSProperties = { background: "#fff", color: C.header, borderRadius: 10, padding: "1px 9px 2px", fontSize: 12, fontWeight: 600 };
+const botonHeader: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 7,
+  height: 32,
+  border: "1px solid rgba(255,255,255,0.55)",
+  background: "transparent",
+  color: "#fff",
+  borderRadius: 4,
+  fontSize: 13.5,
+  fontWeight: 600,
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
+
+function contador(activa: boolean): CSSProperties {
+  return {
+    minWidth: 24,
+    height: 20,
+    padding: "0 7px",
+    borderRadius: 10,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: activa ? C.header : "#eceff4",
+    color: activa ? "#fff" : "#4a5563",
+    fontSize: 12,
+    fontWeight: 600,
+    fontVariantNumeric: "tabular-nums",
+  };
+}
 
 function tab(activa: boolean): CSSProperties {
   return {
     border: "none",
     borderBottom: `3px solid ${activa ? C.header : "transparent"}`,
     background: "transparent",
-    padding: "10px 14px 8px",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 8,
+    height: 44,
+    padding: "3px 12px 0",
+    whiteSpace: "nowrap",
+    flexShrink: 0,
     fontSize: 14,
     fontWeight: activa ? 600 : 400,
     color: activa ? C.header : "var(--tc-gray-700)",

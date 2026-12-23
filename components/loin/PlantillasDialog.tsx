@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { LoinApi } from "../../lib/loin/client";
 import type { Disciplina, EstadoResponse, Plantilla } from "../../lib/loin/types";
 import { fecha } from "../../lib/presupuesto/format";
-import { acceptButton, C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
-import { ayuda, botonSecundario, campo, h3, inactivo, linkBtn, parrafo, select } from "./estilos";
+import { C, labelStyle, message, Modal, Notice } from "../presupuesto/ui";
+import { acceptButton, ayuda, botonSecundario, campo, h3, inactivo, linkBtn, parrafo, select } from "./estilos";
 
 /**
  * Discipline templates of the catalog's base project: copy one into this

@@ -8,8 +8,8 @@ import { nivelesCon, nombreNdi } from "../../lib/loin/ndi";
 import { codigoDyco } from "../../lib/loin/semilla";
 import { Alias, CamposModelo, EstadoResponse, GrupoTdi, Ndi, ORIGENES, OrigenDato, Parametro, ParametroData, REGLA_VACIA, TIPOS_DATO, TipoDato } from "../../lib/loin/types";
 import { coincide, fecha } from "../../lib/presupuesto/format";
-import { acceptButton, labelStyle, message, Modal, Notice, NumInput } from "../presupuesto/ui";
-import { area, ayuda, botonSecundario, campo, h3, linkBtn, select, sugerida } from "./estilos";
+import { labelStyle, message, Modal, Notice, NumInput } from "../presupuesto/ui";
+import { acceptButton, area, ayuda, botonSecundario, campo, h3, linkBtn, select, sugerida } from "./estilos";
 
 function nuevoParametro(parametros: Parametro[], tdi: string, ndi: Ndi): ParametroData {
   const numero = Math.max(0, ...parametros.map((p) => p.numero ?? 0)) + 1;
