@@ -14,6 +14,7 @@ const TRAZOS = {
   derecha: "M6.2 4L10 8l-3.8 4",
   izquierda: "M9.8 4L6 8l3.8 4",
   edificio: "M3 14V3.2c0-.4.3-.7.7-.7h5c.4 0 .7.3.7.7V14M9.4 6.5h3c.4 0 .7.3.7.7V14M1.8 14h12.4M5.3 5.5h1.8M5.3 8.2h1.8M5.3 10.9h1.8",
+  aviso: "M8 2.2l6.2 11.2H1.8zM8 6.6v3.2M8 11.6h.01",
   mover: "M2 4h5M2 8h4M2 12h5M9.5 5l3 3-3 3M12.5 8H8",
   lista: "M5.5 4H14M5.5 8H14M5.5 12H14M2 4h.01M2 8h.01M2 12h.01",
   imagen: "M2 3.5h12v9H2zM2 11l3.5-3.5L9 11l2-2 3 3M10 6.2h.01",

@@ -4373,6 +4373,15 @@ ese elemento en esa etapa: **LOD** (detalle geométrico, 100 / 200 / 300 /
 (coordinación, cantidades, licencia, construcción…; se pueden agregar otros)
 y **actor responsable** (quién entrega), más una nota opcional.
 
+- **Filtros**: elemento, disciplina y **unidad estructural** (los elementos que
+  se modelan allí; lo que se exige es lo mismo en todas las unidades). El
+  resumen "52 elementos × 5 etapas · 148 de 260 celdas con exigencia (57 %)" y
+  las exportaciones van con el filtro puesto; el Excel y el PDF lo dicen en su
+  título y en el nombre del archivo, y el IDS cuando es por unidad.
+- **Disciplinas que se abren y se cierran** ("Cerrar todas" en el encabezado):
+  cerradas siguen mostrando cuántos elementos piden algo en cada etapa ("7 de
+  10") y un triángulo si adentro hay celdas por revisar. Al buscar o revisar
+  se ven abiertas.
 - **Etapas…**: código, nombre, **fecha del hito** (DD-MM-AAAA) y orden
   (↑ ↓). **Cargar etapas sugeridas** agrega Anteproyecto, Proyecto / diseño
   de detalle, Licencia, Construcción y As-built / entrega a operación. Las
@@ -4385,7 +4394,9 @@ y **actor responsable** (quién entrega), más una nota opcional.
 - **Asignar a todos** (fila de cada disciplina, en cada etapa): el mismo LOD,
   NDI, propósito y actor para todos los elementos de la disciplina.
 - **Copiar de la anterior** (encabezado de cada etapa): cada elemento toma lo
-  que pide en la etapa anterior (respeta el filtro de disciplina).
+  que pide en la etapa anterior.
+- **Con un filtro puesto, las dos cambian solo los elementos que se ven**, y
+  la ventana lo dice.
 - En las dos acciones masivas se muestra antes cuántas celdas vacías se
   llenan, cuántas ya tienen esos valores y cuántas **ya piden otra cosa**:
   esas no se tocan salvo que se marque "Cambiar también…".
@@ -4393,9 +4404,11 @@ y **actor responsable** (quién entrega), más una nota opcional.
   claro si solo se pide NDI, y "—" si no se exige. Cada celda dice además su
   texto ("LOD 300 · NDI-2"), así que no depende solo del color. Al pasar el
   mouse se ven el detalle, los parámetros, el propósito y el actor.
-- **⚠ Revisar**: la celda avisa si el LOD o el NDI bajan respecto a una
-  etapa anterior, o si pide un NDI y el elemento no tiene parámetros exigidos
-  de ese nivel.
+- **Celdas por revisar**: la celda se marca en amarillo si el LOD o el NDI
+  bajan respecto a una etapa anterior, o si pide un NDI y el elemento no tiene
+  parámetros exigidos de ese nivel (el motivo sale al pasar el mouse). Una
+  franja dice cuántas hay y por qué; **Revisar** deja solo esas filas y vuelve
+  sola a la matriz completa cuando no queda ninguna.
 - **Exportar Excel** (para el BEP): hoja "Matriz LOIN" con los colores y la
   leyenda, "Detalle por celda" (LOD, NDI, propósito, actor, nota y cuántos
   parámetros), "Información exigida" (cada parámetro que cada elemento debe
@@ -4539,7 +4552,7 @@ versión v1.0.0) y los tipos de dato de las propiedades estándar, de las
 definiciones de IFC 4.3. El archivo se arma y se lee en el navegador: no hay
 rutas nuevas ni tablas nuevas.
 
-**Exportar IDS…** (pestaña Matriz LOIN): se eligen la etapa, las
+**Exportar IDS 1.0** (pestaña Matriz LOIN): se eligen la etapa, las
 disciplinas y las versiones de IFC de los modelos (IFC2X3 e IFC4 marcadas;
 los revisores solo aplican el IDS a modelos de las versiones marcadas). Antes
 de descargar se ve cuántas especificaciones y requisitos lleva y qué queda
@@ -4719,7 +4732,7 @@ probado contra `memoryStore()` (`service.test.ts`). La lectura del visor
 ### Lo que sigue
 
 - **Rediseño de las pantallas** (23-12-2026): hechos el encabezado, el
-  catálogo y disciplinas; faltan la matriz LOIN y Auditorías con el visor 3D.
+  catálogo, disciplinas y la matriz; falta Auditorías con el visor 3D.
 - **ToDos / BCF** para los objetos que no cumplen: opcional y solo con
   confirmación del dueño.
 

@@ -181,28 +181,30 @@ export function parametrosExigidos(elemento: Elemento, ndi: Ndi | null, catalogo
   return { obligatorios, opcionales: exigidos.length - obligatorios };
 }
 
-/**
- * Things worth a second look in an element's row, by stage: a level lower
- * than in an earlier stage, or an information level with no parameters to
- * require.
- */
-export function avisosElemento(elemento: Elemento, etapas: Etapa[], celdas: Map<string, CeldaMatriz>, catalogo: Map<string, Parametro>): Map<string, string[]> {
-  const avisos = new Map<string, string[]>();
-  const agregar = (etapaId: string, texto: string) => avisos.set(etapaId, [...(avisos.get(etapaId) ?? []), texto]);
+/** Why a cell is worth a second look: its LOD or its NDI is lower than in an earlier stage, or its NDI has no parameters to require. */
+export interface AvisoCelda {
+  tipo: "lod" | "ndi" | "sin_parametros";
+  texto: string;
+}
+
+/** The warnings of an element's row, by stage. */
+export function avisosElemento(elemento: Elemento, etapas: Etapa[], celdas: Map<string, CeldaMatriz>, catalogo: Map<string, Parametro>): Map<string, AvisoCelda[]> {
+  const avisos = new Map<string, AvisoCelda[]>();
+  const agregar = (etapaId: string, tipo: AvisoCelda["tipo"], texto: string) => avisos.set(etapaId, [...(avisos.get(etapaId) ?? []), { tipo, texto }]);
   let maxLod: { lod: Lod; etapa: Etapa } | null = null;
   let maxNdi: { ndi: Ndi; etapa: Etapa } | null = null;
   for (const etapa of etapas) {
     const c = celdas.get(clave(elemento.id, etapa.id));
     if (!exigeAlgo(c)) continue;
     if (c!.lod !== null) {
-      if (maxLod && c!.lod < maxLod.lod) agregar(etapa.id, `El LOD baja: en ${maxLod.etapa.nombre} se pide LOD ${maxLod.lod}.`);
+      if (maxLod && c!.lod < maxLod.lod) agregar(etapa.id, "lod", `El LOD baja: en ${maxLod.etapa.nombre} se pide LOD ${maxLod.lod}.`);
       if (!maxLod || c!.lod > maxLod.lod) maxLod = { lod: c!.lod, etapa };
     }
     if (c!.ndi !== null) {
-      if (maxNdi && c!.ndi < maxNdi.ndi) agregar(etapa.id, `El NDI baja: en ${maxNdi.etapa.nombre} se pide NDI-${maxNdi.ndi}.`);
+      if (maxNdi && c!.ndi < maxNdi.ndi) agregar(etapa.id, "ndi", `El NDI baja: en ${maxNdi.etapa.nombre} se pide NDI-${maxNdi.ndi}.`);
       if (!maxNdi || c!.ndi > maxNdi.ndi) maxNdi = { ndi: c!.ndi, etapa };
       const { obligatorios, opcionales } = parametrosExigidos(elemento, c!.ndi, catalogo);
-      if (obligatorios + opcionales === 0) agregar(etapa.id, `Pide NDI-${c!.ndi}, pero el elemento no tiene parámetros exigidos de ese nivel o menor.`);
+      if (obligatorios + opcionales === 0) agregar(etapa.id, "sin_parametros", `Pide NDI-${c!.ndi}, pero el elemento no tiene parámetros exigidos de ese nivel o menor.`);
     }
   }
   return avisos;
@@ -231,4 +233,50 @@ export function gruposMatriz(disciplinas: Disciplina[], elementos: Elemento[], d
 export function fechaCorta(iso: string | null): string {
   const m = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
   return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+}
+
+export interface Cobertura {
+  elementos: number;
+  /** Elements × stages. */
+  celdas: number;
+  exigidas: number;
+  /** Whole percent (100 only when nothing is missing). */
+  pct: number;
+}
+
+/** How much of the matrix requires something, for these elements and stages. */
+export function coberturaMatriz(elementos: Elemento[], etapas: Etapa[], celdas: Map<string, CeldaMatriz>): Cobertura {
+  const total = elementos.length * etapas.length;
+  const exigidas = elementos.reduce((n, e) => n + etapas.filter((et) => exigeAlgo(celdas.get(clave(e.id, et.id)))).length, 0);
+  return { elementos: elementos.length, celdas: total, exigidas, pct: total === 0 ? 0 : exigidas === total ? 100 : Math.min(99, Math.round((exigidas / total) * 100)) };
+}
+
+/** How many cells have warnings and what they are about, in one sentence (null: none). */
+export function resumenAvisos(avisos: Iterable<Map<string, AvisoCelda[]>>): { celdas: number; motivo: string } | null {
+  const por = { ndi: 0, lod: 0, sin_parametros: 0 };
+  let celdas = 0;
+  for (const elemento of avisos) {
+    for (const lista of elemento.values()) {
+      celdas++;
+      for (const a of lista) por[a.tipo]++;
+    }
+  }
+  if (celdas === 0) return null;
+  const uno = celdas === 1;
+  const tipos = (Object.keys(por) as AvisoCelda["tipo"][]).filter((t) => por[t] > 0);
+  if (tipos.length === 1) {
+    const motivo = {
+      ndi: `${uno ? "pide" : "piden"} un NDI menor que el de una etapa anterior, y el NDI es acumulativo.`,
+      lod: `${uno ? "pide" : "piden"} un LOD menor que el de una etapa anterior.`,
+      sin_parametros: `${uno ? "pide" : "piden"} un NDI, pero su elemento no tiene parámetros exigidos de ese nivel.`,
+    }[tipos[0]];
+    return { celdas, motivo };
+  }
+  const n = (k: number, singular: string, plural: string) => `${k} ${k === 1 ? singular : plural}`;
+  const partes = [
+    por.ndi ? n(por.ndi, "baja el NDI", "bajan el NDI") : "",
+    por.lod ? n(por.lod, "baja el LOD", "bajan el LOD") : "",
+    por.sin_parametros ? n(por.sin_parametros, "pide un NDI sin parámetros exigidos", "piden un NDI sin parámetros exigidos") : "",
+  ].filter(Boolean);
+  return { celdas, motivo: `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}.` };
 }

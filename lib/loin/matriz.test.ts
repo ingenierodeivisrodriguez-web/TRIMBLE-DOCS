@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   avisosElemento,
+  coberturaMatriz,
   colorCelda,
   COLOR_LOD,
   etapasOrdenadas,
@@ -12,6 +13,7 @@ import {
   planAplicar,
   planCopiarEtapa,
   planDisciplina,
+  resumenAvisos,
   SIN_REQUERIMIENTO,
   textoCelda,
 } from "./matriz";
@@ -92,9 +94,9 @@ describe("matriz LOIN", () => {
     const avisos = avisosElemento(m, etapas, celdas, catalogo);
     assert.equal(avisos.get("e1"), undefined);
     assert.deepEqual(avisos.get("e2"), [
-      "El LOD baja: en Etapa e1 se pide LOD 300.",
-      "El NDI baja: en Etapa e1 se pide NDI-2.",
-      "Pide NDI-1, pero el elemento no tiene parámetros exigidos de ese nivel o menor.",
+      { tipo: "lod", texto: "El LOD baja: en Etapa e1 se pide LOD 300." },
+      { tipo: "ndi", texto: "El NDI baja: en Etapa e1 se pide NDI-2." },
+      { tipo: "sin_parametros", texto: "Pide NDI-1, pero el elemento no tiene parámetros exigidos de ese nivel o menor." },
     ]);
     assert.equal(avisos.get("e3"), undefined);
     assert.deepEqual(parametrosExigidos(m, 3, catalogo), { obligatorios: 1, opcionales: 0 });
@@ -108,5 +110,26 @@ describe("matriz LOIN", () => {
       [elemento("c", "est"), elemento("m", "arq", { orden: 2 }), elemento("p", "arq", { orden: 1 }), elemento("x", "vieja"), elemento("z", "arq", { activo: false })]
     );
     assert.deepEqual(grupos.map((g) => [g.disciplina.id, g.elementos.map((e) => e.id)]), [["arq", ["p", "m"]], ["est", ["c"]]]);
+  });
+
+  it("la cobertura cuenta elementos × etapas y las celdas que exigen algo; 100 % solo si no falta ninguna", () => {
+    const etapas = [etapa("e1", 1), etapa("e2", 2)];
+    const elementos = [elemento("m", "arq"), elemento("p", "arq")];
+    const celdas = indiceCeldas([celda("m", "e1", { lod: 100 }), celda("m", "e2", { ndi: 1 }), celda("p", "e1", { actor: "Diseñador" }), celda("otro", "e1", { lod: 100 })]);
+    assert.deepEqual(coberturaMatriz(elementos, etapas, celdas), { elementos: 2, celdas: 4, exigidas: 2, pct: 50 });
+    assert.deepEqual(coberturaMatriz([], etapas, celdas), { elementos: 0, celdas: 0, exigidas: 0, pct: 0 });
+    const casi = Array.from({ length: 300 }, (_, i) => elemento(`x${i}`, "arq"));
+    const llenas = casi.slice(1).map((e) => celda(e.id, "e1", { lod: 100 }));
+    assert.equal(coberturaMatriz(casi, [etapas[0]], indiceCeldas(llenas)).pct, 99);
+    assert.equal(coberturaMatriz(casi.slice(1), [etapas[0]], indiceCeldas(llenas)).pct, 100);
+  });
+
+  it("el resumen de avisos dice cuántas celdas y por qué", () => {
+    const de = (...tipos: ("lod" | "ndi" | "sin_parametros")[][]) => [new Map(tipos.map((t, i) => [`e${i}`, t.map((tipo) => ({ tipo, texto: "" }))]))];
+    assert.equal(resumenAvisos([new Map()]), null);
+    assert.deepEqual(resumenAvisos([...de(["ndi"], ["ndi"]), ...de(["ndi"])]), { celdas: 3, motivo: "piden un NDI menor que el de una etapa anterior, y el NDI es acumulativo." });
+    assert.equal(resumenAvisos(de(["lod"]))?.motivo, "pide un LOD menor que el de una etapa anterior.");
+    // A cell may have more than one reason: it is counted once.
+    assert.deepEqual(resumenAvisos(de(["ndi", "lod"], ["sin_parametros"], ["sin_parametros"])), { celdas: 3, motivo: "1 baja el NDI, 1 baja el LOD y 2 piden un NDI sin parámetros exigidos." });
   });
 });

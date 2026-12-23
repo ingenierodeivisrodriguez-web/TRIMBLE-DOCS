@@ -19,6 +19,7 @@ const hoyIso = () => {
  */
 export default function ExportarIdsDialog({
   proyecto,
+  unidad,
   etapas,
   disciplinas,
   elementos,
@@ -26,7 +27,10 @@ export default function ExportarIdsDialog({
   catalogo,
   onClose,
 }: {
+  /** As the file says it (with the structural unit, when one is chosen). */
   proyecto: string;
+  /** The structural unit whose elements it takes. */
+  unidad?: string;
   etapas: Etapa[];
   disciplinas: Disciplina[];
   elementos: Elemento[];
@@ -158,6 +162,7 @@ export default function ExportarIdsDialog({
 
         {vista.error && <Notice kind="warning">{vista.error}</Notice>}
         {error && <Notice kind="error">{error}</Notice>}
+        {unidad && <Notice kind="info">La matriz está filtrada por {unidad}: el IDS lleva solo los elementos que se modelan allí.</Notice>}
         {r && (
           <>
             <Notice kind="info">
