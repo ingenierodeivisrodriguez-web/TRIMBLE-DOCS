@@ -659,6 +659,83 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+/* Metrado breakdown in the «Modelo BIM» tab */
+.desgloseCab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.desglosePor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.desglosePor select {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texto);
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: #fff;
+  max-width: 190px;
+}
+.desglose {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.desglose th,
+.desglose td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--borde-suave);
+  text-align: left;
+  vertical-align: top;
+}
+.desglose thead th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--texto-3);
+  border-bottom-color: var(--borde);
+}
+.desglose tbody th {
+  font-weight: 600;
+  word-break: break-word;
+}
+.desglose tbody th small {
+  display: block;
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--texto-3);
+}
+.desglose .num {
+  text-align: right;
+  white-space: nowrap;
+}
+.desglose tfoot th,
+.desglose tfoot td {
+  font-weight: 700;
+  border-bottom: none;
+  border-top: 2px solid var(--borde);
+}
+.desgloseSinDato {
+  color: var(--ambar);
+  font-style: italic;
+}
+.desgloseNota {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.desgloseAviso {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ambar);
+}
 .panelForm {
   flex: 1 1 auto;
   min-height: 0;

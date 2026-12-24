@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fecha, fmt } from "../../lib/presupuesto/format";
 import type { RegistroHistorial } from "../../lib/presupuesto/historial";
 import { pendienteDe, reemplaza } from "../../lib/presupuesto/ia/especificacionPanel";
 import type { BorradorIA, EstadoIAResponse, PartidaEdtIA } from "../../lib/presupuesto/ia/tipos";
 import type { MetradoModelo } from "../../lib/presupuesto/calc";
-import type { Edt } from "../../lib/presupuesto/types";
+import { columnasConDato, desgloseMemoria, SIN_DATO_MEMORIA } from "../../lib/presupuesto/memoria";
+import type { ColumnaMemoria, Edt, ElementoVinculado } from "../../lib/presupuesto/types";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import PanelPropiedades from "./PanelPropiedades";
 import m from "./modus.module.css";
@@ -26,6 +27,10 @@ export function PestanaBim({
   onVer3D,
   onMemoria,
   canal,
+  itemId,
+  columnas,
+  cargarElementos,
+  recargar,
 }: {
   elementos: number;
   metradoModelo: MetradoModelo | null;
@@ -45,6 +50,12 @@ export function PestanaBim({
   onMemoria?: () => void;
   /** The panel's viewer, for the «Propiedades» card. */
   canal?: CanalVisor;
+  /** The partida, its memoria's columns and how to read its elements: for the metrado's breakdown. */
+  itemId?: string;
+  columnas?: ColumnaMemoria[];
+  cargarElementos?: (itemId: string) => Promise<ElementoVinculado[]>;
+  /** Changes when the partida's elements change (the breakdown is read again). */
+  recargar?: unknown;
 }) {
   const [verPropiedades, setVerPropiedades] = useState(false);
   return (
@@ -83,6 +94,18 @@ export function PestanaBim({
           <p>No tiene elementos del modelo vinculados. Selecciónelos en el visor de arriba y pulse «Vincular».</p>
         )}
       </div>
+      {elementos > 0 && itemId && columnas && cargarElementos && (
+        <DesgloseMetrado
+          itemId={itemId}
+          columnas={columnas}
+          cargar={cargarElementos}
+          recargar={recargar}
+          metrado={metrado ?? 0}
+          delModelo={!!metradoModelo}
+          unidad={unidad}
+          fuente={metradoModelo?.campoLabel ?? delModelo?.campoLabel ?? mideCon ?? null}
+        />
+      )}
       {(elementos > 0 || canal) && (
         <div className={m.inspBotones}>
           {elementos > 0 && onMemoria && (
@@ -110,6 +133,142 @@ export function PestanaBim({
       )}
       {canal && verPropiedades && <PanelPropiedades canal={canal} />}
     </>
+  );
+}
+
+/**
+ * The partida's metrado by one datum of its memoria (level, structural unit, IFC class...):
+ * each group with its elements and quantity and the running total, ending in the metrado.
+ * When the quantity is typed, the difference from the elements shows as a manual adjustment.
+ */
+function DesgloseMetrado({
+  itemId,
+  columnas,
+  cargar,
+  recargar,
+  metrado,
+  delModelo,
+  unidad,
+  fuente,
+}: {
+  itemId: string;
+  columnas: ColumnaMemoria[];
+  cargar: (itemId: string) => Promise<ElementoVinculado[]>;
+  recargar: unknown;
+  metrado: number;
+  delModelo: boolean;
+  unidad: string;
+  /** What the elements are measured with ("Volumen (m³)"). */
+  fuente: string | null;
+}) {
+  // Any datum of the memoria groups, except the IFCGUID and a structural unit nobody chose.
+  const opciones = columnasConDato(columnas).filter((c) => c.fuente !== "ifcguid");
+  const [por, setPor] = useState("bim-nivel");
+  const [lista, setLista] = useState<{ itemId: string; elementos: ElementoVinculado[] } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let vigente = true;
+    setError("");
+    cargar(itemId)
+      .then((elementos) => vigente && setLista({ itemId, elementos }))
+      .catch((err) => vigente && setError(message(err)));
+    return () => {
+      vigente = false;
+    };
+  }, [cargar, itemId, recargar]);
+
+  const columna = opciones.find((c) => c.id === por) ?? opciones[0] ?? null;
+  const elementos = lista?.itemId === itemId ? lista.elementos : null;
+  const d = useMemo(() => (elementos ? desgloseMemoria(elementos, columna, { valor: metrado, delModelo }) : null), [elementos, columna, metrado, delModelo]);
+
+  return (
+    <div className={m.inspBloque}>
+      <div className={m.desgloseCab}>
+        <h4>Desglose del metrado</h4>
+        {opciones.length > 0 && (
+          <label className={m.desglosePor}>
+            por
+            <select value={columna?.id ?? ""} onChange={(e) => setPor(e.target.value)} aria-label="Agrupar el metrado por">
+              {opciones.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {error ? (
+        <p className={m.desgloseAviso}>No se pudieron leer los elementos: {error}</p>
+      ) : !d ? (
+        <p className={m.desgloseNota}>Leyendo los elementos de la partida...</p>
+      ) : (
+        <>
+          <table className={m.desglose}>
+            <thead>
+              <tr>
+                <th scope="col">{columna?.label ?? "Grupo"}</th>
+                <th scope="col" className={m.num}>
+                  Elem.
+                </th>
+                <th scope="col" className={m.num}>
+                  Cantidad
+                </th>
+                <th scope="col" className={m.num}>
+                  Acumulado
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.grupos.map((g) => (
+                <tr key={g.valor}>
+                  <th scope="row" className={g.valor === SIN_DATO_MEMORIA ? m.desgloseSinDato : undefined}>
+                    {g.valor}
+                    <small>Modelo 3D</small>
+                  </th>
+                  <td className={m.num}>{g.elementos.toLocaleString("es-CO")}</td>
+                  <td className={m.num}>{g.cantidad === null ? "—" : fmt(g.cantidad)}</td>
+                  <td className={m.num}>{g.acumulado === null ? "—" : fmt(g.acumulado)}</td>
+                </tr>
+              ))}
+              {d.ajuste !== null && (
+                <tr>
+                  <th scope="row">
+                    Ajuste manual
+                    <small>Metrado escrito a mano</small>
+                  </th>
+                  <td className={m.num}>—</td>
+                  <td className={m.num}>{fmt(d.ajuste)}</td>
+                  <td className={m.num}>{fmt(d.total)}</td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">Total</th>
+                <td className={m.num}>{d.elementos.toLocaleString("es-CO")}</td>
+                <td className={m.num} colSpan={2}>
+                  {fmt(d.total)} {unidad}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+          {fuente && <p className={m.desgloseNota}>Cantidad de cada elemento: {fuente}.</p>}
+          {d.sinMedir > 0 && (
+            <p className={m.desgloseNota}>
+              {d.sinMedir === d.elementos ? "Ningún elemento tiene cantidad" : `${d.sinMedir.toLocaleString("es-CO")} elemento(s) sin cantidad`}: no suman al desglose.
+            </p>
+          )}
+          {columna && d.sinDato > 0 && (
+            <p className={m.desgloseAviso}>
+              {d.sinDato === d.elementos ? "Ningún elemento tiene" : `${d.sinDato.toLocaleString("es-CO")} elemento(s) sin`} dato de «{columna.label}» guardado. Si el modelo lo
+              tiene, el visor de arriba ofrece «Guardar los datos del modelo»; para todas las partidas, use ⚙ Columnas → «Actualizar la memoria de todas las partidas».
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 

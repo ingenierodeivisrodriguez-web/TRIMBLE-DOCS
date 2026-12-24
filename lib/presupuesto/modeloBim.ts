@@ -36,13 +36,18 @@ const NOMBRES_NIVEL = [
   "piso",
 ];
 
+/** Where a property name stands among the level names (0 = the most explicit), or -1 when it isn't one. */
+export function rangoNivel(nombre: string): number {
+  return NOMBRES_NIVEL.indexOf(plegar(nombre).replace(/[_.]/g, " ").replace(/\s+/g, " ").trim());
+}
+
 /** The level written in an element's properties, if any. */
 export function nivelDePropiedades(sets: { properties?: { name: string; value: unknown }[] }[]): string | null {
   let mejor: { rango: number; valor: string } | null = null;
   for (const s of sets) {
     for (const p of s.properties ?? []) {
       if (!p || typeof p.name !== "string") continue;
-      const rango = NOMBRES_NIVEL.indexOf(plegar(p.name).replace(/[_.]/g, " ").replace(/\s+/g, " ").trim());
+      const rango = rangoNivel(p.name);
       const valor = typeof p.value === "string" ? p.value.trim() : typeof p.value === "number" ? String(p.value) : "";
       if (rango >= 0 && valor && (!mejor || rango < mejor.rango)) mejor = { rango, valor };
     }

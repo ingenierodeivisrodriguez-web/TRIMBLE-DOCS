@@ -1423,6 +1423,52 @@ capítulo, con el metrado de todos sus elementos en esa fila.
   cambios del presupuesto y de la programación. Las líneas base no cambian:
   conservan su foto.
 
+**Datos para agrupar y desglose del metrado (23-12-2026, sin SQL).** Segunda
+de las 5 fases de la memoria de cantidades consolidada.
+- **Cuatro datos del modelo en toda memoria** (`COLUMNAS_FIJAS_MEMORIA` en
+  `lib/presupuesto/types.ts`; `columnasMemoria` los pone siempre primero, antes
+  de las columnas propias del proyecto):
+  - **Nivel / Piso**: se busca solo, con la misma lista de nombres que usa el
+    Asistente IA (Nivel, Level, Nivel de referencia, Nivel base...; el más
+    explícito primero, `rangoNivel` en `modeloBim.ts`);
+  - **Unidad estructural** (torre, bloque, etapa): la elige cada proyecto en
+    ⚙ Columnas, porque cada modelo la llama distinto; sin elegir no se lee ni
+    se ofrece para agrupar (`columnasConDato`);
+  - **Clase IFC** del elemento (IfcColumn, IfcSlab...);
+  - **Material**: se busca solo (Material estructural antes que Material, o el
+    nombre de un set «Material» del IFC).
+  Para el nivel y el material se puede elegir otra propiedad («Cambiar») y
+  volver a la búsqueda automática; la clase IFC no cambia. Se guardan como
+  siempre en Supabase por IFCGUID (`presupuesto_elementos.memoria`), nunca en
+  Trimble. Las columnas propias siguen siendo hasta 6, y las que el proyecto ya
+  tenía se conservan después de las cuatro. De fábrica ya no hay columnas
+  propias (antes eran Bloque, Conjunto, Zona, Nombre de zona y Espacio).
+- **⚙ Columnas** muestra arriba «Datos para agrupar» (cada dato con de dónde
+  se lee, «Cambiar» / «Elegir propiedad» con la búsqueda entre las propiedades
+  leídas de los modelos, y «Automático» o «Quitar») y debajo «Otras columnas
+  (hasta 6)». El servidor (`validarColumnasMemoria`) acepta de los cuatro solo
+  su propiedad: el título y el origen no cambian.
+- **Desglose del metrado** en el panel «Modelo BIM» (`desgloseMemoria` en
+  `lib/presupuesto/memoria.ts`): lee los elementos de la partida y los agrupa
+  por el dato que se elija en «por» (Nivel / Piso de entrada, o cualquier otra
+  columna menos el IFCGUID). Cada grupo trae sus elementos, su cantidad, de
+  dónde sale (Modelo 3D) y el total acumulado, en orden natural («PISO 2» antes
+  que «PISO 10») y con «Sin dato» al final. Si el metrado se escribe a mano, la
+  diferencia con los elementos va en una fila **«Ajuste manual»**, así que el
+  total siempre es el metrado de la fila (ejemplo: 6.62 + 17.64 + 3.29 +
+  120.00 = 147.55 M3). Debajo dice con qué se mide cada elemento, cuántos no
+  tienen cantidad y cuántos no tienen el dato elegido. El botón «Memoria de
+  cantidades» sigue abriendo la memoria debajo de la fila.
+- **Guardar los datos que faltan.** Cuando el visor del panel encuentra
+  elementos vinculados cuya memoria no tiene datos que el modelo sí trae
+  (`datosPorGuardar` en `miniVisor.ts`), ofrece «⇣ Guardar los datos del
+  modelo»: completa solo lo vacío, sin tocar la cantidad ni lo ya guardado
+  (un dato que cambió sigue saliendo en la alerta de la versión), y queda en el
+  historial de la partida. Para todo el presupuesto de una vez sigue estando
+  «Actualizar la memoria de todas las partidas».
+- La memoria debajo de la fila da a cada columna un ancho mínimo y se desplaza
+  a lo ancho cuando no caben todas.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,
@@ -1565,9 +1611,11 @@ elementos de las partidas que ya no existen.
   ("Nivel 2" antes que "Nivel 10"), los números por valor, y los elementos sin
   dato en esa columna quedan al final. El orden es solo para verlos: no cambia
   nada guardado y se reinicia al abrir otra partida.
-- **Columnas de la memoria (⚙ Configuración).** Administradores y editores
-  eligen hasta 6 columnas, en el orden que quieran y con el título que
-  quieran. Cada una puede ser:
+- **Columnas de la memoria (⚙ Configuración).** Siempre van primero los
+  cuatro datos para agrupar (nivel, unidad estructural, clase IFC y material;
+  ver «Datos para agrupar y desglose del metrado»). Además, administradores y
+  editores eligen hasta 6 columnas propias, en el orden que quieran y con el
+  título que quieran. Cada una puede ser:
   - una **propiedad del modelo**, elegida de la **lista de propiedades de los
     modelos cargados** en el visor (con su grupo, tipo y cuántos elementos la
     tienen), o escrita por su nombre si no aparece (sin importar mayúsculas ni
@@ -1578,7 +1626,7 @@ elementos de las partidas que ya no existen.
     con las fechas como DD-MM-AAAA);
   - el **IFCGUID** del elemento.
 
-  Las de fábrica son Bloque, Conjunto, Zona, Nombre de zona y Espacio.
+  De fábrica no hay columnas propias: solo los cuatro datos para agrupar.
 
   **Los datos del modelo no aparecen solos.** Se leen del modelo cuando los
   elementos se asocian. Los elementos asociados antes de elegir las columnas no

@@ -46,7 +46,7 @@ import { insertarEnCapitulo } from "../../lib/presupuesto/partidasActividad";
 import { ConfirmDialog, TextoDialog } from "./SimpleDialogs";
 import { message, Notice } from "./ui";
 import { usePresupuesto } from "./usePresupuesto";
-import { columnasMemoria } from "../../lib/presupuesto/memoria";
+import { columnasConDato, columnasMemoria } from "../../lib/presupuesto/memoria";
 import { useAvance } from "./useAvance";
 import { useProgramacion } from "./useProgramacion";
 
@@ -387,6 +387,8 @@ export default function PresupuestoApp({
   }
 
   const loadMemoria = useCallback((itemId: string) => api.elementosDe({ itemIds: [itemId] }), [api]);
+  // The memoria's columns (the fixed model data first), for the metrado's breakdown in the panel.
+  const columnasPanel = useMemo(() => columnasMemoria(estado?.config.memoriaColumnas), [estado?.config.memoriaColumnas]);
   const calculados = useMemo(() => {
     const out = new Map<string, SubpresupuestoCalculado>();
     if (!doc || !resolver) return out;
@@ -612,7 +614,7 @@ export default function PresupuestoApp({
         av={avance}
         api={api}
         projectId={projectId}
-        columnas={columnasMemoria(estado?.config.memoriaColumnas)}
+        columnas={columnasConDato(columnasPanel)}
         usuario={estado?.user.name ?? ""}
         doc={doc}
         calculados={calculados}
@@ -985,7 +987,7 @@ export default function PresupuestoApp({
             }}
             elementos={s.elementosPorItem}
             loadMemoria={loadMemoria}
-            columnasMemoria={estado.config.memoriaColumnas}
+            columnasMemoria={columnasConDato(columnasPanel)}
             onVer3D={abrirVisor ? verEn3D : undefined}
             masColumnas={masColumnas}
             onAbrirApu={(id) => abrirPestana(id, "apu")}
@@ -1134,6 +1136,10 @@ export default function PresupuestoApp({
                 onUsarModelo={canEdit ? () => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, modo: "3d" }))) : undefined}
                 onMemoria={() => setMemoriaPedida({ itemId: partidaSel.id })}
                 canal={canalVisor}
+                itemId={partidaSel.id}
+                columnas={columnasPanel}
+                cargarElementos={loadMemoria}
+                recargar={s.resumen}
                 onVer3D={
                   abrirVisor
                     ? async () => {

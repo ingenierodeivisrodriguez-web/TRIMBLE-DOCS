@@ -1,16 +1,19 @@
 "use client";
 
-import { CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { fecha } from "../../lib/presupuesto/format";
+import { columnasMemoria, esColumnaFija } from "../../lib/presupuesto/memoria";
 import {
   AtributoPropiedad,
   CampoModelo,
   CamposModelo,
+  COLUMNAS_FIJAS_MEMORIA,
   ColumnaMemoria,
-  DEFAULT_COLUMNAS_MEMORIA,
   EstadoResponse,
+  MATERIAL_AUTOMATICO,
   MAX_COLUMNAS_MEMORIA,
+  NIVEL_AUTOMATICO,
 } from "../../lib/presupuesto/types";
 import { leerCamposModelos, Visor } from "../../lib/presupuesto/viewerMap";
 import Picker from "./Picker";
@@ -21,6 +24,20 @@ function nuevoIdColumna(): string {
 }
 
 const KIND: Record<CampoModelo["kind"], string> = { number: "número", text: "texto", date: "fecha" };
+
+/** Where a fixed model datum is read from, in words. */
+function origenFija(c: ColumnaMemoria): string {
+  if (c.id === "bim-clase") return "La clase IFC del elemento (IfcColumn, IfcBeam, IfcSlab…).";
+  if (c.clave === NIVEL_AUTOMATICO) return "Automático: la propiedad Nivel, Level, Nivel base o Nivel de referencia que tenga el elemento.";
+  if (c.clave === MATERIAL_AUTOMATICO) return "Automático: el Material estructural o, si no tiene, el Material del elemento.";
+  if (!c.clave) return "Sin elegir: elija la propiedad del modelo que dice la torre, el bloque o la etapa.";
+  return `Modelo: ${c.clave}`;
+}
+
+/** The property a fixed model datum reads when nobody chose one (automatic, or none for the structural unit). */
+function claveDeFabrica(id: string): string {
+  return COLUMNAS_FIJAS_MEMORIA.find((f) => f.id === id)?.clave ?? "";
+}
 
 /**
  * Which data the memoria de cantidades shows for each linked element: model
@@ -47,7 +64,10 @@ export default function ColumnasMemoria({
   onSaved: (estado: EstadoResponse) => void;
   onError: (text: string) => void;
 }) {
-  const [lista, setLista] = useState<ColumnaMemoria[]>(columnas);
+  // The fixed model data always come first; the project's own columns follow.
+  const base = useMemo(() => columnasMemoria(columnas), [columnas]);
+  const [lista, setLista] = useState<ColumnaMemoria[]>(base);
+  const [eligiendo, setEligiendo] = useState<string | null>(null);
   const [atributos, setAtributos] = useState<AtributoPropiedad[] | null>(null);
   const [modelo, setModelo] = useState<CamposModelo | null>(null);
   const [fuente, setFuente] = useState<ColumnaMemoria["fuente"]>("modelo");
@@ -74,9 +94,59 @@ export default function ColumnasMemoria({
     cargar();
   }, [cargar]);
 
-  const lleno = lista.length >= MAX_COLUMNAS_MEMORIA;
-  const cambio = JSON.stringify(lista) !== JSON.stringify(columnas);
+  const fijas = lista.filter((c) => esColumnaFija(c.id));
+  const propias = lista.filter((c) => !esColumnaFija(c.id));
+  const lleno = propias.length >= MAX_COLUMNAS_MEMORIA;
+  const cambio = JSON.stringify(lista) !== JSON.stringify(base);
   const campos = modelo?.campos ?? [];
+
+  /** Chooses the property a fixed model datum reads ("" or the automatic key: back to the factory one). */
+  function ponerClave(id: string, clave: string) {
+    setLista((l) => l.map((c) => (c.id === id ? { ...c, clave: clave.trim() || claveDeFabrica(id) } : c)));
+    setEligiendo(null);
+  }
+
+  /** A search over the properties read from the models; a name not in the list can be used as typed. */
+  function selectorCampo(key: string, alElegir: (clave: string, label: string) => void, placeholder?: string, enfocar = false): ReactNode {
+    return (
+      <Picker<CampoModelo>
+        key={key}
+        options={campos}
+        textOf={(c) => `${c.label} ${c.group} ${c.key}`}
+        keepOpen
+        autoFocus={enfocar}
+        placeholder={placeholder ?? (campos.length ? `Busca entre ${campos.length.toLocaleString("es")} propiedades de los modelos...` : "Escribe el nombre de la propiedad (p. ej. Nivel)")}
+        style={{ width: 360 }}
+        render={(c) => (
+          <span style={{ display: "inline-flex", gap: 8, alignItems: "baseline" }}>
+            <strong style={{ fontWeight: 600 }}>{c.label}</strong>
+            <span style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>
+              {c.group} · {KIND[c.kind]} · {c.count.toLocaleString("es")}
+            </span>
+          </span>
+        )}
+        onPick={(c) => alElegir(c.key, c.label)}
+        noMatch={{
+          onEnter: (q) => alElegir(q, q),
+          render: (q) => (
+            <div style={floating}>
+              <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>«{q}» no está en la lista leída.</span>
+              <button
+                type="button"
+                style={floatingBtn}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  alElegir(q, q);
+                }}
+              >
+                Usar «{q}» por su nombre
+              </button>
+            </div>
+          ),
+        }}
+      />
+    );
+  }
 
   function agregarModelo(clave: string, label: string) {
     if (lleno || !clave.trim()) return;
@@ -96,12 +166,13 @@ export default function ColumnasMemoria({
     }
   }
 
+  /** Moves one of the project's own columns (the fixed model data stay first). */
   function mover(i: number, d: number) {
     const j = i + d;
-    if (j < 0 || j >= lista.length) return;
-    const copia = [...lista];
+    if (j < 0 || j >= propias.length) return;
+    const copia = [...propias];
     [copia[i], copia[j]] = [copia[j], copia[i]];
-    setLista(copia);
+    setLista([...fijas, ...copia]);
   }
 
   async function guardar(valor: ColumnaMemoria[]) {
@@ -155,14 +226,45 @@ export default function ColumnasMemoria({
     <section>
       <h3 style={h3}>Columnas de la memoria de cantidades</h3>
       <p style={p}>
-        Los datos que se ven de cada elemento al desplegar la memoria de una partida (hasta {MAX_COLUMNAS_MEMORIA}). Pueden salir de las propiedades del
-        modelo, de los atributos de la app Propiedades o ser el ID del elemento. Los datos del modelo se leen cuando los elementos se asocian en el
-        visor; tras cambiar las columnas, usa &quot;Actualizar los datos de la memoria desde el modelo&quot; en cada partida. Los de Propiedades se ven
-        siempre al día.
+        Los datos que se ven de cada elemento al desplegar la memoria de una partida. El nivel, la unidad estructural, la clase IFC y el material se leen
+        siempre del modelo, para agrupar y sumar los elementos; además puede agregar hasta {MAX_COLUMNAS_MEMORIA} columnas propias. Los datos del modelo se
+        leen cuando los elementos se asocian en el visor; después de cambiar las columnas, use «Actualizar la memoria de todas las partidas». Los de
+        Propiedades se ven siempre al día.
       </p>
 
+      <h4 style={h4}>Datos para agrupar</h4>
+      <ul style={{ margin: "0 0 12px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
+        {fijas.map((c) => {
+          const elegida = c.clave !== claveDeFabrica(c.id);
+          return (
+            <li key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <strong style={{ width: 150, fontSize: 14, fontWeight: 600 }}>{c.label}</strong>
+              <span style={{ fontSize: 12.5, color: c.id === "bim-unidad" && !c.clave ? "#7a5300" : "var(--tc-gray-500)", flex: "1 1 200px" }}>{origenFija(c)}</span>
+              {puedeEditar && c.id !== "bim-clase" && (
+                <>
+                  <button type="button" style={textBtn} aria-expanded={eligiendo === c.id} onClick={() => setEligiendo(eligiendo === c.id ? null : c.id)}>
+                    {eligiendo === c.id ? "Cerrar" : c.id === "bim-unidad" && !c.clave ? "Elegir propiedad" : "Cambiar"}
+                  </button>
+                  {elegida && (
+                    <button type="button" style={textBtn} onClick={() => ponerClave(c.id, "")} title={c.id === "bim-unidad" ? "No leer la unidad estructural" : "Volver a la búsqueda automática"}>
+                      {c.id === "bim-unidad" ? "Quitar" : "Automático"}
+                    </button>
+                  )}
+                </>
+              )}
+              {eligiendo === c.id && (
+                <div style={{ flexBasis: "100%", paddingLeft: 156 }}>
+                  {selectorCampo(`fija-${c.id}`, (clave) => ponerClave(c.id, clave), c.id === "bim-unidad" ? "Busca la propiedad (p. ej. Torre, Bloque, Etapa)..." : undefined, true)}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <h4 style={h4}>Otras columnas (hasta {MAX_COLUMNAS_MEMORIA})</h4>
       <ol style={{ margin: "0 0 10px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-        {lista.map((c, i) => (
+        {propias.map((c, i) => (
           <li key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ width: 20, color: "var(--tc-gray-500)", textAlign: "right" }}>{i + 1}</span>
             <input
@@ -179,7 +281,7 @@ export default function ColumnasMemoria({
                 <button type="button" style={miniBtn} onClick={() => mover(i, -1)} disabled={i === 0} aria-label="Subir la columna">
                   ↑
                 </button>
-                <button type="button" style={miniBtn} onClick={() => mover(i, 1)} disabled={i === lista.length - 1} aria-label="Bajar la columna">
+                <button type="button" style={miniBtn} onClick={() => mover(i, 1)} disabled={i === propias.length - 1} aria-label="Bajar la columna">
                   ↓
                 </button>
                 <button type="button" style={{ ...miniBtn, color: "#8a1c14" }} onClick={() => setLista(lista.filter((x) => x.id !== c.id))} aria-label="Quitar la columna">
@@ -189,7 +291,7 @@ export default function ColumnasMemoria({
             )}
           </li>
         ))}
-        {lista.length === 0 && <li style={{ fontSize: 13, color: "var(--tc-gray-500)" }}>Sin columnas: la memoria solo mostrará la cantidad y el valor.</li>}
+        {propias.length === 0 && <li style={{ fontSize: 13, color: "var(--tc-gray-500)" }}>Sin columnas propias: la memoria muestra los datos para agrupar, la cantidad y el valor.</li>}
       </ol>
 
       {puedeEditar && (
@@ -200,44 +302,7 @@ export default function ColumnasMemoria({
               <option value="propiedad">Atributo de la app Propiedades</option>
               <option value="ifcguid">ID del elemento (IFCGUID)</option>
             </select>
-            {fuente === "modelo" && (
-              <Picker<CampoModelo>
-                key={claveSelector}
-                options={campos}
-                textOf={(c) => `${c.label} ${c.group} ${c.key}`}
-                keepOpen
-                autoFocus={false}
-                placeholder={campos.length ? `Busca entre ${campos.length.toLocaleString("es")} propiedades de los modelos...` : "Escribe el nombre de la propiedad (p. ej. Nivel)"}
-                style={{ width: 360 }}
-                render={(c) => (
-                  <span style={{ display: "inline-flex", gap: 8, alignItems: "baseline" }}>
-                    <strong style={{ fontWeight: 600 }}>{c.label}</strong>
-                    <span style={{ color: "var(--tc-gray-500)", fontSize: 12 }}>
-                      {c.group} · {KIND[c.kind]} · {c.count.toLocaleString("es")}
-                    </span>
-                  </span>
-                )}
-                onPick={(c) => agregarModelo(c.key, c.label)}
-                noMatch={{
-                  onEnter: (q) => agregarModelo(q, q),
-                  render: (q) => (
-                    <div style={floating}>
-                      <span style={{ fontSize: 12.5, color: "var(--tc-gray-500)" }}>«{q}» no está en la lista leída.</span>
-                      <button
-                        type="button"
-                        style={floatingBtn}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          agregarModelo(q, q);
-                        }}
-                      >
-                        Usar «{q}» por su nombre
-                      </button>
-                    </div>
-                  ),
-                }}
-              />
-            )}
+            {fuente === "modelo" && !lleno && selectorCampo(`nueva-${claveSelector}`, agregarModelo)}
             {fuente === "propiedad" && (
               <select value={atributo} onChange={(e) => setAtributo(e.target.value)} style={{ ...baseInput, fontSize: 14, minWidth: 220 }} aria-label="Atributo de Propiedades">
                 <option value="">{atributos === null ? "Cargando..." : atributos.length ? "Elige un atributo..." : "No hay atributos en Propiedades"}</option>
@@ -253,7 +318,7 @@ export default function ColumnasMemoria({
                 + Agregar columna
               </button>
             )}
-            {lleno && <span style={{ fontSize: 12.5, color: "#7a5300", alignSelf: "center" }}>Máximo {MAX_COLUMNAS_MEMORIA} columnas.</span>}
+            {lleno && <span style={{ fontSize: 12.5, color: "#7a5300", alignSelf: "center" }}>Máximo {MAX_COLUMNAS_MEMORIA} columnas propias.</span>}
           </div>
 
           {fuente === "modelo" && (
@@ -295,7 +360,13 @@ export default function ColumnasMemoria({
             <button type="button" style={acceptButton} disabled={busy || !cambio} onClick={() => guardar(lista)}>
               Guardar columnas
             </button>
-            <button type="button" style={secondary} disabled={busy} onClick={() => setLista(DEFAULT_COLUMNAS_MEMORIA)}>
+            <button
+              type="button"
+              style={secondary}
+              disabled={busy}
+              onClick={() => setLista(columnasMemoria([]))}
+              title="Deja solo el nivel, la clase IFC y el material automáticos, sin unidad estructural ni columnas propias"
+            >
               Restablecer las de fábrica
             </button>
             {onActualizarMemoria && (
@@ -336,6 +407,8 @@ const secondary: CSSProperties = {
 };
 const miniBtn: CSSProperties = { border: "1px solid var(--tc-gray-300)", background: "#fff", borderRadius: 4, width: 30, height: 30, cursor: "pointer", fontFamily: "inherit" };
 const h3: CSSProperties = { margin: "0 0 6px", fontSize: 15.5, color: "var(--tc-blue-900)" };
+const h4: CSSProperties = { margin: "0 0 6px", fontSize: 13.5, color: "var(--tc-blue-900)", textTransform: "uppercase", letterSpacing: 0.3 };
+const textBtn: CSSProperties = { border: "1px solid var(--tc-gray-300)", background: "#fff", borderRadius: 4, padding: "4px 10px", fontSize: 13, cursor: "pointer", fontFamily: "inherit" };
 const p: CSSProperties = { margin: "0 0 8px", fontSize: 14, lineHeight: 1.5 };
 const floating: CSSProperties = { display: "flex", alignItems: "center", gap: 8, background: "#fff", border: "1px solid #8899b3", boxShadow: "0 6px 18px rgba(0,0,0,0.2)", padding: "6px 8px", whiteSpace: "nowrap" };
 const floatingBtn: CSSProperties = { border: "1px solid #444", background: "#f0f0f0", borderRadius: 3, padding: "4px 10px", fontSize: 13.5, cursor: "pointer", fontFamily: "inherit" };

@@ -4,7 +4,7 @@ import { buildDataset } from "../graficos/modelData";
 import { Caller, ServiceError } from "../propiedades/service";
 import { memoryStore as propiedadesStore } from "../propiedades/store";
 import { documentoVacio } from "./doc";
-import { memoriaDe, memoriaLimpia, memoriaParaGuardar, ordenarMemoria, porUbicacion, siguienteOrden } from "./memoria";
+import { columnasMemoria, desgloseMemoria, memoriaDe, memoriaLimpia, memoriaParaGuardar, ordenarMemoria, porUbicacion, siguienteOrden, SIN_DATO_MEMORIA } from "./memoria";
 import { consultarElementos, Ctx, getAtributos, getDocumento, getEstado, guardarDocumento, guardarElementos, updateConfig } from "./service";
 import { memoryStore } from "./store";
 import type { ColumnaMemoria, Memoria } from "./types";
@@ -15,6 +15,15 @@ const ventana = (id: number, props: Record<string, string | number>) => ({
   properties: [{ name: "Ubicación", properties: Object.entries(props).map(([name, value]) => ({ name, value, type: typeof value === "number" ? 7 : 5 })) }],
 });
 
+// The columns a project of the owner used (block, set, zone, zone name, space).
+const UBICACION: ColumnaMemoria[] = [
+  { id: "bloque", label: "Bloque", fuente: "modelo", clave: "Bloque" },
+  { id: "conjunto", label: "Conjunto", fuente: "modelo", clave: "Conjunto" },
+  { id: "zona", label: "Zona", fuente: "modelo", clave: "Zona" },
+  { id: "nombreZona", label: "Nombre de zona", fuente: "modelo", clave: "Nombre de zona" },
+  { id: "espacio", label: "Espacio", fuente: "modelo", clave: "Espacio" },
+];
+
 describe("memoria de cantidades", () => {
   const ds = buildDataset("m", "Arq", [
     ventana(1, { Bloque: "Etapa 1", Conjunto: "Torre 1", Zona: "Residencial", "Nombre de Zona": "xx01", Espacio: "Alcoba", Otro: "x" }),
@@ -23,14 +32,14 @@ describe("memoria de cantidades", () => {
   ]);
 
   it("lee bloque, conjunto, zona, nombre de zona y espacio de las propiedades del modelo", () => {
-    assert.deepEqual(memoriaDe(ds, ds.records[0]), { bloque: "Etapa 1", conjunto: "Torre 1", zona: "Residencial", nombreZona: "xx01", espacio: "Alcoba" });
-    assert.deepEqual(memoriaDe(ds, ds.records[1]), { bloque: "Etapa 1", conjunto: "", zona: "", nombreZona: "", espacio: "12" });
-    assert.equal(memoriaDe(ds, ds.records[2]), null);
+    assert.deepEqual(memoriaDe(ds, ds.records[0], UBICACION), { bloque: "Etapa 1", conjunto: "Torre 1", zona: "Residencial", nombreZona: "xx01", espacio: "Alcoba" });
+    assert.deepEqual(memoriaDe(ds, ds.records[1], UBICACION), { bloque: "Etapa 1", conjunto: "", zona: "", nombreZona: "", espacio: "12" });
+    assert.equal(memoriaDe(ds, ds.records[2], UBICACION), null);
   });
 
   it("ordena por ubicación con los números en su orden natural", () => {
     const m = (espacio: string): { memoria: Memoria } => ({ memoria: { bloque: "B", conjunto: "", zona: "", nombreZona: "", espacio } });
-    assert.deepEqual(porUbicacion([m("10"), m("2"), m("1")]).map((e) => e.memoria.espacio), ["1", "2", "10"]);
+    assert.deepEqual(porUbicacion([m("10"), m("2"), m("1")], UBICACION).map((e) => e.memoria.espacio), ["1", "2", "10"]);
     assert.deepEqual(memoriaLimpia({ bloque: " A ", extra: 1, "mal id!": "x" }), { bloque: "A", extra: "1" });
     assert.equal(memoriaLimpia({}), null);
   });
@@ -55,6 +64,62 @@ describe("memoria de cantidades", () => {
       { id: "g", label: "ID", fuente: "ifcguid", clave: "" },
     ];
     assert.deepEqual(memoriaDe(ds2, ds2.records[0], cols), { n: "Muro M-1", l: "Piso 3", t: "OTRA" });
+  });
+
+  it("lee solos el nivel, la clase IFC y el material; la unidad estructural, con la propiedad elegida", () => {
+    const columna = (id: number, sets: Record<string, Record<string, string>>) => ({
+      id,
+      class: "IfcColumn",
+      properties: Object.entries(sets).map(([name, props]) => ({ name, properties: Object.entries(props).map(([n, value]) => ({ name: n, value, type: 5 })) })),
+    });
+    const m = buildDataset("m", "Est", [
+      columna(1, { Level: { Level: "PISO 1" }, Restricciones: { "Nivel base": "PISO 1" }, "Materiales y acabados": { Material: "Pintura", "Material estructural": "Concreto 3000 PSI" }, Datos: { Torre: "T1" } }),
+      columna(2, { Restricciones: { "Nivel base": "PISO 2" }, "Materiales y acabados": { Material: "Concreto 4000 PSI" } }),
+      columna(3, { Material: { Name: "Acero A36" } }),
+      columna(4, { Otro: { X: "1" } }),
+    ]);
+    const cols = columnasMemoria([{ id: "bim-unidad", label: "Unidad estructural", fuente: "modelo", clave: "Datos · Torre" }]);
+    assert.deepEqual(cols.map((c) => c.id), ["bim-nivel", "bim-unidad", "bim-clase", "bim-material"]);
+    assert.deepEqual(memoriaDe(m, m.records[0], cols), { "bim-nivel": "PISO 1", "bim-unidad": "T1", "bim-clase": "IfcColumn", "bim-material": "Concreto 3000 PSI" });
+    assert.deepEqual(memoriaDe(m, m.records[1], cols), { "bim-nivel": "PISO 2", "bim-unidad": "", "bim-clase": "IfcColumn", "bim-material": "Concreto 4000 PSI" });
+    assert.deepEqual(memoriaDe(m, m.records[2], cols), { "bim-nivel": "", "bim-unidad": "", "bim-clase": "IfcColumn", "bim-material": "Acero A36" }, "el material de un set «Material» (IFC)");
+    // without a property chosen for the unit, it stays empty (no guess)
+    assert.equal(memoriaDe(m, m.records[0], columnasMemoria(null))?.["bim-unidad"], "");
+  });
+
+  it("una propiedad elegida para el nivel o el material manda sobre la búsqueda automática; la clase IFC no cambia", () => {
+    const cols = columnasMemoria([
+      { id: "bim-nivel", label: "Otro título", fuente: "modelo", clave: "Restricciones · Nivel base" },
+      { id: "bim-material", label: "Material", fuente: "modelo", clave: "Materiales y acabados · Material" },
+      { id: "bim-clase", label: "Clase IFC", fuente: "modelo", clave: "Otra" },
+      { id: "c1", label: "Marca", fuente: "modelo", clave: "Marca" },
+    ]);
+    assert.deepEqual(
+      cols.map((c) => [c.id, c.label, c.clave]),
+      [
+        ["bim-nivel", "Nivel / Piso", "Restricciones · Nivel base"],
+        ["bim-unidad", "Unidad estructural", ""],
+        ["bim-clase", "Clase IFC", "@class"],
+        ["bim-material", "Material", "Materiales y acabados · Material"],
+        ["c1", "Marca", "Marca"],
+      ]
+    );
+    const m = buildDataset("m", "Est", [
+      {
+        id: 1,
+        class: "IfcColumn",
+        properties: [
+          { name: "Level", properties: [{ name: "Level", value: "NIVEL REF", type: 5 }] },
+          { name: "Restricciones", properties: [{ name: "Nivel base", value: "PISO 3", type: 5 }] },
+          { name: "Materiales y acabados", properties: [{ name: "Material", value: "Pintura", type: 5 }, { name: "Material estructural", value: "Concreto", type: 5 }] },
+        ],
+      },
+    ]);
+    const mem = memoriaDe(m, m.records[0], cols);
+    assert.equal(mem?.["bim-nivel"], "PISO 3");
+    assert.equal(mem?.["bim-material"], "Pintura");
+    // the project's own columns stay after the fixed ones, and with no columns saved there are none of its own
+    assert.deepEqual(columnasMemoria([]).map((c) => c.id), ["bim-nivel", "bim-unidad", "bim-clase", "bim-material"]);
   });
 
   it("guarda solo las columnas del modelo y conserva lo anterior donde la lectura nueva no encontró dato", () => {
@@ -126,9 +191,10 @@ describe("columnas configurables de la memoria", () => {
     return { ctx, def, fecha };
   }
 
-  it("empieza con las columnas de fábrica y los editores (no solo los administradores) las cambian", async () => {
+  it("empieza con nivel, unidad estructural, clase IFC y material, y los editores (no solo los administradores) agregan columnas", async () => {
     const { ctx, def } = await entorno();
-    assert.deepEqual((await getEstado(ctx(lector))).config.memoriaColumnas.map((c) => c.id), ["bloque", "conjunto", "zona", "nombreZona", "espacio"]);
+    const FIJAS = ["bim-nivel", "bim-unidad", "bim-clase", "bim-material"];
+    assert.deepEqual((await getEstado(ctx(lector))).config.memoriaColumnas.map((c) => c.id), FIJAS);
     const columnas = [
       { id: "nivel", label: "Nivel", fuente: "modelo", clave: "Nivel" },
       { id: "estado", label: "Estado", fuente: "propiedad", clave: def.id },
@@ -137,7 +203,22 @@ describe("columnas configurables de la memoria", () => {
     await assert.rejects(updateConfig(ctx(lector), { memoriaColumnas: columnas }), forbidden);
     await updateConfig(ctx(admin), { editores: [{ type: "user", id: "u2", name: "Luis" }] });
     const estado = await updateConfig(ctx(editor), { memoriaColumnas: columnas });
-    assert.deepEqual(estado.config.memoriaColumnas.map((c) => c.id), ["nivel", "estado", "guid"]);
+    assert.deepEqual(estado.config.memoriaColumnas.map((c) => c.id), [...FIJAS, "nivel", "estado", "guid"]);
+    // the structural unit's property is saved with the rest; the IFC class can't be changed
+    const conUnidad = await updateConfig(ctx(editor), {
+      memoriaColumnas: [
+        { id: "bim-unidad", label: "Otro", fuente: "modelo", clave: "Datos · Torre" },
+        { id: "bim-clase", label: "X", fuente: "modelo", clave: "Otra" },
+        ...columnas,
+      ],
+    });
+    const fijas = conUnidad.config.memoriaColumnas.slice(0, 4).map((c) => [c.id, c.label, c.clave]);
+    assert.deepEqual(fijas, [
+      ["bim-nivel", "Nivel / Piso", "@nivel"],
+      ["bim-unidad", "Unidad estructural", "Datos · Torre"],
+      ["bim-clase", "Clase IFC", "@class"],
+      ["bim-material", "Material", "@material"],
+    ]);
     // but only an administrator changes the editors
     await assert.rejects(updateConfig(ctx(editor), { editores: [] }), forbidden);
   });
@@ -149,6 +230,11 @@ describe("columnas configurables de la memoria", () => {
     await mala([{ id: "a", label: "A", fuente: "propiedad", clave: "no-es-uuid" }]);
     await mala([{ id: "a", label: "A", fuente: "modelo", clave: "X" }, { id: "a", label: "B", fuente: "modelo", clave: "Y" }]);
     await mala(Array.from({ length: 7 }, (_, i) => ({ id: "c" + i, label: "C", fuente: "modelo", clave: "X" })));
+    // the four fixed data don't count among the six
+    const seis = Array.from({ length: 6 }, (_, i) => ({ id: "c" + i, label: "C", fuente: "modelo", clave: "X" }));
+    const fijas = ["bim-nivel", "bim-unidad", "bim-clase", "bim-material"].map((id) => ({ id, label: "", fuente: "modelo", clave: "" }));
+    const estado = await updateConfig(ctx(admin), { memoriaColumnas: [...fijas, ...seis] });
+    assert.equal(estado.config.memoriaColumnas.length, 10);
   });
 
   it("une al listado los valores actuales de la app Propiedades, ya formateados", async () => {
@@ -172,6 +258,42 @@ describe("columnas configurables de la memoria", () => {
     assert.deepEqual(por.get(G1), { nivel: "Piso 2", estado: "Aprobado", fecha: "09-03-2026" });
     assert.deepEqual(por.get(G2), { nivel: "Piso 3", estado: "", fecha: "" });
     assert.deepEqual((await getAtributos(ctx(lector))).atributos.map((a) => a.title), ["Estado", "Fecha de instalación"]);
+  });
+});
+
+describe("desglose del metrado por un dato de la memoria", () => {
+  const el = (nivel: string | null, cantidad: number | null) => ({ cantidad, memoria: nivel === null ? null : { "bim-nivel": nivel } });
+  const nivel = { id: "bim-nivel" };
+
+  it("agrupa por el dato en orden natural, con los sin dato al final y el total acumulado", () => {
+    const d = desgloseMemoria([el("PISO 10", 3), el("PISO 2", 1.5), el(null, 2), el("PISO 2", 0.25), el("", 1)], nivel, { valor: 7.75, delModelo: true });
+    assert.deepEqual(
+      d.grupos.map((g) => [g.valor, g.elementos, g.cantidad, g.acumulado]),
+      [
+        ["PISO 2", 2, 1.75, 1.75],
+        ["PISO 10", 1, 3, 4.75],
+        [SIN_DATO_MEMORIA, 2, 3, 7.75],
+      ]
+    );
+    assert.deepEqual([d.elementos, d.sinDato, d.sinMedir, d.suma, d.ajuste, d.total], [5, 2, 0, 7.75, null, 7.75]);
+  });
+
+  it("los elementos sin cantidad cuentan como elementos pero no suman", () => {
+    const d = desgloseMemoria([el("PISO 1", null), el("PISO 1", null), el("PISO 2", 4)], nivel, { valor: 4, delModelo: true });
+    assert.deepEqual(d.grupos.map((g) => [g.valor, g.cantidad, g.acumulado]), [["PISO 1", null, null], ["PISO 2", 4, 4]]);
+    assert.equal(d.sinMedir, 2);
+    const nada = desgloseMemoria([el("PISO 1", null)], nivel, { valor: 0, delModelo: true });
+    assert.deepEqual([nada.suma, nada.total, nada.ajuste], [null, 0, null]);
+  });
+
+  it("con el metrado escrito a mano, la diferencia con los elementos va como ajuste manual y el total es el metrado", () => {
+    const d = desgloseMemoria([el("PISO 1", 6.624), el("PISO 2", 17.64)], nivel, { valor: 147.552, delModelo: false });
+    assert.equal(d.suma, 24.264);
+    assert.equal(d.ajuste, 123.288);
+    assert.equal(d.total, 147.552);
+    assert.equal(desgloseMemoria([el("PISO 1", 5)], nivel, { valor: 5, delModelo: false }).ajuste, null, "sin diferencia no hay ajuste");
+    // without a grouping column everything is one group without data
+    assert.deepEqual(desgloseMemoria([el("PISO 1", 5)], null, { valor: 5, delModelo: true }).grupos.map((g) => g.valor), [SIN_DATO_MEMORIA]);
   });
 });
 

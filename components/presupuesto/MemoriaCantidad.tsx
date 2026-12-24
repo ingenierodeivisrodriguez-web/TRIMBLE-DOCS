@@ -217,7 +217,7 @@ export default function MemoriaCantidad({
           </button>
         </div>
         <div ref={cuerpo} className={m.memCuerpo} onScroll={() => setTip(null)}>
-          <table className={m.memTabla}>
+          <table className={m.memTabla} style={{ minWidth: 44 + (conEstado ? 128 : 0) + 118 * 2 + 138 + (onVer ? 78 : 0) + columnas.length * 110 }}>
             <colgroup>
               <col className={m.memColN} />
               {columnas.map((c, k) => [<col key={c.id} />, conEstado && k === trasGuid ? <col key="@estado" className={m.memColEstado} /> : null])}

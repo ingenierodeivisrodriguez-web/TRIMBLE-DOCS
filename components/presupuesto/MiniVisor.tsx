@@ -10,7 +10,7 @@ import { camposMedibles, etiquetaCampo, sugerirCampo, type CampoMedible } from "
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { columnasMemoria, memoriaDe } from "../../lib/presupuesto/memoria";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
-import { cambiosDeDatos, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
+import { cambiosDeDatos, datosPorGuardar, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad, type PlanDesvincular, type RevisionPartida } from "../../lib/presupuesto/miniVisor";
 import { fmt } from "../../lib/presupuesto/format";
 import { fichaDeElemento, type FichaElemento } from "../../lib/presupuesto/propiedadesElemento";
 import { estadoVersiones, type RevisionModelo } from "../../lib/presupuesto/versionModelo";
@@ -92,6 +92,8 @@ export default function MiniVisor({
   const [pregunta, setPregunta] = useState<Pregunta | null>(null);
   const [revision, setRevision] = useState<(RevisionPartida & { unidad: string }) | null>(null);
   const [quitarFaltan, setQuitarFaltan] = useState(false);
+  // Linked elements whose memoria lacks data the loaded model has (level, IFC class, material...).
+  const [datosFaltan, setDatosFaltan] = useState<ReturnType<typeof datosPorGuardar>>([]);
   const [motivo, setMotivo] = useState("");
   const revisiones = useRef(new Map<string, RevisionModelo[]>());
   // Where each of the partida's elements is in the viewer, both ways (for the memoria's selection).
@@ -177,6 +179,7 @@ export default function MiniVisor({
     setError("");
     setUbicados(new Map());
     setRevision(null);
+    setDatosFaltan([]);
     canal?.registrar(null);
     ubicacionRef.current = new Map();
     guidDe.current = new Map();
@@ -457,6 +460,7 @@ export default function MiniVisor({
         memorias = out;
         columnas = cols;
         datos = cambiosDeDatos(vinc, out, cols);
+        if (vigente()) setDatosFaltan(canEdit ? datosPorGuardar(vinc, out, cols) : []);
         if (med?.campo && (med.campo !== FORMULA || med.formula)) {
           medidos = new Map();
           for (const [g, rec] of registros) medidos.set(g, medir(rec, med.campo, med.campo === FORMULA ? med.formula ?? null : null));
@@ -485,6 +489,25 @@ export default function MiniVisor({
       await api.guardarElementos(itemId, [], guids, motivo.trim() || "Ya no están en la versión cargada del modelo.");
       setMotivo("");
       setNota(`Se quitaron ${guids.length} elemento(s) que ya no están en el modelo. Quedó en el Historial.` + avisoManual());
+      onCambio();
+      await mostrarPartida();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** Saves the model data missing in the memoria (the quantity of each element stays as it is). */
+  async function guardarDatos() {
+    const lote = datosFaltan;
+    if (!lote.length) return;
+    setOcupado(true);
+    setNota("");
+    setError("");
+    try {
+      await api.guardarElementos(itemId, lote, [], "Datos de la memoria leídos del modelo.");
+      setNota(`Se guardaron los datos del modelo de ${lote.length.toLocaleString("es-CO")} elemento(s): ya se pueden agrupar en el desglose del metrado.`);
       onCambio();
       await mostrarPartida();
     } catch (err) {
@@ -695,6 +718,15 @@ export default function MiniVisor({
       {canEdit && listo && faltanCantidades > 0 && (
         <div className={m.visorNota}>
           {faltanCantidades === vinculados.length ? "Los" : `${faltanCantidades} de los`} {vinculados.length} elementos vinculados no tienen cantidad, por eso no suman al metrado. Pulse «⚖ Medir con…» y elija la propiedad (por ejemplo, volumen para M3).
+        </div>
+      )}
+      {canEdit && listo && datosFaltan.length > 0 && (
+        <div className={m.visorNota}>
+          {datosFaltan.length === vinculados.length ? "Los" : `${datosFaltan.length.toLocaleString("es-CO")} de los`} {vinculados.length.toLocaleString("es-CO")} elementos
+          vinculados no tienen guardados datos que el modelo sí trae (nivel, clase IFC, material…), y sin ellos no se agrupan en el desglose del metrado.{" "}
+          <button type="button" className={m.visorBtn} disabled={ocupado} onClick={() => void guardarDatos()}>
+            ⇣ Guardar los datos del modelo
+          </button>
         </div>
       )}
       {listo && seleccionados > 0 && <div className={m.visorEstado}>{seleccionados.toLocaleString("es-CO")} elemento(s) seleccionados en el visor.</div>}

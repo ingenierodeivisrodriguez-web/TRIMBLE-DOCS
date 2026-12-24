@@ -98,7 +98,7 @@ describe("guardar y consultar las propiedades leídas", () => {
   it("una columna elegida de la lista (con su clave exacta) se guarda en la configuración", async () => {
     const store = memoryStore();
     const estado = await updateConfig(ctx(store), { memoriaColumnas: [{ id: "n", label: "Nivel", fuente: "modelo", clave: "Ubicación · Nivel" }] });
-    assert.equal(estado.config.memoriaColumnas[0].clave, "Ubicación · Nivel");
+    assert.equal(estado.config.memoriaColumnas.find((c) => c.id === "n")?.clave, "Ubicación · Nivel");
   });
 });
 

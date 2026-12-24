@@ -282,16 +282,29 @@ export interface ColumnaMemoria {
   clave: string;
 }
 
+/** How many columns of its own a project adds to the fixed model data. */
 export const MAX_COLUMNAS_MEMORIA = 6;
 
-/** The columns the memoria de cantidades starts with. */
-export const DEFAULT_COLUMNAS_MEMORIA: ColumnaMemoria[] = [
-  { id: "bloque", label: "Bloque", fuente: "modelo", clave: "Bloque" },
-  { id: "conjunto", label: "Conjunto", fuente: "modelo", clave: "Conjunto" },
-  { id: "zona", label: "Zona", fuente: "modelo", clave: "Zona" },
-  { id: "nombreZona", label: "Nombre de zona", fuente: "modelo", clave: "Nombre de zona" },
-  { id: "espacio", label: "Espacio", fuente: "modelo", clave: "Espacio" },
+/** Property key meaning "the element's level, found by itself" (Nivel, Level, Restricción de base...). */
+export const NIVEL_AUTOMATICO = "@nivel";
+/** Property key meaning "the element's material, found by itself" (Material estructural, Material...). */
+export const MATERIAL_AUTOMATICO = "@material";
+
+/**
+ * The model data every memoria reads, to group its elements by: always there, before the
+ * project's own columns. Only their property can change: the structural unit's (tower,
+ * block) is chosen by the project; the level and the material are found by themselves
+ * unless a property is chosen for them; the IFC class is always the element's.
+ */
+export const COLUMNAS_FIJAS_MEMORIA: ColumnaMemoria[] = [
+  { id: "bim-nivel", label: "Nivel / Piso", fuente: "modelo", clave: NIVEL_AUTOMATICO },
+  { id: "bim-unidad", label: "Unidad estructural", fuente: "modelo", clave: "" },
+  { id: "bim-clase", label: "Clase IFC", fuente: "modelo", clave: "@class" },
+  { id: "bim-material", label: "Material", fuente: "modelo", clave: MATERIAL_AUTOMATICO },
 ];
+
+/** The project's own columns until it chooses some: none (the fixed model data come first anyway). */
+export const DEFAULT_COLUMNAS_MEMORIA: ColumnaMemoria[] = [];
 
 /** An element to show in the 3D viewer. */
 export interface ElementoRef {

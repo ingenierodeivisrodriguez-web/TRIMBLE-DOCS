@@ -191,6 +191,29 @@ export function cambiosDeDatos(
   return [...out.values()].sort((a, b) => b.elementos - a.elementos);
 }
 
+/**
+ * The linked elements whose memoria lacks model data that the loaded version has (they were
+ * linked before a column existed, or never read): each one with its quantity as stored and
+ * its memoria completed, ready to save. Data that changed are not here (see cambiosDeDatos).
+ */
+export function datosPorGuardar(
+  vinculados: Pick<ElementoVinculado, "ifcGuid" | "modelId" | "cantidad" | "memoria">[],
+  ahora: Map<string, Memoria | null>,
+  columnas: Pick<ColumnaMemoria, "id" | "fuente">[]
+): { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Memoria }[] {
+  const delModelo = columnas.filter((c) => c.fuente === "modelo");
+  const out: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Memoria }[] = [];
+  for (const v of vinculados) {
+    const nueva = ahora.get(v.ifcGuid);
+    if (!nueva) continue;
+    if (!delModelo.some((c) => !v.memoria?.[c.id] && nueva[c.id])) continue;
+    const memoria: Memoria = {};
+    for (const c of delModelo) memoria[c.id] = v.memoria?.[c.id] || nueva[c.id] || "";
+    out.push({ ifcGuid: v.ifcGuid, modelId: v.modelId, cantidad: v.cantidad, memoria });
+  }
+  return out;
+}
+
 export interface EstadoElemento {
   estado: "ok" | "falta" | "modificado";
   /** Why, in site words (for the memoria's tooltip). */

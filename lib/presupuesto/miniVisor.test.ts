@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cambiosDeDatos, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad } from "./miniVisor";
+import { cambiosDeDatos, datosPorGuardar, estadosDeElementos, modelosDe, planDesvincular, planMedir, planVincular, revisarPartida, sinCantidad } from "./miniVisor";
 
 test("vincular la selección añade solo los elementos nuevos y no vuelve a medir los que ya estaban", () => {
   const plan = planVincular(["A", "B", "B", null, "C"], [{ ifcGuid: "B" }]);
@@ -106,6 +106,35 @@ test("mismo IFCGUID pero el muro ahora es columna: se avisa el cambio de tipo", 
   );
   assert.equal(r.difiere, false);
   assert.equal(r.cambia, true);
+});
+
+test("datos por guardar: solo los elementos a los que les falta un dato que el modelo sí tiene, sin tocar su cantidad", () => {
+  const cols = [
+    { id: "bim-nivel", fuente: "modelo" as const },
+    { id: "bim-clase", fuente: "modelo" as const },
+    { id: "estado", fuente: "propiedad" as const },
+  ];
+  const vinc: { ifcGuid: string; modelId: string; cantidad: number | null; memoria: Record<string, string> | null }[] = [
+    { ifcGuid: "A", modelId: "f1", cantidad: 0.9, memoria: null }, // never read
+    { ifcGuid: "B", modelId: "f1", cantidad: 1.2, memoria: { "bim-nivel": "PISO 1", "bim-clase": "IfcColumn" } }, // complete
+    { ifcGuid: "C", modelId: "f1", cantidad: null, memoria: { "bim-nivel": "PISO 2", "bim-clase": "" } }, // lacks the class
+    { ifcGuid: "D", modelId: "f1", cantidad: 3, memoria: { "bim-nivel": "PISO 9" } }, // differs: not here
+    { ifcGuid: "E", modelId: "f1", cantidad: 4, memoria: null }, // not found in the model
+  ];
+  const ahora = new Map([
+    ["A", { "bim-nivel": "PISO 1", "bim-clase": "IfcColumn" }],
+    ["B", { "bim-nivel": "PISO 1", "bim-clase": "IfcColumn" }],
+    ["C", { "bim-nivel": "PISO 3", "bim-clase": "IfcColumn" }],
+    ["D", { "bim-nivel": "PISO 2", "bim-clase": "" }],
+  ]);
+  const r = datosPorGuardar(vinc, ahora, cols);
+  assert.deepEqual(
+    r.map((e) => [e.ifcGuid, e.cantidad, e.memoria]),
+    [
+      ["A", 0.9, { "bim-nivel": "PISO 1", "bim-clase": "IfcColumn" }],
+      ["C", null, { "bim-nivel": "PISO 2", "bim-clase": "IfcColumn" }], // the stored level stays
+    ]
+  );
 });
 
 test("medir de nuevo también actualiza los datos de la memoria cuando se leen", () => {

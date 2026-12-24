@@ -44,6 +44,7 @@ import {
   ItemGasto,
   MAX_CAMPOS_MODELO,
   MAX_COLUMNAS_MEMORIA,
+  COLUMNAS_FIJAS_MEMORIA,
   MAX_COMPONENTES,
   MAX_DIAS_ESPECIALES,
   MAX_DURACION_DIAS,
@@ -296,14 +297,20 @@ export function validarDocumento(value: unknown): PresupuestoDoc {
 
 /** The columns of the memoria de cantidades chosen by the user. */
 export function validarColumnasMemoria(value: unknown): ColumnaMemoria[] {
-  const lista = list(value, "Columnas de la memoria", MAX_COLUMNAS_MEMORIA);
+  const lista = list(value, "Columnas de la memoria", MAX_COLUMNAS_MEMORIA + COLUMNAS_FIJAS_MEMORIA.length);
   const ids = new Set<string>();
-  return lista.map((v, i) => {
+  const out = lista.map((v, i): ColumnaMemoria => {
     const o = obj(v, `Columna ${i + 1}`);
     const colId = id(o.id, `Columna ${i + 1}`);
     if (colId.length > 40) fail(`Columna ${i + 1}: id demasiado largo.`);
     if (ids.has(colId)) fail("Hay columnas repetidas.");
     ids.add(colId);
+    // A fixed model datum keeps its title and source; only its property changes (empty: found by itself / none).
+    const fija = COLUMNAS_FIJAS_MEMORIA.find((f) => f.id === colId);
+    if (fija) {
+      const clave = fija.id === "bim-clase" ? fija.clave : text(o.clave, `${fija.label} · propiedad`, 100);
+      return { ...fija, clave: clave || fija.clave };
+    }
     const fuente = o.fuente;
     if (fuente !== "modelo" && fuente !== "propiedad" && fuente !== "ifcguid") fail(`Columna ${i + 1}: origen no válido.`);
     const label = text(o.label, `Columna ${i + 1} · título`, 40, true);
@@ -312,6 +319,10 @@ export function validarColumnasMemoria(value: unknown): ColumnaMemoria[] {
     if (fuente === "propiedad") clave = clave.toLowerCase();
     return { id: colId, label, fuente, clave };
   });
+  if (out.filter((c) => !COLUMNAS_FIJAS_MEMORIA.some((f) => f.id === c.id)).length > MAX_COLUMNAS_MEMORIA) {
+    fail(`Columnas de la memoria: máximo ${MAX_COLUMNAS_MEMORIA} además de nivel, unidad estructural, clase IFC y material.`);
+  }
+  return out;
 }
 
 /** The properties of the models as read in the viewer. */
