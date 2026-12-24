@@ -38,10 +38,10 @@ export function chipVinculo(elementos: number, metrado: number | null, delModelo
     return {
       texto: `3D ${fmt(metrado)}${und} (${elementos.toLocaleString("en-US")} elem.)`,
       activo: true,
-      title: `Metrado del modelo (${delModelo.campoLabel}): ${fmt(metrado)}${und}, la suma de ${n}. Clic para verlos en el modelo.`,
+      title: `Metrado del modelo (${delModelo.campoLabel}): ${fmt(metrado)}${und}, la suma de ${n}. Clic para abrir su memoria de cantidades.`,
     };
   }
-  return { texto: `3D · ${elementos.toLocaleString("en-US")} elem.`, activo: false, title: `${n} vinculados; el metrado se escribe a mano. Clic para verlos en el modelo.` };
+  return { texto: `3D · ${elementos.toLocaleString("en-US")} elem.`, activo: false, title: `${n} vinculados; el metrado se escribe a mano. Clic para abrir su memoria de cantidades.` };
 }
 
 /** The total of the subpresupuesto: the last footer row that has a value, else the direct cost. */

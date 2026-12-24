@@ -289,11 +289,16 @@ export const MAX_COLUMNAS_MEMORIA = 6;
 export const NIVEL_AUTOMATICO = "@nivel";
 /** Property key meaning "the element's material, found by itself" (Material estructural, Material...). */
 export const MATERIAL_AUTOMATICO = "@material";
+/** Property key meaning "the element's code, found by itself" (Marca, Mark, Marca de tipo...). */
+export const CODIGO_AUTOMATICO = "@codigo";
+/** Property key meaning "what the element is, found by itself" (its type in the model, else its name). */
+export const ELEMENTO_AUTOMATICO = "@elemento";
 
 /**
- * The model data every memoria reads, to group its elements by: always there, before the
- * project's own columns. Only their property can change: the structural unit's (tower,
- * block) is chosen by the project; the level and the material are found by themselves
+ * The model data every memoria reads: four to group its elements by (level, structural
+ * unit, IFC class, material) and two to name each one (its code and what it is). Always
+ * there, before the project's own columns. Only their property can change: the structural
+ * unit's (tower, block) is chosen by the project; the others are found by themselves
  * unless a property is chosen for them; the IFC class is always the element's.
  */
 export const COLUMNAS_FIJAS_MEMORIA: ColumnaMemoria[] = [
@@ -301,6 +306,8 @@ export const COLUMNAS_FIJAS_MEMORIA: ColumnaMemoria[] = [
   { id: "bim-unidad", label: "Unidad estructural", fuente: "modelo", clave: "" },
   { id: "bim-clase", label: "Clase IFC", fuente: "modelo", clave: "@class" },
   { id: "bim-material", label: "Material", fuente: "modelo", clave: MATERIAL_AUTOMATICO },
+  { id: "bim-codigo", label: "Código", fuente: "modelo", clave: CODIGO_AUTOMATICO },
+  { id: "bim-elemento", label: "Elemento", fuente: "modelo", clave: ELEMENTO_AUTOMATICO },
 ];
 
 /** The project's own columns until it chooses some: none (the fixed model data come first anyway). */

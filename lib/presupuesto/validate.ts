@@ -320,7 +320,7 @@ export function validarColumnasMemoria(value: unknown): ColumnaMemoria[] {
     return { id: colId, label, fuente, clave };
   });
   if (out.filter((c) => !COLUMNAS_FIJAS_MEMORIA.some((f) => f.id === c.id)).length > MAX_COLUMNAS_MEMORIA) {
-    fail(`Columnas de la memoria: máximo ${MAX_COLUMNAS_MEMORIA} además de nivel, unidad estructural, clase IFC y material.`);
+    fail(`Columnas de la memoria: máximo ${MAX_COLUMNAS_MEMORIA} además de los datos fijos del modelo (nivel, unidad estructural, clase IFC, material, código y elemento).`);
   }
   return out;
 }

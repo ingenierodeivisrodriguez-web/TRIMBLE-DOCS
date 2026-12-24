@@ -5,7 +5,16 @@ import type { Field, ModelDataset, ObjectRecord } from "../graficos/modelData";
 import { redondear } from "./calc";
 import { plegar } from "./format";
 import { rangoNivel } from "./modeloBim";
-import { COLUMNAS_FIJAS_MEMORIA, ColumnaMemoria, DEFAULT_COLUMNAS_MEMORIA, MATERIAL_AUTOMATICO, Memoria, NIVEL_AUTOMATICO } from "./types";
+import {
+  CODIGO_AUTOMATICO,
+  COLUMNAS_FIJAS_MEMORIA,
+  ColumnaMemoria,
+  DEFAULT_COLUMNAS_MEMORIA,
+  ELEMENTO_AUTOMATICO,
+  MATERIAL_AUTOMATICO,
+  Memoria,
+  NIVEL_AUTOMATICO,
+} from "./types";
 
 /** Other names the default columns are known by in models. */
 const ALIAS: Record<string, string[]> = { nombreZona: ["nombre de zona", "nombre zona", "nombrezona"] };
@@ -20,9 +29,19 @@ const nombre = (text: string) => plegar(text).replace(/\s+/g, " ").trim();
 
 const FIJAS = new Set(COLUMNAS_FIJAS_MEMORIA.map((c) => c.id));
 
-/** One of the model data every memoria reads (level, structural unit, IFC class, material). */
+/** One of the model data every memoria reads (level, structural unit, IFC class, material, code, element). */
 export function esColumnaFija(id: string): boolean {
   return FIJAS.has(id);
+}
+
+/** The column of the element's code (its mark in the model). */
+export const ID_CODIGO = "bim-codigo";
+/** The column of what the element is (its type in the model). */
+export const ID_ELEMENTO = "bim-elemento";
+
+/** The data that name each element (its code and what it is): one per element, so nothing groups by them. */
+export function esDatoDelElemento(id: string): boolean {
+  return id === ID_CODIGO || id === ID_ELEMENTO;
 }
 
 /**
@@ -38,9 +57,12 @@ export function columnasMemoria(guardadas: ColumnaMemoria[] | null | undefined):
   return [...fijas, ...(lista.length > 0 ? lista.filter((c) => !FIJAS.has(c.id)) : DEFAULT_COLUMNAS_MEMORIA)];
 }
 
-/** The columns that can hold data, to group or filter by: all but a structural unit nobody chose a property for. */
+/**
+ * The columns that can group or locate the elements: all but the element's code and name
+ * (one per element) and a structural unit nobody chose a property for.
+ */
 export function columnasConDato(columnas: ColumnaMemoria[]): ColumnaMemoria[] {
-  return columnas.filter((c) => !(c.id === "bim-unidad" && !c.clave.trim()));
+  return columnas.filter((c) => !esDatoDelElemento(c.id) && !(c.id === "bim-unidad" && !c.clave.trim()));
 }
 
 /** Property names that say an element's material, the most specific first. */
@@ -53,6 +75,20 @@ function rangoMaterial(f: Field): number {
   const i = NOMBRES_MATERIAL.indexOf(n);
   if (i >= 0) return i;
   return SETS_MATERIAL.has(nombre(f.group)) && (n === "name" || n === "nombre") ? NOMBRES_MATERIAL.length : -1;
+}
+
+/** Property names that hold an element's code (its mark), the instance's before the type's. */
+const NOMBRES_CODIGO = ["marca", "mark", "marca de tipo", "type mark", "tag", "etiqueta"];
+/** Property names that say an element's type when the model has no IFC object type. */
+const NOMBRES_TIPO = ["family type", "tipo de familia", "familia y tipo", "family and type"];
+
+const rangoCodigo = (f: Field) => NOMBRES_CODIGO.indexOf(nombre(f.label));
+const rangoTipo = (f: Field) => NOMBRES_TIPO.indexOf(nombre(f.label));
+
+/** The value of one of the model's own fields ("@objectType", "@name"...). */
+function valorPropio(dataset: Pick<ModelDataset, "fields">, record: ObjectRecord, clave: string): string {
+  const f = dataset.fields.get(clave);
+  return limpio(record.values[f?.key ?? clave]);
 }
 
 /** The value of the best-ranked property the element has (the level or the material, found by name). */
@@ -87,8 +123,16 @@ export function memoriaDe(
   for (const c of columnas) {
     if (c.fuente !== "modelo") continue;
     let value = "";
-    if (c.clave === NIVEL_AUTOMATICO || c.clave === MATERIAL_AUTOMATICO) {
-      value = valorAutomatico(dataset, record, c.clave === NIVEL_AUTOMATICO ? (f) => rangoNivel(f.label) : rangoMaterial);
+    if (c.clave === NIVEL_AUTOMATICO || c.clave === MATERIAL_AUTOMATICO || c.clave === CODIGO_AUTOMATICO) {
+      const rango = c.clave === NIVEL_AUTOMATICO ? (f: Field) => rangoNivel(f.label) : c.clave === MATERIAL_AUTOMATICO ? rangoMaterial : rangoCodigo;
+      value = valorAutomatico(dataset, record, rango);
+      out[c.id] = value;
+      if (value) any = true;
+      continue;
+    }
+    if (c.clave === ELEMENTO_AUTOMATICO) {
+      // The IFC object type ("Columna rectangular:40 x 40") names the element's kind; else the model's type, else its name.
+      value = valorPropio(dataset, record, "@objectType") || valorAutomatico(dataset, record, rangoTipo) || valorPropio(dataset, record, "@name");
       out[c.id] = value;
       if (value) any = true;
       continue;
@@ -112,7 +156,7 @@ export function memoriaDe(
 }
 
 const ID_COLUMNA = /^[A-Za-z0-9_-]{1,40}$/;
-const MAX_CLAVES = 12;
+const MAX_CLAVES = 16;
 
 /** A memoria as received from a client: short text values under valid column ids, null when empty. */
 export function memoriaLimpia(value: unknown): Memoria | null {
@@ -122,59 +166,6 @@ export function memoriaLimpia(value: unknown): Memoria | null {
     if (ID_COLUMNA.test(k)) out[k] = limpio(v);
   }
   return Object.values(out).some(Boolean) ? out : null;
-}
-
-/** Orders the elements by the columns' data, numbers in their natural order ("2" before "10"). */
-export function porUbicacion<T extends { memoria: Memoria | null }>(list: T[], columnas: ColumnaMemoria[] = COLUMNAS_FIJAS_MEMORIA): T[] {
-  const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
-  const ids = columnas.filter((c) => c.fuente !== "ifcguid").map((c) => c.id);
-  return [...list].sort((a, b) => {
-    for (const id of ids) {
-      const d = collator.compare(a.memoria?.[id] ?? "", b.memoria?.[id] ?? "");
-      if (d) return d;
-    }
-    return 0;
-  });
-}
-
-/** How the user sorted the memoria's list: by a column id, or by "@cantidad" / "@valor". */
-export interface OrdenMemoria {
-  por: string;
-  dir: "asc" | "desc";
-}
-
-/** The next click on a column header: ascending, then descending, then back to the default order. */
-export function siguienteOrden(actual: OrdenMemoria | null, por: string): OrdenMemoria | null {
-  if (!actual || actual.por !== por) return { por, dir: "asc" };
-  return actual.dir === "asc" ? { por, dir: "desc" } : null;
-}
-
-/**
- * Sorts the elements by one column (text in natural order, "2" before "10";
- * numbers by value). Elements without a value in it stay at the end in
- * either direction, and ties keep the default order.
- */
-export function ordenarMemoria<T extends { ifcGuid: string; cantidad: number | null; memoria: Memoria | null }>(
-  list: T[],
-  columnas: ColumnaMemoria[],
-  orden: OrdenMemoria | null
-): T[] {
-  if (!orden) return list;
-  const numerico = orden.por === "@cantidad" || orden.por === "@valor";
-  const col = columnas.find((c) => c.id === orden.por);
-  if (!numerico && !col) return list;
-  const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
-  const signo = orden.dir === "desc" ? -1 : 1;
-  const valor = (e: T): string | number | null => (numerico ? e.cantidad : col!.fuente === "ifcguid" ? e.ifcGuid : e.memoria?.[col!.id] ?? "");
-  return [...list].sort((a, b) => {
-    const x = valor(a);
-    const y = valor(b);
-    const sinX = x === null || x === "";
-    const sinY = y === null || y === "";
-    if (sinX || sinY) return sinX === sinY ? 0 : sinX ? 1 : -1;
-    const d = typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x), String(y));
-    return d * signo;
-  });
 }
 
 /** The text of an element's group when it has no value in the grouping column. */

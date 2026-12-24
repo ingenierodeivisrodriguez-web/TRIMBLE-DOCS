@@ -7,9 +7,6 @@ import { fmt } from "../../lib/presupuesto/format";
 import { RUBRO_NOMBRES } from "../../lib/presupuesto/types";
 import { chipVinculo, rubrosVisibles } from "../../lib/presupuesto/tablaVista";
 import m from "./modus.module.css";
-import MemoriaCantidad, { alturaMemoria } from "./MemoriaCantidad";
-import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
-import type { ColumnaMemoria, ElementoVinculado } from "../../lib/presupuesto/types";
 import { NumInput, Salida, TextCommit, useVirtual } from "./ui";
 
 const ROW = 38;
@@ -59,15 +56,10 @@ export default function BudgetGrid({
   onEdit,
   onOpen,
   elementos,
-  loadMemoria,
-  columnasMemoria,
-  onVer3D,
   masColumnas = false,
   vacio,
   onAbrirApu,
-  onAbrirModelo,
-  memoriaPedida,
-  canalVisor,
+  onAbrirMemoria,
   pendientes = null,
 }: {
   calculado: SubpresupuestoCalculado;
@@ -82,24 +74,14 @@ export default function BudgetGrid({
   onOpen: (itemId: string) => void;
   /** Model elements linked to each partida. */
   elementos: Map<string, number>;
-  /** The linked elements of a partida (for its memoria de cantidades). */
-  loadMemoria: (itemId: string) => Promise<ElementoVinculado[]>;
-  /** Columns of the memoria de cantidades. */
-  columnasMemoria: ColumnaMemoria[];
-  /** Shows linked elements of a partida in the 3D viewer. */
-  onVer3D?: (itemId: string, elementos: ElementoVinculado[]) => void;
   /** Shows equipment, subcontracts and sub-partidas too. */
   masColumnas?: boolean;
   /** What to show when the subpresupuesto has no rows. */
   vacio?: ReactNode;
   /** Opens the partida's unit cost analysis (a click on its CU). */
   onAbrirApu?: (itemId: string) => void;
-  /** Opens the partida's model elements (a click on its 3D chip); without it the chip opens the memoria. */
-  onAbrirModelo?: (itemId: string) => void;
-  /** Two-way selection between the open memoria and the panel's 3D viewer. */
-  canalVisor?: CanalVisor;
-  /** Opens the memoria de cantidades of a partida from outside (a new object each time). */
-  memoriaPedida?: { itemId: string } | null;
+  /** Opens the partida's memoria de cantidades (a click on its 3D chip). */
+  onAbrirMemoria?: (itemId: string) => void;
   /** Shows only these pending partidas (with their chapters), each with its reasons. */
   pendientes?: Map<string, string[]> | null;
 }) {
@@ -110,34 +92,13 @@ export default function BudgetGrid({
     () => (pendientes ? filasPendientes(calculado.filas, pendientes) : filasVisibles(calculado.filas, collapsed)),
     [calculado.filas, collapsed, pendientes]
   );
-  const [memoriaId, setMemoriaId] = useState<string | null>(null);
-  useEffect(() => {
-    if (memoriaPedida) setMemoriaId(memoriaPedida.itemId);
-  }, [memoriaPedida]);
-  const memoriaIndex = memoriaId ? visibles.findIndex((f) => f.item.id === memoriaId) : -1;
-  const alto = memoriaIndex >= 0 ? alturaMemoria(elementos.get(memoriaId!) ?? 0) : 0;
-  const { ref, start, end, padTop, padBottom, reveal, bloqueVisible } = useVirtual(
-    visibles.length,
-    ROW,
-    memoriaIndex >= 0 ? { after: memoriaIndex, height: alto } : null
-  );
+  const { ref, start, end, padTop, padBottom, reveal } = useVirtual(visibles.length, ROW);
   const [editing, setEditing] = useState<{ id: string; field: CampoEditable } | null>(null);
   const selectedIndex = visibles.findIndex((f) => f.item.id === selectedId);
 
   useEffect(() => {
     if (selectedIndex >= 0) reveal(selectedIndex, HEADER);
   }, [selectedIndex, reveal]);
-
-  // Opening a list scrolls just enough to see all of it (without losing its partida).
-  useEffect(() => {
-    const el = ref.current;
-    if (!memoriaId || memoriaIndex < 0 || !el) return;
-    const filaTop = HEADER + memoriaIndex * ROW;
-    const fondo = filaTop + ROW + alto;
-    const destino = Math.min(fondo - el.clientHeight + 12, filaTop - HEADER);
-    if (destino > el.scrollTop) el.scrollTop = destino;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [memoriaId]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (editing || (e.target as HTMLElement).tagName === "INPUT") return;
@@ -202,24 +163,6 @@ export default function BudgetGrid({
           const titulo = f.item.tipo === "titulo";
           const n = elementos.get(f.item.id) ?? 0;
           const chip = f.item.tipo === "titulo" ? null : chipVinculo(n, f.metrado, f.metradoModelo, f.item.unidad);
-          const abierta = memoriaId === f.item.id;
-          const panel =
-            bloqueVisible && f.item.id === memoriaId && f.item.tipo === "partida" ? (
-              <MemoriaCantidad
-                itemId={f.item.id}
-                titulo={`${f.numero} ${f.item.descripcion}`}
-                unidad={f.item.unidad}
-                columnas={columnasMemoria}
-                cu={f.cu ?? 0}
-                metrado={f.metrado ?? 0}
-                metradoModelo={!!f.metradoModelo}
-                load={loadMemoria}
-                onVer={onVer3D ? (els) => onVer3D(f.item.id, els) : undefined}
-                onClose={() => setMemoriaId(null)}
-                canal={canalVisor}
-                onAbrirModelo={onAbrirModelo ? () => onAbrirModelo(f.item.id) : undefined}
-              />
-            ) : null;
           const clase = titulo ? (selected ? `${m.capitulo} ${m.seleccionada}` : m.capitulo) : selected ? m.seleccionada : m.fila;
           return (
             <Fragment key={f.item.id}>
@@ -334,15 +277,13 @@ export default function BudgetGrid({
                   {chip ? (
                     <button
                       type="button"
-                      className={`${chip.activo ? m.chipActivo : m.chipVinculo}${abierta ? ` ${m.chipAbierto}` : ""}`}
+                      className={chip.activo ? m.chipActivo : m.chipVinculo}
                       title={chip.title}
-                      aria-expanded={abierta}
                       onMouseDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         onSelect(f.item.id);
-                        if (onAbrirModelo) onAbrirModelo(f.item.id);
-                        else setMemoriaId(abierta ? null : f.item.id);
+                        onAbrirMemoria?.(f.item.id);
                       }}
                     >
                       <span aria-hidden>⬡</span>
@@ -353,7 +294,6 @@ export default function BudgetGrid({
                   )}
                 </div>
               </div>
-              {panel}
             </Fragment>
           );
         })}

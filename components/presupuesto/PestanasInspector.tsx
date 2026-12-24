@@ -109,7 +109,7 @@ export function PestanaBim({
       {(elementos > 0 || canal) && (
         <div className={m.inspBotones}>
           {elementos > 0 && onMemoria && (
-            <button type="button" className={m.btn} onClick={onMemoria} title="Cada elemento con su cantidad, debajo de la partida en la tabla">
+            <button type="button" className={m.btn} onClick={onMemoria} title="Abre la memoria de cantidades: los elementos por nivel, unidad estructural, clase IFC y material, con sus subtotales">
               Memoria de cantidades
             </button>
           )}

@@ -1189,9 +1189,9 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
 - **Qué muestra.** Al elegir una partida carga sus modelos, pinta sus
   elementos en azul Trimble y acerca la vista a ellos. Dice cuántos encontró
   («12 de 12 elementos en azul») y cuántos no están en la versión cargada.
-- **El chip «3D»** de la tabla ahora abre esta pestaña. La memoria de
-  cantidades sigue disponible con el botón «Memoria de cantidades» de la
-  pestaña, que la abre debajo de la partida como antes.
+- **El chip «3D»** de la tabla abre esta pestaña y, desde el 24-12-2026, la
+  pantalla de la memoria de cantidades de la partida (también con el botón
+  «Memoria de cantidades» de la pestaña).
 - **Herramientas.**
   - **Orbitar:** girar el modelo con el mouse.
   - **Encuadrar:** volver a acercar la vista a la partida.
@@ -1247,14 +1247,15 @@ Fase 3 (publicada): el **visor 3D dentro del panel**, pestaña «Modelo BIM (n)�
     reconoce el eco del visor de lo que pidió la tabla, así no hay bucles.
     «Ver 3D» sigue abriendo el visor completo de Trimble.
   - **Estado de cada elemento en la memoria (17-12-2026, fase 2 de 3).** Junto
-    al IFCGUID, la columna «Estado» dice cómo está cada elemento frente a la
-    versión del modelo cargada en el visor del panel: «✓ Ok», «⚠ No en modelo»
+    al IFCGUID, la columna «Estado» (hoy «Estado 3D», en la pantalla de la
+    memoria) dice cómo está cada elemento frente a la versión del modelo
+    cargada en el visor del panel: «✓ Enlazado 3D», «⚠ No está en el modelo»
     (ya no está) o «⚠ Modificado» (cambió su cantidad o un dato del modelo,
     como Tipo o Nivel). Al pasar el cursor o llegar con el teclado, un aviso
     dice el motivo («Área cambió de 0.90 m² a 1.15 m² respecto a lo
     guardado»). Usa la misma comparación del aviso naranja del panel
-    (`estadosDeElementos` en `lib/presupuesto/miniVisor.ts`); «—» es que la
-    partida aún no se revisó en «Modelo BIM». Al quitar elementos (los que ya
+    (`estadosDeElementos` en `lib/presupuesto/miniVisor.ts`); «Enlazado 3D»
+    sin ✓ es que la partida aún no se revisó en «Modelo BIM». Al quitar elementos (los que ya
     no están, o «Desvincular») se puede escribir un motivo, que queda en el
     Historial; los ejecutados nunca se quitan. Después de vincular, quitar o
     medir, la memoria se recarga sola. La memoria pasó a la hoja de estilos
@@ -1458,7 +1459,7 @@ de las 5 fases de la memoria de cantidades consolidada.
   total siempre es el metrado de la fila (ejemplo: 6.62 + 17.64 + 3.29 +
   120.00 = 147.55 M3). Debajo dice con qué se mide cada elemento, cuántos no
   tienen cantidad y cuántos no tienen el dato elegido. El botón «Memoria de
-  cantidades» sigue abriendo la memoria debajo de la fila.
+  cantidades» abre la pantalla de la memoria (fase 3, abajo).
 - **Guardar los datos que faltan.** Cuando el visor del panel encuentra
   elementos vinculados cuya memoria no tiene datos que el modelo sí trae
   (`datosPorGuardar` en `miniVisor.ts`), ofrece «⇣ Guardar los datos del
@@ -1466,8 +1467,72 @@ de las 5 fases de la memoria de cantidades consolidada.
   (un dato que cambió sigue saliendo en la alerta de la versión), y queda en el
   historial de la partida. Para todo el presupuesto de una vez sigue estando
   «Actualizar la memoria de todas las partidas».
-- La memoria debajo de la fila da a cada columna un ancho mínimo y se desplaza
-  a lo ancho cuando no caben todas.
+
+**Pantalla de la memoria de cantidades (24-12-2026, sin SQL).** Tercera de las
+5 fases de la memoria de cantidades consolidada. La memoria ya no se despliega
+debajo de la fila: ocupa el lugar de la tabla del presupuesto
+(`components/presupuesto/MemoriaVista.tsx`, lógica en
+`lib/presupuesto/memoriaVista.ts`).
+- **Cómo se abre.** Con el chip **3D** de la columna «Vínculo 3D» o con el
+  botón «Memoria de cantidades» del panel «Modelo BIM». El panel derecho queda
+  en «Modelo BIM» de esa partida, para elegir elementos en los dos sentidos.
+  Arriba a la izquierda, **«‹ Volver a Presupuesto»** regresa a la tabla. Si la
+  partida se borra o se cambia de subpresupuesto, la memoria se cierra sola.
+- **Encabezado.** El nombre y el ítem de la partida, y una etiqueta con el
+  metrado, los elementos vinculados y el % que sale del modelo («147.55 M3 ·
+  12 elementos vinculados · 18.7 % del modelo BIM»): verde si todo sale del
+  modelo y cuadra, ámbar si no. Botones «Abrir en el visor de Trimble» (los
+  elementos marcados, o todos) y **«⚙ Configurar columnas»** (para quien
+  edita), que abre las columnas de la memoria en una ventana.
+- **Cuatro tarjetas de resumen:** el metrado total consolidado (con los
+  elementos, el % del modelo, el valor y el PU), por nivel / piso, por unidad
+  estructural (o «Sin elegir», con el camino para elegirla) y la fuente del
+  metrado (Modelo 3D y Manual, con su %, y con qué se mide).
+- **Barra de agrupación.** Los criterios van como fichas: de fábrica Nivel /
+  Piso › Unidad estructural (si el proyecto eligió su propiedad) › Clase IFC ›
+  Material. Se arrastran para cambiar el orden (o con ← → desde el teclado),
+  se quitan con ✕ (o Supr) y «+ Agrupar por…» agrega cualquier otra columna
+  menos el IFCGUID. «Restablecer» vuelve al orden de fábrica. El orden se
+  conserva al pasar de una partida a otra; un orden igual al de fábrica sigue
+  las columnas del proyecto (si luego se elige la unidad estructural, entra
+  sola).
+- **La tabla** (`arbolMemoria`): un nivel por criterio, en orden natural
+  («PISO 2» antes que «PISO 10») y «Sin dato» al final, cada grupo con sus
+  elementos y su subtotal. Un nivel en el que ningún elemento de esa rama tiene
+  el dato no se muestra (así no salen cuatro «Sin dato» uno dentro de otro), y
+  un grupo con un solo subgrupo va en una sola fila («PISO 1 › IfcColumn ›
+  Concreto 3000 PSI»). Dentro del último nivel, los elementos del mismo tipo y
+  la misma cantidad van en una fila («COL-101 a COL-106 Columna rectangular:40
+  x 40 (6 und)», parcial «0.512 × 6»), que se abre para verlos uno por uno; «a»
+  solo se usa si los códigos van seguidos (si no: «COL-201, COL-202 y 3 más»).
+  Con cualquier agrupación el total es el de la partida; si es metrado escrito,
+  la fila **«✎ Ajuste manual»** lleva la diferencia, y si la suma del modelo
+  no cuadra con el metrado, un aviso dice por qué.
+- **Columnas de la tabla:** Código / Elemento, Clase IFC, los datos que no
+  son criterio de agrupación y las columnas propias del proyecto, Cant., la
+  fórmula (con «ƒ Ver fórmulas de cálculo»: con qué se mide cada elemento y
+  cómo se suma cada subtotal, «2.56 + 0.48»), Parcial, Subtotal, **Estado 3D**
+  y 👁 (selecciona en el visor del panel). Las filas cortadas muestran el texto
+  completo al pasar el mouse.
+- **Filtros y búsqueda:** «Solo enlazados 3D» (sin el ajuste manual), «Por
+  revisar» (elementos sin cantidad, o que no están o cambiaron en la versión
+  cargada), y el buscador por IFCGUID, código, material o cualquier dato. Con
+  un filtro, el pie dice «Mostrando X en n de N elementos · Total de la partida
+  Y». «Plegar todo» / «Desplegar todo»; con más de 300 elementos los grupos
+  abren plegados.
+- **Código y elemento** son dos datos fijos nuevos del modelo, en «Datos del
+  elemento» de ⚙ Columnas: el **código** es la Marca (Mark) del elemento o, si
+  no tiene, su Marca de tipo; el **elemento** es su tipo en el modelo (familia
+  y tipo) o, si no tiene, su nombre. Se puede elegir otra propiedad para cada
+  uno. Nombran cada elemento y no sirven para agrupar. Como los demás datos del
+  modelo, se guardan con «⇣ Guardar los datos del modelo» o «Actualizar la
+  memoria de todas las partidas»; mientras falten, la memoria lo avisa y las
+  filas muestran el IFCGUID.
+- **Alto y ancho.** En una ventana baja la memoria entera se desplaza y la
+  tabla conserva al menos unas 8 filas, con el total fijo abajo; a lo ancho,
+  la tabla se desplaza cuando no caben todas las columnas.
+- Ya no se ordena por columna al pulsar su título: el orden lo da la
+  agrupación.
 
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
@@ -1596,24 +1661,17 @@ elementos de las partidas que ya no existen.
   también lo dice. Una partida en modo manual conserva sus elementos
   asociados, pero no toma el metrado de ellos. Si no se elige, la partida usa
   el modelo cuando mide sus elementos.
-- **Memoria de cantidades.** Las partidas con elementos asociados muestran
-  junto a su nombre un botón ▼ con el número de elementos. Al pulsarlo, el
-  listado **se despliega dentro del presupuesto**, entre sus filas: las
-  partidas de abajo se corren y la barra lateral se ajusta. Cada elemento
-  muestra las columnas elegidas, su **cantidad**, el **PU** de la partida y el
-  **valor** (cantidad × PU), con los totales abajo. Ejemplo: una partida de
-  5 m² con tres elementos de 2, 2 y 1 m² da valores de 2×PU, 2×PU y 1×PU. Si
-  la suma de los elementos no coincide con el metrado de la partida, lo avisa.
-  Con muchos elementos el listado muestra 12 filas y se desplaza por dentro.
-  **Ordenar:** al pulsar el título de una columna (también Cantidad y Valor) el
-  listado se ordena de forma ascendente (▲); otro clic, descendente (▼); un
-  tercero vuelve al orden de siempre. Los textos se ordenan en orden natural
-  ("Nivel 2" antes que "Nivel 10"), los números por valor, y los elementos sin
-  dato en esa columna quedan al final. El orden es solo para verlos: no cambia
-  nada guardado y se reinicia al abrir otra partida.
+- **Memoria de cantidades.** El chip **3D** de una partida con elementos (o
+  el botón «Memoria de cantidades» del panel) abre su memoria en el lugar de
+  la tabla: los elementos agrupados por nivel, unidad estructural, clase IFC y
+  material, con subtotales, su cantidad y su fórmula, y el total igual al
+  metrado de la partida (un ajuste manual lleva la diferencia si el metrado es
+  escrito). «‹ Volver a Presupuesto» regresa. Detalle en «Pantalla de la
+  memoria de cantidades».
 - **Columnas de la memoria (⚙ Configuración).** Siempre van primero los
   cuatro datos para agrupar (nivel, unidad estructural, clase IFC y material;
-  ver «Datos para agrupar y desglose del metrado»). Además, administradores y
+  ver «Datos para agrupar y desglose del metrado») y los dos datos del
+  elemento (código y elemento; ver «Pantalla de la memoria de cantidades»). Además, administradores y
   editores eligen hasta 6 columnas propias, en el orden que quieran y con el
   título que quieran. Cada una puede ser:
   - una **propiedad del modelo**, elegida de la **lista de propiedades de los
@@ -1626,7 +1684,7 @@ elementos de las partidas que ya no existen.
     con las fechas como DD-MM-AAAA);
   - el **IFCGUID** del elemento.
 
-  De fábrica no hay columnas propias: solo los cuatro datos para agrupar.
+  De fábrica no hay columnas propias: solo los datos fijos del modelo.
 
   **Los datos del modelo no aparecen solos.** Se leen del modelo cuando los
   elementos se asocian. Los elementos asociados antes de elegir las columnas no

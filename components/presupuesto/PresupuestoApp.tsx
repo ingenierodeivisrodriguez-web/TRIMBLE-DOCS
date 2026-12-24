@@ -22,6 +22,8 @@ import BudgetGrid, { CampoEditable } from "./BudgetGrid";
 import CatalogoInsumos from "./CatalogoInsumos";
 import CatalogoPartidas from "./CatalogoPartidas";
 import ConfigDialog from "./ConfigDialog";
+import { ColumnasMemoriaDialogo } from "./ColumnasMemoria";
+import MemoriaVista from "./MemoriaVista";
 import GastosGenerales from "./GastosGenerales";
 import ImportarDialog from "./ImportarDialog";
 import ListaInsumos from "./ListaInsumos";
@@ -64,6 +66,7 @@ type Dialogo =
   | { tipo: "gastos" }
   | { tipo: "pie" }
   | { tipo: "config" }
+  | { tipo: "columnas" }
   | { tipo: "importar" }
   | { tipo: "ia" }
   | { tipo: "motivo" }
@@ -135,7 +138,10 @@ export default function PresupuestoApp({
   const [bimVisto, setBimVisto] = useState(false);
   /** The last partida chosen: the viewer keeps showing it while a chapter is chosen. */
   const ultimaPartida = useRef<{ id: string; nombre: string; unidad: string; manual: boolean } | null>(null);
-  const [memoriaPedida, setMemoriaPedida] = useState<{ itemId: string } | null>(null);
+  // The memoria de cantidades of a partida, open in place of the WBS table, and how its elements are grouped
+  // (kept while moving between partidas; null: the factory grouping).
+  const [memoriaAbierta, setMemoriaAbierta] = useState<string | null>(null);
+  const [criteriosMemoria, setCriteriosMemoria] = useState<string[] | null>(null);
   // Two-way selection between the memoria de cantidades and the panel's viewer.
   const canalVisor = useMemo(crearCanalVisor, []);
   useEffect(() => {
@@ -146,6 +152,11 @@ export default function PresupuestoApp({
     setNuevaEnPanel(false);
     setPestana(p);
     setPanelAbierto(true);
+  };
+  /** Opens a partida's memoria de cantidades, with the partida in the panel's viewer for the two-way selection. */
+  const abrirMemoria = (id: string) => {
+    abrirPestana(id, "bim");
+    setMemoriaAbierta(id);
   };
   const abrirNuevaPartida = () => {
     setNuevaEnPanel(true);
@@ -421,6 +432,10 @@ export default function PresupuestoApp({
   }
   const fgg = useMemo(() => (doc ? factorGastos(totalGastos(doc.gastos).total, cdTotal) : 0), [doc, cdTotal]);
   const calc = sp ? calculados.get(sp.id) ?? null : null;
+  // A memoria whose partida is gone (deleted, or another subpresupuesto chosen) closes by itself.
+  useEffect(() => {
+    if (memoriaAbierta && !calc?.filas.some((f) => f.item.id === memoriaAbierta && f.item.tipo === "partida")) setMemoriaAbierta(null);
+  }, [memoriaAbierta, calc]);
   const pie = useMemo(() => (sp && calc ? calcularPie(sp.pie, { cd: calc.cd, fgg }) : []), [sp, calc, fgg]);
   // «Revisadas X de Y»: complete analysis and, for partidas measured from the model, its quantity in use.
   const revision = useMemo(() => {
@@ -648,6 +663,8 @@ export default function PresupuestoApp({
   if (partidaSel && filaSel) ultimaPartida.current = { id: partidaSel.id, nombre: `${filaSel.numero} ${partidaSel.descripcion}`, unidad: partidaSel.unidad, manual: partidaSel.modo === "manual" };
   const total = totalSubpresupuesto(calc.cd, pie);
   const nuevoCapitulo = () => setDialogo({ tipo: "titulo" });
+  const filaMemoria = memoriaAbierta ? calc.filas.find((f) => f.item.id === memoriaAbierta) ?? null : null;
+  const partidaMemoria = filaMemoria && filaMemoria.item.tipo === "partida" ? (filaMemoria.item as ItemPartida) : null;
 
   return (
     <div className={m.raiz}>
@@ -861,6 +878,32 @@ export default function PresupuestoApp({
       )}
 
       <main className={m.cuerpo}>
+        {filaMemoria && partidaMemoria ? (
+          <section className={m.tarjeta} aria-label="Memoria de cantidades">
+            <MemoriaVista
+              key={partidaMemoria.id}
+              itemId={partidaMemoria.id}
+              numero={filaMemoria.numero}
+              descripcion={partidaMemoria.descripcion}
+              unidad={partidaMemoria.unidad}
+              cu={filaMemoria.cu ?? 0}
+              parcial={filaMemoria.parcial}
+              metrado={filaMemoria.metrado ?? 0}
+              delModelo={!!filaMemoria.metradoModelo}
+              medicion={s.resumen?.mediciones.find((x) => x.itemId === partidaMemoria.id) ?? null}
+              columnas={columnasPanel}
+              load={loadMemoria}
+              recargar={s.resumen}
+              canal={canalVisor}
+              criterios={criteriosMemoria}
+              onCriterios={setCriteriosMemoria}
+              onVolver={() => setMemoriaAbierta(null)}
+              onVerEnPanel={() => abrirPestana(partidaMemoria.id, "bim")}
+              onConfigurar={canEdit ? () => setDialogo({ tipo: "columnas" }) : undefined}
+              onVer3D={abrirVisor ? (els) => void verEn3D(partidaMemoria.id, els) : undefined}
+            />
+          </section>
+        ) : (
         <section className={m.tarjeta} aria-label="Presupuesto">
           <div className={m.tarjetaCab}>
             <h2>Presupuesto Base / WBS</h2>
@@ -986,15 +1029,10 @@ export default function PresupuestoApp({
               else if (canEdit) setDialogo({ tipo: "titulo", editar: id });
             }}
             elementos={s.elementosPorItem}
-            loadMemoria={loadMemoria}
-            columnasMemoria={columnasConDato(columnasPanel)}
-            onVer3D={abrirVisor ? verEn3D : undefined}
             masColumnas={masColumnas}
             onAbrirApu={(id) => abrirPestana(id, "apu")}
             pendientes={filtrando ? revision!.pendientes : null}
-            onAbrirModelo={(id) => abrirPestana(id, "bim")}
-            memoriaPedida={memoriaPedida}
-            canalVisor={canalVisor}
+            onAbrirMemoria={abrirMemoria}
             vacio={
               <div className={m.vacio}>
                 <svg viewBox="0 0 88 64" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
@@ -1025,6 +1063,7 @@ export default function PresupuestoApp({
           />
 
         </section>
+        )}
 
         {panelAbierto && (nuevaEnPanel && canEdit && catalogo ? (
           <aside className={m.inspector} aria-label="Nueva partida">
@@ -1134,7 +1173,7 @@ export default function PresupuestoApp({
                 delModelo={s.metradoModelo.get(partidaSel.id) ?? null}
                 manual={partidaSel.modo === "manual"}
                 onUsarModelo={canEdit ? () => setDoc((d) => conPartida(d, sp.id, partidaSel.id, (i) => ({ ...i, modo: "3d" }))) : undefined}
-                onMemoria={() => setMemoriaPedida({ itemId: partidaSel.id })}
+                onMemoria={() => abrirMemoria(partidaSel.id)}
                 canal={canalVisor}
                 itemId={partidaSel.id}
                 columnas={columnasPanel}
@@ -1389,6 +1428,16 @@ export default function PresupuestoApp({
               s.setEstado(next);
               if (baseCambiada) s.reloadCatalogo();
             }}
+          />
+        );
+      case "columnas":
+        return (
+          <ColumnasMemoriaDialogo
+            api={api}
+            estado={estado}
+            onActualizarMemoria={abrirVisor ? actualizarMemoriaEnVisor : undefined}
+            onClose={close}
+            onSaved={(next) => s.setEstado(next)}
           />
         );
       case "importar":

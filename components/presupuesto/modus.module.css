@@ -466,9 +466,6 @@
   background: #eef6fc;
   color: var(--azul);
 }
-.chipAbierto {
-  box-shadow: 0 0 0 2px var(--azul-borde);
-}
 .vacioGuion {
   color: #a3a7b0;
 }
@@ -1841,246 +1838,570 @@
   outline: 2px solid var(--azul);
 }
 
-/* ---------- Memoria de cantidades (inside the table) ---------- */
-.memMarco {
-  padding: 4px 8px 6px 70px;
-  box-sizing: border-box;
-  background: #f2f5fa;
-}
-.memCaja {
+/* ---------- Memoria de cantidades (the screen in place of the WBS table) ---------- */
+.mv {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  background: #fff;
-  border: 1px solid var(--borde);
-  border-left: 4px solid var(--azul);
-  border-radius: 4px;
-  box-sizing: border-box;
-  overflow: hidden;
+  overflow-y: auto;
 }
-.memCabeza {
-  height: 36px;
+.mvCab {
+  flex: 0 0 auto;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.mvVolver {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--azul);
+  cursor: pointer;
+}
+.mvVolver:hover {
+  text-decoration: underline;
+}
+.mvVolver:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
+}
+.mvTituloFila {
+  margin-top: 4px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  background: var(--azul-claro);
-  border-bottom: 1px solid var(--borde);
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
-.memTitulo {
-  font-size: 13.5px;
+.mvTitulo {
+  margin: 0;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
 }
-.memSub {
-  flex: 1;
-  font-size: 12.5px;
+.mvItem {
+  font-weight: 400;
   color: var(--texto-3);
+}
+.mvInsignia {
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border: 1px solid #f0cf96;
+  border-radius: 11px;
+  background: #fdf3e3;
+  color: #7a4a00;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mvInsigniaOk {
+  composes: mvInsignia;
+  border-color: #a9dcb8;
+  background: #e8f6ec;
+  color: #1e6b37;
+}
+.mvAcciones {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mvKpis {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--borde-suave);
+  background: #fafbfc;
+}
+.mvKpi {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--borde-suave);
+  border-radius: 4px;
+  background: #fff;
+}
+.mvKpiTitulo {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--texto-3);
+}
+.mvKpiValor {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mvKpiValor small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--texto-3);
+}
+.mvKpiSub {
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.mvKpiLista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.mvKpiLista li {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.mvKpiLista li > span {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.memCerrar {
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-  font-size: 16px;
-}
-.memVer {
-  border: 1px solid var(--azul);
-  background: #fff;
-  color: var(--azul);
-  border-radius: 4px;
-  padding: 1px 8px;
-  font: inherit;
-  font-size: 12px;
+.mvKpiLista b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.mvKpiLista small {
+  color: var(--texto-3);
+  font-variant-numeric: tabular-nums;
+}
+.mvAgrupar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--borde-suave);
+}
+.mvAgruparTitulo {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--texto-2);
+}
+.mvSinCriterio {
+  font-size: 12.5px;
+  color: var(--texto-3);
+}
+.mvCriterios {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 0;
+}
+.mvCriterio {
+  position: relative;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 3px 0 7px;
+  border: 1px solid var(--azul-borde);
+  border-radius: 4px;
+  background: var(--azul-claro);
+  color: var(--azul);
+  font-size: 12.5px;
+  cursor: grab;
+  user-select: none;
+}
+.mvCriterios > li + li {
+  margin-left: 18px;
+}
+.mvCriterios > li + li::before {
+  content: "›";
+  position: absolute;
+  left: -13px;
+  color: var(--texto-3);
+  font-size: 14px;
+  cursor: default;
+}
+.mvCriterio:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 1px;
+}
+.mvCriterioArrastrado {
+  opacity: 0.45;
+}
+.mvCriterioSobre {
+  box-shadow: 0 0 0 2px var(--azul);
+}
+.mvAgarre {
+  font-size: 11px;
+  color: #7aa7c9;
+}
+.mvQuitar {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--azul);
+  font: inherit;
+  font-size: 11px;
   cursor: pointer;
 }
-.memVer:hover {
-  background: var(--azul-claro);
+.mvQuitar:hover {
+  background: #d4e8f6;
 }
-.memCuerpo {
-  flex: 1;
-  min-height: 0;
+.mvQuitar:focus-visible {
+  outline: 2px solid var(--azul);
+}
+.mvAgregar {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px dashed var(--borde);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texto-2);
+  cursor: pointer;
+}
+.mvAgregar:focus-visible {
+  outline: 2px solid var(--azul);
+}
+.mvFiltros {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--borde);
+}
+.mvFiltro {
+  composes: btn;
+  height: 26px;
+  border-radius: 13px;
+  font-size: 12px;
+}
+.mvFiltroActivo {
+  composes: mvFiltro;
+  border-color: var(--azul-borde);
+  background: var(--azul-claro);
+  color: var(--azul);
+  font-weight: 600;
+}
+.mvPunto {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1e8a44;
+}
+.mvPuntoAmbar {
+  composes: mvPunto;
+  background: #e49325;
+}
+.mvEspacio {
+  flex: 1 1 auto;
+}
+.mvPliegues {
+  display: inline-flex;
+  gap: 10px;
+  font-size: 12px;
+}
+.mvBuscar {
+  height: 28px;
+  width: 260px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12.5px;
+}
+.mvBuscar:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: -1px;
+}
+.mvCuerpo {
+  flex: 1 1 auto;
+  min-height: 260px;
   overflow: auto;
 }
-.memTabla {
+.mvTabla {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 13px;
+  font-size: 12.5px;
 }
-.memColN {
-  width: 44px;
-}
-.memColEstado {
-  width: 128px;
-}
-.memColCant {
-  width: 118px;
-}
-.memColValor {
-  width: 138px;
-}
-.memColVer {
-  width: 78px;
-}
-.memFilaCabeza {
+.mvTh {
   position: sticky;
   top: 0;
   z-index: 1;
   height: 30px;
-}
-.memTh {
-  padding: 5px 8px;
-  font-weight: 600;
-  text-align: center;
-  background: var(--gris-capitulo);
+  padding: 4px 8px;
   border-bottom: 1px solid var(--borde);
-  border-right: 1px solid var(--borde-suave);
-}
-.memOrden {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  font: inherit;
+  background: var(--gris-capitulo);
+  text-align: left;
+  font-size: 12px;
   font-weight: 600;
-  color: inherit;
-  cursor: pointer;
-}
-.memCorta {
+  color: var(--texto-2);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.mvThNum {
+  composes: mvTh;
+  text-align: right;
+}
+.mvOculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.memFlecha {
-  width: 10px;
-  flex-shrink: 0;
-  font-size: 10px;
-  color: #b8bec7;
+.mvTd {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--borde-suave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.memFlechaActiva {
-  composes: memFlecha;
-  color: var(--azul);
+.mvTdNombre {
+  composes: mvTd;
 }
-.memFila {
+.mvTdTexto {
+  composes: mvTd;
+}
+.mvTdGuid {
+  composes: mvTd;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--texto-3);
+}
+.mvTdNum {
+  composes: mvTd;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mvTdSubtotal {
+  composes: mvTdNum;
+  font-weight: 600;
+}
+.mvTdFormula {
+  composes: mvTd;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--texto-2);
+}
+.mvTdAcc {
+  composes: mvTd;
+  padding: 0 4px;
+  text-align: center;
+}
+.mvGrupo0 {
+  height: 30px;
+  background: #eef3f8;
+  cursor: pointer;
+}
+.mvGrupo0 > td {
+  border-bottom-color: #d5dde7;
+}
+.mvGrupo {
   height: 28px;
+  background: #f7f9fb;
+  cursor: pointer;
 }
-.memFilaElegible {
+.mvGrupo0:hover,
+.mvGrupo:hover {
+  background: #e6eef6;
+}
+.mvGrupoDato,
+.mvGrupoCuenta,
+.mvGrupoSep {
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.mvSinDato {
+  font-style: italic;
+  color: #8a6d3b;
+}
+.mvPliegue {
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--texto-2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.mvPliegue:hover {
+  background: #d9e3ee;
+}
+.mvPliegue:focus-visible {
+  outline: 2px solid var(--azul);
+}
+.mvFila {
   height: 28px;
   cursor: pointer;
 }
-.memFilaElegible:hover {
+.mvFila:hover {
   background: #f6f9fc;
 }
-.memFilaElegible:focus-visible,
-.memFilaMarcada:focus-visible {
-  outline: 2px solid var(--azul);
-  outline-offset: -2px;
+.mvFilaIguales {
+  composes: mvFila;
 }
-.memFilaMarcada {
+.mvFilaMarcada {
   height: 28px;
   cursor: pointer;
   background: var(--azul-claro);
 }
-.memFilaMarcada > td:first-child {
+.mvFilaMarcada > td:first-child {
   box-shadow: inset 3px 0 0 var(--azul);
 }
-.memTd {
-  padding: 3px 8px;
-  border-bottom: 1px solid var(--borde-suave);
-  border-right: 1px solid var(--borde-suave);
+.mvFila:focus-visible,
+.mvFilaMarcada:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: -2px;
 }
-.memTdN {
-  composes: memTd;
-  text-align: right;
-  color: var(--texto-3);
-  font-variant-numeric: tabular-nums;
+.mvHoja {
+  display: inline-block;
+  width: 22px;
 }
-.memTdTexto {
-  composes: memTd;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.memTdNum {
-  composes: memTd;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.memTdValor {
-  composes: memTdNum;
+.mvCodigo {
   font-weight: 600;
+  color: var(--texto);
 }
-.memTdCentro {
-  composes: memTd;
-  text-align: center;
+.mvGuid {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--texto-3);
 }
-.memVacio,
-.memSinRevisar {
+.mvVacio {
   color: #b8bec7;
 }
-.memOk {
-  color: #1e8a44;
-  white-space: nowrap;
-}
-.memAlerta {
+.mvSinCantidad {
+  font-style: italic;
   color: #9a5200;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: help;
-  border-radius: 4px;
-  padding: 0 2px;
 }
-.memAlerta:focus-visible {
-  outline: 2px solid #e49325;
-}
-.memMensaje {
-  composes: memTd;
-  padding: 12px;
+.mvEnlazado {
   color: var(--texto-3);
 }
-.memError {
-  composes: memMensaje;
+.mvOk {
+  color: #1e8a44;
+}
+.mvAlerta {
+  padding: 0 2px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: #9a5200;
+  cursor: help;
+}
+.mvAlerta:focus-visible {
+  outline: 2px solid #e49325;
+}
+.mvAlertaSuave {
+  color: #9a5200;
+}
+.mvManual {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: #fdf3e3;
+  font-size: 11.5px;
+  color: #7a4a00;
+}
+.mvAjuste {
+  height: 30px;
+  background: #fffaf0;
+}
+.mvAjuste > td {
+  border-top: 1px dashed #f0cf96;
+}
+.mvLapiz {
+  color: #9a5200;
+}
+.mvVer {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mvVer:hover {
+  border-color: var(--azul-borde);
+  background: #fff;
+}
+.mvVer:focus-visible {
+  outline: 2px solid var(--azul);
+}
+.mvMensaje {
+  padding: 14px 12px;
+  color: var(--texto-3);
+}
+.mvError {
+  composes: mvMensaje;
   color: var(--rojo);
 }
-.memPie {
-  height: 40px;
+.mvAvisos {
+  flex: 0 0 auto;
+  max-height: 96px;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 12px 6px 28px;
+  border-top: 1px solid #f0cf96;
+  background: #fffaf0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: #7a4a00;
+}
+.mvPie {
+  flex: 0 0 auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  min-height: 40px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 10px;
-  border-top: 1px solid var(--borde);
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  border-top: 2px solid var(--borde);
   background: #fafbfc;
-  flex-shrink: 0;
   font-size: 13px;
-}
-.memNota {
-  flex: 1;
-  font-size: 12px;
-  color: #7a5300;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.memEspacio {
-  flex: 1;
-}
-.memNum {
   font-variant-numeric: tabular-nums;
 }
-.memNumValor {
-  composes: memNum;
-  min-width: 120px;
-  text-align: right;
-}
-.memTip {
+.mvTip {
   position: fixed;
   z-index: 50;
   max-width: 320px;
