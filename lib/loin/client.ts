@@ -36,6 +36,8 @@ import {
   Plantilla,
   Subdisciplina,
   SubdisciplinaData,
+  Solicitud,
+  SolicitudData,
   Unidad,
   UnidadData,
 } from "./types";
@@ -81,6 +83,11 @@ export interface LoinApi {
   getExcepciones(): Promise<Excepcion[]>;
   crearExcepciones(filas: NuevaExcepcion[]): Promise<number>;
   revocarExcepcion(id: string, motivo: string): Promise<Excepcion>;
+  getSolicitudes(): Promise<Solicitud[]>;
+  crearSolicitud(s: SolicitudData & { id: string }): Promise<Solicitud>;
+  retirarSolicitud(id: string): Promise<Solicitud>;
+  /** The user's Trimble session, for the embedded viewer (`fresh`: a new one). */
+  tokenTrimble(fresh?: boolean): Promise<string>;
 }
 
 /** Slices grouped so each request stays well under the hosting's body limit. */
@@ -213,5 +220,12 @@ export function loinApi(projectId: string, auth: TokenSource): LoinApi {
     getExcepciones: () => request<{ excepciones: Excepcion[] }>("/excepciones").then((r) => r.excepciones),
     crearExcepciones: (filas) => request<{ creadas: number }>("/excepciones", send("POST", { filas })).then((r) => r.creadas),
     revocarExcepcion: (id, motivo) => request<{ excepcion: Excepcion }>("/excepciones", send("PUT", { id, motivo })).then((r) => r.excepcion),
+    getSolicitudes: () => request<{ solicitudes: Solicitud[] }>("/solicitudes").then((r) => r.solicitudes),
+    crearSolicitud: (s) => request<{ solicitud: Solicitud }>("/solicitudes", send("POST", s)).then((r) => r.solicitud),
+    retirarSolicitud: (id) => request<{ solicitud: Solicitud }>("/solicitudes", send("PUT", { id })).then((r) => r.solicitud),
+    async tokenTrimble(fresh) {
+      const nuevo = fresh && auth.refresh ? await auth.refresh().catch(() => "") : "";
+      return nuevo || auth.get();
+    },
   };
 }

@@ -5,6 +5,7 @@ import { clasificar, ModeloLeido, ObjetoModelo, valorDelVisor } from "./clasific
 import { agruparLotes } from "./client";
 import { indiceCeldas, SIN_REQUERIMIENTO } from "./matriz";
 import { VALORES_BASURA_INICIALES } from "./reglas";
+import { LEYENDA, listaVerificacion, objetosPorColor, objetoSeleccionado, textoCorreccion, textoExigencia, textoFalla, valorLegible } from "./vistaAuditoria";
 import type { Alias, CeldaMatriz, Disciplina, Elemento, Etapa, Parametro, ReglaAsociacion } from "./types";
 import { REGLA_VACIA } from "./types";
 
@@ -145,6 +146,52 @@ describe("auditoría de cumplimiento", () => {
     const grupos = agruparLotes([lote(1, 10), lote(2, 10), lote(3, 10)], 2500, 20);
     assert.deepEqual(grupos.map((g) => g.map((l) => l.parte)), [[1, 2], [3]]);
     assert.deepEqual(agruparLotes([lote(1, 1), lote(2, 1), lote(3, 1)], 1e9, 2).map((g) => g.length), [2, 1]);
+  });
+
+  it("la leyenda reparte todos los objetos: lo que no se exige y lo que quedó fuera va en gris claro, lo sin clasificar en gris oscuro", () => {
+    const colores = objetosPorColor(auditar(entrada()));
+    assert.deepEqual(LEYENDA.map((l) => [l.nombre, [...colores[l.id].porModelo]]), [
+      ["Cumple", [["v1", [1, 4]]]],
+      ["Advertencia", [["v1", [3]]]],
+      ["No cumple", [["v1", [2]]]],
+      ["Sin requisito", [["v1", [5]]]],
+      ["Sin clasificar", [["v1", [6]]]],
+    ]);
+    // Leaving the discipline out of the audit makes its objects "not asked for", not failures.
+    const sinArq = auditar(entrada({ disciplinaIds: new Set() }));
+    assert.deepEqual([objetosPorColor(sinArq).sin_requisito.cantidad, sinArq.informe.sinExigencia, sinArq.detalle.size], [5, 0, 0]);
+  });
+
+  it("el objeto seleccionado se busca por el modelo del visor; uno que no se leyó no cuenta", () => {
+    const s = objetoSeleccionado([{ modelId: "otro", objectRuntimeIds: [9] }, { modelId: "v1", objectRuntimeIds: [2, 3] }], [modelo])!;
+    assert.deepEqual([s.clave, s.objeto.nombre, s.modelo.nombre, s.total], ["f1:2", "IfcWall 2", "ARQ.ifc", 3]);
+    assert.equal(objetoSeleccionado([{ modelId: "v1", objectRuntimeIds: [99] }], [modelo]), null);
+    assert.equal(objetoSeleccionado([], [modelo]), null);
+  });
+
+  it("la lista de verificación pone primero lo que falla, luego lo opcional, las excepciones y lo que cumple", () => {
+    const e = auditar(entrada({ excepciones: new Set(["2aaaaaaaaaaaaaaaaaaaaa|descr"]) }));
+    const lista = listaVerificacion(e.detalle.get("f1:2")!.revisiones);
+    assert.deepEqual(lista.map((x) => [x.revision.codigo, x.tipo]), [["ANCHO", "mal"], ["CARGA", "mal"], ["MATERIAL", "advertencia"], ["DESCR", "excepcion"]]);
+    assert.match(textoFalla(lista[1].revision), /^Sin llenar: "N\/A" es un valor de relleno/);
+    assert.equal(textoFalla(lista[2].revision), "No existe en el objeto");
+    assert.equal(textoFalla(lista[3].revision), "");
+    assert.equal(e.detalle.get("f1:2")!.clase, "IfcWall");
+  });
+
+  it("los valores, las reglas y el borrador de la corrección se leen en español", () => {
+    const [ancho, carga] = catalogo;
+    assert.equal(valorLegible("0.15", ancho), "0,15 m");
+    assert.equal(valorLegible("true", carga), "Sí");
+    assert.equal(valorLegible("Bloque", undefined), "Bloque");
+    assert.equal(textoExigencia(carga, REGLA_VACIA), "Sí / No");
+    assert.equal(textoExigencia(ancho, { min: 0.1, max: null, patron: "" }), "Número, m · ≥ 0.1 m");
+    assert.equal(textoExigencia({ tipoDato: "lista", unidad: "", valoresPermitidos: ["A", "B"] }, REGLA_VACIA), "Uno de: A, B");
+    const { detalle } = auditar(entrada());
+    const de = (rt: number, codigo: string) => detalle.get(`f1:${rt}`)!.revisiones.find((r) => r.codigo === codigo)!;
+    assert.equal(textoCorreccion(de(2, "MATERIAL"), "Muro", "Texto"), "Agregar «Material» (Texto) en este objeto (Muro) y volver a publicar el modelo.");
+    assert.equal(textoCorreccion(de(3, "CARGA"), "Muro", "Sí / No"), 'Corregir «Capacidad de carga» (Sí / No) en este objeto (Muro): "quizás" no es verdadero ni falso. Volver a publicar el modelo.');
+    assert.match(textoCorreccion(de(2, "ANCHO"), "Muro", "Número, m"), /^Revisar cómo se modeló o exportó este objeto \(Muro\): no trae «Ancho»/);
   });
 
   it("los valores del visor quedan en unidades SI: largos de mm a m y fechas a AAAA-MM-DD", () => {

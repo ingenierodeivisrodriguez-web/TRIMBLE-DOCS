@@ -64,6 +64,8 @@ export interface ObjetoAuditado {
   runtimeId: number;
   ifcGuid: string | null;
   nombre: string;
+  /** Its IFC class (or the category the viewer gives). */
+  clase: string;
   elementoId: string;
   exigidos: number;
   cumplidos: number;
@@ -91,10 +93,19 @@ export interface EntradaAuditoria {
   disciplinaIds: Set<string> | null;
 }
 
+/** Where an object is in the viewer. */
+export interface RefObjeto {
+  viewerModelId: string;
+  runtimeId: number;
+}
+
 export interface Auditado {
   informe: InformeAuditoria;
   /** By "fileId:runtimeId". */
   detalle: Map<string, ObjetoAuditado>;
+  /** Objects of an element that asks for no information at this stage, or of a discipline left out of the audit. */
+  noRequeridos: RefObjeto[];
+  sinClasificar: RefObjeto[];
 }
 
 const cero = (): Totales => ({ objetos: 0, cumple: 0, parcial: 0, noCumple: 0, exigidos: 0, cumplidos: 0, pct: 100 });
@@ -162,6 +173,7 @@ export function auditar(e: EntradaAuditoria): Auditado {
   const ndiDe = (el: Elemento) => e.celdas.get(clave(el.id, e.etapa.id))?.ndi ?? null;
 
   const detalle = new Map<string, ObjetoAuditado>();
+  const noRequeridos: RefObjeto[] = [];
   const objetos: ObjetoInforme[] = [];
   const porElemento = new Map<string, Totales>();
   const porDisciplina = new Map<string, Totales>();
@@ -177,10 +189,15 @@ export function auditar(e: EntradaAuditoria): Auditado {
     for (const o of m.objetos) {
       const c = e.clasificacion.porObjeto.get(claveObjeto(m.fileId, o.runtimeId));
       const el = c ? elementos.get(c.elementoId) : undefined;
-      if (!el || !enAlcance.has(el.disciplinaId)) continue;
+      if (!c) continue;
+      if (!el || !enAlcance.has(el.disciplinaId)) {
+        noRequeridos.push({ viewerModelId: m.viewerModelId, runtimeId: o.runtimeId });
+        continue;
+      }
       const ndi = ndiDe(el);
       if (ndi === null) {
         sinExigencia++;
+        noRequeridos.push({ viewerModelId: m.viewerModelId, runtimeId: o.runtimeId });
         continue;
       }
       const revisiones = exigidosHasta(el.parametros, e.catalogo, ndi).map((x) => revisarParametro(o, x, e.valoresBasura, e.excepciones));
@@ -196,6 +213,7 @@ export function auditar(e: EntradaAuditoria): Auditado {
         runtimeId: o.runtimeId,
         ifcGuid: o.ifcGuid,
         nombre: o.nombre || o.tipo || o.clase,
+        clase: o.clase,
         elementoId: el.id,
         exigidos,
         cumplidos,
@@ -277,7 +295,12 @@ export function auditar(e: EntradaAuditoria): Auditado {
       modelo: modelos.get(s.fileId)?.nombre ?? s.fileId,
     })),
   };
-  return { informe, detalle };
+  return {
+    informe,
+    detalle,
+    noRequeridos,
+    sinClasificar: sinClasificar.map((s) => ({ viewerModelId: modelos.get(s.fileId)!.viewerModelId, runtimeId: s.objeto.runtimeId })),
+  };
 }
 
 // ---------------------------------------------------------------- saving and reading back

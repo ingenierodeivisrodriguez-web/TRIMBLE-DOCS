@@ -17,6 +17,7 @@ import {
   LODS,
   MAX_PROPOSITOS,
   MAX_UNIDADES,
+  SolicitudData,
   SubdisciplinaData,
   UnidadData,
   DisciplinaData,
@@ -288,16 +289,22 @@ export function leerElemento(v: unknown): ElementoData {
   };
 }
 
+/** "AAAA-MM-DD" of a real day. */
+function fechaIso(v: unknown, donde: string): string {
+  const fecha = texto(v, donde, 10, true);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  if (!m || !d || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < 1900 || +m[1] > 2200) bad(`${donde}: no es una fecha válida (DD-MM-AAAA).`);
+  return fecha;
+}
+
 export function leerEtapa(v: unknown): EtapaData {
   const o = objeto(v, "Etapa");
   const codigo = texto(o.codigo, "Código de la etapa", 20, true);
   if (!/^[\p{L}\p{N}_.-]+$/u.test(codigo)) bad("El código de la etapa solo lleva letras, números, punto, guion o guion bajo (sin espacios).");
   let fecha: string | null = null;
   if (o.fecha !== null && o.fecha !== undefined && o.fecha !== "") {
-    fecha = texto(o.fecha, "Fecha de la etapa", 10);
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
-    const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
-    if (!m || !d || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < 1900 || +m[1] > 2200) bad("La fecha de la etapa no es válida (DD-MM-AAAA).");
+    fecha = fechaIso(o.fecha, "Fecha de la etapa");
   }
   return {
     codigo,
@@ -385,18 +392,41 @@ export function leerUmbral(v: unknown): number {
   return Math.round(v);
 }
 
+/** A person or group of the project, as the browser sends it. */
+function leerPersona(v: unknown, error: string): Responsable {
+  const r = v as Partial<Responsable> | null;
+  if (!r || (r.type !== "user" && r.type !== "group") || typeof r.id !== "string" || !r.id || r.id.length > 100) bad(error);
+  return { type: r.type, id: r.id, name: typeof r.name === "string" ? r.name.slice(0, 200) : r.id };
+}
+
+/** A correction asked of someone (the object's IFCGUID is checked by the service). */
+export function leerSolicitud(v: unknown): Omit<SolicitudData, "ifcGuid"> {
+  const o = objeto(v, "Solicitud");
+  const que = texto(o.texto, "Qué corregir", 1000, true);
+  if (que.length < 5) bad("Escribe qué hay que corregir (mínimo 5 caracteres).");
+  return {
+    etapaId: leerId(o.etapaId, "Etapa"),
+    parametroId: leerId(o.parametroId, "Parámetro"),
+    elementoId: o.elementoId === null || o.elementoId === undefined ? null : leerId(o.elementoId, "Elemento"),
+    objeto: texto(o.objeto, "Objeto", 300),
+    modelo: texto(o.modelo, "Modelo", 300),
+    responsable: leerPersona(o.responsable, "Elige quién debe corregirlo."),
+    fechaLimite: fechaIso(o.fechaLimite, "Fecha límite"),
+    texto: que,
+  };
+}
+
 export function leerEditores(value: unknown): Responsable[] {
   if (!Array.isArray(value)) bad("Los editores deben ser una lista.");
   if (value.length > MAX_EDITORES) bad(`Máximo ${MAX_EDITORES} editores.`);
   const seen = new Set<string>();
   const out: Responsable[] = [];
   for (const v of value) {
-    const r = v as Partial<Responsable> | null;
-    if (!r || (r.type !== "user" && r.type !== "group") || typeof r.id !== "string" || !r.id || r.id.length > 100) bad("Editor no válido.");
+    const r = leerPersona(v, "Editor no válido.");
     const key = `${r.type}:${r.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ type: r.type, id: r.id, name: typeof r.name === "string" ? r.name.slice(0, 200) : r.id });
+    out.push(r);
   }
   return out;
 }

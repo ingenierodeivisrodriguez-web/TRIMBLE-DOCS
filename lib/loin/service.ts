@@ -51,6 +51,7 @@ import {
   Plantilla,
   MAX_SUBDISCIPLINAS,
   MAX_UNIDADES,
+  Solicitud,
   Subdisciplina,
   Unidad,
 } from "./types";
@@ -65,6 +66,7 @@ import {
   leerId,
   leerNivelesNdi,
   leerParametro,
+  leerSolicitud,
   leerSubdisciplina,
   leerUmbral,
   leerUnidad,
@@ -704,6 +706,43 @@ export async function revocarExcepcion(ctx: Ctx, body: unknown): Promise<{ excep
     if (err instanceof StoreError && err.message === "version-conflict") throw new ServiceError("Esa excepción ya estaba revocada (o no existe en este proyecto).", 409, "version-conflict");
     throw traducir(err);
   }
+}
+
+export async function getSolicitudes(ctx: Ctx): Promise<{ solicitudes: Solicitud[] }> {
+  return { solicitudes: await ctx.store.listSolicitudes(ctx.projectId) };
+}
+
+/** Asks someone to correct one parameter of one object by a date (kept here: no Trimble task, no notice). */
+export async function crearSolicitud(ctx: Ctx, body: unknown): Promise<{ solicitud: Solicitud }> {
+  await requireEdit(ctx);
+  const datos = leerSolicitud(body);
+  const o = body as { id?: unknown; ifcGuid?: unknown };
+  if (typeof o.ifcGuid !== "string" || !isIfcGuid(o.ifcGuid)) bad("El objeto no tiene un IFCGUID válido.");
+  try {
+    return { solicitud: await ctx.store.crearSolicitud(ctx.projectId, { ...datos, id: leerId(o.id, "Solicitud"), ifcGuid: o.ifcGuid }, ctx.caller.name) };
+  } catch (err) {
+    if (err instanceof StoreError && err.message === "version-conflict") {
+      throw new ServiceError("Ya hay una corrección solicitada para ese parámetro del objeto. Recarga para verla; si hay que cambiarla, retírala y solicita otra.", 409, "version-conflict");
+    }
+    throw traducir(err);
+  }
+}
+
+/** Takes a request out of force (it stays saved with who asked and who withdrew it). */
+export async function retirarSolicitud(ctx: Ctx, body: unknown): Promise<{ solicitud: Solicitud }> {
+  await requireEdit(ctx);
+  try {
+    return { solicitud: await ctx.store.retirarSolicitud(ctx.projectId, leerId((body as { id?: unknown } | null)?.id, "Solicitud"), ctx.caller.name) };
+  } catch (err) {
+    if (err instanceof StoreError && err.message === "version-conflict") throw new ServiceError("Esa solicitud ya estaba retirada (o no existe en este proyecto).", 409, "version-conflict");
+    throw traducir(err);
+  }
+}
+
+/** The project's people and groups, for whoever may edit (to choose the editors, or who must correct something). */
+export async function getContactos<T>(ctx: Ctx, cargar: () => Promise<T>): Promise<T> {
+  await requireEdit(ctx);
+  return cargar();
 }
 
 // ---------------------------------------------------------------- reference images

@@ -13,6 +13,10 @@ import {
   getAuditorias,
   getExcepciones,
   revocarExcepcion,
+  crearSolicitud,
+  getContactos,
+  getSolicitudes,
+  retirarSolicitud,
   asociar,
   getCamposModelo,
   getVisor,
@@ -402,6 +406,38 @@ describe("servicio de Requisitos BIM", () => {
     await rechaza(revocarExcepcion(ctx(store, ADMIN), { id: fila.id, motivo: "Otra vez" }), 409);
     assert.equal((await crearExcepciones(ctx(store, ADMIN), { filas: [{ ...fila, id: uuid() }] })).creadas, 1);
     assert.equal((await getExcepciones(ctx(store, MIEMBRO))).excepciones.length, 2);
+  });
+
+  it("una corrección se solicita a alguien con fecha, una sola vigente por parámetro, y se retira sin borrarse", async () => {
+    const store = memoryStore();
+    const [p] = await conDyco(store);
+    const { etapa } = await guardarEtapa(ctx(store, ADMIN), { id: uuid(), version: 0, codigo: "PRO", nombre: "Proyecto" });
+    const luis = { type: "user", id: "luis", name: "Luis" };
+    const s = { id: uuid(), etapaId: etapa.id, ifcGuid: "3CqVfw$t15ihB2vPgB1wri", parametroId: p.id, elementoId: null, objeto: "Muro 1", modelo: "ARQ.ifc", responsable: luis, fechaLimite: "2027-01-08", texto: "Agregar la altura" };
+    await rechaza(crearSolicitud(ctx(store, MIEMBRO), s), 403, "not-editor");
+    for (const malo of [{ responsable: null }, { fechaLimite: "2027-02-30" }, { fechaLimite: "" }, { texto: "no" }, { ifcGuid: "x" }]) await rechaza(crearSolicitud(ctx(store, ADMIN), { ...s, ...malo }), 400);
+    await rechaza(crearSolicitud(ctx(store, ADMIN, "OBRA2"), s), 400, "disciplina-ajena");
+    const { solicitud } = await crearSolicitud(ctx(store, ADMIN), s);
+    assert.deepEqual([solicitud.responsable, solicitud.fechaLimite, solicitud.creadaPor, solicitud.activa], [luis, "2027-01-08", "Ana", true]);
+    await rechaza(crearSolicitud(ctx(store, ADMIN), { ...s, id: uuid() }), 409, "version-conflict");
+
+    await rechaza(retirarSolicitud(ctx(store, MIEMBRO), { id: s.id }), 403);
+    const { solicitud: retirada } = await retirarSolicitud(ctx(store, ADMIN), { id: s.id });
+    assert.deepEqual([retirada.activa, retirada.retiradaPor], [false, "Ana"]);
+    await rechaza(retirarSolicitud(ctx(store, ADMIN), { id: s.id }), 409);
+    await crearSolicitud(ctx(store, ADMIN), { ...s, id: uuid(), fechaLimite: "2027-01-15" });
+    // Everybody in the project sees them, withdrawn ones included.
+    assert.equal((await getSolicitudes(ctx(store, MIEMBRO))).solicitudes.length, 2);
+  });
+
+  it("la lista de personas del proyecto la ven los administradores y los editores nombrados", async () => {
+    const store = memoryStore();
+    const cargar = async () => ["gente"];
+    await rechaza(getContactos(ctx(store, MIEMBRO), cargar), 403, "not-editor");
+    await updateConfig(ctx(store, ADMIN), { editores: [{ type: "user", id: "luis", name: "Luis" }] });
+    assert.deepEqual(await getContactos(ctx(store, MIEMBRO), cargar), ["gente"]);
+    // Naming editors is still the administrators' alone.
+    await rechaza(updateConfig(ctx(store, MIEMBRO), { editores: [] }), 403);
   });
 
   it("una disciplina guardada como plantilla se copia a otro proyecto con la misma base, con sus imágenes", async () => {

@@ -27,6 +27,8 @@ import type {
   Excepcion,
   LoteAuditoria,
   ResumenAuditoria,
+  Solicitud,
+  SolicitudData,
 } from "./types";
 
 /**
@@ -137,6 +139,10 @@ export interface LoinStore {
   /** Those already in force for the same object, parameter and stage are left; answers how many were created. */
   crearExcepciones(projectId: string, filas: NuevaExcepcion[], user: string): Promise<number>;
   revocarExcepcion(projectId: string, id: string, motivo: string, user: string): Promise<Excepcion>;
+  listSolicitudes(projectId: string): Promise<Solicitud[]>;
+  /** One in force per object, parameter and stage ("version-conflict" otherwise). */
+  crearSolicitud(projectId: string, s: SolicitudData & { id: string }, user: string): Promise<Solicitud>;
+  retirarSolicitud(projectId: string, id: string, user: string): Promise<Solicitud>;
 
   archivos: Archivos;
 }
@@ -498,6 +504,42 @@ const excepcionDeFila = (r: ExcepcionRow): Excepcion => ({
   motivoRevocacion: r.motivo_revocacion,
 });
 
+interface SolicitudRow {
+  id: string;
+  etapa_id: string;
+  ifc_guid: string;
+  parametro_id: string;
+  elemento_id: string | null;
+  objeto: string;
+  modelo: string;
+  responsable: Responsable;
+  fecha_limite: string;
+  texto: string;
+  creada: string;
+  creada_por: string | null;
+  activa: boolean;
+  retirada: string | null;
+  retirada_por: string | null;
+}
+
+const solicitudDeFila = (r: SolicitudRow): Solicitud => ({
+  id: r.id,
+  etapaId: r.etapa_id,
+  ifcGuid: r.ifc_guid,
+  parametroId: r.parametro_id,
+  elementoId: r.elemento_id,
+  objeto: r.objeto,
+  modelo: r.modelo,
+  responsable: r.responsable,
+  fechaLimite: r.fecha_limite,
+  texto: r.texto,
+  creada: r.creada,
+  creadaPor: r.creada_por,
+  activa: r.activa,
+  retirada: r.retirada,
+  retiradaPor: r.retirada_por,
+});
+
 // ---------------------------------------------------------------- Supabase
 
 function claveServidor(): { url: string; headers: Record<string, string> } | null {
@@ -780,6 +822,19 @@ function supabaseStore(): LoinStore | null {
     async revocarExcepcion(projectId, id, motivo, user) {
       return excepcionDeFila(await rpc<ExcepcionRow>("loin_revocar_excepcion", { p_project_id: projectId, p_id: id, p_motivo: motivo, p_usuario: user }));
     },
+    async listSolicitudes(projectId) {
+      return (await siExiste<SolicitudRow>(`/loin_solicitudes?project_id=${eq(projectId)}&select=*&order=creada.desc`)).map(solicitudDeFila);
+    },
+    async crearSolicitud(projectId, s, user) {
+      const fila = {
+        id: s.id, etapa_id: s.etapaId, ifc_guid: s.ifcGuid, parametro_id: s.parametroId, elemento_id: s.elementoId, objeto: s.objeto, modelo: s.modelo,
+        responsable: s.responsable, fecha_limite: s.fechaLimite, texto: s.texto,
+      };
+      return solicitudDeFila(await rpc<SolicitudRow>("loin_crear_solicitud", { p_project_id: projectId, p_fila: fila, p_usuario: user }));
+    },
+    async retirarSolicitud(projectId, id, user) {
+      return solicitudDeFila(await rpc<SolicitudRow>("loin_retirar_solicitud", { p_project_id: projectId, p_id: id, p_usuario: user }));
+    },
 
     archivos,
   };
@@ -845,6 +900,7 @@ export function memoryStore(archivos: Archivos = archivosEnMemoria()): LoinStore
   const auditorias = new Map<string, Auditoria & { projectId: string }>();
   const resultados = new Map<string, Map<number, LoteAuditoria>>();
   const excepciones = new Map<string, Excepcion & { projectId: string }>();
+  const solicitudes = new Map<string, Solicitud & { projectId: string }>();
   let ultimaCreada = 0;
   const ahora = () => new Date().toISOString();
   const rechazo = (motivo: (typeof MOTIVOS)[number]) => new StoreError(motivo, motivo === "disciplina-ajena" ? 400 : 409);
@@ -1116,6 +1172,23 @@ export function memoryStore(archivos: Archivos = archivosEnMemoria()): LoinStore
       const x = excepciones.get(id);
       if (!x || x.projectId !== projectId || !x.activa) throw rechazo("version-conflict");
       Object.assign(x, { activa: false, revocada: ahora(), revocadaPor: user, motivoRevocacion: motivo.trim() });
+      return sin(x, "projectId");
+    },
+    async listSolicitudes(projectId) {
+      return [...solicitudes.values()].filter((x) => x.projectId === projectId).sort((a, b) => b.creada.localeCompare(a.creada)).map((x) => sin(x, "projectId"));
+    },
+    async crearSolicitud(projectId, s, user) {
+      if (etapas.get(s.etapaId)?.projectId !== projectId) throw rechazo("disciplina-ajena");
+      const vigente = [...solicitudes.values()].some((x) => x.projectId === projectId && x.activa && x.etapaId === s.etapaId && x.ifcGuid === s.ifcGuid && x.parametroId === s.parametroId);
+      if (vigente || solicitudes.has(s.id)) throw rechazo("version-conflict");
+      const nueva = { ...structuredClone(s), creada: ahora(), creadaPor: user, activa: true, retirada: null, retiradaPor: null, projectId };
+      solicitudes.set(s.id, nueva);
+      return sin(nueva, "projectId");
+    },
+    async retirarSolicitud(projectId, id, user) {
+      const x = solicitudes.get(id);
+      if (!x || x.projectId !== projectId || !x.activa) throw rechazo("version-conflict");
+      Object.assign(x, { activa: false, retirada: ahora(), retiradaPor: user });
       return sin(x, "projectId");
     },
 

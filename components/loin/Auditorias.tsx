@@ -9,38 +9,47 @@ import { etapasOrdenadas, fechaCorta } from "../../lib/loin/matriz";
 import type { Auditoria, ElementosResponse, EstadoResponse, Etapa, Excepcion, Parametro } from "../../lib/loin/types";
 import { fecha } from "../../lib/presupuesto/format";
 import { C, message, Notice } from "../presupuesto/ui";
+import AuditoriaVisor, { DatosAuditorias } from "./AuditoriaVisor";
 import { acceptButton, ayuda, botonSecundario, campo, etiqueta, inactivo, linkBtn, select, td, th } from "./estilos";
 import VistaResumenAuditoria, { BarraPct } from "./VistaResumenAuditoria";
 
-type Seccion = "historial" | "excepciones";
+type Seccion = "visor" | "historial" | "excepciones";
 
-/** The saved audits (history, evolution, comparison, reports) and the accepted exceptions. */
-export default function Auditorias({ api, estado, parametros }: { api: LoinApi; estado: EstadoResponse; parametros: Parametro[] }) {
-  const [auditorias, setAuditorias] = useState<Auditoria[] | null>(null);
-  const [excepciones, setExcepciones] = useState<Excepcion[]>([]);
-  const [etapas, setEtapas] = useState<Etapa[]>([]);
-  const [elems, setElems] = useState<ElementosResponse | null>(null);
+/**
+ * The audit on the 3D model, the saved ones (history, evolution, comparison,
+ * reports) and the accepted exceptions. It stays mounted while another tab is
+ * in front (`visible`), so the viewer and an unsaved audit aren't lost.
+ */
+export default function Auditorias({ api, projectId, proyecto, estado, parametros, visible, onCambio }: { api: LoinApi; projectId: string; proyecto: string; estado: EstadoResponse; parametros: Parametro[]; visible: boolean; onCambio: () => void }) {
+  const [datos, setDatos] = useState<DatosAuditorias | null>(null);
   const [error, setError] = useState("");
-  const [seccion, setSeccion] = useState<Seccion>("historial");
+  const [seccion, setSeccion] = useState<Seccion>("visor");
+
+  const leer = useCallback(async (): Promise<DatosAuditorias> => {
+    const [auditorias, excepciones, solicitudes, matriz, elems, visor] = await Promise.all([api.getAuditorias(), api.getExcepciones(), api.getSolicitudes(), api.getMatriz(), api.getElementos(), api.getVisor()]);
+    const d = { auditorias, excepciones, solicitudes, matriz, elems, visor };
+    setDatos(d);
+    return d;
+  }, [api]);
 
   const cargar = useCallback(async () => {
     setError("");
     try {
-      const [a, x, m, e] = await Promise.all([api.getAuditorias(), api.getExcepciones(), api.getMatriz(), api.getElementos()]);
-      setAuditorias(a);
-      setExcepciones(x);
-      setEtapas(etapasOrdenadas(m.etapas, true));
-      setElems(e);
+      await leer();
     } catch (err) {
       setError(message(err));
     }
-  }, [api]);
+  }, [leer]);
 
+  // Every time the tab comes to the front: the matrix or the elements may have changed in the others.
   useEffect(() => {
-    cargar();
-  }, [cargar]);
+    if (visible) cargar();
+  }, [visible, cargar]);
 
-  if (error) {
+  const etapas = useMemo(() => (datos ? etapasOrdenadas(datos.matriz.etapas, true) : []), [datos]);
+  const cambiar = (c: Partial<DatosAuditorias>) => setDatos((d) => (d ? { ...d, ...c } : d));
+
+  if (error && !datos) {
     return (
       <Notice kind="error">
         {error}{" "}
@@ -50,26 +59,48 @@ export default function Auditorias({ api, estado, parametros }: { api: LoinApi; 
       </Notice>
     );
   }
-  if (!auditorias || !elems) return <p style={{ color: "var(--tc-gray-500)" }}>Cargando auditorías…</p>;
+  if (!datos) return <p style={{ color: "var(--tc-gray-500)" }}>Cargando auditorías…</p>;
+  const { auditorias, excepciones, elems } = datos;
   const vigentes = excepciones.filter((x) => x.activa).length;
+  const secciones: [Seccion, string, number][] = [
+    ["visor", "Visor 3D de Auditoría", 0],
+    ["historial", "Historial", auditorias.length],
+    ["excepciones", "Excepciones justificadas", vigentes],
+  ];
+  const subnavegacion = (
+    <div style={{ display: "inline-flex", border: "1px solid #d7dee6", borderRadius: 4, background: "#fff", overflow: "auto hidden", maxWidth: "100%", scrollbarWidth: "none" }} role="group" aria-label="Auditorías">
+      {secciones.map(([id, nombre, cuenta], i) => (
+        <button key={id} type="button" aria-pressed={id === seccion} onClick={() => setSeccion(id)} style={{ ...segmento(id === seccion), borderLeft: i ? "1px solid #d7dee6" : "none" }}>
+          {nombre}
+          {cuenta > 0 && <span style={cuentaSegmento}>{cuenta.toLocaleString("es")}</span>}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1, minHeight: 0 }}>
-      <div style={{ display: "flex", gap: 2, borderBottom: `1px solid ${C.border}` }}>
-        {(
-          [
-            ["historial", `Historial (${auditorias.length})`],
-            ["excepciones", `Excepciones (${vigentes} ${vigentes === 1 ? "vigente" : "vigentes"})`],
-          ] as [Seccion, string][]
-        ).map(([id, nombre]) => (
-          <button key={id} type="button" onClick={() => setSeccion(id)} style={subtab(id === seccion)}>
-            {nombre}
-          </button>
-        ))}
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 1 0px", minHeight: 0 }}>
+      {error && <Notice kind="error">No se pudieron traer los cambios: {error}</Notice>}
+      <AuditoriaVisor
+        api={api}
+        projectId={projectId}
+        proyecto={proyecto}
+        estado={estado}
+        parametros={parametros}
+        datos={datos}
+        visible={seccion === "visor"}
+        subnavegacion={subnavegacion}
+        onRecargar={leer}
+        onDatos={cambiar}
+        onGuardada={(a) => {
+          cambiar({ auditorias: [a, ...auditorias.filter((x) => x.id !== a.id)] });
+          onCambio();
+        }}
+      />
+      {seccion !== "visor" && <div>{subnavegacion}</div>}
       {seccion === "historial" && <Historial api={api} auditorias={auditorias} etapas={etapas} elems={elems} />}
       {seccion === "excepciones" && (
-        <Excepciones api={api} puede={estado.canEdit} excepciones={excepciones} etapas={etapas} elems={elems} parametros={parametros} onCambio={(x) => setExcepciones((l) => l.map((y) => (y.id === x.id ? x : y)))} />
+        <Excepciones api={api} puede={estado.canEdit} excepciones={excepciones} etapas={etapas} elems={elems} parametros={parametros} onCambio={(x) => cambiar({ excepciones: excepciones.map((y) => (y.id === x.id ? x : y)) })} />
       )}
     </div>
   );
@@ -125,7 +156,7 @@ function Historial({ api, auditorias, etapas, elems }: { api: LoinApi; auditoria
   }
 
   if (auditorias.length === 0) {
-    return <Notice kind="info">Todavía no hay auditorías guardadas. Se hacen en el visor 3D: panel Requisitos BIM → Auditoría → Auditar → Guardar auditoría.</Notice>;
+    return <Notice kind="info">Todavía no hay auditorías guardadas. Se hacen en «Visor 3D de Auditoría»: Auditar → Guardar auditoría.</Notice>;
   }
 
   return (
@@ -293,7 +324,7 @@ function Excepciones({
   return (
     <>
       <p style={{ ...ayuda, margin: 0 }}>
-        Incumplimientos aceptados por el coordinador (en el visor 3D, pestaña Auditoría, al seleccionar un objeto). Cada uno vale para un objeto, un parámetro y una etapa. No se borran:
+        Incumplimientos aceptados por el coordinador (en «Visor 3D de Auditoría», al seleccionar un objeto). Cada uno vale para un objeto, un parámetro y una etapa. No se borran:
         se revocan y quedan en el historial con quién y por qué.
       </p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -388,12 +419,17 @@ function Excepciones({
 
 const tarjeta: CSSProperties = { background: "#fff", border: `1px solid ${C.border}`, borderRadius: 5, padding: 10 };
 
-function subtab(activa: boolean): CSSProperties {
+function segmento(activa: boolean): CSSProperties {
   return {
     border: "none",
-    borderBottom: `3px solid ${activa ? C.header : "transparent"}`,
-    background: "transparent",
-    padding: "6px 12px",
+    background: activa ? "#eaf0fb" : "transparent",
+    height: 32,
+    padding: "0 13px",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 8,
+    whiteSpace: "nowrap",
+    flexShrink: 0,
     fontSize: 13.5,
     fontWeight: activa ? 600 : 400,
     color: activa ? C.header : "var(--tc-gray-700)",
@@ -401,3 +437,4 @@ function subtab(activa: boolean): CSSProperties {
     fontFamily: "inherit",
   };
 }
+const cuentaSegmento: CSSProperties = { minWidth: 24, height: 20, padding: "0 7px", borderRadius: 10, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "#eceff4", color: "#4a5563", fontSize: 12, fontWeight: 600 };

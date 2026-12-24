@@ -21,6 +21,8 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
   const [catalogo, setCatalogo] = useState<CatalogoResponse | null>(null);
   const [error, setError] = useState("");
   const [pestana, setPestana] = useState<Pestana>("catalogo");
+  /** The audits tab stays mounted once opened: its 3D viewer and an unsaved audit take minutes to get back. */
+  const [conAuditorias, setConAuditorias] = useState(false);
   const [config, setConfig] = useState(false);
   const [camposModelo, setCamposModelo] = useState<CamposModelo | null>(null);
   const [conteos, setConteos] = useState<ConteosResponse | null>(null);
@@ -127,6 +129,7 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
                 type="button"
                 onClick={(e) => {
                   setPestana(p.id);
+                  if (p.id === "auditorias") setConAuditorias(true);
                   contar();
                   e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
                 }}
@@ -143,7 +146,11 @@ export default function LoinApp({ api, projectId, projectName }: { api: LoinApi;
             {pestana === "catalogo" && <Catalogo api={api} estado={estado} catalogo={catalogo} proyecto={projectName || projectId} camposModelo={camposModelo} onGuardados={alGuardar} />}
             {pestana === "elementos" && <Disciplinas api={api} estado={estado} parametros={catalogo.parametros} tdiGrupos={catalogo.tdiGrupos} camposModelo={camposModelo} onParametros={alGuardar} onCambio={contar} />}
             {pestana === "matriz" && <Matriz api={api} estado={estado} parametros={catalogo.parametros} proyecto={projectName || projectId} onCambio={contar} />}
-            {pestana === "auditorias" && <Auditorias api={api} estado={estado} parametros={catalogo.parametros} />}
+            {conAuditorias && (
+              <div style={{ display: pestana === "auditorias" ? "flex" : "none", flexDirection: "column", flex: "1 1 0px", minHeight: 0 }}>
+                <Auditorias api={api} projectId={projectId} proyecto={projectName || projectId} estado={estado} parametros={catalogo.parametros} visible={pestana === "auditorias"} onCambio={contar} />
+              </div>
+            )}
           </main>
         </>
       )}

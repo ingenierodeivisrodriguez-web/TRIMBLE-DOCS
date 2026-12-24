@@ -4475,9 +4475,13 @@ de 250, con barra de avance y **Cancelar**, una vez por sesión (botón
 
 ### Auditoría
 
-Pestaña **Auditoría** del panel del visor. Revisa, objeto por objeto, que
-cada parámetro que su elemento exige en la etapa esté en el modelo, lleno y
-con un valor que cumpla su regla. **Solo lee los modelos.**
+Revisa, objeto por objeto, que cada parámetro que su elemento exige en la
+etapa esté en el modelo, lleno y con un valor que cumpla su regla. **Solo lee
+los modelos.** Se hace en dos sitios, con el mismo cálculo y el mismo
+historial: la pestaña **Auditorías** del menú del proyecto (con su propio visor
+3D) y la pestaña **Auditoría** del panel del visor de Trimble Connect.
+
+En el **panel del visor**:
 
 - Se elige la **etapa** (abre en la primera que pide NDI), las
   **disciplinas** y los **modelos** (con su versión). **Auditar** lee los
@@ -4529,15 +4533,50 @@ con un valor que cumpla su regla. **Solo lee los modelos.**
   todas; si se corta, en el historial sale como incompleta. Una auditoría
   completa ya no se puede cambiar.
 
-En el menú del proyecto, pestaña **Auditorías**:
+En el menú del proyecto, pestaña **Auditorías**, hay tres partes:
 
+- **Visor 3D de Auditoría**: el visor de Trimble incrustado a la izquierda (el
+  mismo de Presupuesto) y el panel de la auditoría a la derecha; en una ventana
+  angosta, el panel pasa debajo.
+  - Arriba se eligen la **etapa** y qué se audita ("4 modelos · 5
+    disciplinas"; abre con todos los modelos que tienen disciplina).
+    **Auditar** abre esos modelos, los lee (con avance y **Cancelar**), los
+    revisa y los pinta. Un modelo que no abre se avisa y no detiene a los
+    demás. Mientras siga abierto no se vuelve a leer.
+  - **Leyenda** sobre el modelo, con el conteo de cada color: Cumple (verde),
+    Advertencia (amarillo, el "cumple parcial" de los informes), No cumple
+    (rojo), Sin requisito (gris claro: no se le exige información en la etapa
+    o su disciplina quedó fuera) y Sin clasificar (gris oscuro: ninguna regla
+    lo reconoce). Un clic en un color selecciona esos objetos. **Mostrar no
+    requeridos** apagado esconde los del gris claro. La × la deja como un
+    botón pequeño.
+  - **Panel**: Guardar auditoría, Exportar Excel, PDF y el estado: **En
+    progreso** (auditada sin guardar) o **Guardada** con la fecha; el círculo
+    de cumplimiento y los contadores de No cumple, Advertencias y Excepciones.
+  - **Elemento seleccionado**: al elegir un objeto en el modelo, su imagen de
+    referencia, IFCGUID (con botón de copiar), clase IFC, disciplina, nivel
+    LOIN y cada parámetro, con lo que falla primero. Un parámetro opcional sin
+    llenar es una advertencia y no baja el %. **Excepciones justificadas** y
+    **Reglas LOIN** muestran las de ese objeto y por qué se toma como ese
+    elemento.
+  - **Justificar excepción**: pide la justificación; el objeto se recalcula y
+    toma su color nuevo, y la auditoría vuelve a "En progreso".
+  - **Solicitar corrección**: responsable (persona o grupo del proyecto), fecha
+    límite y qué corregir (con un texto propuesto). Queda **solo en esta
+    herramienta** (decisión del dueño, 23-12-2026: ni tareas de Trimble ni
+    correos) y se ve al seleccionar el objeto. Vale para un objeto, un
+    parámetro y una etapa, una vigente a la vez; **Retirar** la quita para
+    pedir otra, sin borrarla.
+  - La auditoría sin guardar se conserva al pasar a otra pestaña de la
+    extensión; se pierde al cerrar la extensión o al cambiar la etapa, los
+    modelos o las disciplinas.
 - **Historial**: filtro por etapa, **gráfica de evolución** del % (total y
   una línea por disciplina, con dos auditorías o más de la etapa) y la
   tabla de auditorías (fecha, etapa, disciplinas, modelos con su versión,
   %, ✓ / ◐ / ✗, autor y nota). Al abrir una se ve su resumen, la
   comparación **frente a la anterior de la etapa** (▲ / ▼ puntos por
   disciplina y total) y se exporta a Excel o PDF tal como se guardó.
-- **Excepciones**: vigentes, revocadas o todas, por etapa, con objeto,
+- **Excepciones justificadas**: vigentes, revocadas o todas, por etapa, con objeto,
   elemento, parámetro, justificación y autor. **Revocar** pide un motivo; la
   excepción no se borra y la siguiente auditoría vuelve a contar ese
   incumplimiento.
@@ -4639,9 +4678,9 @@ agrega. **Nada existente cambia sin marcarlo.**
 |---|---|
 | Ver catálogo, disciplinas, elementos, imágenes y plantillas | Cualquier miembro del proyecto |
 | Editar disciplinas, subdisciplinas, unidades estructurales, elementos e imágenes, etapas y matriz LOIN, usar plantillas, valores de relleno y umbral; en el visor: disciplinas de los modelos, reglas, asociación manual y nombres de propiedades | Administradores del proyecto y **editores** elegidos en ⚙ Configuración |
-| Probar reglas, clasificar y auditar en el visor, exportar (Excel, PDF, IDS), ver el historial y las excepciones | Cualquier miembro (solo lee) |
+| Probar reglas, clasificar y auditar, exportar (Excel, PDF, IDS), ver el historial, las excepciones y las correcciones solicitadas | Cualquier miembro (solo lee) |
 | Importar un IDS (los parámetros nuevos además piden editar el catálogo base) | Administradores del proyecto y editores |
-| Guardar auditorías, aceptar y revocar excepciones | Administradores del proyecto y editores |
+| Guardar auditorías, aceptar y revocar excepciones, solicitar y retirar correcciones (y ver para eso la lista de personas del proyecto) | Administradores del proyecto y editores |
 | Editar el catálogo, los grupos TDI, los niveles NDI y las plantillas | Administradores y editores del proyecto **base** del catálogo |
 | Elegir editores y proyecto base | Administradores del proyecto |
 
@@ -4677,12 +4716,14 @@ políticas: solo el servidor (clave de servicio) lee y escribe.
 | `loin_auditorias` | Por proyecto: etapa, nota, quién, cuándo, estado (`guardando` / `completa`), cuántas partes y el resumen (jsonb, con la versión de cada modelo y la configuración usada) |
 | `loin_auditoria_resultados` | Las partes de una auditoría (auditoría + número de parte, único): el resultado compacto de cada objeto (IFCGUID, % y los parámetros que fallan con su motivo) |
 | `loin_excepciones` | Por proyecto: etapa, IFCGUID, parámetro, elemento, justificación (5 a 1000 caracteres), quién y cuándo; revocada con quién, cuándo y motivo. Una sola vigente por etapa, objeto y parámetro |
+| `loin_solicitudes` | Correcciones solicitadas, por proyecto: etapa, IFCGUID, parámetro, elemento, nombre del objeto y del modelo, responsable (jsonb), fecha límite, qué corregir (5 a 1000 caracteres), quién y cuándo; retirada con quién y cuándo. Una sola vigente por etapa, objeto y parámetro |
 | `loin_crear_auditoria`, `loin_agregar_resultados`, `loin_cerrar_auditoria` | Crea la auditoría, agrega partes (una parte repetida no se duplica) y la cierra solo si llegaron todas (`auditoria-incompleta`) |
 | `loin_crear_excepciones`, `loin_revocar_excepcion` | Crea varias (la etapa debe ser del proyecto) / revoca una con su motivo |
-| `loin_auditoria_inmutable()` | Trigger: una auditoría completa no cambia, los resultados no cambian y de una excepción solo se puede revocar |
+| `loin_crear_solicitud`, `loin_retirar_solicitud` | Solicita una corrección (la etapa debe ser del proyecto) / la retira |
+| `loin_auditoria_inmutable()` | Trigger: una auditoría completa no cambia, los resultados no cambian, una excepción solo se puede revocar y una solicitud, retirar |
 | `loin_guardar_parametros(base, filas, usuario)` | Guarda varios: todos o ninguno (`version-conflict`, `duplicate-code`) |
 | `loin_guardar_disciplina`, `loin_guardar_subdisciplina`, `loin_guardar_unidad`, `loin_guardar_elemento`, `loin_guardar_plantilla` | Crean (versión 0) o cambian si la versión coincide; el elemento debe ser de una disciplina del proyecto, su subdisciplina de esa disciplina y sus unidades del proyecto |
-| `loin_sin_borrar()` | Trigger que rechaza borrar parámetros, disciplinas, subdisciplinas, unidades, elementos, plantillas, etapas, celdas de la matriz, auditorías, sus resultados y excepciones |
+| `loin_sin_borrar()` | Trigger que rechaza borrar parámetros, disciplinas, subdisciplinas, unidades, elementos, plantillas, etapas, celdas de la matriz, auditorías, sus resultados, excepciones y solicitudes |
 | Bucket `loin-imagenes` | Privado, 2 MB por archivo, solo PNG / JPG / WebP |
 
 ### API
@@ -4695,7 +4736,7 @@ comprueban que sea miembro del proyecto (`lib/loin/routes.ts`).
 | `GET /api/loin/estado` | Configuración, grupos TDI, niveles NDI y qué puede hacer quien llama |
 | `GET /api/loin/conteos` | Los contadores de las pestañas |
 | `PUT /api/loin/config` | Editores y base (administradores); valores de relleno y umbral (editores) |
-| `GET /api/loin/contactos` | Personas y grupos del proyecto, para elegir editores |
+| `GET /api/loin/contactos` | Personas y grupos del proyecto, para elegir editores o quién corrige (administradores y editores) |
 | `GET /api/loin/catalogo` | Parámetros y grupos TDI del proyecto base |
 | `POST /api/loin/catalogo/parametros` | Crea o cambia parámetros (todos o ninguno) |
 | `PUT /api/loin/catalogo/tdi` | Nombres de los grupos TDI |
@@ -4720,11 +4761,12 @@ comprueban que sea miembro del proyecto (`lib/loin/routes.ts`).
 | `GET/PUT /api/loin/auditorias/[id]` | Una auditoría con sus partes / la cierra (`{ partes }`) |
 | `POST /api/loin/auditorias/[id]/resultados` | Agrega partes del resultado (hasta 20 por envío) |
 | `GET/POST/PUT /api/loin/excepciones` | Lista / crea (hasta 500 por envío) / revoca con motivo |
+| `GET/POST/PUT /api/loin/solicitudes` | Lista las correcciones solicitadas / solicita una / la retira |
 
 Lógica pura con pruebas en `lib/loin/` (`alias.ts`, `reglas.ts`, `ndi.ts`,
 `semilla.ts`, `importar.ts`, `plantillas.ts`, `excel.ts`, `matriz.ts`,
 `exportarMatriz.ts`, `clasificacion.ts`, `auditoria.ts`,
-`exportarAuditoria.ts`, `ids.ts`, `importarIds.ts`, `xml.ts`, `arbol.ts`,
+`vistaAuditoria.ts`, `exportarAuditoria.ts`, `ids.ts`, `importarIds.ts`, `xml.ts`, `arbol.ts`,
 `conteos.ts`, `paginas.ts`) y servicio
 probado contra `memoryStore()` (`service.test.ts`). La lectura del visor
 (`lecturaVisor.ts`) usa los lectores de Gráficos de Modelos.
@@ -4732,9 +4774,12 @@ probado contra `memoryStore()` (`service.test.ts`). La lectura del visor
 ### Lo que sigue
 
 - **Rediseño de las pantallas** (23-12-2026): hechos el encabezado, el
-  catálogo, disciplinas y la matriz; falta Auditorías con el visor 3D.
+  catálogo, disciplinas, la matriz y Auditorías con el visor 3D.
+- **Prueba en Trimble Connect real** de Auditorías: el visor incrustado con los
+  modelos de una obra.
 - **ToDos / BCF** para los objetos que no cumplen: opcional y solo con
-  confirmación del dueño.
+  confirmación del dueño (para las correcciones eligió dejarlas solo en la
+  herramienta).
 
 ---
 

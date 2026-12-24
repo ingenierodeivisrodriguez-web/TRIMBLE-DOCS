@@ -17,6 +17,8 @@ const TRAZOS = {
   aviso: "M8 2.2l6.2 11.2H1.8zM8 6.6v3.2M8 11.6h.01",
   mover: "M2 4h5M2 8h4M2 12h5M9.5 5l3 3-3 3M12.5 8H8",
   lista: "M5.5 4H14M5.5 8H14M5.5 12H14M2 4h.01M2 8h.01M2 12h.01",
+  cerrar: "M4 4l8 8M12 4l-8 8",
+  copiar: "M6.5 5.5h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zM10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2",
   imagen: "M2 3.5h12v9H2zM2 11l3.5-3.5L9 11l2-2 3 3M10 6.2h.01",
 } as const;
 

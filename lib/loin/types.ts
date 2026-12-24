@@ -326,6 +326,30 @@ export interface Excepcion {
   motivoRevocacion: string;
 }
 
+/** What a person or group must correct in one object, parameter and stage, by a date. Kept only here (no Trimble task, no notice); withdrawn, never deleted. */
+export interface SolicitudData {
+  etapaId: string;
+  ifcGuid: string;
+  parametroId: string;
+  elementoId: string | null;
+  /** The object's name and its model's when it was asked. */
+  objeto: string;
+  modelo: string;
+  responsable: Responsable;
+  /** "AAAA-MM-DD" (shown DD-MM-AAAA). */
+  fechaLimite: string;
+  texto: string;
+}
+
+export interface Solicitud extends SolicitudData {
+  id: string;
+  creada: string;
+  creadaPor: string | null;
+  activa: boolean;
+  retirada: string | null;
+  retiradaPor: string | null;
+}
+
 export const MAX_LOTES_POR_ENVIO = 20;
 export const MAX_OBJETOS_POR_LOTE = 2000;
 export const MAX_EXCEPCIONES_POR_ENVIO = 500;

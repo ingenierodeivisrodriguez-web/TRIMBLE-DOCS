@@ -327,8 +327,32 @@ create table if not exists public.loin_excepciones (
 create unique index if not exists loin_excepciones_vigente on public.loin_excepciones (project_id, etapa_id, ifc_guid, parametro_id) where activa;
 create index if not exists loin_excepciones_proyecto on public.loin_excepciones (project_id);
 
+-- Correcciones solicitadas a una persona o grupo del proyecto (objeto +
+-- parámetro + etapa), con fecha límite. Solo quedan aquí: no crean tareas en
+-- Trimble Connect ni mandan avisos. Se retiran, nunca se borran.
+create table if not exists public.loin_solicitudes (
+  id           uuid        primary key,
+  project_id   text        not null,
+  etapa_id     uuid        not null references public.loin_etapas (id),
+  ifc_guid     text        not null check (ifc_guid ~ '^[0-3][0-9A-Za-z_$]{21}$'),
+  parametro_id uuid        not null references public.loin_parametros (id),
+  elemento_id  uuid,
+  objeto       text        not null default '',
+  modelo       text        not null default '',
+  responsable  jsonb       not null check (jsonb_typeof(responsable) = 'object'),
+  fecha_limite date        not null,
+  texto        text        not null check (length(btrim(texto)) between 5 and 1000),
+  creada       timestamptz not null default now(),
+  creada_por   text,
+  activa       boolean     not null default true,
+  retirada     timestamptz,
+  retirada_por text
+);
+create unique index if not exists loin_solicitudes_vigente on public.loin_solicitudes (project_id, etapa_id, ifc_guid, parametro_id) where activa;
+create index if not exists loin_solicitudes_proyecto on public.loin_solicitudes (project_id);
+
 -- Una auditoría completa no cambia; sus resultados no cambian nunca; una
--- excepción solo pasa de activa a revocada.
+-- excepción solo pasa de activa a revocada, y una solicitud, de activa a retirada.
 create or replace function public.loin_auditoria_inmutable()
 returns trigger
 language plpgsql
@@ -345,6 +369,11 @@ begin
        or new.justificacion <> old.justificacion or new.creada <> old.creada then
       raise exception 'loin-inmutable: una excepción solo se puede revocar';
     end if;
+  elsif tg_table_name = 'loin_solicitudes' then
+    if not old.activa or new.activa or new.ifc_guid <> old.ifc_guid or new.parametro_id <> old.parametro_id or new.etapa_id <> old.etapa_id
+       or new.responsable <> old.responsable or new.fecha_limite <> old.fecha_limite or new.texto <> old.texto or new.creada <> old.creada then
+      raise exception 'loin-inmutable: una solicitud de corrección solo se puede retirar';
+    end if;
   end if;
   return new;
 end;
@@ -356,6 +385,8 @@ drop trigger if exists loin_auditoria_resultados_inmutable on public.loin_audito
 create trigger loin_auditoria_resultados_inmutable before update on public.loin_auditoria_resultados for each row execute function public.loin_auditoria_inmutable();
 drop trigger if exists loin_excepciones_inmutable on public.loin_excepciones;
 create trigger loin_excepciones_inmutable before update on public.loin_excepciones for each row execute function public.loin_auditoria_inmutable();
+drop trigger if exists loin_solicitudes_inmutable on public.loin_solicitudes;
+create trigger loin_solicitudes_inmutable before update on public.loin_solicitudes for each row execute function public.loin_auditoria_inmutable();
 
 -- Crea la cabecera de una auditoría ('guardando'); la etapa debe ser del proyecto.
 create or replace function public.loin_crear_auditoria(p_project_id text, p_id uuid, p_etapa_id uuid, p_resumen jsonb, p_nota text, p_usuario text)
@@ -473,6 +504,50 @@ begin
 end;
 $$;
 
+-- Solicita una corrección; si ya hay una vigente para el mismo objeto, parámetro y etapa: 'version-conflict'.
+create or replace function public.loin_crear_solicitud(p_project_id text, p_fila jsonb, p_usuario text)
+returns public.loin_solicitudes
+language plpgsql
+set search_path = public
+as $$
+declare
+  r public.loin_solicitudes;
+begin
+  perform 1 from public.loin_etapas where id = (p_fila ->> 'etapa_id')::uuid and project_id = p_project_id;
+  if not found then
+    raise exception 'disciplina-ajena';
+  end if;
+  insert into public.loin_solicitudes (id, project_id, etapa_id, ifc_guid, parametro_id, elemento_id, objeto, modelo, responsable, fecha_limite, texto, creada_por)
+  values ((p_fila ->> 'id')::uuid, p_project_id, (p_fila ->> 'etapa_id')::uuid, p_fila ->> 'ifc_guid', (p_fila ->> 'parametro_id')::uuid, (p_fila ->> 'elemento_id')::uuid,
+          coalesce(p_fila ->> 'objeto', ''), coalesce(p_fila ->> 'modelo', ''), p_fila -> 'responsable', (p_fila ->> 'fecha_limite')::date, btrim(p_fila ->> 'texto'), p_usuario)
+  on conflict (project_id, etapa_id, ifc_guid, parametro_id) where activa do nothing
+  returning * into r;
+  if not found then
+    raise exception 'version-conflict';
+  end if;
+  return r;
+end;
+$$;
+
+create or replace function public.loin_retirar_solicitud(p_project_id text, p_id uuid, p_usuario text)
+returns public.loin_solicitudes
+language plpgsql
+set search_path = public
+as $$
+declare
+  r public.loin_solicitudes;
+begin
+  update public.loin_solicitudes
+     set activa = false, retirada = now(), retirada_por = p_usuario
+   where id = p_id and project_id = p_project_id and activa
+  returning * into r;
+  if not found then
+    raise exception 'version-conflict';
+  end if;
+  return r;
+end;
+$$;
+
 -- Nada del catálogo, disciplinas, elementos, plantillas, etapas ni matriz se borra: se desactiva.
 create or replace function public.loin_sin_borrar()
 returns trigger
@@ -505,6 +580,8 @@ drop trigger if exists loin_auditoria_resultados_sin_borrar on public.loin_audit
 create trigger loin_auditoria_resultados_sin_borrar before delete on public.loin_auditoria_resultados for each row execute function public.loin_sin_borrar();
 drop trigger if exists loin_excepciones_sin_borrar on public.loin_excepciones;
 create trigger loin_excepciones_sin_borrar before delete on public.loin_excepciones for each row execute function public.loin_sin_borrar();
+drop trigger if exists loin_solicitudes_sin_borrar on public.loin_solicitudes;
+create trigger loin_solicitudes_sin_borrar before delete on public.loin_solicitudes for each row execute function public.loin_sin_borrar();
 
 -- Guarda varios parámetros de un catálogo: todos o ninguno. version 0 = nuevo;
 -- si no, solo si sigue en esa versión ('version-conflict'). Código repetido:
@@ -874,11 +951,14 @@ alter table public.loin_campos_modelo enable row level security;
 alter table public.loin_auditorias enable row level security;
 alter table public.loin_auditoria_resultados enable row level security;
 alter table public.loin_excepciones enable row level security;
+alter table public.loin_solicitudes enable row level security;
 revoke all on function public.loin_crear_auditoria(text, uuid, uuid, jsonb, text, text) from public;
 revoke all on function public.loin_agregar_resultados(text, uuid, jsonb) from public;
 revoke all on function public.loin_cerrar_auditoria(text, uuid, integer) from public;
 revoke all on function public.loin_crear_excepciones(text, jsonb, text) from public;
 revoke all on function public.loin_revocar_excepcion(text, uuid, text, text) from public;
+revoke all on function public.loin_crear_solicitud(text, jsonb, text) from public;
+revoke all on function public.loin_retirar_solicitud(text, uuid, text) from public;
 revoke all on function public.loin_asociar(text, uuid, jsonb, text) from public;
 revoke all on function public.loin_guardar_parametros(text, jsonb, text) from public;
 revoke all on function public.loin_guardar_etapa(text, jsonb, text) from public;
@@ -905,6 +985,8 @@ begin
     revoke all on function public.loin_cerrar_auditoria(text, uuid, integer) from anon, authenticated;
     revoke all on function public.loin_crear_excepciones(text, jsonb, text) from anon, authenticated;
     revoke all on function public.loin_revocar_excepcion(text, uuid, text, text) from anon, authenticated;
+    revoke all on function public.loin_crear_solicitud(text, jsonb, text) from anon, authenticated;
+    revoke all on function public.loin_retirar_solicitud(text, uuid, text) from anon, authenticated;
   end if;
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     grant execute on function public.loin_guardar_parametros(text, jsonb, text) to service_role;
@@ -921,6 +1003,9 @@ begin
     grant execute on function public.loin_cerrar_auditoria(text, uuid, integer) to service_role;
     grant execute on function public.loin_crear_excepciones(text, jsonb, text) to service_role;
     grant execute on function public.loin_revocar_excepcion(text, uuid, text, text) to service_role;
+    grant select, insert, update on table public.loin_solicitudes to service_role;
+    grant execute on function public.loin_crear_solicitud(text, jsonb, text) to service_role;
+    grant execute on function public.loin_retirar_solicitud(text, uuid, text) to service_role;
   end if;
 end;
 $$;
