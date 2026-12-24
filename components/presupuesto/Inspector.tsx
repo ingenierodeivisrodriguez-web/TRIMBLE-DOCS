@@ -10,6 +10,7 @@ export type PestanaInspector = "apu" | "bim" | "ia" | "historial";
  * partida in four tabs, next to the table so the table stays in view.
  */
 export default function Inspector({
+  titulo = "Auditoría 3D y Asistente IA",
   subtitulo,
   pestana,
   onPestana,
@@ -18,6 +19,8 @@ export default function Inspector({
   children,
   sinPestanas,
 }: {
+  /** The panel's heading (next to the memoria de cantidades it is the inspection of its elements). */
+  titulo?: string;
   subtitulo: string;
   pestana: PestanaInspector;
   onPestana: (p: PestanaInspector) => void;
@@ -38,7 +41,7 @@ export default function Inspector({
     <aside className={m.inspector} aria-label="Panel de la partida">
       <div className={m.inspCab}>
         <div style={{ minWidth: 0 }}>
-          <h3>Auditoría 3D y Asistente IA</h3>
+          <h3>{titulo}</h3>
           <p className={m.texto} title={subtitulo}>
             {subtitulo}
           </p>

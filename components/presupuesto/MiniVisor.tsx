@@ -24,6 +24,10 @@ import { baseInput, message } from "./ui";
 
 /** Trimble blue for the partida's elements. */
 const AZUL = { r: 0, g: 99, b: 163, a: 255 };
+/** «Resaltar en modelo»: the picked elements in orange... */
+const NARANJA = { r: 234, g: 118, b: 0, a: 255 };
+/** ...and the rest of the model in «Rayos X», grey and see-through (the same grey as Programación's panel). */
+const GRIS = { r: 150, g: 156, b: 166, a: 38 };
 
 type Sel = { modelId: string; objectRuntimeIds?: number[] }[];
 
@@ -87,6 +91,7 @@ export default function MiniVisor({
   const [vinculados, setVinculados] = useState<ElementoVinculado[]>([]);
   const [ubicados, setUbicados] = useState<Map<string, number[]>>(new Map());
   const [aislado, setAislado] = useState(false);
+  const [resaltado, setResaltado] = useState(false);
   const [seleccionados, setSeleccionados] = useState(0);
   const [confirmar, setConfirmar] = useState<PlanDesvincular | null>(null);
   const [pregunta, setPregunta] = useState<Pregunta | null>(null);
@@ -103,6 +108,11 @@ export default function MiniVisor({
   itemIdRef.current = itemId;
   const aisladoRef = useRef(aislado);
   aisladoRef.current = aislado;
+  const resaltadoRef = useRef(resaltado);
+  resaltadoRef.current = resaltado;
+  // The viewer's events run an early render's functions: what they repaint is read from refs.
+  const ubicadosRef = useRef(ubicados);
+  ubicadosRef.current = ubicados;
 
   async function ocultarBarras() {
     await ocultarBarrasDe(ws.current!);
@@ -111,6 +121,7 @@ export default function MiniVisor({
   async function contarSeleccion() {
     const sel = ((await ws.current?.viewer.getSelection().catch(() => [])) ?? []) as Sel;
     setSeleccionados(sel.reduce((s, g) => s + (g.objectRuntimeIds?.length ?? 0), 0));
+    if (resaltadoRef.current) void pintar(ubicadosRef.current, false);
     canal?.avisarSeleccion();
     if (!canal || !guidDe.current.size) return;
     const guids: string[] = [];
@@ -217,7 +228,11 @@ export default function MiniVisor({
     }
   }
 
-  /** Blue for the partida's elements; with «Aislar», the rest hidden. */
+  /**
+   * Blue for the partida's elements; with «Aislar», the rest hidden; with «Resaltar en
+   * modelo», the rest grey and see-through and the elements picked in the viewer orange.
+   * Only refs and the viewer here: the viewer's selection event calls it too.
+   */
   async function pintar(porModelo: Map<string, number[]>, encuadrar: boolean) {
     const v = ws.current?.viewer;
     if (!v || !porModelo.size) return;
@@ -226,8 +241,22 @@ export default function MiniVisor({
       await v.setObjectState(undefined, { visible: false }).catch(() => undefined);
       await v.setObjectState(s, { visible: true }).catch(() => undefined);
     }
+    if (resaltadoRef.current) await v.setObjectState(undefined, { color: GRIS }).catch(() => undefined);
     await v.setObjectState(s, { color: AZUL }).catch(() => undefined);
+    if (resaltadoRef.current) {
+      // Shown even when «Aislar» hides what isn't the partida's.
+      const elegidos = await elegidosEnVisor();
+      if (elegidos.size) await v.setObjectState(selector(elegidos), { color: NARANJA, visible: true }).catch(() => undefined);
+    }
     if (encuadrar) await v.setCamera(s, { animationTime: 400 }).catch(() => undefined);
+  }
+
+  /** The elements picked in the viewer, by model. */
+  async function elegidosEnVisor(): Promise<Map<string, number[]>> {
+    const sel = ((await ws.current?.viewer.getSelection().catch(() => [])) ?? []) as Sel;
+    const out = new Map<string, number[]>();
+    for (const g of sel) if (g.objectRuntimeIds?.length) out.set(g.modelId, [...(out.get(g.modelId) ?? []), ...g.objectRuntimeIds]);
+    return out;
   }
 
   useEffect(() => {
@@ -253,6 +282,23 @@ export default function MiniVisor({
     aisladoRef.current = nuevo;
     if (nuevo) await pintar(ubicados, false);
     else await v.setObjectState(undefined, { visible: "reset" }).catch(() => undefined);
+  }
+
+  /** «Resaltar en modelo»: the picked element orange and framed, the rest of the model in «Rayos X». */
+  async function alternarResaltar() {
+    const v = ws.current?.viewer;
+    if (!v) return;
+    const nuevo = !resaltado;
+    setResaltado(nuevo);
+    resaltadoRef.current = nuevo;
+    if (!nuevo) {
+      await v.setObjectState(undefined, { color: "reset" }).catch(() => undefined);
+      return pintar(ubicados, false);
+    }
+    await pintar(ubicados, false);
+    const elegidos = await elegidosEnVisor();
+    if (elegidos.size) await v.setCamera(selector(elegidos), { animationTime: 400 }).catch(() => undefined);
+    else setNota("Elija un elemento en la memoria de cantidades o en el visor: se verá en naranja, con el resto del modelo en gris transparente.");
   }
 
   /** The viewer's selection, each element with its IFCGUID (and its properties when they're needed to measure). */
@@ -693,6 +739,16 @@ export default function MiniVisor({
           title={aislado ? "Volver a mostrar todo el modelo" : "Ocultar todo lo que no es de la partida"}
         >
           ◧ Aislar
+        </button>
+        <button
+          type="button"
+          className={resaltado ? m.visorBtnActivo : m.visorBtn}
+          aria-pressed={resaltado}
+          disabled={!listo || !hayElementos}
+          onClick={() => void alternarResaltar()}
+          title={resaltado ? "Volver a los colores del modelo" : "El elemento elegido en naranja y el resto del modelo en gris transparente (Rayos X), para encontrarlo"}
+        >
+          ◎ Resaltar en modelo
         </button>
         {canEdit && (
           <>

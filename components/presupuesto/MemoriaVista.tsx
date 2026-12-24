@@ -3,7 +3,7 @@
 import { Fragment, KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import { redondear } from "../../lib/presupuesto/calc";
-import { fmt } from "../../lib/presupuesto/format";
+import { fmt, fmtCantidad } from "../../lib/presupuesto/format";
 import { desgloseMemoria, ID_CODIGO, ID_ELEMENTO, SIN_DATO_MEMORIA, type DesgloseMemoria } from "../../lib/presupuesto/memoria";
 import {
   arbolMemoria,
@@ -40,11 +40,7 @@ const DATOS_LEIDOS = ["bim-nivel", "bim-material", ID_CODIGO, ID_ELEMENTO];
 const EN_TARJETA = 4;
 
 /** A quantity with the decimals it has (0.512, not 0.51), at least two and at most four. */
-function cant(n: number): string {
-  const r = redondear(n, 4);
-  const decimales = Math.max(2, (r.toFixed(4).replace(/0+$/, "").split(".")[1] ?? "").length);
-  return fmt(r, decimales);
-}
+const cant = fmtCantidad;
 
 const pctTexto = (p: number) => fmt(p, Number.isInteger(p) ? 0 : 1);
 const plural = (n: number, uno: string, varios: string) => `${n.toLocaleString("en-US")} ${n === 1 ? uno : varios}`;

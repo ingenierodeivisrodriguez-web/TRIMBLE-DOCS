@@ -23,6 +23,13 @@ test("las propiedades del elemento salen agrupadas, con unidades y fechas DD-MM-
   assert.equal(f.grupos[1].filas[1].valor, "05-12-2026");
 });
 
+test("la ficha trae también los números con su unidad, para la cubicación", () => {
+  const f = fichaDeElemento(columna, "Estructura.ifc", null);
+  assert.equal(f.datos?.registro.values["Dimensiones · Volumen"], 0.345);
+  assert.equal(f.datos?.campos.get("Dimensiones · Volumen")?.unit, "m³");
+  assert.equal(f.datos?.registro.values["@class"], "IfcColumn");
+});
+
 test("filtrar parámetro busca en nombres y valores sin importar tildes; el grupo que coincide queda completo", () => {
   const g = fichaDeElemento(columna, "Estructura.ifc", null).grupos;
   assert.deepEqual(filtrarFicha(g, "area").map((x) => x.filas.map((f) => f.nombre)), [["Área"]]);

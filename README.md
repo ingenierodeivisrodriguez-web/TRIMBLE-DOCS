@@ -1534,6 +1534,51 @@ debajo de la fila: ocupa el lugar de la tabla del presupuesto
 - Ya no se ordena por columna al pulsar su título: el orden lo da la
   agrupación.
 
+**Inspección de cantidades BIM (24-12-2026, sin SQL).** Cuarta de las 5 fases.
+Con la memoria de una partida abierta, la pestaña «Modelo BIM» del panel
+derecho se llama **«Inspección de cantidades BIM»**: debajo del visor muestra
+la ficha del elemento elegido (`components/presupuesto/InspeccionCantidad.tsx`,
+lógica en `lib/presupuesto/inspeccionCantidad.ts`). Con otra partida, o sin la
+memoria abierta, el panel sigue como antes.
+- **Cómo se elige el elemento.** Con una fila de la memoria (que lo selecciona
+  en el visor) o con un clic en el visor (que marca su fila). Si se eligen
+  varios, el panel dice cuántos son, cuánto suman y qué % del ítem aportan, y
+  pide elegir uno solo para ver su ficha.
+- **La ficha.** El código y el elemento, su nivel y unidad estructural, y los
+  datos: Clase IFC, IFCGUID, Unidad estructural, Nivel / Piso y Material. Si
+  la memoria no los tiene guardados, salen del modelo abierto con la marca
+  «del modelo»; si el modelo dice otra cosa que lo guardado, se muestra lo
+  guardado con «en el modelo: …» (nada se cambia solo).
+- **Fórmula y cubicación del modelo** (solo con el visor abierto, leído de la
+  versión cargada y sin guardarse): con qué se mide la partida, las
+  dimensiones («3.20 m (Largo) × 0.40 m (Ancho) × 0.40 m (Alto)»), el área
+  base (sección para columnas y vigas, planta para losas), el volumen neto
+  (`NetVolume`) y el bruto (`GrossVolume`), cada uno con el nombre de la
+  propiedad de donde sale. Con las dimensiones se calcula el volumen
+  («0.16 m² × 3.20 m = 0.512 m³») y se compara con el del modelo: **✓ Coincide
+  con la geometría del modelo** (1 % de tolerancia) o, si no, **«≠ Las
+  dimensiones dan …»** con los dos volúmenes. Si el neto es menor que el
+  bruto, dice cuánto descuenta (huecos, cortes, uniones).
+  Lee los nombres de los cuantificadores IFC (Qto) y los de Revit en español e
+  inglés; solo cuentan los números con unidad (m, m², m³).
+- **Cantidad guardada y modelo.** La cantidad guardada para la partida y, con
+  el visor, la que da hoy el modelo con la misma medición (propiedad o
+  fórmula): ✓ si coinciden, o «⚠ El modelo cambió: hoy da …». No la cambia:
+  para eso sigue «⚖ Actualizar cantidades y datos».
+- **Aporte al ítem:** «0.48 M3 / 8.22 M3 (5.8 % del ítem)» con su barra. Un
+  elemento sin cantidad no suma y la ficha lo dice.
+- **Elemento de otra partida.** Si se elige en el visor un elemento que no es
+  de la partida, sale su ficha con el aviso «no es de esta partida y no suma a
+  su metrado».
+- **Fuera de Trimble Connect** (o sin el visor abierto) la ficha muestra solo
+  lo guardado, y lo dice.
+- **«◎ Resaltar en modelo»**, nuevo botón del visor del panel (junto a Aislar):
+  deja el resto del modelo en gris transparente, la partida en azul y el
+  elemento elegido en naranja, y acerca la vista a él. Sigue la selección
+  mientras está prendido; se pulsa otra vez para volver a los colores.
+- Abajo, «Abrir en el visor de Trimble» (lo elegido, o toda la partida) y
+  «☰ Propiedades» (todas las propiedades del elemento elegido).
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

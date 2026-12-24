@@ -12,6 +12,17 @@ export function fmt(n: number, decimales = 2): string {
   return f.format(Number.isFinite(n) ? n : 0);
 }
 
+/**
+ * A quantity with the decimals it has (0.512, not 0.51): at least two, at most four.
+ * Rounds like calc's redondear (format can't import calc: calc imports format).
+ */
+export function fmtCantidad(n: number): string {
+  if (!Number.isFinite(n)) return fmt(0);
+  const r = (Math.sign(n) * Math.round(Number((Math.abs(n) * 10_000).toPrecision(15)))) / 10_000;
+  const decimales = Math.max(2, (r.toFixed(4).replace(/0+$/, "").split(".")[1] ?? "").length);
+  return fmt(r, decimales);
+}
+
 /** The number as typed in an input: no thousands separators, no trailing zeros. */
 export function editable(n: number | null, decimales = 4): string {
   if (n === null || !Number.isFinite(n)) return "";

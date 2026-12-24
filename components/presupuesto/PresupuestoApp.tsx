@@ -33,6 +33,7 @@ import { fuenteVigente } from "../../lib/presupuesto/rendimientosRef";
 import Programacion, { type VentanaProgramacion } from "./Programacion";
 import MenuDesplegable from "./MenuDesplegable";
 import Inspector, { type PestanaInspector } from "./Inspector";
+import InspeccionCantidad from "./InspeccionCantidad";
 import { PestanaBim, PestanaEspecificacion, PestanaHistorial } from "./PestanasInspector";
 import ConflictoGuardado from "./ConflictoGuardado";
 import { revisarSubpresupuesto } from "../../lib/presupuesto/revision";
@@ -1091,6 +1092,7 @@ export default function PresupuestoApp({
           </aside>
         ) : (
           <Inspector
+            titulo={memoriaAbierta && partidaSel?.id === memoriaAbierta && pestana === "bim" ? "Inspección de cantidades BIM" : undefined}
             subtitulo={
               selected && filaSel
                 ? `${selected.tipo === "partida" ? "Partida" : "Capítulo"} ${filaSel.numero}: ${selected.descripcion}`
@@ -1162,6 +1164,20 @@ export default function PresupuestoApp({
                 onNuevaSubpartida={canEdit && catalogo ? () => setDialogo({ tipo: "subpartida", id: null, itemId: partidaSel.id }) : undefined}
                 onAbrirSubpartida={catalogo ? (id) => setDialogo({ tipo: "subpartida", id, itemId: partidaSel.id }) : undefined}
                 onPrecio={canEdit ? (id, precio) => setDoc((d) => (d.insumos[id] ? { ...d, insumos: { ...d.insumos, [id]: { ...d.insumos[id], precio } } } : d)) : undefined}
+              />
+            ) : pestana === "bim" && memoriaAbierta === partidaSel.id ? (
+              <InspeccionCantidad
+                key={partidaSel.id}
+                itemId={partidaSel.id}
+                unidad={partidaSel.unidad}
+                metrado={filaSel.metrado ?? 0}
+                medicion={s.resumen?.mediciones.find((x) => x.itemId === partidaSel.id) ?? null}
+                columnas={columnasPanel}
+                cargar={loadMemoria}
+                recargar={s.resumen}
+                canal={canalVisor}
+                enTrimble={!!api.tokenTrimble}
+                onVer3D={abrirVisor ? (els) => void verEn3D(partidaSel.id, els) : undefined}
               />
             ) : pestana === "bim" ? (
               <PestanaBim

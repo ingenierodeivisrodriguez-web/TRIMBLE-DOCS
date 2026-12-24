@@ -1,7 +1,7 @@
 // The «Propiedades» card of the budget panel: every property set of one model
 // element, as the loaded version gives it, grouped and searchable. Read-only:
 // nothing here writes to Trimble (the owner's rule: values live in Supabase).
-import { buildDataset, type RawObject } from "../graficos/modelData";
+import { buildDataset, type Field, type ObjectRecord, type RawObject } from "../graficos/modelData";
 
 export interface FilaPropiedad {
   nombre: string;
@@ -21,6 +21,8 @@ export interface FichaElemento {
   modelo: string;
   ifcGuid: string | null;
   grupos: GrupoPropiedades[];
+  /** Its values as numbers with their fields: what is worked out from them (the cubicación, the memoria's data). */
+  datos?: { campos: Map<string, Field>; registro: ObjectRecord };
 }
 
 const NUM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
@@ -56,6 +58,7 @@ export function fichaDeElemento(raw: RawObject, modelo: string, ifcGuid: string 
     modelo,
     ifcGuid: ifcGuid ?? rec?.ifcGuid ?? null,
     grupos: [...grupos].map(([nombre, filas]) => ({ nombre, filas })),
+    datos: rec ? { campos: ds.fields, registro: rec } : undefined,
   };
 }
 
