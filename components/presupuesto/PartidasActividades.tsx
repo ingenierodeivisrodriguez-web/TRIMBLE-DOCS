@@ -11,6 +11,7 @@ import { unirVinculos } from "../../lib/presupuesto/avance";
 import ElementosDeActividades, { type LoteElementos } from "./ElementosDeActividades";
 import { EVENTO_ELEMENTOS_ACTIVIDAD, type ElementosPendientes } from "./useProgramacion";
 import { useAccionesPresupuesto, type PartidaNueva } from "./AccionesPresupuesto";
+import { mismaPartida, type DatosPartida } from "../../lib/presupuesto/unirPartidas";
 import type { PartidaDelPresupuesto } from "./SecuenciaBim";
 import { EVENTO_RESUMEN } from "./usePresupuesto";
 import { acceptButton, baseInput, C, message, Notice } from "./ui";
@@ -130,6 +131,43 @@ export default function PartidasActividades({
     return e.fuente === "catalogo" ? `${catPorId.get(e.id)?.descripcion ?? "Partida del catálogo"} (nueva)` : e.fuente === "nueva" ? `${e.descripcion} (nueva)` : clave;
   };
 
+  /**
+   * The budget row each chosen partida ends in: a budget partida itself; a catalog or new one, the
+   * chosen chapter's same partida (applying adds to it), or the first choice of that same partida
+   * (they become one row, known by that choice's key until it is created). Never a repeated row.
+   */
+  const { filas, yaEstaEn } = useMemo(() => {
+    const out = new Map<string, string>();
+    /** Choices the chapter already has: their row's number and name, for the label. */
+    const yaEstaEn = new Map<string, { numero: string; descripcion: string }>();
+    const cap = acciones?.capitulos[destino];
+    const vistas: { datos: DatosPartida; clave: string }[] = [];
+    for (const t of tipos) {
+      (elecciones[t.nombre] ?? []).forEach((e, i) => {
+        const clave = claveEleccion(t.nombre, i, e);
+        if (e.fuente === "presupuesto") return void out.set(clave, clave);
+        const pedida: PartidaNueva = e.fuente === "catalogo" ? { catalogoId: e.id } : { descripcion: e.descripcion.trim(), unidad: e.unidad.trim() };
+        const ya = cap && acciones ? acciones.yaEnCapitulo(cap, pedida) : null;
+        if (ya) {
+          yaEstaEn.set(clave, ya);
+          return void out.set(clave, ya.id);
+        }
+        const c = e.fuente === "catalogo" ? catPorId.get(e.id) : undefined;
+        const datos: DatosPartida | null = c
+          ? { origenId: c.id, codigo: c.codigo, descripcion: c.descripcion, unidad: c.unidad }
+          : e.fuente === "nueva"
+            ? { codigo: "", descripcion: e.descripcion.trim(), unidad: e.unidad.trim() }
+            : null;
+        const igual = datos ? vistas.find((v) => mismaPartida(v.datos, datos)) : undefined;
+        if (igual) return void out.set(clave, igual.clave);
+        if (datos) vistas.push({ datos, clave });
+        out.set(clave, clave);
+      });
+    }
+    return { filas: out, yaEstaEn };
+  }, [tipos, elecciones, acciones, destino, catPorId]);
+  const filaDe = (clave: string) => filas.get(clave) ?? clave;
+
   /** The links that applying would add: each chosen partida gets the kind's elements it does not have yet. */
   const pendientes = useMemo(() => {
     const yaLigados = new Set(leido.asociados.map((a) => `${a.itemId}|${a.ifcGuid}`));
@@ -137,18 +175,21 @@ export default function PartidasActividades({
     for (const t of tipos) {
       (elecciones[t.nombre] ?? []).forEach((e, i) => {
         const clave = claveEleccion(t.nombre, i, e);
-        const medida = medidaDe(clave, unidadDe(t.nombre, i, e));
+        // A partida the chapter already has is measured as it is measured, and adds up there.
+        const fila = filaDe(clave);
+        const medida = medidaDe(fila, unidadDe(t.nombre, i, e));
         for (const g of t.guids) {
-          if (yaLigados.has(`${clave}|${g}`)) continue;
+          if (yaLigados.has(`${fila}|${g}`)) continue;
           const modelId = modeloDe.get(g);
           if (!modelId) continue;
-          out.push({ clave, itemId: clave, tipo: t.nombre, ifcGuid: g, modelId, cantidad: medida.campo === CONTEO ? 1 : medir(leido.registros.get(g), medida.campo, medida.formula) });
+          yaLigados.add(`${fila}|${g}`);
+          out.push({ clave, itemId: fila, tipo: t.nombre, ifcGuid: g, modelId, cantidad: medida.campo === CONTEO ? 1 : medir(leido.registros.get(g), medida.campo, medida.formula) });
         }
       });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tipos, elecciones, leido, medicionDe, campos]);
+  }, [tipos, elecciones, leido, medicionDe, campos, filas]);
 
   const porConteo = (itemId: string) => medicionDe.get(itemId)?.campo === CONTEO;
   const conElementos = useMemo(() => actividades.filter((a) => tipos.some((t) => t.actividadIds.includes(a.id))), [actividades, tipos]);
@@ -158,6 +199,10 @@ export default function PartidasActividades({
     [conElementos, vinculos, leido.asociados, pendientes, medicionDe]
   );
   const nuevasPartidas = tipos.flatMap((t) => (elecciones[t.nombre] ?? []).filter((e) => e.fuente !== "presupuesto"));
+  /** The rows those choices end in: the chapter's partidas they add to, and the ones to create. */
+  const filasElegidas = tipos.flatMap((t) => (elecciones[t.nombre] ?? []).flatMap((e, i) => (e.fuente === "presupuesto" ? [] : [filaDe(claveEleccion(t.nombre, i, e))])));
+  const yaEstan = new Set(filasElegidas.filter((f) => porId.has(f))).size;
+  const porCrear = new Set(filasElegidas.filter((f) => !porId.has(f))).size;
   const porAplicar = partes.filter((p) => cambioDe(p) === "nueva" || (cambioDe(p) === "cambia" && aceptadas.has(claveParte(p)))).length;
 
   /** The kinds the person ticked go to the assistant with their elements and partidas (no prices). */
@@ -211,17 +256,28 @@ export default function PartidasActividades({
           else if (e.fuente === "nueva") lista.push({ clave: claveEleccion(t.nombre, i, e), nueva: { descripcion: e.descripcion.trim(), unidad: e.unidad.trim() } });
         });
       }
+      let creadas = 0;
+      let sumadas = 0;
       if (lista.length) {
         const cap = acciones!.capitulos[destino];
         if (!cap) throw new Error("Elige el capítulo donde van las partidas nuevas.");
-        const creadas = await acciones!.crearPartidas(cap, lista.map((x) => x.nueva));
-        lista.forEach((x, i) => real.set(x.clave, creadas[i]));
+        // The chapter's same partida is reused (its elements add up there), never repeated.
+        const filas = await acciones!.crearPartidas(cap, lista.map((x) => x.nueva));
+        lista.forEach((x, i) => real.set(x.clave, filas[i].id));
+        creadas = new Set(filas.filter((f) => !f.existente).map((f) => f.id)).size;
+        sumadas = new Set(filas.filter((f) => f.existente).map((f) => f.id)).size;
       }
       const idReal = (clave: string) => real.get(clave) ?? clave;
 
-      // 2. Link the elements to their partidas and give each new partida its measure.
+      // 2. Link the elements to their partidas and give each new partida its measure (an element once per partida).
       const porPartida = new Map<string, typeof pendientes>();
-      for (const p of pendientes) porPartida.set(idReal(p.clave), [...(porPartida.get(idReal(p.clave)) ?? []), p]);
+      const vistos = new Set<string>();
+      for (const p of pendientes) {
+        const id = idReal(p.clave);
+        if (vistos.has(`${id}|${p.ifcGuid}`)) continue;
+        vistos.add(`${id}|${p.ifcGuid}`);
+        porPartida.set(id, [...(porPartida.get(id) ?? []), p]);
+      }
       const nuevos: { ifcGuid: string; itemId: string; cantidad: number | null; modelId: string }[] = [];
       for (const [itemId, lista2] of porPartida) {
         await api.guardarElementos(itemId, lista2.map((p) => ({ ifcGuid: p.ifcGuid, modelId: p.modelId, cantidad: p.cantidad, memoria: null })), []);
@@ -250,7 +306,7 @@ export default function PartidasActividades({
       await cargar();
       setNota({
         kind: "info",
-        texto: `Listo: ${lista.length ? `${lista.length} partida(s) nueva(s) en el presupuesto (guardado), ` : ""}${nuevos.length.toLocaleString("es-CO")} elemento(s) ligados a sus partidas, ${r.nuevas} partida(s) agregadas a actividades y ${r.cambiadas} porcentaje(s) cambiado(s) porque los marcaste. Guarda la programación. ${lista.some((x) => "descripcion" in x.nueva) ? " Las partidas nuevas no tienen análisis de precios: pídelo en el Asistente IA del presupuesto, pestaña «Análisis (APU)» (sus insumos nuevos llegan sin precio), o escríbelo a mano." : ""}`,
+        texto: `Listo: ${creadas ? `${creadas} partida(s) nueva(s) en el presupuesto (guardado), ` : ""}${sumadas ? `${sumadas} partida(s) que ya estaban en el capítulo recibieron sus elementos sin repetirse, ` : ""}${nuevos.length.toLocaleString("es-CO")} elemento(s) ligados a sus partidas, ${r.nuevas} partida(s) agregadas a actividades y ${r.cambiadas} porcentaje(s) cambiado(s) porque los marcaste. Guarda la programación. ${lista.some((x) => "descripcion" in x.nueva) ? " Las partidas nuevas no tienen análisis de precios: pídelo en el Asistente IA del presupuesto, pestaña «Análisis (APU)» (sus insumos nuevos llegan sin precio), o escríbelo a mano." : ""}`,
       });
     } catch (err) {
       setNota({ kind: "error", texto: message(err) });
@@ -383,7 +439,9 @@ export default function PartidasActividades({
               ))}
               {elegidas.map((e, i) => (
                 <span key={i} style={{ ...chip, background: "#e8f1fb", borderColor: "var(--tc-blue-500)" }}>
-                  + {nombreDe(claveEleccion(t.nombre, i, e), t.nombre)}
+                  + {yaEstaEn.has(claveEleccion(t.nombre, i, e))
+                    ? `${yaEstaEn.get(claveEleccion(t.nombre, i, e))!.numero} ${yaEstaEn.get(claveEleccion(t.nombre, i, e))!.descripcion} (ya en el capítulo: no se repite)`
+                    : nombreDe(claveEleccion(t.nombre, i, e), t.nombre)}
                   {e.fuente === "presupuesto" ? "" : ` · ${unidadDe(t.nombre, i, e)}`}{" "}
                   <button type="button" aria-label="Quitar" style={{ ...enlace, color: "#8a1c14" }} onClick={() => setElecciones((x) => ({ ...x, [t.nombre]: elegidas.filter((_, k) => k !== i) }))}>
                     ×
@@ -476,7 +534,8 @@ export default function PartidasActividades({
       })}
       {nuevasPartidas.length > 0 && acciones && (
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5, marginBottom: 6 }}>
-          Capítulo de destino de las {nuevasPartidas.length} partida(s) nueva(s)
+          Capítulo de destino{porCrear ? ` de las ${porCrear} partida(s) nueva(s)` : " de las partidas elegidas"}
+          {yaEstan ? ` (${yaEstan} ya está(n) en ese capítulo: sus elementos se suman a esa fila, sin repetirla)` : ""}
           <select aria-label="Capítulo de destino" value={destino} onChange={(e) => setDestino(Number(e.target.value))} style={{ ...baseInput, maxWidth: 360 }}>
             {acciones.capitulos.map((c, i) => (
               <option key={i} value={i}>
@@ -493,7 +552,7 @@ export default function PartidasActividades({
         <span style={{ color: "var(--tc-gray-500)", fontSize: 12.5 }}>
           {pendientes.length ? `${pendientes.length.toLocaleString("es-CO")} elemento(s) por ligar · ` : ""}
           {porAplicar} reparto(s) por aplicar
-          {nuevasPartidas.length ? ` · ${nuevasPartidas.length} partida(s) nueva(s): se guarda el presupuesto` : ""}
+          {porCrear ? ` · ${porCrear} partida(s) nueva(s): se guarda el presupuesto` : ""}
         </span>
       </div>
       {nota && (

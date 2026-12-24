@@ -19,7 +19,8 @@ const HEADER = 36;
 function columnas(rubros: number): { grid: string; min: number } {
   const fijas = [46, 210, 54, 78, 100, 110];
   const rubro = 102;
-  const vinculo = 86;
+  // Room for «⬡ 3D 1,317.54 M2 (42 elem.)».
+  const vinculo = 196;
   return {
     grid: `${fijas[0]}px minmax(${fijas[1]}px, 1fr) ${fijas.slice(2).map((w) => `${w}px`).join(" ")} ${`${rubro}px `.repeat(rubros)}${vinculo}px`,
     min: fijas.reduce((a, b) => a + b, 0) + rubros * rubro + vinculo,
@@ -200,7 +201,7 @@ export default function BudgetGrid({
           const selected = f.item.id === selectedId;
           const titulo = f.item.tipo === "titulo";
           const n = elementos.get(f.item.id) ?? 0;
-          const chip = titulo ? null : chipVinculo(n, f.metrado, f.metradoModelo);
+          const chip = f.item.tipo === "titulo" ? null : chipVinculo(n, f.metrado, f.metradoModelo, f.item.unidad);
           const abierta = memoriaId === f.item.id;
           const panel =
             bloqueVisible && f.item.id === memoriaId && f.item.tipo === "partida" ? (

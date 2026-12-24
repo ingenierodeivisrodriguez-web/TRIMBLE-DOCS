@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApuCalculado, calcularPie, calcularSubpresupuesto, factorGastos, listaInsumos, SubpresupuestoCalculado, totalGastos } from "../../lib/presupuesto/calc";
+import { ApuCalculado, calcularPie, calcularSubpresupuesto, factorGastos, listaInsumos, SubpresupuestoCalculado, totalGastos, type FilaPresupuesto } from "../../lib/presupuesto/calc";
 import type { PresupuestoApi } from "../../lib/presupuesto/client";
 import { importarApu, JORNADA, nuevoId, partidaDesdeCatalogo, resolverPresupuesto, snapshotInsumo, subpresupuestoVacio } from "../../lib/presupuesto/doc";
 import { contextoPresupuesto } from "../../lib/presupuesto/ia/chat";
@@ -39,7 +39,9 @@ import MiniVisor from "./MiniVisor";
 import { partidasParaEdt } from "../../lib/presupuesto/ia/edt";
 import { totalSubpresupuesto } from "../../lib/presupuesto/tablaVista";
 import m from "./modus.module.css";
-import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaNueva } from "./AccionesPresupuesto";
+import { AccionesPresupuestoContext, type AccionesPresupuesto, type CapituloDestino, type PartidaCreada, type PartidaNueva } from "./AccionesPresupuesto";
+import { gruposRepetidos, igualEnCapitulo, mismaPartida, unirEnDocumento, type DatosPartida as DatosIgualdad, type UnionDocumento } from "../../lib/presupuesto/unirPartidas";
+import UnirPartidas, { type DatosFila } from "./UnirPartidas";
 import { insertarEnCapitulo } from "../../lib/presupuesto/partidasActividad";
 import { ConfirmDialog, TextoDialog } from "./SimpleDialogs";
 import { message, Notice } from "./ui";
@@ -68,7 +70,8 @@ type Dialogo =
   | { tipo: "encima" }
   | { tipo: "al-catalogo" }
   | { tipo: "rendimientos" }
-  | { tipo: "descartar" };
+  | { tipo: "descartar" }
+  | { tipo: "unir" };
 
 /** The budget in the project's menu: subpresupuestos, titles and partidas with their APU, and the tools around them. */
 export default function PresupuestoApp({
@@ -238,8 +241,15 @@ export default function PresupuestoApp({
       for (const g of grupos) {
         if (g) nuevos.push({ id: nuevoId(), tipo: "titulo", nivel: 1, descripcion: g });
         const nivel = g ? 2 : 1;
+        const enGrupo: DatosIgualdad[] = [];
         for (const p of cap.partidas) {
           const delCatalogo = p.catalogoId && fuente ? fuente.partidas.get(p.catalogoId) : undefined;
+          // The same partida twice in one chapter would be a repeated row: it goes once.
+          const datos: DatosIgualdad = delCatalogo
+            ? { origenId: delCatalogo.id, codigo: delCatalogo.codigo, descripcion: delCatalogo.descripcion, unidad: delCatalogo.unidad }
+            : { codigo: "", descripcion: p.descripcion, unidad: p.unidad };
+          if (enGrupo.some((x) => mismaPartida(x, datos))) continue;
+          enGrupo.push(datos);
           if (delCatalogo && fuente) {
             const r = partidaDesdeCatalogo(delCatalogo, fuente, next);
             next = { ...next, insumos: r.insumos, subpartidas: r.subpartidas };
@@ -255,31 +265,68 @@ export default function PresupuestoApp({
     return n;
   }
 
-  /** New partidas from the schedule (model analysis) in a chapter; the budget is saved at once. */
-  async function crearPartidasEnCapitulo(destino: CapituloDestino, partidas: PartidaNueva[]): Promise<string[]> {
-    if (s.dirty) throw new Error("El presupuesto tiene cambios sin guardar. Guárdalo primero (vuelve al presupuesto y pulsa Guardar) y repite este paso.");
+  /** What tells a requested partida apart from the rows of a chapter (null: no longer in the catalog). */
+  function datosDe(p: PartidaNueva): DatosIgualdad | null {
+    if ("descripcion" in p) return { codigo: "", descripcion: p.descripcion, unidad: p.unidad };
+    const c = catalogo?.partidaMap.get(p.catalogoId);
+    return c ? { origenId: c.id, codigo: c.codigo, descripcion: c.descripcion, unidad: c.unidad } : null;
+  }
+
+  /** The row of the chapter that is the same partida (the schedule's model analysis adds to it instead of repeating it). */
+  function yaEnCapitulo(destino: CapituloDestino, p: PartidaNueva): { id: string; numero: string; descripcion: string } | null {
+    const x = doc?.subpresupuestos.find((y) => y.id === destino.spId);
+    const datos = datosDe(p);
+    const igual = x && datos ? igualEnCapitulo(x.items, destino.tituloId, datos) : null;
+    if (!igual) return null;
+    const numero = calculados.get(destino.spId)?.filas.find((f) => f.item.id === igual.id)?.numero ?? "";
+    return { id: igual.id, numero, descripcion: igual.descripcion };
+  }
+
+  /**
+   * Partidas from the schedule (model analysis) in a chapter: one the chapter already has is reused
+   * (its elements add up in that row); the new ones are created and the budget is saved at once.
+   */
+  async function crearPartidasEnCapitulo(destino: CapituloDestino, partidas: PartidaNueva[]): Promise<PartidaCreada[]> {
     const fuente = catalogo ? { insumos: catalogo.insumoMap, partidas: catalogo.partidaMap } : null;
-    const ids: string[] = [];
+    const hayQueCrear = partidas.some((p) => !yaEnCapitulo(destino, p));
+    if (hayQueCrear && s.dirty) throw new Error("El presupuesto tiene cambios sin guardar. Guárdalo primero (vuelve al presupuesto y pulsa Guardar) y repite este paso.");
+    const out: PartidaCreada[] = [];
+    let creadas = 0;
     setDoc((d) => {
       let next = d;
       const nuevos: Item[] = [];
+      out.length = 0;
+      creadas = 0;
+      const sp = d.subpresupuestos.find((x) => x.id === destino.spId);
       for (const p of partidas) {
+        const datos = datosDe(p);
+        if (!datos) throw new Error("Esa partida ya no está en el catálogo.");
+        // The chapter's rows and the ones created in this same request: the same partida is never repeated.
+        const igual = sp ? igualEnCapitulo(insertarEnCapitulo(sp.items, destino.tituloId, nuevos), destino.tituloId, datos) : null;
+        if (igual) {
+          out.push({ id: igual.id, existente: !nuevos.some((n) => n.id === igual.id) });
+          continue;
+        }
         const delCatalogo = "catalogoId" in p && fuente ? fuente.partidas.get(p.catalogoId) : undefined;
-        if ("catalogoId" in p && !delCatalogo) throw new Error("Esa partida ya no está en el catálogo.");
+        let item: Item;
         if (delCatalogo && fuente) {
           const r = partidaDesdeCatalogo(delCatalogo, fuente, next);
           next = { ...next, insumos: r.insumos, subpartidas: r.subpartidas };
-          nuevos.push(r.item);
+          item = r.item;
         } else if ("descripcion" in p) {
-          nuevos.push({ id: nuevoId(), tipo: "partida", nivel: 0, codigo: "", descripcion: p.descripcion, unidad: p.unidad, omniclass: "", rendimiento: 1, jornada: JORNADA, componentes: [], metrado: 0, origenId: null });
-        }
+          item = { id: nuevoId(), tipo: "partida", nivel: 0, codigo: "", descripcion: p.descripcion, unidad: p.unidad, omniclass: "", rendimiento: 1, jornada: JORNADA, componentes: [], metrado: 0, origenId: null };
+        } else throw new Error("Esa partida ya no está en el catálogo.");
+        nuevos.push(item);
+        out.push({ id: item.id, existente: false });
+        creadas++;
       }
-      ids.push(...nuevos.map((n) => n.id));
+      if (!nuevos.length) return d;
       return conSubpresupuesto(next, destino.spId, (x) => ({ ...x, items: insertarEnCapitulo(x.items, destino.tituloId, nuevos) }));
     });
+    if (!creadas) return out;
     const ok = await s.save();
     if (!ok) throw new Error("Las partidas quedaron en el presupuesto pero no se pudo guardarlo (otra persona lo guardó o se perdió la conexión). Vuelve al presupuesto, guárdalo y repite este paso.");
-    return ids;
+    return out;
   }
 
   /** Accepted AI resources go into the catalog, without a price; answers them as created. */
@@ -348,6 +395,28 @@ export default function PresupuestoApp({
     return out;
   }, [doc, resolver, metrado]);
   const cdTotal = useMemo(() => [...calculados.values()].reduce((sum, c) => sum + c.cd, 0), [calculados]);
+  /** The partidas that are more than once in a chapter («Unir partidas repetidas»). */
+  const repetidos = useMemo(() => (doc ? gruposRepetidos(doc) : []), [doc]);
+  const filasPorId = useMemo(() => {
+    const out = new Map<string, FilaPresupuesto>();
+    for (const c of calculados.values()) for (const f of c.filas) out.set(f.item.id, f);
+    return out;
+  }, [calculados]);
+  const filaUnir = useCallback(
+    (id: string): DatosFila => {
+      const f = filasPorId.get(id);
+      return { numero: f?.numero ?? "", metrado: f?.metrado ?? 0, delModelo: !!f?.metradoModelo, manual: f?.item.tipo === "partida" && f.item.modo === "manual", cu: f?.cu ?? null };
+    },
+    [filasPorId]
+  );
+
+  /** One row per group in the budget, saved with the reason (the elements and the schedule were moved before). */
+  async function unirRepetidas(uniones: UnionDocumento[], motivo: string): Promise<boolean> {
+    setDoc((d) => unirEnDocumento(d, uniones));
+    const u = selectedId ? uniones.find((x) => x.quitar.includes(selectedId)) : undefined;
+    if (u) setSelectedId(u.conservar);
+    return s.save(motivo);
+  }
   const fgg = useMemo(() => (doc ? factorGastos(totalGastos(doc.gastos).total, cdTotal) : 0), [doc, cdTotal]);
   const calc = sp ? calculados.get(sp.id) ?? null : null;
   const pie = useMemo(() => (sp && calc ? calcularPie(sp.pie, { cd: calc.cd, fgg }) : []), [sp, calc, fgg]);
@@ -533,6 +602,7 @@ export default function PresupuestoApp({
           ]),
           catalogo: catalogo?.partidas ?? [],
           crearPartidas: crearPartidasEnCapitulo,
+          yaEnCapitulo,
         }
       : null;
     return (
@@ -664,6 +734,19 @@ export default function PresupuestoApp({
               Revisadas: <b>{revision.revisadas}</b> de {revision.total}
             </span>
             {revision.pendientes.size > 0 && (filtrando ? <span>· ver todas ✕</span> : <span>· {revision.pendientes.size} pendientes</span>)}
+          </button>
+        )}
+        {canEdit && repetidos.length > 0 && (
+          <button
+            type="button"
+            className={m.chipRepetidas}
+            onClick={() => setDialogo({ tipo: "unir" })}
+            title="Hay partidas que están más de una vez en el mismo capítulo (misma unidad y la misma partida del catálogo, o el mismo código y descripción). Clic para ver cómo quedarían en una sola fila y unirlas."
+          >
+            <span className={m.num}>
+              <b>{repetidos.length}</b> partida{repetidos.length === 1 ? "" : "s"} repetida{repetidos.length === 1 ? "" : "s"}
+            </span>
+            <span>· unir</span>
           </button>
         )}
         <div className={m.acciones}>
@@ -1355,6 +1438,32 @@ export default function PresupuestoApp({
           </ConfirmDialog>
         );
       }
+      case "unir":
+        return (
+          <UnirPartidas
+            api={api}
+            grupos={repetidos}
+            filaDe={filaUnir}
+            nombreSp={(id) => (doc.subpresupuestos.length > 1 ? doc.subpresupuestos.find((x) => x.id === id)?.nombre ?? null : null)}
+            mediciones={s.resumen?.mediciones ?? []}
+            bloqueo={
+              s.dirty
+                ? "El presupuesto tiene cambios sin guardar: pulse «Guardar» antes de unir partidas (la unión guarda el presupuesto)."
+                : programacion.dirty
+                  ? "La programación tiene cambios sin guardar: guárdela antes de unir partidas, porque la unión también cambia sus paquetes."
+                  : ""
+            }
+            onUnir={unirRepetidas}
+            onProgramacionGuardada={() => {
+              if (programacion.prog) void programacion.recargar();
+            }}
+            onHecho={(texto) => {
+              close();
+              setAviso(texto);
+            }}
+            onClose={close}
+          />
+        );
       case "descartar":
         return (
           <ConfirmDialog

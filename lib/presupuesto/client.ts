@@ -165,6 +165,8 @@ export interface PresupuestoApi {
   /** Every linked element with the day it was built. */
   elementosEjecucion(): Promise<ElementoEjecucion[]>;
   elementosDe(filter: { itemIds?: string[]; ifcGuids?: string[] }): Promise<ElementoVinculado[]>;
+  /** Which partidas Compras (requisition lines) or Control de Obra (measurements) keep by their id; only the used ones appear. */
+  usosDePartidas(itemIds: string[]): Promise<Record<string, { compras: number; obra: number }>>;
   /** Each baseline task's % at a date by the states validated in Inspección 360°'s photos. */
   avanceDeFotos(fecha: string, peso: number): Promise<import("../inspeccion-360/seguimiento").AvanceFotosResponse>;
   /** Programación's traffic light at a date (only to look at; never saved). */
@@ -308,6 +310,14 @@ export function presupuestoApi(projectId: string, auth: TokenSource): Presupuest
       const guids = filter.ifcGuids ?? [];
       for (let i = 0; i < items.length; i += MAX_ELEMENTS_PER_REQUEST) await ask({ itemIds: items.slice(i, i + MAX_ELEMENTS_PER_REQUEST) });
       for (let i = 0; i < guids.length; i += MAX_ELEMENTS_PER_REQUEST) await ask({ ifcGuids: guids.slice(i, i + MAX_ELEMENTS_PER_REQUEST) });
+      return out;
+    },
+    async usosDePartidas(itemIds) {
+      const out: Record<string, { compras: number; obra: number }> = {};
+      for (let i = 0; i < itemIds.length; i += MAX_ELEMENTS_PER_REQUEST) {
+        const r = await request<{ usos: Record<string, { compras: number; obra: number }> }>("/partidas/usos", send("POST", { itemIds: itemIds.slice(i, i + MAX_ELEMENTS_PER_REQUEST) }));
+        Object.assign(out, r.usos);
+      }
       return out;
     },
     async guardarElementos(itemId, upsert, remove, motivo) {

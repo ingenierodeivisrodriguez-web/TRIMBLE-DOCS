@@ -1,6 +1,7 @@
 // How the budget table shows things (redesign, phase 1): which cost columns are
 // visible, the "Vínculo 3D" chip of a partida and the total shown in the status bar.
 import type { FilaPieCalculada } from "./calc";
+import { fmt } from "./format";
 import type { Rubro } from "./types";
 
 /** Labour and materials always; equipment, subcontracts and sub-partidas behind "Más columnas". */
@@ -29,13 +30,18 @@ export interface ChipVinculo {
  * The "Vínculo 3D" chip of a partida, or null when it has no model elements.
  * With the quantity from the model it shows that quantity; otherwise how many elements.
  */
-export function chipVinculo(elementos: number, metrado: number | null, delModelo: { campoLabel: string } | null): ChipVinculo | null {
+export function chipVinculo(elementos: number, metrado: number | null, delModelo: { campoLabel: string } | null, unidad = ""): ChipVinculo | null {
   if (elementos <= 0) return null;
-  const n = `${elementos} elemento${elementos === 1 ? "" : "s"} del modelo`;
+  const n = `${elementos.toLocaleString("en-US")} elemento${elementos === 1 ? "" : "s"} del modelo`;
+  const und = unidad.trim() ? ` ${unidad.trim()}` : "";
   if (delModelo && metrado !== null) {
-    return { texto: `3D ${cantidadCorta(metrado)}`, activo: true, title: `Metrado del modelo (${delModelo.campoLabel}): ${n}. Clic para verlos en el modelo.` };
+    return {
+      texto: `3D ${fmt(metrado)}${und} (${elementos.toLocaleString("en-US")} elem.)`,
+      activo: true,
+      title: `Metrado del modelo (${delModelo.campoLabel}): ${fmt(metrado)}${und}, la suma de ${n}. Clic para verlos en el modelo.`,
+    };
   }
-  return { texto: `3D · ${elementos}`, activo: false, title: `${n} vinculados; el metrado se escribe a mano. Clic para verlos en el modelo.` };
+  return { texto: `3D · ${elementos.toLocaleString("en-US")} elem.`, activo: false, title: `${n} vinculados; el metrado se escribe a mano. Clic para verlos en el modelo.` };
 }
 
 /** The total of the subpresupuesto: the last footer row that has a value, else the direct cost. */

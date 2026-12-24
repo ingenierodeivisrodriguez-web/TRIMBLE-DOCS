@@ -18,12 +18,16 @@ test("cantidad corta para el chip del vínculo 3D", () => {
 
 test("chip del vínculo 3D: metrado del modelo, metrado manual o sin elementos", () => {
   assert.equal(chipVinculo(0, 5, null), null);
-  const modelo = chipVinculo(12, 0.54, { campoLabel: "Volumen" })!;
-  assert.equal(modelo.texto, "3D 0.54");
+  const modelo = chipVinculo(12, 0.54, { campoLabel: "Volumen" }, "M3")!;
+  assert.equal(modelo.texto, "3D 0.54 M3 (12 elem.)");
   assert.equal(modelo.activo, true);
   assert.match(modelo.title, /Volumen/);
+  // The owner's joined partidas (23-12-2026): the total with its unit and how many elements.
+  assert.equal(chipVinculo(92, 147.552, { campoLabel: "NetVolume" }, "M3")!.texto, "3D 147.55 M3 (92 elem.)");
+  assert.equal(chipVinculo(11, 1317.54, { campoLabel: "NetSurfaceArea" }, "M2")!.texto, "3D 1,317.54 M2 (11 elem.)");
+  assert.equal(chipVinculo(1200, 5, { campoLabel: "Conteo" })!.texto, "3D 5.00 (1,200 elem.)");
   const manual = chipVinculo(1, 840, null)!;
-  assert.equal(manual.texto, "3D · 1");
+  assert.equal(manual.texto, "3D · 1 elem.");
   assert.equal(manual.activo, false);
   assert.match(manual.title, /1 elemento del modelo vinculados/);
 });

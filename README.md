@@ -1138,8 +1138,9 @@ Fase 1 (publicada): la pantalla tiene ahora tres franjas y una tarjeta.
     Materiales y **Vínculo 3D**. «Más columnas» agrega Equipos, Subcontratos y
     Subpartidas, y se recuerda en el navegador.
   - El chip **3D** reemplaza los botones «3D/Manual» y «▼ n». En azul muestra
-    el metrado que sale del modelo; en blanco, cuántos elementos tiene una
-    partida de metrado manual. Al pulsarlo se abre la memoria de cantidades.
+    el metrado que sale del modelo y cuántos elementos lo suman («3D 147.55 M3
+    (92 elem.)»); en blanco, cuántos elementos tiene una partida de metrado
+    manual («3D · 4 elem.»). Al pulsarlo se abre la memoria de cantidades.
   - La lógica está en `lib/presupuesto/tablaVista.ts`.
 - **Estados.**
   - Al cargar se ven filas grises con la misma forma.
@@ -1380,6 +1381,47 @@ el rediseño.
   y el total de hoy frente al nuevo con la diferencia; el pie se reemplaza
   solo al pulsar «Aplicar» (en este subpresupuesto o en todos), y luego hay
   que guardar. Los presupuestos que ya existen conservan su pie.
+
+**Una sola fila por partida (23-12-2026, sin SQL).** Primera de las 5 fases de
+la memoria de cantidades consolidada. Una partida va una sola vez en cada
+capítulo, con el metrado de todos sus elementos en esa fila.
+- **Cuándo dos filas son la misma partida** (`mismaPartida` y
+  `gruposRepetidos` en `lib/presupuesto/unirPartidas.ts`): la misma unidad y
+  el mismo origen en el catálogo, o el mismo código, descripción y unidad,
+  **dentro del mismo capítulo**. La misma partida en capítulos distintos
+  («PISO 1», «PISO 2») sigue separada, porque así lo pide la EDT por piso.
+- **No se vuelve a repetir.** El Asistente IA de la programación busca la
+  partida en el capítulo de destino antes de crearla: si ya está, no la copia
+  otra vez y le suma los elementos (`igualEnCapitulo`). En el paso 2 el chip
+  de la partida dice «(ya en el capítulo: no se repite)» y en «Partidas de
+  cada familia del modelo» la fila dice «Ya está: ítem 1.1». La importación de
+  Excel solo carga catálogos, y ya avisa los códigos repetidos.
+- **Las que ya están repetidas: chip violeta «N partidas repetidas · unir»**
+  en la barra de estado, solo con permiso de edición. Nada se une solo: abre
+  la ventana «Unir partidas repetidas» (`components/presupuesto/UnirPartidas.tsx`),
+  con un bloque por partida:
+  - cada copia con su ítem, sus elementos, su metrado (del modelo o escrito),
+    su C.U. y qué pasa con ella: queda, sale, o se deja separada con su
+    casilla;
+  - la copia que se usa en otra parte (líneas de requisición en Compras,
+    mediciones en Control de Obra o avance en algún corte; se leen con
+    `POST /api/presupuesto/partidas/usos`) es la que queda; una segunda copia
+    usada no se puede quitar y queda separada;
+  - si las copias tienen análisis de precios distintos, la persona elige cuál
+    se queda, viendo el C.U. de cada una;
+  - no se unen copias que miden sus elementos de forma distinta, ni una con
+    metrado escrito y otra con metrado del modelo: la ventana dice qué
+    igualar primero en el panel «Modelo BIM»;
+  - abajo de cada bloque, cuántos elementos y qué metrado tendrá la fila.
+- **«Unir N partidas»**: (1) mueve los elementos de las copias a la fila que
+  queda, con su forma de medir si no tenía y sus días ejecutados; (2) en la
+  programación, los paquetes que tenían varias copias quedan con una sola,
+  y cada % pasa a ser su parte de esa fila según el metrado (o el número de
+  elementos), con una línea en el historial del paquete; (3) guarda el
+  presupuesto sin las copias, con el motivo en el historial. Si algo falla,
+  se vuelve a pulsar: lo que ya se hizo no se repite. Pide guardar antes los
+  cambios del presupuesto y de la programación. Las líneas base no cambian:
+  conservan su foto.
 
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
@@ -2122,7 +2164,9 @@ actúa sobre la fila elegida (lógica en `lib/presupuesto/barraEdt.ts`, con prue
   del catálogo o nuevas por aceptar, aparece «Las partidas del catálogo y las nuevas, al aceptarlas, van
   en: [capítulo]» (por defecto al final del primer subpresupuesto, sin capítulo). Al pulsar «✓ Aceptar»
   en una de ellas se crea primero en el presupuesto, que se guarda de una vez (la del catálogo con su
-  análisis; la nueva sin análisis ni precio), y luego se ligan y miden sus elementos. Si el presupuesto
+  análisis; la nueva sin análisis ni precio), y luego se ligan y miden sus elementos. Si la misma partida
+  ya está en ese capítulo, no se crea otra vez: la fila dice «Ya está: ítem N» y los elementos se suman a
+  esa fila. Si el presupuesto
   tiene cambios sin guardar, se avisa y no se crea nada. Si la partida se creó pero falla el ligado, la
   fila queda como partida del presupuesto, así que al reintentar no se crea dos veces.
 - **Paso 3 «Secuencia y 4D» (21-12-2026):** a la derecha, un mini-Gantt de las actividades del alcance
@@ -2500,7 +2544,9 @@ solo cambia si se marca; una partida escrita en la actividad sin ninguno de sus
 elementos se señala para revisarla y no se quita. **«Aplicar partidas a las
 actividades»**: (1) crea las partidas del catálogo o nuevas en el capítulo y
 **guarda el presupuesto** (si el presupuesto tenía otros cambios sin guardar,
-pide guardarlo primero y no hace nada); (2) liga a cada partida los elementos
+pide guardarlo primero y no hace nada; una partida que ya está en ese capítulo
+no se crea otra vez, el chip dice «(ya en el capítulo: no se repite)» y sus
+elementos se suman a esa fila); (2) liga a cada partida los elementos
 del tipo que aún no mide, con la cantidad por su medición o la que sugiere su
 unidad, y le pone esa medición si no tenía; nunca reemplaza una cantidad ya
 ligada; (3) agrega las partidas y los % a las actividades. Después hay que

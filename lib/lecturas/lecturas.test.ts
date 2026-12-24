@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { supabaseCompras } from "./compras";
 import { supabaseLectura } from "./presupuesto";
+import { supabaseReferenciasPartida } from "./referenciasPartida";
 
 interface Llamada {
   url: string;
@@ -61,6 +62,27 @@ describe("lecturas de Presupuesto y Compras (solo GET)", () => {
     assert.ok(llamadas.every((x) => x.method === "GET"));
     assert.ok(llamadas.every((x) => /\/rest\/v1\/compras_[a-z_]+\?project_id=eq\.obra1&/.test(x.url)), "todo filtra por proyecto");
     assert.match(llamadas[0].url, /tipo=eq\.contrato&estado=eq\.aprobada/);
+  });
+
+  it("partidas usadas en Compras y Control de Obra: se cuentan solo con GET, por proyecto, sin las mediciones anuladas", async () => {
+    responder = (url) => {
+      const fila = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (url.includes("/compras_requisicion_lineas?")) return fila([{ partida_item_id: "p1" }, { partida_item_id: "p1" }]);
+      if (url.includes("/obra_mediciones?")) return fila([{ partida_id: "p2" }]);
+      return fila([]);
+    };
+    const usos = await supabaseReferenciasPartida()!.usos("obra1", ["p1", "p2", "p3", "p1"]);
+    assert.deepEqual(usos, { p1: { compras: 2, obra: 0 }, p2: { compras: 0, obra: 1 } });
+    assert.equal(llamadas.length, 2);
+    assert.ok(llamadas.every((x) => x.method === "GET"));
+    assert.ok(llamadas.every((x) => /\/rest\/v1\/(compras_requisicion_lineas|obra_mediciones)\?project_id=eq\.obra1&/.test(x.url)), "todo filtra por proyecto");
+    assert.match(llamadas[0].url, /partida_item_id=in\.\("p1","p2","p3"\)/);
+    assert.match(llamadas[1].url, /partida_id=in\.\("p1","p2","p3"\)&estado=neq\.anulada/);
+  });
+
+  it("partidas usadas: sin las tablas de Compras o de Control de Obra, nada las usa", async () => {
+    responder = () => new Response(JSON.stringify({ code: "42P01", message: 'relation "public.obra_mediciones" does not exist' }), { status: 404 });
+    assert.deepEqual(await supabaseReferenciasPartida()!.usos("obra1", ["p1"]), {});
   });
 
   it("sin las tablas de Compras no hay contratos (la obra puede ser por administración directa)", async () => {

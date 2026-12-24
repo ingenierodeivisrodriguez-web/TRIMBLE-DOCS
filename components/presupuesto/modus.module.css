@@ -1205,6 +1205,28 @@
   padding-left: 18px;
 }
 
+/* The «N partidas repetidas · unir» dialog. */
+.unirCuerpo { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.unirIntro { margin: 0; color: var(--texto-2, #464b52); line-height: 1.45; }
+.unirGrupo { border: 1px solid var(--borde, #cbcdd6); border-radius: 6px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.unirGrupo[data-estado="bloqueado"] { border-color: #f0c98a; background: #fffdf7; }
+.unirGrupo[data-estado="omitido"] { opacity: 0.75; }
+.unirCab { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.unirCab label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.unirGris { color: var(--texto-2, #6a6e79); font-weight: 400; }
+.unirTabla { width: 100%; border-collapse: collapse; font-size: 12px; }
+.unirTabla th { text-align: left; font-weight: 600; color: var(--texto-2, #464b52); border-bottom: 1px solid var(--borde, #cbcdd6); padding: 3px 6px; }
+.unirTabla td { border-bottom: 1px solid #eef0f4; padding: 3px 6px; vertical-align: top; }
+.unirTabla tr[data-queda="si"] td { background: #eef6fc; }
+.unirTabla tr[data-fuera="si"] td { color: var(--texto-2, #6a6e79); }
+.unirTabla th:first-child, .unirTabla td:first-child { width: 22px; }
+.unirDer { text-align: right !important; white-space: nowrap; }
+.unirAnalisis { border: 1px solid #eef0f4; border-radius: 4px; margin: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.unirAnalisis legend { font-weight: 600; padding: 0 4px; }
+.unirAnalisis label { display: flex; gap: 6px; align-items: baseline; }
+.unirResultado { margin: 0; }
+.unirResumen { margin-right: auto; color: var(--texto-2, #464b52); font-size: 12.5px; }
+
 /* «Revisadas X de Y» chip and pending reasons (phase 7). */
 .chipRevision {
   min-height: 26px;
@@ -1241,6 +1263,16 @@
 .chipRevision:focus-visible {
   outline: 2px solid var(--azul);
   outline-offset: 1px;
+}
+/* «N partidas repetidas · unir»: after the chip it composes, so its colours win. */
+.chipRepetidas {
+  composes: chipRevision;
+  border-color: #c9b6f5;
+  background: #f5f0ff;
+  color: var(--violeta, #7c3aed);
+}
+.chipRepetidas:hover:not(:disabled) {
+  border-color: var(--violeta, #7c3aed);
 }
 .marcaPendiente {
   display: inline-flex;
@@ -3287,6 +3319,8 @@
 .famOrigen[data-fuente="catalogo"] { background: #e6f1fb; color: var(--azul, #0063a3); }
 .famOrigen[data-fuente="nueva"] { background: var(--violeta-claro, #f1ebff); color: var(--violeta, #7c3aed); }
 .famMedida { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+/* A catalog or new proposal the chosen chapter already has: accepting adds to that row. */
+.famYa { display: block; margin-top: 2px; color: #1e6b2e; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .famBadgeNueva { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 10.5px; font-weight: 600; background: var(--violeta, #7c3aed); color: #fff; margin-left: 4px; }
 .famSub[data-fuente="nueva"] td:first-child { box-shadow: inset 3px 0 0 var(--violeta, #7c3aed); }
 .famDestino { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--texto-2, #464b52); }

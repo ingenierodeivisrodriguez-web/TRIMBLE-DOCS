@@ -27,9 +27,11 @@ import {
   revisionModelos,
   marcarModeloRevisado,
   getHistorial,
+  usosDePartidas,
 } from "./service";
 import { programacionVacia } from "./programacion";
 import { memoryStore, PresupuestoStore } from "./store";
+import { memoriaReferenciasPartida } from "../lecturas/referenciasPartida";
 import type { PresupuestoDoc, Programacion } from "./types";
 
 const admin: Caller = { id: "u1", name: "Ana", isAdmin: true };
@@ -402,5 +404,16 @@ describe("regla del 100 % y partidas quitadas al guardar la programación", () =
     assert.equal(final.anuladas![0].anulacion.por, admin.name);
     assert.equal(final.anuladas![0].historial![0].por, admin.name);
     await rejects(guardarProgramacion(ctx(store, admin), { programacion: { ...final, anuladas: [{ ...final.anuladas![0], anulacion: { ...final.anuladas![0].anulacion, motivo: " " } }] }, version: 3 }), 400);
+  });
+});
+
+describe("partidas que usan otras extensiones (Unir partidas repetidas)", () => {
+  it("dice cuáles usan Compras o Control de Obra, y sin poder revisarlo no responde «ninguna»", async () => {
+    const store = memoryStore();
+    const conLectura: Ctx = { ...ctx(store, lector), deps: { ...ctx(store, lector).deps, referenciasPartida: () => memoriaReferenciasPartida({ [OBRA]: { p1: { compras: 1, obra: 0 } } }) } };
+    assert.deepEqual(await usosDePartidas(conLectura, { itemIds: ["p1", "p2"] }), { usos: { p1: { compras: 1, obra: 0 } } });
+    assert.deepEqual(await usosDePartidas(conLectura, {}), { usos: {} });
+    await rejects(usosDePartidas(conLectura, { itemIds: ["no válido"] }), 400);
+    await rejects(usosDePartidas(ctx(store, lector), { itemIds: ["p1"] }), 503);
   });
 });

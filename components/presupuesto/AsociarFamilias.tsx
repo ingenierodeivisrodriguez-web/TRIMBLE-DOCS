@@ -13,7 +13,7 @@ import { MAX_PARTIDAS_BIM_IA } from "../../lib/presupuesto/ia/partidasBim";
 import type { EstadoCupo } from "../../lib/presupuesto/ia/tipos";
 import { sugerirCampo } from "../../lib/presupuesto/medicion";
 import { CONTEO, FORMULA, MAX_ELEMENTS_PER_REQUEST, type Medicion, type Memoria } from "../../lib/presupuesto/types";
-import { useAccionesPresupuesto } from "./AccionesPresupuesto";
+import { useAccionesPresupuesto, type PartidaNueva } from "./AccionesPresupuesto";
 import { conReintento } from "./AsistenteIAFases";
 import m from "./modus.module.css";
 import type { PartidaDelPresupuesto } from "./SecuenciaBim";
@@ -113,7 +113,24 @@ export default function AsociarFamilias({
     return { numero: "", descripcion: x.descripcion, unidad: x.unidad };
   };
   /** Steel in kg with no measure yet: it needs its ratio before accepting. */
-  const pideCuantia = (x: Propuesta) => esKg(datosDe(x).unidad) && !(x.fuente === "presupuesto" && medicionDe.get(x.ref)?.campo);
+  /** What to ask the budget for a catalog or new proposal (null: it is already a budget partida). */
+  const pedidaDe = (x: Propuesta): PartidaNueva | null => {
+    if (x.fuente === "presupuesto") return null;
+    const d = datosDe(x);
+    return x.fuente === "catalogo" ? { catalogoId: x.ref } : { descripcion: d.descripcion.trim(), unidad: d.unidad.trim() };
+  };
+  /** The row of the chosen chapter that already is this catalog or new partida: accepting adds the elements to it. */
+  const yaEnPresupuesto = (x: Propuesta) => {
+    const pedida = pedidaDe(x);
+    const cap = capitulos[destino];
+    return pedida && cap && acciones ? acciones.yaEnCapitulo(cap, pedida) : null;
+  };
+  /** The budget row a proposal ends in (itself, or the one of the chapter it adds to). */
+  const filaDe = (x: Propuesta) => (x.fuente === "presupuesto" ? x.ref : yaEnPresupuesto(x)?.id ?? null);
+  const pideCuantia = (x: Propuesta) => {
+    const fila = filaDe(x);
+    return esKg(datosDe(x).unidad) && !(fila && medicionDe.get(fila)?.campo);
+  };
   const aviso = avisoFuentes(partidasPresupuesto.length, catalogo.length);
   const hayPorCrear = Object.values(propuestas).some((l) => l.some((x) => x.fuente !== "presupuesto"));
 
@@ -233,13 +250,15 @@ export default function AsociarFamilias({
 
   /**
    * Links a family's elements (the ones still missing) to a partida. One from the catalog or new is
-   * first created in the chosen chapter of the budget (it is saved), then its elements are linked.
+   * first created in the chosen chapter of the budget (it is saved), then its elements are linked;
+   * if the chapter already has that partida, the elements add up in that row (it is never repeated).
    */
   async function aceptar(f: FamiliaModelo, x: Propuesta) {
     if (!mediciones) return;
     const d = datosDe(x);
     const cuantia = x.cuantia;
-    const guardada = x.fuente === "presupuesto" ? medicionDe.get(x.ref) : undefined;
+    const yaEsta = yaEnPresupuesto(x);
+    const guardada = medicionDe.get(filaDe(x) ?? "");
     if (x.fuente === "presupuesto" && !porId.has(x.ref)) return;
     if (esKg(d.unidad) && !guardada?.campo && !(cuantia && cuantia > 0)) {
       setEditando({ clave: f.clave, itemId: x.clave });
@@ -260,11 +279,14 @@ export default function AsociarFamilias({
     let hechos: Nuevo[] = [];
     let itemId = x.ref;
     let creada = false;
+    let sumada = false;
     try {
       if (x.fuente !== "presupuesto") {
-        const [id] = await acciones!.crearPartidas(cap!, [x.fuente === "catalogo" ? { catalogoId: x.ref } : { descripcion: d.descripcion.trim(), unidad: d.unidad.trim() }]);
+        const [r] = await acciones!.crearPartidas(cap!, [pedidaDe(x)!]);
+        const id = r.id;
         itemId = id;
-        creada = true;
+        creada = !r.existente;
+        sumada = r.existente;
         // From now on it is a budget partida: a retry links it, it is never created twice.
         setPropuestas((pr) => ({ ...pr, [f.clave]: (pr[f.clave] ?? []).map((y) => (y.clave === x.clave ? { ...y, clave: id, fuente: "presupuesto" as const, ref: id } : y)) }));
       }
@@ -273,17 +295,20 @@ export default function AsociarFamilias({
       const faltan = new Set(f.miembros.map((x) => x.guid).filter((g) => !ya.has(g)));
       const fila = medirFamilia(f.miembros, p, leido.asociados, leido.registros, leido.datasets, mediciones, cuantia);
       if (fila && fila.campo) {
-        hechos = await guardar(itemId, fila, faltan, !guardada?.campo);
+        // A partida already measured keeps how it is measured (its other elements were measured that way).
+        hechos = await guardar(itemId, fila, faltan, !medicionDe.get(itemId)?.campo);
       } else {
         // Nothing measures them: linked without quantity (they count by number until measured).
         const sinMedir = { ...(fila ?? { campos: [], unidad: p.unidad, campoLabel: "", formula: null }), campo: null, valores: f.miembros.map((x) => ({ ifcGuid: x.guid, modelId: x.modelId, cantidad: null, memoria: null })) } as unknown as ReturnType<typeof cantidadesDelModelo>[number];
         hechos = await guardar(itemId, sinMedir, faltan, false);
       }
-      quitarPropuesta(f.clave, creada ? itemId : x.clave);
+      quitarPropuesta(f.clave, x.fuente !== "presupuesto" ? itemId : x.clave);
       setEditando(null);
-      const creadaTexto = !creada
-        ? ""
-        : `«${d.descripcion}» quedó en el presupuesto, en ${cap!.nombre}${x.fuente === "catalogo" ? ", con su análisis del catálogo" : ", sin análisis de precios: pídalo en el Asistente IA del presupuesto («Análisis (APU)») o escríbalo a mano"}. `;
+      const creadaTexto = sumada
+        ? `«${d.descripcion}» ya estaba en el presupuesto${yaEsta?.numero ? ` (ítem ${yaEsta.numero})` : ""}: no se repitió la partida, los elementos se sumaron a esa fila. `
+        : !creada
+          ? ""
+          : `«${d.descripcion}» quedó en el presupuesto, en ${cap!.nombre}${x.fuente === "catalogo" ? ", con su análisis del catálogo" : ", sin análisis de precios: pídalo en el Asistente IA del presupuesto («Análisis (APU)») o escríbalo a mano"}. `;
       setNota({
         kind: "info",
         texto: `${creadaTexto}${hechos.length} elemento(s) de ${f.nombre} quedaron en «${d.descripcion}»${fila?.campo ? ` (${fila.campoLabel})` : ", sin medir: no tienen un dato que sirva para su unidad"}.`,
@@ -323,13 +348,14 @@ export default function AsociarFamilias({
 
   if (!familias.length) return <p className={m.asisAviso}>El modelo leído no tiene elementos con IFCGUID para asociar.</p>;
 
-  /** The «Sale de» cell: where the partida comes from, and under it how it is measured. */
-  const saleDe = (fuente: FuentePartidaBim, ia: boolean, medida: string, titulo: string) => (
+  /** The «Sale de» cell: where the partida comes from, and under it how it is measured (and the row it adds to). */
+  const saleDe = (fuente: FuentePartidaBim, ia: boolean, medida: string, titulo: string, ya: string | null = null) => (
     <td className={m.famFuente} title={titulo}>
       <span className={m.famOrigen} data-fuente={fuente}>
         {fuente === "nueva" && !ia ? "Nueva" : ORIGEN[fuente]}
       </span>
       <span className={m.famMedida}>{medida}</span>
+      {ya && <span className={m.famYa}>{ya}</span>}
     </td>
   );
 
@@ -494,7 +520,8 @@ export default function AsociarFamilias({
                 {abierta &&
                   props.map((x) => {
                     const d = datosDe(x);
-                    const fila = mediciones && d.unidad ? medirFamilia(f.miembros, { id: x.fuente === "presupuesto" ? x.ref : x.clave, unidad: d.unidad }, leido.asociados, leido.registros, leido.datasets, mediciones, x.cuantia) : null;
+                    const ya = yaEnPresupuesto(x);
+                    const fila = mediciones && d.unidad ? medirFamilia(f.miembros, { id: filaDe(x) ?? x.clave, unidad: d.unidad }, leido.asociados, leido.registros, leido.datasets, mediciones, x.cuantia) : null;
                     const editar = editando?.clave === f.clave && editando.itemId === x.clave;
                     const kg = pideCuantia(x);
                     const nueva = x.fuente === "nueva";
@@ -514,7 +541,13 @@ export default function AsociarFamilias({
                         </td>
                         <td>{editar && nueva ? <TextCommit value={x.unidad} ariaLabel="Unidad de la partida nueva" placeholder="Und" maxLength={20} onCommit={(v) => v.trim() && cambiarPropuesta(f.clave, x.clave, { unidad: v.trim().toUpperCase() })} /> : d.unidad}</td>
                         <td className={`${m.famDer} ${m.num}`}>{fila?.total !== null && fila?.total !== undefined ? fmt(fila.total, 4) : "—"}</td>
-                        {saleDe(x.fuente, x.ia, medida, x.motivo ? `${ORIGEN[x.fuente]}: ${x.motivo}` : fila?.campoLabel || "")}
+                        {saleDe(
+                          x.fuente,
+                          x.ia,
+                          medida,
+                          ya ? `Ya está en el presupuesto${ya.numero ? ` como ítem ${ya.numero}` : ""}, en el capítulo elegido: al aceptar, los elementos se suman a esa fila` : x.motivo ? `${ORIGEN[x.fuente]}: ${x.motivo}` : fila?.campoLabel || "",
+                          ya ? (ya.numero ? `Ya está: ítem ${ya.numero}` : "Ya está en el presupuesto") : null
+                        )}
                         <td className={m.famDer}>
                           {editar && (kg || nueva) ? (
                             <span className={m.famEdit}>
@@ -537,7 +570,13 @@ export default function AsociarFamilias({
                                 className={m.famAceptar}
                                 disabled={ocupado || !mediciones}
                                 onClick={() => void aceptar(f, x)}
-                                title={x.fuente === "presupuesto" ? "Vincula los elementos a esta partida" : "Crea la partida en el presupuesto (en el capítulo elegido arriba) y vincula los elementos"}
+                                title={
+                                  x.fuente === "presupuesto"
+                                    ? "Vincula los elementos a esta partida"
+                                    : ya
+                                      ? `La partida ya está en el capítulo elegido${ya.numero ? ` (ítem ${ya.numero})` : ""}: los elementos se suman a esa fila, sin repetirla`
+                                      : "Crea la partida en el presupuesto (en el capítulo elegido arriba) y vincula los elementos"
+                                }
                               >
                                 ✓ Aceptar
                               </button>

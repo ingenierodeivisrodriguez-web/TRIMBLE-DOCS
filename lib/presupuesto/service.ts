@@ -58,6 +58,8 @@ export interface Deps {
   ahora?: () => Date;
   /** Read-only access to Inspección 360°'s validated states («Leer el avance de las fotos 360°»). */
   inspeccion360?: () => import("../lecturas/inspeccion360").LecturaInspeccion360;
+  /** Read-only: which partidas Compras or Control de Obra keep by their id («Unir partidas repetidas»). */
+  referenciasPartida?: () => import("../lecturas/referenciasPartida").LecturaReferenciasPartida;
 }
 
 export interface Ctx {
@@ -504,6 +506,20 @@ export async function consultarElementos(ctx: Ctx, body: unknown): Promise<{ ele
     ...(ifcGuids.length ? await ctx.store.getElementos(ctx.projectId, { ifcGuids }) : []),
   ];
   return { elementos: await conValoresDePropiedades(ctx, elementos) };
+}
+
+/**
+ * { itemIds }: which of these partidas another extension keeps by its id (a Compras requisition
+ * line, a Control de Obra measurement): «Unir partidas repetidas» never removes one of those rows.
+ */
+export async function usosDePartidas(ctx: Ctx, body: unknown): Promise<{ usos: Record<string, { compras: number; obra: number }> }> {
+  const o = (body ?? {}) as { itemIds?: unknown };
+  const itemIds = stringList(o.itemIds, "Partidas", ITEM_ID);
+  if (!itemIds.length) return { usos: {} };
+  const lectura = ctx.deps.referenciasPartida?.();
+  // Without it nothing could tell a used row apart: the join is refused rather than risked.
+  if (!lectura) throw new ServiceError("No se pudo revisar si Compras o Control de Obra usan estas partidas. Intente de nuevo más tarde.", 503);
+  return { usos: await lectura.usos(ctx.projectId, itemIds) };
 }
 
 /** Leaves, for this user's viewer panel, the elements they asked to see in 3D (any member of the project may). */
