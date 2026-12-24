@@ -2,6 +2,7 @@
 // each partida (its analysis, quantity, specification) and in the budget's
 // prices, written as lines a person reads. The history is append-only.
 import { fmt } from "./format";
+import { formulaLinea, mismasMedidas, nombreLinea, parcialLinea } from "./metradoManual";
 import type { Componente, InsumoPresupuesto, ItemPartida, PresupuestoDoc, Subpartida } from "./types";
 
 export type AccionHistorial = "creo" | "modifico" | "elimino" | "vinculo" | "desvinculo" | "precio";
@@ -91,11 +92,36 @@ function cambiosPartida(antes: ItemPartida, despues: ItemPartida, docAntes: Pres
   if (antes.rendimiento !== despues.rendimiento) out.push(`Rendimiento: ${cant(antes.rendimiento)} → ${cant(despues.rendimiento)} ${despues.unidad}/día.`);
   if (antes.jornada !== despues.jornada) out.push(`Jornada: ${cant(antes.jornada)} → ${cant(despues.jornada)} h.`);
   out.push(...cambiosComponentes(antes, despues, docAntes, docDespues));
+  out.push(...cambiosLineas(antes, despues));
   const ea = antes.edt;
   const ed = despues.edt;
   if ((ea?.descripcion ?? "") !== (ed?.descripcion ?? "")) out.push("Cambió la descripción del trabajo.");
   if ((ea?.criterios ?? "") !== (ed?.criterios ?? "")) out.push("Cambió los criterios de aceptación.");
   if ((ea?.responsable ?? "") !== (ed?.responsable ?? "")) out.push(`Responsable: ${ea?.responsable || "—"} → ${ed?.responsable || "—"}.`);
+  return out;
+}
+
+/** The manual metrado lines added, changed or removed. */
+function cambiosLineas(antes: ItemPartida, despues: ItemPartida): string[] {
+  const previas = new Map((antes.lineasMetrado ?? []).map((l) => [l.id, l]));
+  const ahora = new Set((despues.lineasMetrado ?? []).map((l) => l.id));
+  const und = despues.unidad;
+  const out: string[] = [];
+  for (const l of despues.lineasMetrado ?? []) {
+    const p = previas.get(l.id);
+    if (!p) {
+      out.push(`Metrado manual: agregó ${nombreLinea(l)}, ${formulaLinea(l)} = ${cant(parcialLinea(l))} ${und}.`);
+      continue;
+    }
+    const medidas = !mismasMedidas(p, l);
+    if (!medidas && p.descripcion === l.descripcion && p.ubicacion === l.ubicacion) continue;
+    const a = parcialLinea(p);
+    const d = parcialLinea(l);
+    out.push(`Metrado manual: cambió ${nombreLinea(l)}${medidas ? `, ${formulaLinea(l)}` : ""}${a !== d ? `: ${cant(a)} → ${cant(d)} ${und}` : ""}.`);
+  }
+  for (const p of antes.lineasMetrado ?? []) {
+    if (!ahora.has(p.id)) out.push(`Metrado manual: quitó ${nombreLinea(p)}, ${cant(parcialLinea(p))} ${und}.`);
+  }
   return out;
 }
 

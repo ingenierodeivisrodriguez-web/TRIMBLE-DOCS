@@ -5,6 +5,7 @@
 import { calcularApu, redondear } from "./calc";
 import { resolverPresupuesto } from "./doc";
 import { fmt } from "./format";
+import { sumaLineas } from "./metradoManual";
 import { numerar } from "./tree";
 import type { ItemPartida, PresupuestoDoc } from "./types";
 
@@ -74,6 +75,7 @@ function campos(p: ItemPartida | undefined, doc: PresupuestoDoc): Record<string,
     Descripción: p.descripcion,
     Unidad: p.unidad,
     Metrado: p.modo === "3d" ? "del modelo" : `${cant(p.metrado)} ${p.unidad}`,
+    "Metrado manual": p.lineasMetrado?.length ? `${p.lineasMetrado.length} línea(s) · ${cant(sumaLineas(p.lineasMetrado) ?? 0)} ${p.unidad}` : "—",
     Rendimiento: `${cant(p.rendimiento)} ${p.unidad}/día`,
     Jornada: `${cant(p.jornada)} h`,
     // The analysis is compared by its resources; its unit cost is what the person reads.

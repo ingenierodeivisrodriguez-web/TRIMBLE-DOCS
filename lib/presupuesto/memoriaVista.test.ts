@@ -232,5 +232,7 @@ describe("pantalla de la memoria de cantidades: criterios, fórmulas y fuente", 
     assert.deepEqual(fuenteDelMetrado({ suma: 27.55, ajuste: 120, total: 147.55 }), { modelo: 27.55, manual: 120, pctModelo: 18.7 });
     assert.deepEqual(fuenteDelMetrado({ suma: 7.74, ajuste: null, total: 7.74 }), { modelo: 7.74, manual: 0, pctModelo: 100 });
     assert.equal(fuenteDelMetrado({ suma: null, ajuste: null, total: 0 }).pctModelo, null);
+    // the manual metrado lines count as manual
+    assert.deepEqual(fuenteDelMetrado({ suma: 27.55, ajuste: null, manual: 120, total: 147.55 }), { modelo: 27.55, manual: 120, pctModelo: 18.7 });
   });
 });

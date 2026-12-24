@@ -17,6 +17,8 @@ export interface DatosFila {
   delModelo: boolean;
   /** Set to «metrado escrito» by a person. */
   manual: boolean;
+  /** What its manual metrado lines add to its elements. */
+  lineas?: number;
   cu: number | null;
 }
 
@@ -124,7 +126,7 @@ export default function UnirPartidas({
         g.partidas.map((p) => {
           const f = filaDe(p.id);
           const med = medicionDe.get(p.id);
-          return [p.id, { metrado: f.metrado, delModelo: f.delModelo, manual: f.manual, medicion: med ? { campo: med.campo, campoLabel: med.campoLabel, formula: med.formula ?? null } : null, elementos: leido.elementos.get(p.id) ?? [], enUso: leido.enUso.get(p.id) ?? [] }];
+          return [p.id, { metrado: f.metrado, delModelo: f.delModelo, manual: f.manual, lineas: f.lineas, medicion: med ? { campo: med.campo, campoLabel: med.campoLabel, formula: med.formula ?? null } : null, elementos: leido.elementos.get(p.id) ?? [], enUso: leido.enUso.get(p.id) ?? [] }];
         })
       );
       out.set(clave(g), planUnion(g, info, { dejarFuera: fuera[clave(g)], analisisDe: analisis[clave(g)] ?? null }, nombre));

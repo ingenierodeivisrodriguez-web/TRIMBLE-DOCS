@@ -72,7 +72,10 @@ export function contextoPresupuesto(
       const notas: string[] = [];
       if (!f.item.componentes.length) notas.push("sin análisis");
       if (!f.metrado) notas.push("sin metrado");
-      if (f.metradoModelo) notas.push(`metrado del modelo 3D (${f.metradoModelo.elementos} elementos)`);
+      if (f.metradoModelo) {
+        const lineas = f.metradoModelo.lineas ? ` y ${f.metradoModelo.lineas} línea(s) de metrado manual` : "";
+        notas.push(`metrado del modelo 3D (${f.metradoModelo.elementos} elementos${lineas})`);
+      }
       const sinPrecio = f.apu?.lineas.filter((l) => !l.porcentaje && !l.error && l.precio === 0).length ?? 0;
       if (sinPrecio) notas.push(`${sinPrecio} insumo(s) sin precio`);
       const r = f.rubros;

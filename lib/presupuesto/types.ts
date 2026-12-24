@@ -127,7 +127,34 @@ export interface ItemPartida extends PartidaData {
   modo?: ModoMetrado;
   /** The reference row its rendimiento was taken from (shown while the rendimiento is still that value). */
   rendimientoRef?: RendimientoRefPartida;
+  /**
+   * The manual metrado: lines for what the model doesn't have (or to correct it), added to the
+   * quantity of its elements. They don't count while the quantity is typed ("manual").
+   */
+  lineasMetrado?: LineaMetrado[];
 }
+
+/**
+ * A line of a partida's manual metrado: N.º de veces × largo × ancho × alto (the dimensions
+ * left empty don't multiply), or a quantity written directly in the partida's unit.
+ */
+export interface LineaMetrado {
+  id: string;
+  descripcion: string;
+  /** Where it is (piso, eje, tramo...), free text. */
+  ubicacion: string;
+  /** N.º de veces; negative for a deduction. Empty counts as 1. */
+  veces: number | null;
+  /** Dimensions in metres. */
+  largo: number | null;
+  ancho: number | null;
+  alto: number | null;
+  /** A quantity written instead of the dimensions. */
+  cantidad: number | null;
+}
+
+/** At most this many manual lines in a partida. */
+export const MAX_LINEAS_METRADO = 500;
 
 /** Where a partida's rendimiento came from: a row of the reference table. */
 export interface RendimientoRefPartida {
@@ -142,6 +169,9 @@ export interface MetradoModeloInfo {
   valor: number;
   elementos: number;
   campoLabel: string;
+  /** What its manual metrado lines add, and how many there are. */
+  manual?: number;
+  lineas?: number;
 }
 
 export type ModoMetrado = "manual" | "3d";

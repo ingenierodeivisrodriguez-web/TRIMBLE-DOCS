@@ -186,9 +186,14 @@ export function calcularApu(apu: Apu, r: Resolver, options: ApuOptions = {}): Ap
 
 /** A partida's quantity from its model elements. */
 export interface MetradoModelo {
+  /** The partida's quantity: what its model elements add up to, plus its manual lines. */
   valor: number;
   elementos: number;
   campoLabel: string;
+  /** What its manual lines add up to (only when it has some). */
+  manual?: number;
+  /** How many manual lines it has. */
+  lineas?: number;
 }
 
 export interface FilaPresupuesto {

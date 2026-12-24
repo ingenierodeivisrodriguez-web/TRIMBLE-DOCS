@@ -16,7 +16,11 @@ export function conPartida(doc: PresupuestoDoc, spId: string, itemId: string, ch
 
 /** A copy of rows with new ids (pasting a copy must not share ids with the original). */
 export function clonarBloque(items: Item[]): Item[] {
-  return items.map((i) => (i.tipo === "partida" ? { ...i, id: nuevoId(), componentes: i.componentes.map((c) => ({ ...c })) } : { ...i, id: nuevoId() }));
+  return items.map((i) =>
+    i.tipo === "partida"
+      ? { ...i, id: nuevoId(), componentes: i.componentes.map((c) => ({ ...c })), ...(i.lineasMetrado ? { lineasMetrado: i.lineasMetrado.map((l) => ({ ...l })) } : {}) }
+      : { ...i, id: nuevoId() }
+  );
 }
 
 /** Where a row is: its subpresupuesto and index. */

@@ -189,6 +189,8 @@ export interface Columna {
   align?: "left" | "right" | "center";
   /** Decimals, for numeric columns. */
   decimales?: number;
+  /** A quantity: two decimals, up to four when it has them (0.512, not 0.51). */
+  cantidad?: boolean;
 }
 
 export interface FilaTabla {
@@ -204,6 +206,8 @@ export interface Tabla {
   hoja: string;
   columnas: Columna[];
   filas: FilaTabla[];
+  /** In the PDF, left-aligned text may run into the empty cells to its right (long group labels). */
+  desbordar?: boolean;
 }
 
 export async function exportarExcel(tablas: Tabla[], nombre: string) {
@@ -227,7 +231,8 @@ export async function exportarExcel(tablas: Tabla[], nombre: string) {
       t.columnas.forEach((c, i) => {
         const cell = row.getCell(i + 1);
         if (c.decimales !== undefined) cell.numFmt = c.decimales === 0 ? "#,##0" : `#,##0.${"0".repeat(c.decimales)}`;
-        cell.alignment = { horizontal: c.align ?? (c.decimales !== undefined ? "right" : "left"), indent: i === 1 && f.nivel ? f.nivel : undefined };
+        else if (c.cantidad) cell.numFmt = "#,##0.00##";
+        cell.alignment = { horizontal: c.align ?? (c.decimales !== undefined || c.cantidad ? "right" : "left"), indent: i === 1 && f.nivel ? f.nivel : undefined };
       });
     }
   }

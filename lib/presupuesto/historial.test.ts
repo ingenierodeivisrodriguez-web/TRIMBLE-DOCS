@@ -72,3 +72,21 @@ test("vínculos del modelo, insumos de la partida y motivo", () => {
   assert.equal(motivoLimpio(""), null);
   assert.equal(motivoLimpio(5), null);
 });
+
+test("las líneas del metrado manual que se agregan, cambian o quitan quedan en el historial", () => {
+  const l = (id: string, extra = {}) => ({ id, descripcion: "Losa de escalera", ubicacion: "Eje 3-4", veces: 2, largo: 4, ancho: 3, alto: 0.15, cantidad: null, ...extra });
+  const vano = { id: "l2", descripcion: "Vano de ducto", ubicacion: "", veces: -1, largo: null, ancho: null, alto: null, cantidad: 0.36 };
+  const [agrego] = cambiosDocumento(doc([{ modo: "3d" }]), doc([{ modo: "3d", lineasMetrado: [l("l1"), vano] }]));
+  assert.deepEqual(agrego.detalle, [
+    "Metrado manual: agregó «Losa de escalera» (Eje 3-4), 2 × 4.00 × 3.00 × 0.15 = 3.6 M3.",
+    "Metrado manual: agregó «Vano de ducto», -1 × 0.36 = -0.36 M3.",
+  ]);
+  const [cambio] = cambiosDocumento(doc([{ modo: "3d", lineasMetrado: [l("l1"), vano] }]), doc([{ modo: "3d", lineasMetrado: [l("l1", { alto: 0.18 })] }]));
+  assert.deepEqual(cambio.detalle, [
+    "Metrado manual: cambió «Losa de escalera» (Eje 3-4), 2 × 4.00 × 3.00 × 0.18: 3.6 → 4.32 M3.",
+    "Metrado manual: quitó «Vano de ducto», -0.36 M3.",
+  ]);
+  const [texto] = cambiosDocumento(doc([{ modo: "3d", lineasMetrado: [l("l1")] }]), doc([{ modo: "3d", lineasMetrado: [l("l1", { ubicacion: "Eje 4-5" })] }]));
+  assert.deepEqual(texto.detalle, ["Metrado manual: cambió «Losa de escalera» (Eje 4-5)."]);
+});
+

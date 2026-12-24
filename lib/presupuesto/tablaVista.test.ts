@@ -32,6 +32,17 @@ test("chip del vínculo 3D: metrado del modelo, metrado manual o sin elementos",
   assert.match(manual.title, /1 elemento del modelo vinculados/);
 });
 
+test("el chip del vínculo 3D con metrado manual: el total consolidado y cuántas líneas", () => {
+  const consolidado = chipVinculo(16, 147.55, { campoLabel: "Volumen", manual: 120, lineas: 2 }, "M3")!;
+  assert.equal(consolidado.texto, "3D 147.55 M3 (16 elem. + 2 manuales)");
+  assert.equal(consolidado.activo, true);
+  assert.match(consolidado.title, /16 elementos del modelo \(Volumen\) y 120\.00 M3 de 2 líneas de metrado manual/);
+  const soloLineas = chipVinculo(0, 3.6, { campoLabel: "", manual: 3.6, lineas: 1 }, "M3")!;
+  assert.deepEqual([soloLineas.icono, soloLineas.texto], ["✎", "3.60 M3 (1 manual)"]);
+  assert.match(soloLineas.title, /la suma de 1 línea de metrado manual/);
+  assert.equal(chipVinculo(0, 3.6, { campoLabel: "Volumen" }, "M3"), null, "sin elementos ni líneas no hay chip");
+});
+
 test("total del subpresupuesto: la última fila del pie con valor, si no el costo directo", () => {
   const fila = (descripcion: string, valor: number | null, error: string | null = null): FilaPieCalculada => ({
     fila: { descripcion, variable: "X", formula: "", resaltar: false } as FilaPieCalculada["fila"],

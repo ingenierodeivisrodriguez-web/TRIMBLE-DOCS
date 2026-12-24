@@ -12,6 +12,7 @@ import {
   type ElementoVinculado,
   type Item,
   type ItemPartida,
+  type LineaMetrado,
   type Medicion,
   type PresupuestoDoc,
   type Programacion,
@@ -125,6 +126,8 @@ export interface InfoCopia {
   enUso: string[];
   /** Set to «metrado escrito» by a person: its typed quantity counts even when it is 0. */
   manual?: boolean;
+  /** What its manual metrado lines add (they count when the quantity isn't typed). */
+  lineas?: number;
 }
 
 export interface PlanUnion {
@@ -255,8 +258,10 @@ export function planUnion(
 
   const delModelo = dentro.some((p) => de(p.id).delModelo);
   const conteo = (miden[0] ? de(miden[0].id).medicion?.campo : null) === CONTEO;
+  // The manual lines of every copy pass to the row that stays, and add to its elements.
+  const lineas = dentro.reduce((s, p) => s + (de(p.id).lineas ?? 0), 0);
   const metrado = delModelo
-    ? redondear(conteo ? finales.size : [...finales.values()].reduce((s, e) => s + (e.cantidad ?? 0), 0), 4)
+    ? redondear((conteo ? finales.size : [...finales.values()].reduce((s, e) => s + (e.cantidad ?? 0), 0)) + lineas, 4)
     : redondear(dentro.reduce((s, p) => s + de(p.id).metrado, 0), 4);
   const metradoEscrito = !delModelo && quitar.length ? metrado : null;
 
@@ -276,7 +281,7 @@ export interface UnionDocumento {
   metradoEscrito: number | null;
 }
 
-/** The budget with each group in one row: the others removed, the chosen analysis and the summed typed quantity. */
+/** The budget with each group in one row: the others removed, the chosen analysis, the summed typed quantity and every copy's manual lines. */
 export function unirEnDocumento(doc: PresupuestoDoc, uniones: UnionDocumento[]): PresupuestoDoc {
   const todas = new Map<string, ItemPartida>();
   for (const sp of doc.subpresupuestos) for (const x of sp.items) if (x.tipo === "partida") todas.set(x.id, x);
@@ -303,11 +308,24 @@ export function unirEnDocumento(doc: PresupuestoDoc, uniones: UnionDocumento[]):
               else delete next.rendimientoRef;
             }
             if (u.metradoEscrito !== null) next.metrado = u.metradoEscrito;
+            const lineas = [x, ...u.quitar.map((id) => todas.get(id))].flatMap((p) => p?.lineasMetrado ?? []);
+            if (lineas.length) next.lineasMetrado = unicas(lineas);
             return next;
           }),
       };
     }),
   };
+}
+
+/** Lines keep their ids; one repeated (a pasted copy of the partida) gets a new one. */
+function unicas(lineas: LineaMetrado[]): LineaMetrado[] {
+  const vistas = new Set<string>();
+  return lineas.map((l) => {
+    let id = l.id;
+    for (let k = 2; vistas.has(id); k++) id = `${l.id.slice(0, 58)}-${k}`;
+    vistas.add(id);
+    return { ...l, id };
+  });
 }
 
 export interface UnionProgramacion {

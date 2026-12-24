@@ -335,5 +335,14 @@ describe("desglose del metrado por un dato de la memoria", () => {
     // without a grouping column everything is one group without data
     assert.deepEqual(desgloseMemoria([el("PISO 1", 5)], null, { valor: 5, delModelo: true }).grupos.map((g) => g.valor), [SIN_DATO_MEMORIA]);
   });
+
+  it("con el metrado del modelo, las líneas manuales se suman a los elementos y el total es el metrado", () => {
+    const d = desgloseMemoria([el("PISO 1", 6.624), el("PISO 2", 20.928)], nivel, { valor: 147.55, delModelo: true, manual: 120 });
+    assert.deepEqual([d.suma, d.manual, d.ajuste, d.total], [27.552, 120, null, 147.552]);
+    assert.equal(desgloseMemoria([el("PISO 1", 5)], nivel, { valor: 5, delModelo: true }).manual, null, "sin líneas");
+    // typed by hand: the lines don't count and the difference is the adjustment
+    const escrito = desgloseMemoria([el("PISO 1", 5)], nivel, { valor: 8, delModelo: false, manual: 3 });
+    assert.deepEqual([escrito.manual, escrito.ajuste, escrito.total], [null, 3, 8]);
+  });
 });
 

@@ -3975,3 +3975,148 @@
   margin: 0;
   line-height: 1.45;
 }
+
+/* ---------- memoria: manual metrado lines (phase 5) ---------- */
+.btnInactivo {
+  composes: btn;
+  background: #f1f2f5;
+  color: #8f939c;
+  border-style: dashed;
+}
+.mvAvisoCab {
+  margin: 6px 0 0;
+  padding: 5px 10px;
+  border: 1px solid #f0cf96;
+  border-radius: 4px;
+  background: #fffaf0;
+  font-size: 12.5px;
+  color: #6b4200;
+}
+.mvGrupoManual {
+  height: 30px;
+  background: #fff6e8;
+  cursor: pointer;
+}
+.mvGrupoManual > td {
+  border-top: 1px dashed #f0cf96;
+  border-bottom-color: #f3dcb4;
+}
+.mvGrupoManual:hover {
+  background: #fdeed6;
+}
+.mvFilaManual {
+  height: 28px;
+  background: #fffcf6;
+}
+.mvFilaManual:hover {
+  background: #fff6e8;
+}
+.mvFilaManualNoSuma {
+  composes: mvFilaManual;
+  color: #8f939c;
+}
+.mvLineaFormula {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--texto-3);
+  font-variant-numeric: tabular-nums;
+}
+.mvAccLinea {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* ---------- dialog of a manual metrado line ---------- */
+.lm {
+  padding: 14px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+}
+.lmNota {
+  margin: 0;
+  color: var(--texto-3);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.lmFila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lmCampo {
+  flex: 1 1 110px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.lmCampoAncho {
+  composes: lmCampo;
+  flex: 3 1 260px;
+}
+.lmEtiqueta {
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.lmInput {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--borde);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 13.5px;
+  background: #fff;
+  min-width: 0;
+}
+.lmInput:focus {
+  outline: 2px solid var(--azul);
+  outline-offset: 0;
+  border-color: var(--azul);
+}
+.lmInputError {
+  composes: lmInput;
+  border-color: var(--rojo);
+  background: #fff6f5;
+}
+.lmError {
+  margin: 0;
+  font-size: 12px;
+  color: var(--rojo);
+}
+.lmForma {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+.lmForma legend {
+  float: left;
+  margin-right: 12px;
+}
+.lmForma label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.lmAyuda {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texto-3);
+}
+.lmParcial {
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: #fff6e8;
+  border: 1px solid #f3dcb4;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}

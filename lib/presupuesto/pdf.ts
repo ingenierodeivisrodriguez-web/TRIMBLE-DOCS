@@ -2,9 +2,10 @@
 // built in the browser with jsPDF (loaded on demand).
 import { pdfSafe } from "../graficos/pdfReport";
 import { descargar, nombreSeguro, Tabla } from "./excel";
-import { fmt } from "./format";
+import { fmt, fmtCantidad } from "./format";
 
 const MARGIN = 10;
+const vacia = (v: string | number | null | undefined) => v === null || v === undefined || v === "";
 const ROW_H = 5.6;
 const FONT = 7.8;
 
@@ -74,10 +75,14 @@ export async function pdfTabla(tabla: Tabla, proyecto: string): Promise<ArrayBuf
       const v = fila.celdas[i];
       if (v === null || v === undefined || v === "") return;
       const isNum = typeof v === "number";
-      const text = isNum ? fmt(v, c.decimales ?? 2) : pdfSafe(String(v));
+      const text = isNum ? (c.cantidad ? fmtCantidad(v) : fmt(v, c.decimales ?? 2)) : pdfSafe(String(v));
       const indent = i === 1 && fila.nivel ? fila.nivel * 2.5 : 0;
       const align = c.align ?? (isNum ? "right" : "left");
-      const w = widths[i] - 2 - indent;
+      let w = widths[i] - 2 - indent;
+      // Like a spreadsheet: text may use the empty cells to its right, when the table allows it.
+      if (tabla.desbordar && !isNum && align === "left") {
+        for (let j = i + 1; j < tabla.columnas.length && vacia(fila.celdas[j]); j++) w += widths[j];
+      }
       const x = align === "right" ? xs[i] + widths[i] - 1 : align === "center" ? xs[i] + widths[i] / 2 : xs[i] + 1 + indent;
       doc.text(fit(text, w), x, y + ROW_H * 0.72, { align });
     });

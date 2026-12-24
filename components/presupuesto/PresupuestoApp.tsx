@@ -50,6 +50,7 @@ import { ConfirmDialog, TextoDialog } from "./SimpleDialogs";
 import { message, Notice } from "./ui";
 import { usePresupuesto } from "./usePresupuesto";
 import { columnasConDato, columnasMemoria } from "../../lib/presupuesto/memoria";
+import { metradoConsolidado, metradosConsolidados } from "../../lib/presupuesto/metradoManual";
 import { useAvance } from "./useAvance";
 import { useProgramacion } from "./useProgramacion";
 
@@ -181,12 +182,8 @@ export default function PresupuestoApp({
   );
 
   const resolver = useMemo(() => (doc ? resolverPresupuesto(doc) : null), [doc]);
-  // The quantity from the model counts unless the partida was set to manual.
-  const metradoEfectivo = useMemo(() => {
-    const out = new Map(s.metradoModelo);
-    for (const x of doc?.subpresupuestos ?? []) for (const i of x.items) if (i.tipo === "partida" && i.modo === "manual") out.delete(i.id);
-    return out;
-  }, [s.metradoModelo, doc]);
+  // The quantity from the model plus the manual metrado lines counts, unless the partida was set to manual.
+  const metradoEfectivo = useMemo(() => metradosConsolidados(doc, s.metradoModelo), [s.metradoModelo, doc]);
   const metrado = useCallback((id: string) => metradoEfectivo.get(id) ?? null, [metradoEfectivo]);
   const crearInsumo = useMemo(
     () => (catalogo && estado ? { api, catalogo, canEdit: estado.canEditBase, onCreated: (ins: Insumo) => s.catalogoGuardado({ insumos: [ins] }) } : undefined),
@@ -419,7 +416,14 @@ export default function PresupuestoApp({
   const filaUnir = useCallback(
     (id: string): DatosFila => {
       const f = filasPorId.get(id);
-      return { numero: f?.numero ?? "", metrado: f?.metrado ?? 0, delModelo: !!f?.metradoModelo, manual: f?.item.tipo === "partida" && f.item.modo === "manual", cu: f?.cu ?? null };
+      return {
+        numero: f?.numero ?? "",
+        metrado: f?.metrado ?? 0,
+        delModelo: !!f?.metradoModelo,
+        manual: f?.item.tipo === "partida" && f.item.modo === "manual",
+        lineas: f?.metradoModelo?.manual ?? 0,
+        cu: f?.cu ?? null,
+      };
     },
     [filasPorId]
   );
@@ -891,6 +895,20 @@ export default function PresupuestoApp({
               parcial={filaMemoria.parcial}
               metrado={filaMemoria.metrado ?? 0}
               delModelo={!!filaMemoria.metradoModelo}
+              lineas={partidaMemoria.lineasMetrado ?? []}
+              modoEscrito={partidaMemoria.modo === "manual"}
+              onLineas={
+                canEdit
+                  ? (lineas) =>
+                      setDoc((d) =>
+                        conPartida(d, sp.id, partidaMemoria.id, (i) => {
+                          const { lineasMetrado: _antes, ...resto } = i;
+                          return lineas.length ? { ...resto, lineasMetrado: lineas } : resto;
+                        })
+                      )
+                  : undefined
+              }
+              proyecto={projectName}
               medicion={s.resumen?.mediciones.find((x) => x.itemId === partidaMemoria.id) ?? null}
               columnas={columnasPanel}
               load={loadMemoria}
@@ -1182,6 +1200,7 @@ export default function PresupuestoApp({
             ) : pestana === "bim" ? (
               <PestanaBim
                 elementos={s.elementosPorItem.get(partidaSel.id) ?? 0}
+                lineas={partidaSel.lineasMetrado?.length ?? 0}
                 metradoModelo={filaSel.metradoModelo}
                 metrado={filaSel.metrado}
                 unidad={partidaSel.unidad}
@@ -1263,7 +1282,7 @@ export default function PresupuestoApp({
             catalogo={catalogo}
             conMetrado
             crear={crearInsumo}
-            metradoModelo={actual ? s.metradoModelo.get(actual.id) ?? null : null}
+            metradoModelo={actual ? metradoConsolidado({ lineasMetrado: actual.lineasMetrado }, s.metradoModelo.get(actual.id) ?? null) : null}
             readOnly={!canEdit}
             onClose={close}
             onAccept={(data, mapas, origenId) => {

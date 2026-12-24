@@ -3,7 +3,8 @@
 import { Fragment, KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
 import { redondear } from "../../lib/presupuesto/calc";
-import { fmt, fmtCantidad } from "../../lib/presupuesto/format";
+import { exportarExcel, nombreSeguro } from "../../lib/presupuesto/excel";
+import { coincide, fmt, fmtCantidad } from "../../lib/presupuesto/format";
 import { desgloseMemoria, ID_CODIGO, ID_ELEMENTO, SIN_DATO_MEMORIA, type DesgloseMemoria } from "../../lib/presupuesto/memoria";
 import {
   arbolMemoria,
@@ -25,9 +26,14 @@ import {
   type IgualesMemoria,
   type NodoMemoria,
 } from "../../lib/presupuesto/memoriaVista";
+import { tablaMemoria, vecesLinea } from "../../lib/presupuesto/memoriaExportar";
+import { formulaLinea, nombreLinea, parcialLinea, sumaLineas } from "../../lib/presupuesto/metradoManual";
 import type { EstadoElemento } from "../../lib/presupuesto/miniVisor";
-import type { ColumnaMemoria, ElementoVinculado, Medicion } from "../../lib/presupuesto/types";
+import { exportarPdf } from "../../lib/presupuesto/pdf";
+import type { ColumnaMemoria, ElementoVinculado, LineaMetrado, Medicion } from "../../lib/presupuesto/types";
+import LineaMetradoDialogo from "./LineaMetradoDialogo";
 import m from "./modus.module.css";
+import { ConfirmDialog } from "./SimpleDialogs";
 import { message } from "./ui";
 
 type Nodo = NodoMemoria<ElementoVinculado>;
@@ -57,8 +63,16 @@ export interface MemoriaVistaProps {
   parcial: number;
   /** The partida's metrado in the WBS: what the memoria must end in. */
   metrado: number;
-  /** Whether that metrado is the sum of the elements (else it is typed). */
+  /** Whether that metrado is the sum of the elements and the manual lines (else it is typed). */
   delModelo: boolean;
+  /** The partida's manual metrado lines. */
+  lineas: LineaMetrado[];
+  /** The partida's quantity is typed by hand («metrado escrito»): its lines don't count. */
+  modoEscrito: boolean;
+  /** Changes the manual lines (who may edit); saved with the budget. */
+  onLineas?: (lineas: LineaMetrado[]) => void;
+  /** The project's name, for the PDF. */
+  proyecto: string;
   /** How each element is measured (its property, counting or a formula). */
   medicion: Pick<Medicion, "campo" | "campoLabel" | "formula"> | null;
   /** The memoria's columns: the fixed model data first, then the project's own. */
@@ -83,8 +97,9 @@ export interface MemoriaVistaProps {
 /**
  * The memoria de cantidades of a partida in place of the WBS table: its elements grouped
  * by the model data the person picks and orders (level › structural unit › IFC class ›
- * material), each group with its subtotal, equal elements in one row, and the typed part
- * of the metrado as a manual adjustment, so the total is always the partida's metrado.
+ * material), each group with its subtotal, equal elements in one row, the manual metrado
+ * lines (or the typed part of the metrado, as a manual adjustment), so the total is always
+ * the partida's metrado. It exports to Excel (element by element) and PDF.
  */
 export default function MemoriaVista({
   itemId,
@@ -95,6 +110,10 @@ export default function MemoriaVista({
   parcial,
   metrado,
   delModelo,
+  lineas,
+  modoEscrito,
+  onLineas,
+  proyecto,
   medicion,
   columnas,
   load,
@@ -262,19 +281,65 @@ export default function MemoriaVista({
   const columnaNivel = porId.get("bim-nivel") ?? null;
   const columnaUnidad = porId.get("bim-unidad");
   const conUnidad = !!columnaUnidad?.clave.trim();
-  const dNivel = useMemo(() => desgloseMemoria(lista, columnaNivel, { valor: metrado, delModelo }), [lista, columnaNivel, metrado, delModelo]);
+  // The manual lines add to the elements unless the quantity is typed by hand.
+  const lineasCuentan = !modoEscrito;
+  const manual = lineasCuentan ? sumaLineas(lineas) : null;
+  // The metrado comes only from the manual lines: the partida has no model elements.
+  const soloLineas = elementos !== null && lista.length === 0 && lineas.length > 0 && lineasCuentan;
+  const dNivel = useMemo(() => desgloseMemoria(lista, columnaNivel, { valor: metrado, delModelo, manual }), [lista, columnaNivel, metrado, delModelo, manual]);
   const dUnidad = useMemo(
-    () => (conUnidad && columnaUnidad ? desgloseMemoria(lista, columnaUnidad, { valor: metrado, delModelo }) : null),
-    [lista, columnaUnidad, conUnidad, metrado, delModelo]
+    () => (conUnidad && columnaUnidad ? desgloseMemoria(lista, columnaUnidad, { valor: metrado, delModelo, manual }) : null),
+    [lista, columnaUnidad, conUnidad, metrado, delModelo, manual]
   );
-  const fuente = fuenteDelMetrado({ suma: dNivel.suma, ajuste: dNivel.ajuste, total: metrado });
+  const fuente = fuenteDelMetrado({ suma: dNivel.suma, ajuste: dNivel.ajuste, manual: dNivel.manual, total: metrado });
   const ajuste = dNivel.ajuste;
-  const cuadra = !delModelo || Math.abs((dNivel.suma ?? 0) - metrado) <= 0.005;
+  const cuadra = !delModelo || Math.abs((dNivel.suma ?? 0) + (dNivel.manual ?? 0) - metrado) <= 0.005;
   const alertas = estados ? lista.filter((e) => ["falta", "modificado"].includes(estados.get(e.ifcGuid)?.estado ?? "")).length : 0;
   const sinLeer = lista.filter((e) => !e.memoria || DATOS_LEIDOS.some((id) => e.memoria![id] === undefined)).length;
   const conciliada = lista.length > 0 && cuadra && dNivel.sinMedir === 0 && alertas === 0 && fuente.pctModelo === 100;
   const totalFiltrado = totalDelArbol(arbol);
   const mide = comoSeMide(medicion);
+
+  // ---- manual lines: shown unless the filters are about model elements; the search finds them too
+  const lineasVisibles = soloEnlazados || soloRevisar ? [] : lineas.filter((l) => coincide(`${l.descripcion} ${l.ubicacion}`, buscar));
+  const sumaVisibles = sumaLineas(lineasVisibles) ?? 0;
+  const [manualPlegado, setManualPlegado] = useState(false);
+  const [editando, setEditando] = useState<{ linea: LineaMetrado | null } | null>(null);
+  const [quitando, setQuitando] = useState<LineaMetrado | null>(null);
+  const [avisoLineas, setAvisoLineas] = useState("");
+  // Lines are added while the metrado comes from the model (or already has lines), never over a typed quantity.
+  const porQueNoAgregar = modoEscrito
+    ? "La partida está en metrado escrito: las líneas manuales solo suman cuando el metrado sale del modelo. En el panel, pestaña «Modelo BIM», pulse «Usar el metrado del modelo»."
+    : !delModelo
+      ? "El metrado de esta partida todavía se escribe a mano: sus elementos no dicen con qué se miden. Elija «⚖ Medir con…» en el visor del panel; luego podrá agregar líneas manuales."
+      : "";
+  const guardarLinea = (l: LineaMetrado) => {
+    if (!onLineas) return;
+    onLineas(lineas.some((x) => x.id === l.id) ? lineas.map((x) => (x.id === l.id ? l : x)) : [...lineas, l]);
+    setEditando(null);
+    setManualPlegado(false);
+  };
+
+  // ---- exports: the whole memoria, in the grouping on screen (Excel element by element, PDF compact)
+  const [exportando, setExportando] = useState<"excel" | "pdf" | null>(null);
+  const [errorExportar, setErrorExportar] = useState("");
+  async function exportar(formato: "excel" | "pdf") {
+    setExportando(formato);
+    setErrorExportar("");
+    try {
+      const tabla = tablaMemoria(
+        { numero, descripcion, unidad, metrado, delModelo, medicion, columnas, criterios: activos, elementos: lista, lineas },
+        { detallada: formato === "excel" }
+      );
+      const nombre = `Memoria ${numero} ${descripcion}`;
+      if (formato === "excel") await exportarExcel([tabla], `${nombreSeguro(nombre)}.xlsx`);
+      else await exportarPdf(tabla, proyecto, nombre);
+    } catch (err) {
+      setErrorExportar(`No se pudo exportar: ${message(err)}`);
+    } finally {
+      setExportando(null);
+    }
+  }
 
   // ---- columns: the fixed data that don't group, then the project's own
   const datoCols = columnas.filter(
@@ -283,7 +348,8 @@ export default function MemoriaVista({
   const nCols = 2 + datoCols.length + 1 + (verFormulas ? 1 : 0) + 4;
   // The same widths as the <colgroup>, so the first column (code and element) keeps its room.
   const anchoDato = (c: ColumnaMemoria) => (c.fuente === "ifcguid" ? 200 : 120);
-  const anchoMinimo = 320 + 110 + datoCols.reduce((s, c) => s + anchoDato(c), 0) + 76 + (verFormulas ? 170 : 0) + 112 + 112 + 150 + 46;
+  const anchoAcc = onLineas && lineas.length ? 64 : 46;
+  const anchoMinimo = 320 + 110 + datoCols.reduce((s, c) => s + anchoDato(c), 0) + 76 + (verFormulas ? 170 : 0) + 112 + 112 + 150 + anchoAcc;
 
   const [tip, setTip] = useState<{ texto: string; x: number; y: number } | null>(null);
   const mostrarTip = (texto: string, el: HTMLElement) => {
@@ -484,6 +550,52 @@ export default function MemoriaVista({
 
   const fila = (n: Nodo, abierto: boolean) => (n.tipo === "grupo" ? filaGrupo(n, abierto) : n.tipo === "iguales" ? filaIguales(n, abierto) : filaElemento(n));
 
+  function filaLinea(l: LineaMetrado) {
+    const parcial = parcialLinea(l);
+    const formula = formulaLinea(l);
+    return (
+      <tr key={l.id} className={lineasCuentan ? m.mvFilaManual : m.mvFilaManualNoSuma}>
+        <td className={m.mvTdNombre} style={sangria(1)} title={`${l.descripcion}${l.ubicacion ? ` · ${l.ubicacion}` : ""}\n${formula} = ${cant(parcial)} ${und}`}>
+          <span className={m.mvHoja} aria-hidden />
+          <strong>{l.descripcion}</strong>
+          {l.ubicacion && <span className={m.mvGrupoCuenta}> · {l.ubicacion}</span>}
+          {!verFormulas && <span className={m.mvLineaFormula}> {formula}</span>}
+        </td>
+        <td className={m.mvTdTexto}>
+          <span className={m.mvVacio}>—</span>
+        </td>
+        {datoCols.map((c) => (
+          <td key={c.id} className={m.mvTdTexto}>
+            <span className={m.mvVacio}>—</span>
+          </td>
+        ))}
+        <td className={m.mvTdNum}>{vecesLinea(l)}</td>
+        {verFormulas && (
+          <td className={m.mvTdFormula} title="N.º de veces × largo × ancho × alto, o la cantidad escrita">
+            {formula}
+          </td>
+        )}
+        <td className={m.mvTdNum}>{cant(parcial)}</td>
+        <td className={m.mvTdSubtotal}>{lineasCuentan ? cant(parcial) : <span className={m.mvVacio}>no suma</span>}</td>
+        <td className={m.mvTd}>
+          <span className={m.mvManual}>Manual</span>
+        </td>
+        <td className={m.mvTdAcc}>
+          {onLineas && (
+            <span className={m.mvAccLinea}>
+              <button type="button" className={m.mvVer} onClick={() => setEditando({ linea: l })} title="Editar la línea" aria-label={`Editar la línea ${l.descripcion}`}>
+                ✎
+              </button>
+              <button type="button" className={m.mvVer} onClick={() => setQuitando(l)} title="Quitar la línea" aria-label={`Quitar la línea ${l.descripcion}`}>
+                ✕
+              </button>
+            </span>
+          )}
+        </td>
+      </tr>
+    );
+  }
+
   // ---- summary cards
   const tarjetaGrupos = (d: DesgloseMemoria | null, vacio: string) => {
     if (!d) return <span className={m.mvKpiSub}>{vacio}</span>;
@@ -509,8 +621,14 @@ export default function MemoriaVista({
 
   const avisos: string[] = [];
   if (!cuadra) {
+    const partes = dNivel.manual !== null ? `de los elementos (${fmt(dNivel.suma ?? 0)} ${und}) y de las líneas manuales (${fmt(dNivel.manual)} ${und})` : `de los elementos (${fmt(dNivel.suma ?? 0)} ${und})`;
     avisos.push(
-      `La suma de los elementos (${fmt(dNivel.suma ?? 0)} ${und}) no da el metrado de la partida (${fmt(metrado)} ${und}): la lista cambió hace poco. Vuelva a abrir la memoria; si sigue igual, revise los elementos con «Por revisar».`
+      `La suma ${partes} no da el metrado de la partida (${fmt(metrado)} ${und}): la lista cambió hace poco. Vuelva a abrir la memoria; si sigue igual, revise los elementos con «Por revisar».`
+    );
+  }
+  if (modoEscrito && lineas.length) {
+    avisos.push(
+      `La partida está en metrado escrito: ${lineas.length === 1 ? "su línea de metrado manual no suma" : `sus ${lineas.length} líneas de metrado manual no suman`}. Para que ${lineas.length === 1 ? "sume" : "sumen"}, use «Usar el metrado del modelo» en la pestaña «Modelo BIM» del panel.`
     );
   }
   if (dNivel.sinMedir) avisos.push(`${plural(dNivel.sinMedir, "elemento no tiene", "elementos no tienen")} cantidad: no suman al metrado. Están en «Por revisar».`);
@@ -538,8 +656,10 @@ export default function MemoriaVista({
               className={conciliada ? m.mvInsigniaOk : m.mvInsignia}
               title={conciliada ? "Todo el metrado sale de elementos del modelo, cada uno con su cantidad." : "Parte del metrado no sale del modelo, o hay elementos por revisar."}
             >
-              {fmt(metrado)} {und} · {plural(lista.length, "elemento vinculado", "elementos vinculados")}
-              {fuente.pctModelo !== null && ` · ${pctTexto(fuente.pctModelo)} % del modelo BIM`}
+              {fmt(metrado)} {und}
+              {soloLineas
+                ? ` · ${plural(lineas.length, "línea manual", "líneas manuales")} · sin elementos del modelo`
+                : ` · ${plural(lista.length, "elemento vinculado", "elementos vinculados")}${lineas.length > 0 && lineasCuentan ? ` · ${plural(lineas.length, "línea manual", "líneas manuales")}` : ""}${fuente.pctModelo !== null ? ` · ${pctTexto(fuente.pctModelo)} % del modelo BIM` : ""}`}
             </span>
           )}
           <span className={m.mvAcciones}>
@@ -557,6 +677,35 @@ export default function MemoriaVista({
                 Abrir en el visor de Trimble
               </button>
             )}
+            <button
+              type="button"
+              className={m.btn}
+              disabled={!elementos || exportando !== null}
+              onClick={() => void exportar("excel")}
+              title="Toda la memoria en Excel, elemento por elemento con su IFCGUID, con los grupos y subtotales de la pantalla y el metrado manual"
+            >
+              {exportando === "excel" ? "Exportando…" : "Exportar Excel detallado"}
+            </button>
+            <button
+              type="button"
+              className={m.btn}
+              disabled={!elementos || exportando !== null}
+              onClick={() => void exportar("pdf")}
+              title="Toda la memoria en PDF, con los grupos y subtotales de la pantalla (los elementos iguales en una fila) y el metrado manual"
+            >
+              {exportando === "pdf" ? "Exportando…" : "Exportar PDF"}
+            </button>
+            {onLineas && (
+              <button
+                type="button"
+                className={porQueNoAgregar ? m.btnInactivo : m.btn}
+                aria-disabled={!!porQueNoAgregar}
+                onClick={() => (porQueNoAgregar ? setAvisoLineas(porQueNoAgregar) : setEditando({ linea: null }))}
+                title={porQueNoAgregar || "Agrega una línea para lo que el modelo no tiene: N.º de veces × largo × ancho × alto, o una cantidad directa. Se suma al metrado del modelo."}
+              >
+                + Agregar metrado manual
+              </button>
+            )}
             {onConfigurar && (
               <button type="button" className={m.btn} onClick={onConfigurar} title="Qué datos se leen del modelo para cada elemento y qué columnas propias se ven">
                 ⚙ Configurar columnas
@@ -564,6 +713,14 @@ export default function MemoriaVista({
             )}
           </span>
         </div>
+        {(avisoLineas || errorExportar) && (
+          <p className={m.mvAvisoCab} role="status">
+            {avisoLineas || errorExportar}{" "}
+            <button type="button" className={m.enlace} onClick={() => (setAvisoLineas(""), setErrorExportar(""))}>
+              Cerrar
+            </button>
+          </p>
+        )}
       </div>
 
       <div className={m.mvKpis}>
@@ -573,8 +730,9 @@ export default function MemoriaVista({
             {fmt(metrado)} <small>{und}</small>
           </strong>
           <span className={m.mvKpiSub}>
-            {plural(lista.length, "elemento vinculado", "elementos vinculados")}
-            {fuente.pctModelo !== null && ` · ${pctTexto(fuente.pctModelo)} % del modelo`}
+            {soloLineas
+              ? `${plural(lineas.length, "línea manual", "líneas manuales")}, sin elementos del modelo`
+              : `${plural(lista.length, "elemento vinculado", "elementos vinculados")}${lineas.length > 0 && lineasCuentan ? ` + ${plural(lineas.length, "línea manual", "líneas manuales")}` : ""}${fuente.pctModelo !== null ? ` · ${pctTexto(fuente.pctModelo)} % del modelo` : ""}`}
           </span>
           <span className={m.mvKpiSub}>
             Valor COP {fmt(parcial)} · PU {fmt(cu)}
@@ -606,7 +764,11 @@ export default function MemoriaVista({
               <small>{fuente.pctModelo === null ? "" : `(${pctTexto(redondear(100 - fuente.pctModelo, 1))} %)`}</small>
             </li>
           </ul>
-          <span className={m.mvKpiSub}>{delModelo ? `Se mide con: ${mide.corto}` : "Metrado escrito a mano en la partida"}</span>
+          <span className={m.mvKpiSub}>
+            {delModelo
+              ? `${lista.length ? `Se mide con: ${mide.corto}` : "Sin elementos del modelo"}${dNivel.manual !== null ? ` · ${plural(lineas.length, "línea manual", "líneas manuales")}` : ""}`
+              : "Metrado escrito a mano en la partida"}
+          </span>
         </div>
       </div>
 
@@ -684,7 +846,7 @@ export default function MemoriaVista({
           className={soloEnlazados ? m.mvFiltroActivo : m.mvFiltro}
           aria-pressed={soloEnlazados}
           onClick={() => setSoloEnlazados(!soloEnlazados)}
-          title="Muestra solo los elementos del modelo, sin el ajuste escrito a mano"
+          title="Muestra solo los elementos del modelo, sin el metrado manual ni el ajuste escrito a mano"
         >
           <span aria-hidden className={m.mvPunto} /> Solo enlazados 3D
         </button>
@@ -723,7 +885,7 @@ export default function MemoriaVista({
           placeholder="Buscar por IFCGUID, código, material..."
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          aria-label="Buscar elementos por IFCGUID, código, tipo o material"
+          aria-label="Buscar elementos por IFCGUID, código, tipo o material, y líneas manuales por su descripción o ubicación"
         />
       </div>
 
@@ -740,7 +902,7 @@ export default function MemoriaVista({
             <col style={{ width: 112 }} />
             <col style={{ width: 112 }} />
             <col style={{ width: 150 }} />
-            <col style={{ width: 46 }} />
+            <col style={{ width: anchoAcc }} />
           </colgroup>
           <thead>
             <tr>
@@ -763,6 +925,81 @@ export default function MemoriaVista({
           </thead>
           <tbody>
             {filas.map(({ nodo, abierto }) => fila(nodo, abierto))}
+            {elementos === null && !error && (
+              <tr>
+                <td colSpan={nCols} className={m.mvMensaje}>
+                  Cargando los elementos…
+                </td>
+              </tr>
+            )}
+            {error && (
+              <tr>
+                <td colSpan={nCols} className={m.mvError}>
+                  No se pudieron leer los elementos: {error}
+                </td>
+              </tr>
+            )}
+            {elementos && lista.length === 0 && (
+              <tr>
+                <td colSpan={nCols} className={m.mvMensaje}>
+                  {lineas.length
+                    ? "Esta partida no tiene elementos del modelo vinculados: su metrado sale de las líneas manuales de abajo."
+                    : "Esta partida no tiene elementos del modelo vinculados. Vincúlelos en el panel, pestaña «Modelo BIM»."}
+                </td>
+              </tr>
+            )}
+            {elementos && lista.length > 0 && filtrados.length === 0 && (
+              <tr>
+                <td colSpan={nCols} className={m.mvMensaje}>
+                  Ningún elemento del modelo cumple el filtro.
+                </td>
+              </tr>
+            )}
+            {lineasVisibles.length > 0 && (
+              <tr className={m.mvGrupoManual} onClick={() => setManualPlegado(!manualPlegado)}>
+                <td className={m.mvTdNombre} colSpan={2 + datoCols.length} style={sangria(0)}>
+                  <button
+                    type="button"
+                    className={m.mvPliegue}
+                    aria-expanded={!manualPlegado}
+                    aria-label={`${manualPlegado ? "Desplegar" : "Plegar"} el metrado manual`}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setManualPlegado(!manualPlegado);
+                    }}
+                  >
+                    {manualPlegado ? "▸" : "▾"}
+                  </button>
+                  <span aria-hidden className={m.mvLapiz}>
+                    ✎
+                  </span>{" "}
+                  <strong>Metrado manual</strong>
+                  <span className={m.mvGrupoCuenta}>
+                    {" "}
+                    · {plural(lineasVisibles.length, "línea", "líneas")}
+                    {lineasVisibles.length < lineas.length && ` de ${lineas.length}`}
+                    {soloLineas
+                      ? " · dan el metrado de la partida"
+                      : lineasCuentan
+                      ? ` · ${lineasVisibles.length === 1 ? "se suma" : "se suman"} al metrado del modelo`
+                      : ` · ${lineasVisibles.length === 1 ? "no suma" : "no suman"}: la partida está en metrado escrito`}
+                  </span>
+                </td>
+                <td className={m.mvTdNum} />
+                {verFormulas && (
+                  <td className={m.mvTdFormula} title={sumaDePartes(lineasVisibles.map(parcialLinea)) ? `Subtotal = ${sumaDePartes(lineasVisibles.map(parcialLinea))}` : undefined}>
+                    {sumaDePartes(lineasVisibles.map(parcialLinea))}
+                  </td>
+                )}
+                <td className={m.mvTdNum} />
+                <td className={m.mvTdSubtotal}>{lineasCuentan ? cant(sumaVisibles) : <span className={m.mvVacio}>no suma</span>}</td>
+                <td className={m.mvTd}>
+                  <span className={m.mvManual}>Manual</span>
+                </td>
+                <td className={m.mvTdAcc} />
+              </tr>
+            )}
+            {!manualPlegado && lineasVisibles.map((l) => filaLinea(l))}
             {ajuste !== null && !hayFiltro && (
               <tr className={m.mvAjuste}>
                 <td className={m.mvTdNombre} colSpan={2 + datoCols.length} style={sangria(0)}>
@@ -785,34 +1022,6 @@ export default function MemoriaVista({
                 <td className={m.mvTdAcc} />
               </tr>
             )}
-            {elementos === null && !error && (
-              <tr>
-                <td colSpan={nCols} className={m.mvMensaje}>
-                  Cargando los elementos…
-                </td>
-              </tr>
-            )}
-            {error && (
-              <tr>
-                <td colSpan={nCols} className={m.mvError}>
-                  No se pudieron leer los elementos: {error}
-                </td>
-              </tr>
-            )}
-            {elementos && lista.length === 0 && (
-              <tr>
-                <td colSpan={nCols} className={m.mvMensaje}>
-                  Esta partida no tiene elementos del modelo vinculados. Vincúlelos en el panel, pestaña «Modelo BIM».
-                </td>
-              </tr>
-            )}
-            {elementos && lista.length > 0 && filtrados.length === 0 && (
-              <tr>
-                <td colSpan={nCols} className={m.mvMensaje}>
-                  Ningún elemento cumple el filtro.
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
       </div>
@@ -830,9 +1039,10 @@ export default function MemoriaVista({
           <span>
             Mostrando{" "}
             <b>
-              {fmt(totalFiltrado ?? 0)} {und}
+              {fmt((totalFiltrado ?? 0) + (lineasCuentan ? sumaVisibles : 0))} {und}
             </b>{" "}
-            en {filtrados.length.toLocaleString("en-US")} de {plural(lista.length, "elemento", "elementos")} · Total de la partida{" "}
+            en {filtrados.length.toLocaleString("en-US")} de {plural(lista.length, "elemento", "elementos")}
+            {lineas.length > 0 && ` y ${lineasVisibles.length.toLocaleString("en-US")} de ${plural(lineas.length, "línea manual", "líneas manuales")}`} · Total de la partida{" "}
             <b>
               {fmt(metrado)} {und}
             </b>
@@ -842,7 +1052,7 @@ export default function MemoriaVista({
             <b>
               TOTAL CONSOLIDADO: {fmt(metrado)} {und}
             </b>{" "}
-            ({plural(lista.length, "elemento", "elementos")}, {ajuste !== null ? "1 manual" : "0 manuales"})
+            ({plural(lista.length, "elemento", "elementos")}, {plural((lineasCuentan ? lineas.length : 0) + (ajuste !== null ? 1 : 0), "manual", "manuales")})
           </span>
         )}
         <span className={m.mvEspacio} />
@@ -854,6 +1064,33 @@ export default function MemoriaVista({
         <div role="tooltip" className={m.mvTip} style={{ left: tip.x, top: tip.y }}>
           ⚠ {tip.texto}
         </div>
+      )}
+      {editando && (
+        <LineaMetradoDialogo
+          linea={editando.linea}
+          unidad={unidad}
+          metrado={{ valor: metrado, suma: lineasCuentan && delModelo }}
+          onAceptar={guardarLinea}
+          onClose={() => setEditando(null)}
+        />
+      )}
+      {quitando && (
+        <ConfirmDialog
+          title="Quitar la línea del metrado manual"
+          confirmLabel="Quitar la línea"
+          danger
+          onConfirm={() => {
+            onLineas?.(lineas.filter((x) => x.id !== quitando.id));
+            setQuitando(null);
+          }}
+          onClose={() => setQuitando(null)}
+        >
+          <p style={{ margin: 0 }}>
+            Se quita {nombreLinea(quitando)}: {formulaLinea(quitando)} = {cant(parcialLinea(quitando))} {und}.
+            {lineasCuentan && delModelo && ` El metrado de la partida pasa de ${fmt(metrado)} a ${fmt(Math.round((metrado - parcialLinea(quitando)) * 100) / 100)} ${und}.`} El cambio se
+            guarda con «Guardar» del presupuesto y queda en el historial.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

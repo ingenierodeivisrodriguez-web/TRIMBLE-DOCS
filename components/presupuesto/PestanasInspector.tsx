@@ -6,7 +6,7 @@ import { fecha, fmt } from "../../lib/presupuesto/format";
 import type { RegistroHistorial } from "../../lib/presupuesto/historial";
 import { pendienteDe, reemplaza } from "../../lib/presupuesto/ia/especificacionPanel";
 import type { BorradorIA, EstadoIAResponse, PartidaEdtIA } from "../../lib/presupuesto/ia/tipos";
-import type { MetradoModelo } from "../../lib/presupuesto/calc";
+import { redondear, type MetradoModelo } from "../../lib/presupuesto/calc";
 import { columnasConDato, desgloseMemoria, SIN_DATO_MEMORIA } from "../../lib/presupuesto/memoria";
 import type { ColumnaMemoria, Edt, ElementoVinculado } from "../../lib/presupuesto/types";
 import type { CanalVisor } from "../../lib/presupuesto/canalVisor";
@@ -31,8 +31,11 @@ export function PestanaBim({
   columnas,
   cargarElementos,
   recargar,
+  lineas = 0,
 }: {
   elementos: number;
+  /** How many manual metrado lines the partida has (they count unless its quantity is typed). */
+  lineas?: number;
   metradoModelo: MetradoModelo | null;
   /** The property the partida is measured with ("Volumen (m³)"), or null when it has none. */
   mideCon?: string | null;
@@ -58,11 +61,29 @@ export function PestanaBim({
   recargar?: unknown;
 }) {
   const [verPropiedades, setVerPropiedades] = useState(false);
+  const conLineas = !!metradoModelo?.lineas;
+  const hayMemoria = elementos > 0 || lineas > 0;
   return (
     <>
       <div className={m.inspBloque}>
         <h4>Metrado</h4>
-        {metradoModelo ? (
+        {metradoModelo && conLineas ? (
+          <p>
+            {elementos > 0 && metradoModelo.elementos > 0 ? (
+              <>
+                Sale del modelo y del metrado manual: <b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b> ={" "}
+                {metradoModelo.elementos} elemento{metradoModelo.elementos === 1 ? "" : "s"} ({metradoModelo.campoLabel}) que {metradoModelo.elementos === 1 ? "da" : "suman"}{" "}
+                <b className={m.num}>{fmt(redondear(metradoModelo.valor - (metradoModelo.manual ?? 0), 4))}</b> +{" "}
+              </>
+            ) : (
+              <>
+                Sale del metrado manual: <b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b> ={" "}
+              </>
+            )}
+            {metradoModelo.lineas} línea{metradoModelo.lineas === 1 ? "" : "s"} manual{metradoModelo.lineas === 1 ? "" : "es"} que {metradoModelo.lineas === 1 ? "da" : "suman"}{" "}
+            <b className={m.num}>{fmt(metradoModelo.manual ?? 0)}</b>. Se editan en la memoria de cantidades.
+          </p>
+        ) : metradoModelo ? (
           <p>
             Sale del modelo: <b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>, suma de {metradoModelo.elementos} elemento
             {metradoModelo.elementos === 1 ? "" : "s"} ({metradoModelo.campoLabel}).
@@ -73,6 +94,11 @@ export function PestanaBim({
               Se escribe a mano (<b className={m.num}>{fmt(metrado ?? 0)} {unidad}</b>). Sus {delModelo.elementos} elemento{delModelo.elementos === 1 ? "" : "s"} del modelo suman{" "}
               <b className={m.num}>{fmt(delModelo.valor)}</b> ({delModelo.campoLabel}).
             </p>
+            {lineas > 0 && (
+              <p>
+                Sus {lineas} línea{lineas === 1 ? "" : "s"} de metrado manual no suman mientras el metrado se escriba a mano.
+              </p>
+            )}
             {onUsarModelo && (
               <button type="button" className={m.btn} onClick={onUsarModelo}>
                 Usar el metrado del modelo
@@ -94,7 +120,7 @@ export function PestanaBim({
           <p>No tiene elementos del modelo vinculados. Selecciónelos en el visor de arriba y pulse «Vincular».</p>
         )}
       </div>
-      {elementos > 0 && itemId && columnas && cargarElementos && (
+      {hayMemoria && itemId && columnas && cargarElementos && (
         <DesgloseMetrado
           itemId={itemId}
           columnas={columnas}
@@ -102,13 +128,15 @@ export function PestanaBim({
           recargar={recargar}
           metrado={metrado ?? 0}
           delModelo={!!metradoModelo}
+          manual={metradoModelo?.manual ?? null}
+          lineas={metradoModelo?.lineas ?? 0}
           unidad={unidad}
-          fuente={metradoModelo?.campoLabel ?? delModelo?.campoLabel ?? mideCon ?? null}
+          fuente={metradoModelo?.campoLabel || delModelo?.campoLabel || mideCon || null}
         />
       )}
-      {(elementos > 0 || canal) && (
+      {(hayMemoria || canal) && (
         <div className={m.inspBotones}>
-          {elementos > 0 && onMemoria && (
+          {hayMemoria && onMemoria && (
             <button type="button" className={m.btn} onClick={onMemoria} title="Abre la memoria de cantidades: los elementos por nivel, unidad estructural, clase IFC y material, con sus subtotales">
               Memoria de cantidades
             </button>
@@ -148,6 +176,8 @@ function DesgloseMetrado({
   recargar,
   metrado,
   delModelo,
+  manual,
+  lineas,
   unidad,
   fuente,
 }: {
@@ -157,6 +187,9 @@ function DesgloseMetrado({
   recargar: unknown;
   metrado: number;
   delModelo: boolean;
+  /** What the manual metrado lines add (null: none count), and how many lines. */
+  manual: number | null;
+  lineas: number;
   unidad: string;
   /** What the elements are measured with ("Volumen (m³)"). */
   fuente: string | null;
@@ -180,7 +213,10 @@ function DesgloseMetrado({
 
   const columna = opciones.find((c) => c.id === por) ?? opciones[0] ?? null;
   const elementos = lista?.itemId === itemId ? lista.elementos : null;
-  const d = useMemo(() => (elementos ? desgloseMemoria(elementos, columna, { valor: metrado, delModelo }) : null), [elementos, columna, metrado, delModelo]);
+  const d = useMemo(
+    () => (elementos ? desgloseMemoria(elementos, columna, { valor: metrado, delModelo, manual }) : null),
+    [elementos, columna, metrado, delModelo, manual]
+  );
 
   return (
     <div className={m.inspBloque}>
@@ -232,6 +268,19 @@ function DesgloseMetrado({
                   <td className={m.num}>{g.acumulado === null ? "—" : fmt(g.acumulado)}</td>
                 </tr>
               ))}
+              {d.manual !== null && (
+                <tr>
+                  <th scope="row">
+                    Metrado manual
+                    <small>
+                      {lineas} línea{lineas === 1 ? "" : "s"} de la memoria
+                    </small>
+                  </th>
+                  <td className={m.num}>—</td>
+                  <td className={m.num}>{fmt(d.manual)}</td>
+                  <td className={m.num}>{fmt(d.total)}</td>
+                </tr>
+              )}
               {d.ajuste !== null && (
                 <tr>
                   <th scope="row">

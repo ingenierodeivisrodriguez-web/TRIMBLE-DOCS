@@ -27,6 +27,7 @@ import {
   ControlAvance,
   CorteAvance,
   LineaBaseDatos,
+  LineaMetrado,
   MAX_CORTES,
   MAX_NIVEL,
   TareaBase,
@@ -50,6 +51,7 @@ import {
   MAX_DURACION_DIAS,
   MAX_PREDECESORAS,
   MAX_ITEMS,
+  MAX_LINEAS_METRADO,
   MAX_PIE,
   MAX_SHORT_TEXT,
   MAX_SUBPRESUPUESTOS,
@@ -169,7 +171,43 @@ function validarItem(value: unknown, n: number): Item {
     origenId: o.origenId ? id(o.origenId, `Fila ${n} · origen`) : null,
     ...(o.modo === "manual" || o.modo === "3d" ? { modo: o.modo } : {}),
     ...(o.rendimientoRef ? { rendimientoRef: validarRendimientoRef(o.rendimientoRef, `Fila ${n}`) } : {}),
+    ...validarLineasMetrado(o.lineasMetrado, `Fila ${n}`),
   };
+}
+
+/** A number of a manual metrado line, or empty. */
+function medida(value: unknown, what: string, { min }: { min?: number } = {}): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) fail(`${what}: se esperaba un número.`);
+  if (min !== undefined && value < min) fail(`${what} debe ser mayor o igual a ${min}.`);
+  if (Math.abs(value) > 1e9) fail(`${what}: el número es demasiado grande.`);
+  return value;
+}
+
+/** The partida's manual metrado: each line with its dimensions or its quantity (only when it has lines). */
+function validarLineasMetrado(value: unknown, what: string): { lineasMetrado?: LineaMetrado[] } {
+  if (value === undefined || value === null) return {};
+  const vistas = new Set<string>();
+  const lineas = list(value, `${what} · metrado manual`, MAX_LINEAS_METRADO).map((v, k) => {
+    const w = `${what} · línea ${k + 1} del metrado manual`;
+    const o = obj(v, w);
+    const l: LineaMetrado = {
+      id: id(o.id, w),
+      descripcion: text(o.descripcion, `${w} · descripción`, 300, true),
+      ubicacion: text(o.ubicacion, `${w} · ubicación`, 120),
+      // The times may be negative (a deduction); the dimensions can't.
+      veces: medida(o.veces, `${w} · N.º de veces`),
+      largo: medida(o.largo, `${w} · largo`, { min: 0 }),
+      ancho: medida(o.ancho, `${w} · ancho`, { min: 0 }),
+      alto: medida(o.alto, `${w} · alto`, { min: 0 }),
+      cantidad: medida(o.cantidad, `${w} · cantidad`),
+    };
+    if (l.cantidad === null && l.largo === null && l.ancho === null && l.alto === null) fail(`${w}: escriba sus medidas o su cantidad.`);
+    if (vistas.has(l.id)) fail(`${w}: línea repetida.`);
+    vistas.add(l.id);
+    return l;
+  });
+  return lineas.length ? { lineasMetrado: lineas } : {};
 }
 
 /** The reference a partida's rendimiento came from. */

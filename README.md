@@ -1579,6 +1579,44 @@ memoria abierta, el panel sigue como antes.
 - Abajo, «Abrir en el visor de Trimble» (lo elegido, o toda la partida) y
   «☰ Propiedades» (todas las propiedades del elemento elegido).
 
+**Metrado manual y exportar (24-12-2026, sin SQL).** Quinta de las 5 fases.
+En la memoria de una partida, **«+ Agregar metrado manual»** abre una ventana
+(`components/presupuesto/LineaMetradoDialogo.tsx`) para lo que el modelo no
+tiene o no mide bien: descripción, ubicación y **N.º de veces × largo × ancho ×
+alto** (las medidas vacías no multiplican) o una **cantidad directa**. Para
+descontar (un vano, un ducto) se escriben las veces en negativo. Mientras se
+escribe muestra el parcial («2 × 4.00 × 3.00 × 0.15 = 3.60 M3») y cómo queda el
+metrado de la partida (8.22 → 11.82 M3).
+- **Se suman a la cantidad del modelo.** El metrado de la partida es la suma
+  de sus elementos más sus líneas manuales (`lib/presupuesto/metradoManual.ts`,
+  `metradoConsolidado`); el chip de «Vínculo 3D» dice «3D 11.82 M3 (16 elem. +
+  1 manual)», y si la partida solo tiene líneas, «✎ 3.24 M3 (2 manuales)». El
+  panel «Modelo BIM» explica la suma y su desglose trae la fila «Metrado
+  manual». Compras y Control de Obra leen ese mismo metrado consolidado.
+- **En la memoria** van en el grupo «✎ Metrado manual», después de los
+  elementos, con su subtotal, la marca «Manual» y los botones ✎ (editar) y ✕
+  (quitar, con confirmación que dice cómo cambia el metrado). Se pliegan, el
+  buscador las encuentra por descripción o ubicación, y «Solo enlazados 3D» y
+  «Por revisar» las ocultan. Las tarjetas cuentan las líneas en «Metrado
+  total» y en la parte «Manual» de «Fuente del metrado».
+- **El metrado escrito no cambia.** Si la partida está en metrado escrito, sus
+  líneas se ven pero **no suman** (la memoria lo avisa) y el botón dice por
+  qué no se puede agregar; igual si sus elementos todavía no dicen con qué se
+  miden («⚖ Medir con…»).
+- **Se guardan en el presupuesto** (`lineasMetrado` de la partida, en el
+  documento con versiones): pasan por «Guardar», el servidor las valida (hasta
+  500 por partida, medidas no negativas, sin líneas repetidas), quedan en el
+  historial de la partida («Metrado manual: agregó «Dado de fundación» (Eje
+  A-1), 4 × 1.20 × 1.20 × 0.50 = 2.88 M3.») y en el cuadro de conflicto si otra
+  persona guardó antes. «Unir partidas repetidas» junta las líneas de todas
+  las copias en la fila que queda.
+- **«Exportar Excel detallado» y «Exportar PDF»** (`lib/presupuesto/memoriaExportar.ts`)
+  sacan toda la memoria con la agrupación de la pantalla: una fila por grupo
+  con su subtotal, los elementos y las líneas manuales, y el total
+  consolidado. El Excel va elemento por elemento con su IFCGUID; el PDF junta
+  los elementos iguales en una fila («COL-101 a COL-103 · 0.512 × 3»), como
+  la pantalla.
+
 - **Subpresupuestos** (SP: ESTRUCTURAS, ARQUITECTURA...) con **títulos**
   (capítulos) y **partidas**, con numeración automática (1, 1.1, 1.1.1...).
   Encima de la tabla están el selector de subpresupuesto (+, renombrar,

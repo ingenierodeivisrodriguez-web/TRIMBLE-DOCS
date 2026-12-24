@@ -230,7 +230,11 @@ export default function BudgetGrid({
                     metradoEditable(f)
                       ? "Clic para escribir el metrado (Enter pasa a la partida siguiente)"
                       : f.metradoModelo
-                        ? "El metrado sale del modelo 3D. Para escribirlo a mano, abre la partida (✎) y cambia el metrado a manual."
+                        ? f.metradoModelo.manual === undefined
+                          ? "El metrado sale del modelo 3D. Para escribirlo a mano, abre la partida (✎) y cambia el metrado a manual."
+                          : f.metradoModelo.elementos
+                            ? "El metrado sale del modelo 3D más las líneas del metrado manual de su memoria de cantidades. Para escribirlo a mano, abre la partida (✎) y cambia el metrado a manual."
+                            : "El metrado sale de las líneas del metrado manual de su memoria de cantidades, que se abre con su chip de la columna «Vínculo 3D»."
                         : undefined
                   }
                 >
@@ -286,7 +290,7 @@ export default function BudgetGrid({
                         onAbrirMemoria?.(f.item.id);
                       }}
                     >
-                      <span aria-hidden>⬡</span>
+                      <span aria-hidden>{chip.icono ?? "⬡"}</span>
                       {chip.texto}
                     </button>
                   ) : titulo ? null : (

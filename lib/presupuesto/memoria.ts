@@ -192,6 +192,8 @@ export interface DesgloseMemoria {
   suma: number | null;
   /** The typed metrado minus what the elements add up to, when the partida's quantity is typed and differs. */
   ajuste: number | null;
+  /** What the manual metrado lines add to the elements (null: none count). */
+  manual: number | null;
   /** The partida's metrado the breakdown ends in. */
   total: number;
 }
@@ -200,12 +202,13 @@ export interface DesgloseMemoria {
  * The partida's metrado by one column of its memoria (level, structural unit...): each value
  * with its elements, quantity and running total, in natural order ("PISO 2" before "PISO 10")
  * with the elements without data at the end. When the quantity is typed, the difference from
- * the elements goes as a manual adjustment, so the breakdown always ends in the metrado.
+ * the elements goes as a manual adjustment; when it comes from the model, its manual metrado
+ * lines add to the elements. So the breakdown always ends in the metrado.
  */
 export function desgloseMemoria(
   elementos: { cantidad: number | null; memoria: Memoria | null }[],
   columna: Pick<ColumnaMemoria, "id"> | null,
-  metrado: { valor: number; delModelo: boolean }
+  metrado: { valor: number; delModelo: boolean; manual?: number | null }
 ): DesgloseMemoria {
   const grupos = new Map<string, { elementos: number; cantidad: number | null }>();
   let sinDato = 0;
@@ -228,6 +231,7 @@ export function desgloseMemoria(
   });
   const suma = acumulado === null ? null : redondear(acumulado, 4);
   const diferencia = metrado.delModelo ? 0 : redondear(metrado.valor - (suma ?? 0), 4);
+  const manual = metrado.delModelo && metrado.manual !== undefined && metrado.manual !== null ? redondear(metrado.manual, 4) : null;
   return {
     grupos: filas,
     elementos: elementos.length,
@@ -235,7 +239,8 @@ export function desgloseMemoria(
     sinDato,
     suma,
     ajuste: Math.abs(diferencia) > 0.005 ? diferencia : null,
-    total: metrado.delModelo ? suma ?? 0 : metrado.valor,
+    manual,
+    total: metrado.delModelo ? redondear((suma ?? 0) + (manual ?? 0), 4) : metrado.valor,
   };
 }
 

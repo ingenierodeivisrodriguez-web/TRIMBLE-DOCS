@@ -307,10 +307,10 @@ export function comoSeMide(medicion: Pick<Medicion, "campo" | "campoLabel" | "fo
   return { corto: nombre, largo: `${medicion.campoLabel} de cada elemento, leído del modelo.` };
 }
 
-/** Where the metrado comes from: the model's elements and the manual adjustment, with the model's share of the total. */
-export function fuenteDelMetrado(d: { suma: number | null; ajuste: number | null; total: number }): { modelo: number; manual: number; pctModelo: number | null } {
+/** Where the metrado comes from: the model's elements, and the manual lines or adjustment, with the model's share of the total. */
+export function fuenteDelMetrado(d: { suma: number | null; ajuste: number | null; total: number; manual?: number | null }): { modelo: number; manual: number; pctModelo: number | null } {
   const modelo = d.suma ?? 0;
-  const manual = d.ajuste ?? 0;
+  const manual = redondear((d.ajuste ?? 0) + (d.manual ?? 0), 4);
   return { modelo, manual, pctModelo: d.total ? redondear((modelo / d.total) * 100, 1) : null };
 }
 

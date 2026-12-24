@@ -356,3 +356,19 @@ test("unir en la programación por partidas: la tarea de la copia pasa a la fila
   // Nothing to join: the schedule stays the same object.
   assert.equal(unirEnProgramacion(p, [{ conservar: "x", quitar: [], pesos: new Map() }]).prog, p);
 });
+
+test("unir copias con metrado manual: las líneas pasan a la fila que queda y suman a sus elementos", () => {
+  const l = (id: string, cantidad: number) => ({ id, descripcion: "Losa de escalera", ubicacion: "", veces: null, largo: null, ancho: null, alto: null, cantidad });
+  const d = doc([{ ...concreto("c1"), lineasMetrado: [l("l1", 1.5)] }, acero("a1"), { ...concreto("c2"), lineasMetrado: [l("l1", 2), l("l9", 0.5)] }]);
+  const [grupo] = gruposRepetidos(d);
+  const datos = new Map<string, InfoCopia>([
+    ["c1", info(7.5, true, elementos("c1", 0, [3, 3]), { lineas: 1.5 })],
+    ["c2", info(6.5, true, elementos("c2", 100, [4]), { lineas: 2.5 })],
+  ]);
+  const plan = planUnion(grupo, datos);
+  assert.equal(plan.metrado, 14, "10 de los elementos + 4 de las líneas");
+  const r = unirEnDocumento(d, [{ conservar: "c1", quitar: ["c2"], analisisDe: "c1", metradoEscrito: null }]);
+  const fila = r.subpresupuestos[0].items[0] as ItemPartida;
+  assert.deepEqual(fila.lineasMetrado?.map((x) => [x.id, x.cantidad]), [["l1", 1.5], ["l1-2", 2], ["l9", 0.5]]);
+});
+

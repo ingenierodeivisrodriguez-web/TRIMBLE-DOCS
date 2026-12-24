@@ -24,16 +24,41 @@ export interface ChipVinculo {
   /** The quantity comes from the model (blue chip). */
   activo: boolean;
   title: string;
+  /** Its mark, when it isn't the 3D one (a partida measured only by manual lines). */
+  icono?: string;
 }
 
 /**
  * The "Vínculo 3D" chip of a partida, or null when it has no model elements.
  * With the quantity from the model it shows that quantity; otherwise how many elements.
  */
-export function chipVinculo(elementos: number, metrado: number | null, delModelo: { campoLabel: string } | null, unidad = ""): ChipVinculo | null {
-  if (elementos <= 0) return null;
+export function chipVinculo(
+  elementos: number,
+  metrado: number | null,
+  delModelo: { campoLabel: string; manual?: number; lineas?: number } | null,
+  unidad = ""
+): ChipVinculo | null {
+  const lineas = delModelo?.lineas ?? 0;
+  if (elementos <= 0 && lineas <= 0) return null;
   const n = `${elementos.toLocaleString("en-US")} elemento${elementos === 1 ? "" : "s"} del modelo`;
   const und = unidad.trim() ? ` ${unidad.trim()}` : "";
+  if (delModelo && metrado !== null && lineas > 0) {
+    const l = `${lineas.toLocaleString("en-US")} línea${lineas === 1 ? "" : "s"} de metrado manual`;
+    const manuales = `${lineas.toLocaleString("en-US")} manual${lineas === 1 ? "" : "es"}`;
+    if (elementos <= 0) {
+      return {
+        texto: `${fmt(metrado)}${und} (${manuales})`,
+        icono: "✎",
+        activo: true,
+        title: `Metrado manual: ${fmt(metrado)}${und}, la suma de ${l}. Clic para abrir su memoria de cantidades.`,
+      };
+    }
+    return {
+      texto: `3D ${fmt(metrado)}${und} (${elementos.toLocaleString("en-US")} elem. + ${manuales})`,
+      activo: true,
+      title: `Metrado consolidado: ${fmt(metrado)}${und}, la suma de ${n} (${delModelo.campoLabel || "sin medir"}) y ${fmt(delModelo.manual ?? 0)}${und} de ${l}. Clic para abrir su memoria de cantidades.`,
+    };
+  }
   if (delModelo && metrado !== null) {
     return {
       texto: `3D ${fmt(metrado)}${und} (${elementos.toLocaleString("en-US")} elem.)`,

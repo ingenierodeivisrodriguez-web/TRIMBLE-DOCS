@@ -72,3 +72,10 @@ test("otros cambios: capítulos, pie y gastos generales", () => {
   const c = compararConflicto(doc(), doc(), suya);
   assert.deepEqual(c.otros, ["Capítulos (agregó, quitó o renombró alguno).", "El pie del presupuesto (utilidad, impuestos…)."]);
 });
+
+test("las líneas del metrado manual que cambió la otra persona se muestran", () => {
+  const l = { id: "l1", descripcion: "Losa de escalera", ubicacion: "", veces: 2, largo: 4, ancho: 3, alto: 0.15, cantidad: null };
+  const c = compararConflicto(doc(), doc(), doc({ c1: { lineasMetrado: [l] } }));
+  assert.deepEqual(c.partidas[0].campos.map((x) => [x.campo, x.base, x.suya]), [["Metrado manual", "—", "1 línea(s) · 3.6 M3"]]);
+});
+

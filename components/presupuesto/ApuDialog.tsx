@@ -263,7 +263,9 @@ export default function ApuDialog({
         {conMetrado && modoMetrado === "3d" && (
           <p style={{ margin: 0, fontSize: 12.5, color: "var(--tc-gray-500)" }}>
             {metradoModelo
-              ? `El metrado es la suma de ${metradoModelo.elementos} elemento(s) del modelo (${metradoModelo.campoLabel}).`
+              ? metradoModelo.lineas
+                ? `El metrado es la suma de ${metradoModelo.elementos} elemento(s) del modelo${metradoModelo.campoLabel ? ` (${metradoModelo.campoLabel})` : ""} y ${metradoModelo.lineas} línea(s) de metrado manual (${fmt(metradoModelo.manual ?? 0)}); las líneas se editan en la memoria de cantidades.`
+                : `El metrado es la suma de ${metradoModelo.elementos} elemento(s) del modelo (${metradoModelo.campoLabel}).`
               : "Todavía no hay elementos del modelo asociados: asócialos desde el panel Presupuesto del visor 3D. Mientras tanto se usa el metrado manual."}
           </p>
         )}
