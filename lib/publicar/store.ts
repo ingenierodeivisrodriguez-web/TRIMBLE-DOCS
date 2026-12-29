@@ -149,13 +149,15 @@ const deArchivo = (f: Fila): ArchivoSeguido => ({
   destinoFileId: t(f.destino_file_id),
   destinoVersionId: t(f.destino_version_id),
   destinoRevision: n(f.destino_revision),
-  estado: (["pendiente", "al-dia", "diferencia", "retirado", "error"].includes(String(f.estado)) ? f.estado : "pendiente") as ArchivoSeguido["estado"],
+  estado: (["pendiente", "al-dia", "diferencia", "conservado", "falta", "retirado", "error"].includes(String(f.estado)) ? f.estado : "pendiente") as ArchivoSeguido["estado"],
   mensaje: t(f.mensaje) ?? "",
   enCursoHasta: t(f.en_curso_hasta),
   copiandoUploadId: t(f.copiando_upload_id),
   copiandoVersionId: t(f.copiando_version_id),
   copiandoRevision: n(f.copiando_revision),
   diferenciaVersionId: t(f.diferencia_version_id),
+  diferenciaOrigenVersionId: t(f.diferencia_origen_version_id),
+  diferenciaOrigenRevision: n(f.diferencia_origen_revision),
   actualizado: String(f.actualizado),
 });
 const aArchivo = (a: Partial<ArchivoSeguido>): Fila =>
@@ -176,6 +178,8 @@ const aArchivo = (a: Partial<ArchivoSeguido>): Fila =>
     copiando_version_id: a.copiandoVersionId,
     copiando_revision: a.copiandoRevision,
     diferencia_version_id: a.diferenciaVersionId,
+    diferencia_origen_version_id: a.diferenciaOrigenVersionId,
+    diferencia_origen_revision: a.diferenciaOrigenRevision,
     actualizado: a.actualizado,
   });
 
@@ -218,7 +222,8 @@ const lista = (ids: string[]) => `(${ids.map((x) => encodeURIComponent(x)).join(
 
 function supabaseStore(): PublicarStore | null {
   const db = clienteSupabase((status, body) => {
-    if (faltaTabla(body) || /PGRST204|42703/.test(body)) return new StoreError(SETUP_HINT);
+    // 23514: a state the tables don't know yet (publicar.sql changed and wasn't run again).
+    if (faltaTabla(body) || /PGRST204|42703|23514/.test(body)) return new StoreError(SETUP_HINT);
     if (status === 409 || /23505/.test(body)) return new StoreError("Ya existe.", 409);
     return null;
   });

@@ -1,0 +1,347 @@
+/*
+ * "Publicar entre proyectos": the look of the owner's mock-ups (29-12-2026).
+ * The tokens live on .raiz, the extension's root element, so they reach its
+ * floating boxes too and never leak to the other extensions.
+ */
+.raiz {
+  --fondo: #f3f4f8;
+  --superficie: #ffffff;
+  --suave: #f7f8fb;
+  --borde: #d5d8e0;
+  --borde-fuerte: #a9afbd;
+  --texto: #1f2937;
+  --tenue: #5b6473;
+  --titulo: #0b3a6b;
+  --azul: #0063a3;
+  --azul-fuerte: #004f82;
+  --azul-claro: #e6f1fb;
+  --verde: #1e8a44;
+  --verde-fuerte: #18743a;
+
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 22px 26px 48px;
+  background: var(--fondo);
+  color: var(--texto);
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.raiz *,
+.raiz *::before,
+.raiz *::after {
+  box-sizing: inherit;
+}
+.ancho {
+  display: grid;
+  gap: 18px;
+  max-width: 1640px;
+  margin: 0 auto;
+}
+.encabezado h1 {
+  margin: 0 0 4px;
+  font-size: 23px;
+  line-height: 1.2;
+  color: var(--titulo);
+}
+.encabezado p {
+  margin: 0;
+  color: var(--tenue);
+}
+
+/* ---------- Buttons ---------- */
+.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.boton:focus-visible,
+.chip:focus-visible,
+.pestana:focus-visible,
+.enlace:focus-visible,
+.segmento:focus-visible {
+  outline: 2px solid var(--azul);
+  outline-offset: 2px;
+}
+.boton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.primario {
+  background: var(--azul);
+  color: #fff;
+}
+.primario:hover:not(:disabled) {
+  background: var(--azul-fuerte);
+}
+.secundario {
+  background: #fff;
+  border-color: var(--borde-fuerte);
+  color: var(--texto);
+}
+.secundario:hover:not(:disabled) {
+  background: var(--suave);
+}
+.contorno {
+  background: #fff;
+  border-color: var(--azul);
+  color: var(--azul);
+}
+.contorno:hover:not(:disabled) {
+  background: var(--azul-claro);
+}
+.verde {
+  background: var(--verde);
+  color: #fff;
+}
+.verde:hover:not(:disabled) {
+  background: var(--verde-fuerte);
+}
+.pequeno {
+  min-height: 29px;
+  padding: 3px 11px;
+  font-size: 13px;
+}
+.enlace {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--azul);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.enlace:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Status pills ---------- */
+.pastilla {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.t-verde {
+  background: #dcf2e2;
+  color: #176b34;
+}
+.t-ambar {
+  background: #fdebc4;
+  color: #8f4d00;
+}
+.t-azul {
+  background: #dcebfb;
+  color: #0a5596;
+}
+.t-gris {
+  background: #e7e8ee;
+  color: #3b4353;
+}
+.t-rojo {
+  background: #fde1e1;
+  color: #b3161f;
+}
+
+/* ---------- Strip ---------- */
+.franja {
+  display: grid;
+  gap: 8px;
+  padding: 14px 18px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: #fff;
+}
+.franja-aviso {
+  border-color: #f0b63d;
+  background: #fff8e6;
+}
+.franja-error {
+  border-color: #e39a9d;
+  background: #fdf0f0;
+}
+.franja-fila {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.franja-texto {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.franja-aviso .franja-texto {
+  color: #8f4d00;
+}
+.franja-error .franja-texto {
+  color: #b3161f;
+}
+.franja-botones {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.destacado {
+  box-shadow: 0 0 0 3px #ffdd9b;
+}
+.avisos {
+  margin: 0;
+  padding: 4px 0 2px 48px;
+  line-height: 1.6;
+}
+
+/* ---------- Floating box ---------- */
+.velo {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(17, 24, 39, 0.42);
+}
+.caja {
+  width: min(780px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+}
+.caja-titulo {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 26px 16px;
+  border-bottom: 1px solid var(--borde);
+}
+.caja-titulo h2 {
+  margin: 0 0 2px;
+  font-size: 19px;
+  line-height: 1.3;
+}
+.caja-titulo p {
+  margin: 0;
+  color: var(--tenue);
+  overflow-wrap: anywhere;
+}
+.cerrar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--texto);
+  cursor: pointer;
+}
+.cerrar:hover {
+  background: var(--suave);
+}
+.caja-cuerpo {
+  display: grid;
+  gap: 14px;
+  padding: 20px 26px;
+}
+.caja-pie {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  padding: 18px 26px 20px;
+  border-top: 1px solid var(--borde);
+}
+.caja-botones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lados {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.lado {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 16px 18px;
+  border-radius: 8px;
+  background: #f1f1f5;
+}
+.lado-origen {
+  background: #e6eff9;
+}
+.lado h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.lado strong {
+  margin-top: 8px;
+  font-size: 16px;
+}
+.lado .pastilla {
+  justify-self: start;
+  margin-top: 8px;
+}
+.nota {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 7px;
+  background: #f1f1f5;
+}
+.nota-aviso {
+  background: #fff3d6;
+  color: #8f4d00;
+}
+.nota-error {
+  background: #fdeaea;
+  color: #b3161f;
+}
+.tenue {
+  color: var(--tenue);
+}
+.menor {
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .raiz {
+    padding: 14px 12px 32px;
+  }
+  .lados {
+    grid-template-columns: 1fr;
+  }
+  .avisos {
+    padding-left: 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boton {
+    transition: none;
+  }
+}

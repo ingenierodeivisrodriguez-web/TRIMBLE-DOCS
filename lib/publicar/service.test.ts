@@ -1,74 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Caller } from "../propiedades/service";
-import { nubeFalsa } from "./pruebas/trimbleFalso";
-import { cambiarEstado, Ctx, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, revisarAcceso, sincronizar } from "./service";
-import { memoryStore } from "./store";
+import { ADMIN_LAB, ANA, escenario, LUIS, recibir } from "./pruebas/escenario";
+import { cambiarEstado, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, revisarAcceso, sincronizar } from "./service";
 import type { PlanSincronizacion } from "./types";
-
-const ADMIN_LAB: Caller = { id: "u-admin", name: "Admin Laboratorio", isAdmin: true };
-const ANA: Caller = { id: "u-ana", name: "Ana Ruiz", isAdmin: false };
-const LUIS: Caller = { id: "u-luis", name: "Luis Pérez", isAdmin: false };
-const NOMBRES: Record<string, string> = { SELVIA: "Selvia", LAB: "Laboratorio" };
-
-/** Origin SELVIA (Planos/EST-001.pdf and Planos/Detalles/DET-01.pdf); destination LAB with a "Recibidos" folder. */
-function escenario(opciones: { sinCopiaTrimble?: boolean } = {}) {
-  const nube = nubeFalsa(opciones);
-  const proyectos = { SELVIA: nube.proyecto("SELVIA"), LAB: nube.proyecto("LAB") };
-  const lado = (id: string) => ({ projectId: id, ...proyectos[id as keyof typeof proyectos] });
-  const store = memoryStore();
-  const planos = nube.sembrarCarpeta(proyectos.SELVIA.raiz, "Planos");
-  const plano = nube.sembrarArchivo(planos, "EST-001.pdf", "plano versión 1");
-  const detalles = nube.sembrarCarpeta(planos, "Detalles");
-  nube.sembrarArchivo(detalles, "DET-01.pdf", "detalle 1");
-  const recibidos = nube.sembrarCarpeta(proyectos.LAB.raiz, "Recibidos");
-  const sinAcceso = () => new Error("El proyecto no fue encontrado, o el usuario actual no tiene acceso a el.");
-  /** `tecnica`: the projects the technical account was invited to (none: not connected). */
-  const ctx = (projectId: string, caller: Caller, miembroDe = ["SELVIA", "LAB"], tecnica: string[] | null = null): Ctx => ({
-    projectId,
-    caller,
-    store,
-    deps: {
-      aqui: lado(projectId),
-      abrir: async (id) => {
-        if (!miembroDe.includes(id) || !(id in proyectos)) throw sinAcceso();
-        return lado(id);
-      },
-      nombreProyecto: async (id) => {
-        if (!miembroDe.includes(id)) throw new Error("sin acceso");
-        return NOMBRES[id] ?? id;
-      },
-      tecnico: {
-        cuenta: async () => (tecnica ? { email: "publicaciones@dyco.co" } : null),
-        abrir: async (id) => {
-          if (!tecnica?.includes(id)) throw sinAcceso();
-          return lado(id);
-        },
-        nombreProyecto: async (id) => {
-          if (!tecnica?.includes(id)) throw sinAcceso();
-          return NOMBRES[id] ?? id;
-        },
-      },
-      fetch: nube.fetchFalso,
-    },
-  });
-  /** Reviews and copies everything pending, as the screen does when it opens. */
-  async function alDia(c: Ctx): Promise<{ plan: PlanSincronizacion; pasos: PasoArchivo[] }> {
-    const plan = (await sincronizar(c, { paso: "plan" })) as PlanSincronizacion;
-    const pasos: PasoArchivo[] = [];
-    for (const t of plan.tareas) {
-      let r = (await sincronizar(c, { paso: "copiar", archivoId: t.archivoId })) as PasoArchivo;
-      for (let i = 0; r.ok && !r.listo && i < 5; i++) r = (await sincronizar(c, { paso: "confirmar", archivoId: t.archivoId })) as PasoArchivo;
-      pasos.push(r);
-    }
-    return { plan, pasos };
-  }
-  const enCarpeta = (carpeta: string) => [...nube.archivos.values()].filter((a) => a.parent === carpeta);
-  const subcarpeta = (padre: string, nombre: string) => [...nube.carpetas.values()].find((c) => c.parent === padre && c.name === nombre);
-  return { nube, store, ctx, alDia, plano, planos, detalles, recibidos, enCarpeta, subcarpeta };
-}
-
-const recibir = (e: ReturnType<typeof escenario>) => guardarRecepcion(e.ctx("LAB", ADMIN_LAB), { origen: "SELVIA", carpetaId: e.recibidos });
 
 test("solo un administrador del destino define la carpeta de recepción, y queda en la actividad", async () => {
   const e = escenario();
@@ -179,8 +113,7 @@ test("un cambio hecho en el destino no se pisa: queda como diferencia hasta que 
   assert.equal(otra.plan.diferencias, 1);
   const [seguido] = (await getPublicaciones(e.ctx("LAB", ADMIN_LAB))).publicaciones[0].archivos;
   assert.equal(seguido.estado, "diferencia");
-  const vieja = (await sincronizar(e.ctx("LAB", ADMIN_LAB), { paso: "reemplazar", archivoId: seguido.id, siVersion: "archivo-v1" })) as PasoArchivo;
-  assert.equal(vieja.ok, false, "solo con la versión que se vio");
+  await assert.rejects(() => sincronizar(e.ctx("LAB", ADMIN_LAB), { paso: "reemplazar", archivoId: seguido.id, siVersion: "archivo-v1" }), { status: 409 }, "solo con la versión que se vio");
   const r = (await sincronizar(e.ctx("LAB", ADMIN_LAB), { paso: "reemplazar", archivoId: seguido.id, siVersion: `${a.id}-v2` })) as PasoArchivo;
   assert.equal(r.ok, true, r.mensaje);
   assert.equal(e.enCarpeta(e.recibidos)[0].versiones.length, 3);

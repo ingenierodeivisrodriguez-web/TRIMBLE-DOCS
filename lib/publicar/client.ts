@@ -1,5 +1,5 @@
 import { createRequester, TokenSource } from "../propiedades/client";
-import type { CarpetaInfo, Comprobacion, CopiaResponse, CuentaInfo, DestinoInfo, EntradaActividad, PasoArchivo, PasoCopia, PlanSincronizacion, ProyectoInfo, PublicacionInfo, Recepcion } from "./types";
+import type { CarpetaInfo, Comparacion, Comprobacion, CopiaResponse, CuentaInfo, DestinoInfo, EntradaActividad, PasoArchivo, PasoCopia, PlanSincronizacion, ProyectoInfo, PublicacionInfo, Recepcion } from "./types";
 
 export interface PublicarApi {
   /** The projects the user belongs to (the current one first). */
@@ -19,8 +19,14 @@ export interface PublicarApi {
   cambiarEstado(id: string, accion: "detener" | "reanudar"): Promise<{ esAdmin: boolean; yo: string; publicaciones: PublicacionInfo[] }>;
   /** Reviews the publications from or to this project and leaves what to copy. */
   plan(): Promise<PlanSincronizacion>;
-  /** Copies one followed file, confirms its upload, or replaces a difference (with the version seen). */
-  pasoArchivo(paso: "copiar" | "confirmar" | "reemplazar", archivoId: string, siVersion?: string): Promise<PasoArchivo>;
+  /**
+   * Copies one followed file or confirms its upload; or what a person decides:
+   * replace or keep what the destination has (with the versions seen), or
+   * copy again what is missing there. A 409 carries the fresh comparison.
+   */
+  pasoArchivo(paso: "copiar" | "confirmar" | "reemplazar" | "conservar" | "recopiar", archivoId: string, visto?: { siVersion?: string; origenVisto?: string }): Promise<PasoArchivo>;
+  /** Both versions of a file as they are now, and whether this person may decide. */
+  comparar(archivoId: string): Promise<Comparacion>;
   actividad(desde?: string, hasta?: string): Promise<{ entradas: EntradaActividad[] }>;
   /** Where this project can publish (own projects, and those expecting it with a reception folder). */
   destinos(): Promise<{ destinos: DestinoInfo[] }>;
@@ -53,7 +59,8 @@ export function publicarApi(projectId: string, auth: TokenSource): PublicarApi {
     publicar: (destino, items, nota) => post("/publicaciones", { destino, items, nota }),
     cambiarEstado: (id, accion) => post("/publicaciones/estado", { id, accion }),
     plan: () => post("/sincronizar", { paso: "plan" }),
-    pasoArchivo: (paso, archivoId, siVersion) => post("/sincronizar", { paso, archivoId, ...(siVersion ? { siVersion } : {}) }),
+    pasoArchivo: (paso, archivoId, visto) => post("/sincronizar", { paso, archivoId, ...visto }),
+    comparar: (archivoId) => post("/sincronizar", { paso: "comparar", archivoId }),
     actividad: (desde, hasta) => {
       const q = new URLSearchParams();
       if (desde) q.set("desde", desde);

@@ -7,13 +7,14 @@ import { ESTADO_ARCHIVO, ESTADO_PUBLICACION, textoConteo, versiones } from "../.
 import type { ArchivoSeguido, PublicacionInfo } from "../../lib/publicar/types";
 import { C, message, Notice } from "../presupuesto/ui";
 import { botonSecundario, etiqueta, td } from "../compras/estilos";
-import { copiarSeguido } from "./Sincronizacion";
+import { copiarSeguido } from "./copiar";
+import DecidirVersion from "./DecidirVersion";
 
 /**
  * The publications seen from this project: as origin ("hacia": where each one
  * goes) or as destination ("desde": where each one comes from), with their
- * files. A file that differs in the destination is replaced only when a
- * person presses its button and confirms.
+ * files. A file that differs in the destination waits for a person, who sees
+ * both versions; one missing there is copied again only when a person asks.
  */
 export default function ListaPublicaciones({
   api,
@@ -33,6 +34,7 @@ export default function ListaPublicaciones({
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [avisos, setAvisos] = useState<Record<string, string>>({});
+  const [decidiendo, setDecidiendo] = useState<string | null>(null);
 
   async function estado(p: PublicacionInfo, accion: "detener" | "reanudar") {
     if (accion === "detener" && !window.confirm(`¿Dejar de actualizar “${p.nombre}” en ${p.destinoNombre}? Lo ya copiado queda en el destino.`)) return;
@@ -48,13 +50,12 @@ export default function ListaPublicaciones({
     }
   }
 
-  async function reemplazar(p: PublicacionInfo, a: ArchivoSeguido) {
-    if (!a.diferenciaVersionId) return;
-    if (!window.confirm(`En ${p.destinoNombre}, “${a.nombre}” tiene otro contenido.\n\n${a.mensaje}\n\n¿Subir encima la versión de ${p.origenNombre} como versión nueva? La versión que hay en el destino queda en su historial.`)) return;
+  async function volverACopiar(p: PublicacionInfo, a: ArchivoSeguido) {
+    if (!window.confirm(`“${a.nombre}” ya no está en ${p.destinoNombre}. ¿Volver a copiarlo desde ${p.origenNombre}?`)) return;
     setOcupado(a.id);
     setError("");
     try {
-      const r = await copiarSeguido(api, a.id, a.diferenciaVersionId);
+      const r = await copiarSeguido(api, a.id, "recopiar");
       setAvisos((x) => ({ ...x, [a.id]: r.mensaje }));
       onCambio();
     } catch (err) {
@@ -71,6 +72,7 @@ export default function ListaPublicaciones({
   return (
     <div style={{ display: "grid", gap: 10 }}>
       {error && <Notice kind="error">{error}</Notice>}
+      {decidiendo && <DecidirVersion api={api} archivos={[decidiendo]} onCerrar={() => setDecidiendo(null)} onCambio={onCambio} />}
       {publicaciones.map((p) => {
         const e = ESTADO_PUBLICACION[p.estado];
         const puede = p.publicadoPorId === yo || esAdmin;
@@ -110,7 +112,7 @@ export default function ListaPublicaciones({
               ) : null}
             </div>
             {p.archivos.length > 0 && (
-              <details style={{ marginTop: 6 }} open={p.archivos.some((a) => a.estado === "diferencia" || a.estado === "error")}>
+              <details style={{ marginTop: 6 }} open={p.archivos.some((a) => a.estado === "diferencia" || a.estado === "falta" || a.estado === "error")}>
                 <summary style={{ cursor: "pointer", fontSize: 13 }}>{textoConteo(p.archivos)}</summary>
                 <table style={{ borderCollapse: "collapse", width: "100%", marginTop: 4 }}>
                   <tbody>
@@ -122,9 +124,14 @@ export default function ListaPublicaciones({
                             {a.subcarpeta ? <span style={{ color: "var(--tc-gray-500)" }}>{a.subcarpeta}/</span> : null}
                             {a.nombre}
                             {(a.mensaje || avisos[a.id]) && <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)", marginTop: 2 }}>{avisos[a.id] ?? a.mensaje}</div>}
-                            {a.estado === "diferencia" && a.diferenciaVersionId && p.estado === "activa" && (
-                              <button type="button" disabled={!!ocupado} onClick={() => reemplazar(p, a)} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5, marginTop: 4 }}>
-                                {ocupado === a.id ? "Reemplazando…" : "Reemplazar con la versión del origen"}
+                            {a.estado === "diferencia" && p.estado === "activa" && (
+                              <button type="button" disabled={!!ocupado} onClick={() => setDecidiendo(a.id)} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5, marginTop: 4 }}>
+                                Resolver
+                              </button>
+                            )}
+                            {a.estado === "falta" && p.estado === "activa" && (
+                              <button type="button" disabled={!!ocupado} onClick={() => volverACopiar(p, a)} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5, marginTop: 4 }}>
+                                {ocupado === a.id ? "Copiando…" : "Volver a copiar"}
                               </button>
                             )}
                           </td>

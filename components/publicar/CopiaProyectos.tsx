@@ -180,8 +180,7 @@ export default function CopiaProyectos({ api, projectId, projectName }: { api: P
           archivo junto con el modelo ya convertido de este proyecto; si tampoco, pasa solo el archivo y Trimble lo convierte en el destino. Al final dice cómo va la conversión.
         </p>
         <p style={{ ...texto, fontSize: 13, color: "var(--tc-gray-500)", marginBottom: 0 }}>
-          Por ahora la copia se hace a mano y no queda en la Actividad. La carpeta de recepción del destino, la publicación con actualización automática y la actividad vienen en
-          las fases siguientes. No borra nada ni cambia este proyecto.
+          Esta copia se hace una sola vez y no queda en la Actividad. Para que cada versión nueva llegue sola, usa la pestaña «Publicar». No borra nada ni cambia este proyecto.
         </p>
       </section>
 

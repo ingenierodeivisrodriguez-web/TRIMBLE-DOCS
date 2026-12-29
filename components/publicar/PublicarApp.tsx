@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import type { PublicarApi } from "../../lib/publicar/client";
 import type { PublicacionInfo } from "../../lib/publicar/types";
 import { message, Notice } from "../presupuesto/ui";
+import s from "./ui/publicar.module.css";
 import ActividadTab from "./ActividadTab";
 import CopiaProyectos from "./CopiaProyectos";
 import CuentaTab from "./CuentaTab";
 import PublicarTab from "./PublicarTab";
 import RecibidoTab from "./RecibidoTab";
-import Sincronizacion from "./Sincronizacion";
+import DecidirVersion from "./DecidirVersion";
+import Franja from "./Franja";
 
 type Pestana = "publicar" | "recibido" | "actividad" | "cuenta" | "copia";
 
@@ -32,6 +34,7 @@ export default function PublicarApp({ api, projectId, projectName }: { api: Publ
   const [error, setError] = useState("");
   const [pedido, setPedido] = useState(0);
   const [recarga, setRecarga] = useState(0);
+  const [resolviendo, setResolviendo] = useState<string[] | null>(null);
 
   const cargar = useCallback(() => {
     setRecarga((n) => n + 1);
@@ -48,17 +51,20 @@ export default function PublicarApp({ api, projectId, projectName }: { api: Publ
     cargar();
   }, [cargar]);
 
-  const pendientes = datos?.publicaciones.filter((p) => p.destinoProyecto === projectId).reduce((n, p) => n + p.archivos.filter((a) => a.estado === "diferencia").length, 0) ?? 0;
+  const activos = (datos?.publicaciones ?? []).filter((p) => p.estado === "activa").flatMap((p) => p.archivos);
+  const porDecidir = activos.filter((a) => a.estado === "diferencia").map((a) => a.id);
+  const faltan = activos.filter((a) => a.estado === "falta").length;
 
   return (
-    <div style={{ padding: "18px 22px 40px", display: "grid", gap: 14 }}>
+    <div className={s.raiz} style={{ display: "grid", gap: 14, alignContent: "start" }}>
       <header style={{ maxWidth: 900 }}>
         <h1 style={{ margin: "0 0 4px", fontSize: 20, color: "var(--tc-blue-800)" }}>Publicar entre proyectos</h1>
         <p style={{ margin: 0, fontSize: 14, color: "var(--tc-gray-500)" }}>
           Publica documentos y carpetas de {projectName || "este proyecto"} en otro proyecto, y cada versión nueva llega sola al destino.
         </p>
       </header>
-      <Sincronizacion api={api} pedido={pedido} onCambio={cargar} />
+      <Franja api={api} pedido={pedido} porDecidir={porDecidir.length} faltan={faltan} onResolver={() => setResolviendo(porDecidir)} onCambio={cargar} />
+      {resolviendo && <DecidirVersion api={api} archivos={resolviendo} onCerrar={() => setResolviendo(null)} onCambio={cargar} />}
       <nav style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--tc-gray-300)", maxWidth: 1100, flexWrap: "wrap" }}>
         {PESTANAS.map((p) => (
           <button
@@ -78,7 +84,6 @@ export default function PublicarApp({ api, projectId, projectName }: { api: Publ
             }}
           >
             {p.texto}
-            {p.id === "recibido" && pendientes > 0 ? ` (${pendientes} por decidir)` : ""}
           </button>
         ))}
       </nav>

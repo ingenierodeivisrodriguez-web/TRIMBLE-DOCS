@@ -3,7 +3,9 @@ export class PublicarError extends Error {
   constructor(
     message: string,
     public status = 400,
-    public code?: string
+    public code?: string,
+    /** What the screen needs to go on (e.g. the fresh comparison of a 409). */
+    public datos?: unknown
   ) {
     super(message);
   }

@@ -5395,7 +5395,7 @@ SELVIA"). Nunca se borra: se desactiva. Cada cambio queda en la actividad.
 
 [`lib/publicar/service.ts`](lib/publicar/service.ts) `sincronizar`, que el
 navegador corre paso a paso
-([`Sincronizacion.tsx`](components/publicar/Sincronizacion.tsx)) cada vez que
+([`Franja.tsx`](components/publicar/Franja.tsx)) cada vez que
 alguien abre la extensión, en el origen o en el destino, y con "Revisar
 ahora" (también después de publicar o de definir una carpeta):
 
@@ -5415,12 +5415,44 @@ ahora" (también después de publicar o de definir una carpeta):
    - es el mismo contenido (huella MD5): solo lo anota;
    - **es otro contenido** (alguien lo cambió en el destino): no lo toca. Queda
      como **"Distinto en el destino"** con la versión vista, quién y cuándo, y
-     la pestaña "Recibido" dice cuántos hay por decidir. "Reemplazar con la
-     versión del origen" (con confirmación) sube encima la del origen, solo si
-     el destino sigue en la versión que se vio. La versión del destino queda
-     en su historial de Trimble.
+     espera la decisión de una persona (abajo).
 3. `confirmar`: una subida por el servidor se registra cuando Trimble la
    confirma (lo pregunta el servidor, no lo cree al navegador).
+
+La revisión mira también el **destino** de lo que ya está "Al día", aunque el
+origen no haya cambiado ([`lib/publicar/revision.ts`](lib/publicar/revision.ts)
+decide qué hacer con cada archivo):
+
+- si alguien **cambió la copia** en el destino, pasa a "Distinto en el destino";
+- si la copia **ya no está** (la borraron, la movieron o le cambiaron el
+  nombre), pasa a **"Falta en el destino"**: no se copia sola; la franja y la
+  Actividad lo dicen, y alguien con permiso en esa carpeta puede pulsar "Volver
+  a copiar". Si el destino no se puede leer, no se dice que falta.
+
+La franja solo dice "Todo al día" cuando no hay avisos, errores, copias que
+falten ni archivos por decidir.
+
+### Decidir qué versión conservar
+
+"Resolver" abre las dos versiones lado a lado, como las tiene Trimble en ese
+momento (versión, fecha y quién la subió), con dos botones:
+
+- **Reemplazar con versión del origen**: la sube encima como versión nueva; la
+  del destino queda en su historial de Trimble.
+- **Conservar versión del destino**: no copia nada y queda en la Actividad como
+  "Conservado en el destino". Si el origen tiene después una versión nueva, se
+  vuelve a preguntar.
+
+**Quién decide no es quien copia**
+([`lib/publicar/permiso.ts`](lib/publicar/permiso.ts)): Reemplazar, Conservar y
+Volver a copiar se autorizan con la sesión de la persona que pulsa el botón,
+que debe pertenecer al proyecto destino y tener acceso completo en la carpeta
+del archivo (o administrar ese proyecto). La cuenta conectada solo mueve el
+archivo. Sin permiso, los botones están apagados y el servidor responde 403.
+
+Si el archivo **volvió a cambiar** en el destino antes de confirmar, no se
+reemplaza: el servidor guarda la versión que hay ahora y responde 409 con las
+dos versiones; la pantalla las muestra y se confirma otra vez.
 
 Un archivo o una carpeta que ya no está en el origen queda **"Retirado en el
 origen"**: en el destino no se borra nada y deja de actualizarse.
@@ -5486,8 +5518,8 @@ Sin `delete` en ninguna tabla.
 - Una carpeta publicada sigue sus archivos y subcarpetas nuevos, y llega como
   carpeta con su nombre dentro de la recepción.
 - Lo borrado o movido en el origen no se borra en el destino: queda
-  "Retirado en el origen". Si alguien borra la copia en el destino, la próxima
-  revisión la vuelve a copiar.
+  "Retirado en el origen". Si alguien borra la copia en el destino, queda
+  "Falta en el destino" y no se vuelve a copiar sola.
 - Si un archivo se renombra en el origen, en el destino llega con el nombre
   nuevo como otro archivo (el anterior queda).
 - Publica cualquier miembro del origen que sea miembro del destino o que el
@@ -5558,7 +5590,7 @@ Rutas, todas con `?projectId=` del proyecto abierto y el token del usuario
 `POST /api/publicar/copia` (copia a mano), `GET|PUT /api/publicar/recepciones`,
 `POST /api/publicar/recepciones/desactivar`, `GET /api/publicar/recepcion?destino=`,
 `GET|POST /api/publicar/publicaciones`, `POST /api/publicar/publicaciones/estado`,
-`POST /api/publicar/sincronizar` (`{ paso: plan | copiar | confirmar | reemplazar }`),
+`POST /api/publicar/sincronizar` (`{ paso: plan | copiar | confirmar | comparar | reemplazar | conservar | recopiar }`),
 `GET /api/publicar/actividad?desde=&hasta=`, `GET /api/publicar/destinos`,
 `GET /api/publicar/cuenta`, `POST /api/publicar/cuenta/conectar|completar|desconectar`,
 `GET /api/publicar/cuenta/revisar` y `GET /api/publicar/mantener` (Cron).

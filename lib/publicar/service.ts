@@ -9,15 +9,19 @@
  * Publishing to a project one isn't a member of needs its consent: an
  * active reception folder for this project. A copy never
  * replaces silently what someone changed in the destination: it stays as a
- * "diferencia" until a person decides. Nothing is deleted anywhere.
+ * "diferencia" until a person decides, and a copy deleted there isn't made
+ * again on its own. Who may decide is asked with that person's own session
+ * (permiso.ts), whoever's session makes the copy. Nothing is deleted anywhere.
  */
 import { buscarEnCarpeta, ClienteTrimble, crearCarpeta, estadoSubida, explicarEstado, leerCarpeta } from "../compras/cde";
 import { fechaHora } from "../compras/formato";
 import type { Caller } from "../propiedades/service";
 import { ArchivoTrimble, copiarUltimaVersion, Lado, leerArchivo, situacionDe } from "./copiar";
 import { esIdTrimble, PublicarError } from "./errores";
+import { exigirEditarDestino, ladoDe, puedeEditarDestino } from "./permiso";
+import { decidirRevision } from "./revision";
 import type { PublicarStore } from "./store";
-import type { AccionActividad, ArchivoSeguido, Comprobacion, EntradaActividad, PasoArchivo, PlanSincronizacion, Publicacion, PublicacionInfo, Recepcion, Tarea } from "./types";
+import type { AccionActividad, ArchivoSeguido, Comparacion, Comprobacion, EntradaActividad, PasoArchivo, PlanSincronizacion, Publicacion, PublicacionInfo, Recepcion, Tarea, VersionComparada } from "./types";
 
 export type { PasoArchivo };
 
@@ -31,6 +35,8 @@ export interface Ctx {
     aqui: Lado;
     /** Another project through the caller's token; throws when they can't see it. */
     abrir(projectId: string): Promise<Lado>;
+    /** Whether the caller administers a project, asked with their own token. */
+    esAdmin(projectId: string): Promise<boolean>;
     /** A project's name; throws when the caller can't see it. */
     nombreProyecto(projectId: string): Promise<string>;
     /** The technical account, when the server has it set up. */
@@ -54,10 +60,6 @@ const MAX_NOTA = 500;
 
 const ahoraDe = (ctx: Ctx) => ctx.deps.ahora?.() ?? new Date();
 const iso = (ctx: Ctx, minutos = 0) => new Date(ahoraDe(ctx).getTime() + minutos * 60_000).toISOString();
-
-function ladoDe(ctx: Ctx, projectId: string): Promise<Lado> {
-  return projectId === ctx.projectId ? Promise.resolve(ctx.deps.aqui) : ctx.deps.abrir(projectId);
-}
 
 /** A project's name, read with the caller's token or else the connected account's. */
 async function nombreDe(ctx: Ctx, projectId: string, porDefecto = ""): Promise<string> {
@@ -174,6 +176,28 @@ async function itemsDe(c: ClienteTrimble, folderId: string): Promise<ItemTrimble
     if (pagina.length < 200) break;
   }
   return todos;
+}
+
+/** The items of a folder and its subfolders of a destination, each folder listed once per review. */
+type LeerCarpeta = (folderId: string) => Promise<ItemTrimble[] | null>;
+
+function lectorDeCarpetas(c: ClienteTrimble): LeerCarpeta {
+  const leidas = new Map<string, Promise<ItemTrimble[] | null>>();
+  return (id) => {
+    if (!leidas.has(id)) leidas.set(id, itemsDe(c, id));
+    return leidas.get(id)!;
+  };
+}
+
+/** What "Estructura/Detalles" under a folder holds (null: that folder isn't there). Creates nothing. */
+async function itemsEnRuta(leer: LeerCarpeta, baseId: string, subcarpeta: string): Promise<ItemTrimble[] | null> {
+  let items = await leer(baseId);
+  for (const parte of subcarpeta.split("/").filter(Boolean)) {
+    const hija: ItemTrimble | undefined = items?.find((x) => x.tipo === "FOLDER" && x.nombre === parte);
+    if (!hija) return null;
+    items = await leer(hija.id);
+  }
+  return items;
 }
 
 interface EnOrigen {
@@ -407,24 +431,47 @@ export async function cambiarEstado(ctx: Ctx, body: unknown) {
 
 // ---------------------------------------------------------------- keeping them up to date
 
-/** { paso: "plan" | "copiar" | "confirmar" | "reemplazar", archivoId?, siVersion? } */
+/**
+ * { paso, archivoId?, siVersion?, origenVisto? }. "plan", "copiar" and "confirmar" keep the
+ * publications up to date; "comparar", "reemplazar", "conservar" and
+ * "recopiar" are what a person decides about one file.
+ */
 export async function sincronizar(ctx: Ctx, body: unknown) {
   const o = (body ?? {}) as Record<string, unknown>;
   if (o.paso === "plan") return plan(ctx);
-  if (o.paso === "copiar") return copiarArchivo(ctx, idDe(o.archivoId, "el archivo"), null);
-  if (o.paso === "reemplazar") return copiarArchivo(ctx, idDe(o.archivoId, "el archivo"), idDe(o.siVersion, "la versión vista"));
+  if (o.paso === "copiar") return copiarArchivo(ctx, idDe(o.archivoId, "el archivo"), {});
+  if (o.paso === "reemplazar") return reemplazar(ctx, idDe(o.archivoId, "el archivo"), idDe(o.siVersion, "la versión vista"));
+  if (o.paso === "conservar") return conservar(ctx, idDe(o.archivoId, "el archivo"), idDe(o.siVersion, "la versión vista"), o.origenVisto ? idDe(o.origenVisto, "la versión del origen") : null);
+  if (o.paso === "recopiar") return recopiar(ctx, idDe(o.archivoId, "el archivo"));
+  if (o.paso === "comparar") return comparar(ctx, idDe(o.archivoId, "el archivo"));
   if (o.paso === "confirmar") return confirmar(ctx, idDe(o.archivoId, "el archivo"));
   throw new PublicarError("Paso no válido.");
 }
 
 const nombreCompleto = (a: { subcarpeta: string; nombre: string }) => (a.subcarpeta ? `${a.subcarpeta}/${a.nombre}` : a.nombre);
 
+const FALTA = "Ya no está en su carpeta del destino: lo borraron, lo movieron o le cambiaron el nombre. No se copia solo.";
+const VOLVIO_A_CAMBIAR = "El archivo volvió a cambiar en el destino. Revisa la versión nueva y confirma de nuevo.";
+
+/** "versión 3, Ana Ruiz, 27-10-2026 10:20" */
+function describir(b: ArchivoTrimble): string {
+  return [`versión ${b.revision ?? "?"}`, b.modificadoPor, b.modificado ? fechaHora(b.modificado) : ""].filter(Boolean).join(", ");
+}
+
+/** The fields of a file that differs in the destination (`a`: the origin's version, `b`: the destination's). */
+function comoDiferencia(a: { versionId: string | null; revision: number | null }, b: ArchivoTrimble, mensaje: string): Partial<ArchivoSeguido> {
+  return { estado: "diferencia", mensaje, diferenciaVersionId: b.versionId, diferenciaOrigenVersionId: a.versionId, diferenciaOrigenRevision: a.revision };
+}
+
 /**
  * Reviews the active publications from or to this project: fixes where each
  * one lives in the destination (its reception folder, plus a folder of its
- * name for a published folder), lists what the origin has now, and leaves as
- * tasks the files never copied or with a newer version. Files gone from the
- * origin are marked "retirado" (the destination keeps its copy).
+ * name for a published folder), lists what the origin and the destination
+ * have now, and leaves as tasks the files never copied or with a newer
+ * version. A copy someone changed in the destination becomes a "diferencia"
+ * and one that isn't there any more, "falta", even if the origin didn't
+ * change. Files gone from the origin are marked "retirado" (the destination
+ * keeps its copy).
  */
 async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
   const pubs = (await ctx.store.publicaciones(ctx.projectId)).filter((p) => p.estado === "activa");
@@ -434,21 +481,36 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
     if (!pares.has(clave)) pares.set(clave, ladosPara(ctx, p.origenProyecto, p.destinoProyecto));
     return pares.get(clave)!;
   };
-  const resultado: PlanSincronizacion = { tareas: [], avisos: [], diferencias: 0, revisadas: 0 };
-  for (const p0 of pubs) {
+  const lectores = new Map<string, LeerCarpeta>();
+  // One per pair of projects: each pair may be read with a different session.
+  const lectorDe = (p: Publicacion, d: Lado) => {
+    const clave = `${p.origenProyecto}>${p.destinoProyecto}`;
+    if (!lectores.has(clave)) lectores.set(clave, lectorDeCarpetas(d.cliente));
+    return lectores.get(clave)!;
+  };
+  const resultado: PlanSincronizacion = { tareas: [], avisos: [], diferencias: 0, faltan: 0, revisadas: 0, conAvisos: 0, sinUsuario: 0 };
+  for (const p of pubs) {
+    const antes = resultado.avisos.length;
+    await revisarUna(p);
+    if (resultado.avisos.length > antes) resultado.conAvisos++;
+  }
+  return resultado;
+
+  async function revisarUna(p0: Publicacion): Promise<void> {
     let p = p0;
     const etiqueta = `“${p.nombre}” (${p.origenNombre} → ${p.destinoNombre})`;
     const lados = await ladosDe(p);
     if ("aviso" in lados) {
       resultado.avisos.push(`${etiqueta}: ${lados.aviso}.`);
-      continue;
+      resultado.sinUsuario++;
+      return;
     }
     const { o, d } = lados;
     if (!p.destinoCarpetaId) {
       const r = await ctx.store.recepcion(p.destinoProyecto, p.origenProyecto);
       if (!r?.activa) {
         resultado.avisos.push(`${etiqueta}: espera que un administrador de ${p.destinoNombre} defina la carpeta de recepción para ${p.origenNombre}.`);
-        continue;
+        return;
       }
       let carpetaId: string | null = r.carpetaId;
       let carpetaRuta = r.carpetaRuta;
@@ -458,7 +520,7 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
       }
       if (!carpetaId) {
         resultado.avisos.push(`${etiqueta}: no se pudo crear la carpeta “${p.nombre}” en la carpeta de recepción (revisa tu permiso ahí).`);
-        continue;
+        return;
       }
       p = await ctx.store.actualizarPublicacion(p.id, { destinoCarpetaId: carpetaId, destinoCarpetaRuta: carpetaRuta });
     }
@@ -469,9 +531,20 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
       for (const s of seguidos) if (s.estado !== "retirado") await ctx.store.actualizarArchivo(s.id, { estado: "retirado", mensaje: "Ya no está en el origen.", actualizado: iso(ctx) });
       await registrar(ctx, { ...p, publicacionId: p.id }, "retirado", { nombre: p.nombre, nota: "Ya no está en el origen: en el destino queda como estaba y deja de actualizarse.", resultado: "aviso" });
       resultado.avisos.push(`${etiqueta}: ya no está en el origen; en el destino queda como estaba.`);
-      continue;
+      return;
     }
     if (!ahora.completo) resultado.avisos.push(`${etiqueta}: tiene más de ${LIMITE_ARCHIVOS} archivos; solo se siguen los primeros ${LIMITE_ARCHIVOS}.`);
+    // Without reading the destination nothing is said about it (never "falta" because of a failed call).
+    const base = p.destinoCarpetaId!;
+    let leer: LeerCarpeta | null = lectorDe(p, d);
+    try {
+      for (const sub of new Set(seguidos.filter((s) => s.estado !== "retirado").map((s) => s.subcarpeta))) await itemsEnRuta(leer, base, sub);
+    } catch (err) {
+      leer = null;
+      resultado.avisos.push(`${etiqueta}: no se pudo revisar lo que hay en el destino (${(err instanceof Error ? err.message : String(err)).replace(/\.$/, "")}).`);
+    }
+    const faltan: ArchivoSeguido[] = [];
+    let nuevasFaltas = 0;
     for (const f of ahora.archivos) {
       const s = seguidos.find((x) => x.origenFileId === f.fileId);
       const tarea = (a: ArchivoSeguido, motivo: Tarea["motivo"]) => resultado.tareas.push({ archivoId: a.id, publicacionId: p.id, nombre: a.nombre, subcarpeta: a.subcarpeta, motivo });
@@ -493,19 +566,86 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
           copiandoVersionId: null,
           copiandoRevision: null,
           diferenciaVersionId: null,
+          diferenciaOrigenVersionId: null,
+          diferenciaOrigenRevision: null,
           actualizado: iso(ctx),
         });
         tarea(nuevo, "nuevo");
         continue;
       }
-      if (s.estado === "diferencia") {
-        resultado.diferencias++;
+      const copiar = async () => {
+        const a = s.estado === "pendiente" && s.nombre === f.nombre && s.subcarpeta === f.subcarpeta ? s : await ctx.store.actualizarArchivo(s.id, { estado: "pendiente", mensaje: "", nombre: f.nombre, subcarpeta: f.subcarpeta, actualizado: iso(ctx) });
+        tarea(a, s.origenVersionId ? "version" : "nuevo");
+      };
+      const enCurso = !!s.enCursoHasta && s.enCursoHasta > iso(ctx);
+      if (!leer || enCurso) {
+        if (s.estado === "diferencia") resultado.diferencias++;
+        else if (s.estado === "falta") resultado.faltan++;
+        else if (s.estado !== "conservado" && (s.origenVersionId !== f.versionId || s.estado !== "al-dia")) await copiar();
         continue;
       }
-      const cambio = s.origenVersionId !== f.versionId;
-      if (cambio || s.estado !== "al-dia") {
-        const a = s.estado === "pendiente" && s.nombre === f.nombre && s.subcarpeta === f.subcarpeta ? s : await ctx.store.actualizarArchivo(s.id, { estado: "pendiente", nombre: f.nombre, subcarpeta: f.subcarpeta, actualizado: iso(ctx) });
-        tarea(a, s.origenVersionId ? "version" : "nuevo");
+      const items = await itemsEnRuta(leer, base, s.subcarpeta);
+      let alla: { id: string; versionId: string | null } | null = items?.find((x) => x.tipo === "FILE" && x.nombre === s.nombre) ?? null;
+      // A copy that didn't finish after the origin renamed or moved the file: the earlier copy is under its old name.
+      if (!alla && s.destinoFileId && (s.estado === "pendiente" || s.estado === "error")) alla = (await leerArchivo(d.cliente, s.destinoFileId)).archivo;
+      const decision = decidirRevision(s, f.versionId, alla);
+      if (decision === "copiar") await copiar();
+      else if (decision === "espera") resultado.diferencias++;
+      else if (decision === "volvio") await ctx.store.actualizarArchivo(s.id, { estado: "al-dia", mensaje: "", diferenciaVersionId: null, diferenciaOrigenVersionId: null, diferenciaOrigenRevision: null, actualizado: iso(ctx) });
+      else if (decision === "falta" || decision === "sigue-falta") {
+        resultado.faltan++;
+        faltan.push(s);
+        if (decision === "falta") {
+          nuevasFaltas++;
+          await ctx.store.actualizarArchivo(s.id, { estado: "falta", mensaje: FALTA, diferenciaVersionId: null, diferenciaOrigenVersionId: null, diferenciaOrigenRevision: null, actualizado: iso(ctx) });
+          // A whole folder gone makes one row below, not one per file.
+          if (items) await registrar(ctx, { ...p, publicacionId: p.id }, "falta", { nombre: nombreCompleto(s), versionOrigen: s.origenRevision, versionDestino: s.destinoRevision, nota: FALTA, resultado: "aviso" });
+        }
+      } else if (decision === "comparar" || decision === "preguntar-otra-vez") {
+        const [{ archivo: a }, { archivo: b }] = await Promise.all([leerArchivo(o.cliente, f.fileId), leerArchivo(d.cliente, alla!.id)]);
+        if (!a || !b) continue; // gone between the listing and now: the next review sees it
+        const esLaNuestra = !!s.destinoVersionId && b.versionId === s.destinoVersionId && a.versionId === s.origenVersionId;
+        if (esLaNuestra || situacionDe(a, b) === "al-dia") {
+          // Our copy after all, or another version with the same content: nothing to decide.
+          await ctx.store.actualizarArchivo(s.id, {
+            estado: "al-dia",
+            mensaje: "",
+            origenVersionId: a.versionId,
+            origenRevision: a.revision,
+            destinoFileId: b.id,
+            destinoVersionId: b.versionId,
+            destinoRevision: b.revision,
+            diferenciaVersionId: null,
+            diferenciaOrigenVersionId: null,
+            diferenciaOrigenRevision: null,
+            actualizado: iso(ctx),
+          });
+          continue;
+        }
+        const mensaje =
+          decision === "preguntar-otra-vez"
+            ? `Se conservó la versión del destino, y en el origen hay una nueva (versión ${a.revision ?? "?"}). No se reemplaza sin confirmación.`
+            : `En el destino hay otra versión de “${s.nombre}” (${describir(b)}) distinta de la que se copió. No se reemplaza sin confirmación.`;
+        await ctx.store.actualizarArchivo(s.id, { ...comoDiferencia(a, b, mensaje), actualizado: iso(ctx) });
+        if (s.estado !== "diferencia") await registrar(ctx, { ...p, publicacionId: p.id }, "diferencia", { nombre: nombreCompleto(s), versionOrigen: a.revision, versionDestino: b.revision, nota: mensaje, resultado: "aviso" });
+        resultado.diferencias++;
+      }
+    }
+    if (faltan.length) {
+      resultado.avisos.push(
+        `${etiqueta}: ${faltan.length === 1 ? `“${nombreCompleto(faltan[0])}” falta en el destino` : `${faltan.length} archivos faltan en el destino`} (se borró, se movió o cambió de nombre). No se copia solo: alguien con permiso en esa carpeta puede volver a copiarlo.`
+      );
+      if (nuevasFaltas && leer) {
+        const sinCarpeta: ArchivoSeguido[] = [];
+        for (const s of faltan) if (s.estado !== "falta" && !(await itemsEnRuta(leer, base, s.subcarpeta))) sinCarpeta.push(s);
+        for (const sub of new Set(sinCarpeta.map((s) => s.subcarpeta))) {
+          const n = sinCarpeta.filter((s) => s.subcarpeta === sub).length;
+          await registrar(ctx, { ...p, publicacionId: p.id }, "falta", {
+            nombre: sub ? `${sub} (carpeta)` : p.tipo === "carpeta" ? `${p.nombre} (carpeta)` : nombreCompleto(sinCarpeta[0]),
+            nota: `No se encuentra la carpeta «${[p.destinoCarpetaRuta, ...sub.split("/").filter(Boolean)].join(" / ")}» del destino: ${n === 1 ? "falta 1 archivo" : `faltan ${n} archivos`}. No se ${n === 1 ? "copia solo" : "copian solos"}.`,
+            resultado: "aviso",
+          });
+        }
       }
     }
     for (const s of seguidos) {
@@ -517,13 +657,16 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
     await ctx.store.actualizarPublicacion(p.id, { revisado: iso(ctx) });
     resultado.revisadas++;
   }
-  return resultado;
+}
+
+async function seguido(ctx: Ctx, archivoId: string) {
+  const s = await ctx.store.archivo(archivoId);
+  if (!s) throw new PublicarError("No se encontró el archivo.", 404);
+  return { s, p: await publicacionDeAqui(ctx, s.publicacionId) };
 }
 
 async function contexto(ctx: Ctx, archivoId: string) {
-  const s = await ctx.store.archivo(archivoId);
-  if (!s) throw new PublicarError("No se encontró el archivo.", 404);
-  const p = await publicacionDeAqui(ctx, s.publicacionId);
+  const { s, p } = await seguido(ctx, archivoId);
   const lados = await ladosPara(ctx, p.origenProyecto, p.destinoProyecto);
   if ("aviso" in lados) throw new PublicarError(`No se puede copiar: ${lados.aviso}.`, 403, "sin-acceso");
   return { s, p, ...lados };
@@ -538,7 +681,7 @@ async function terminar(
   destino: { fileId: string | null; versionId: string | null; revision: number | null },
   conectada: string | null
 ) {
-  const accion: AccionActividad = s.estado === "diferencia" ? "reemplazar" : s.origenVersionId ? "actualizar" : "copiar";
+  const accion = s.estado === "diferencia" ? "reemplazar" : s.estado === "falta" ? "recopiar" : s.origenVersionId ? "actualizar" : "copiar";
   await ctx.store.actualizarArchivo(s.id, {
     estado: "al-dia",
     mensaje: "",
@@ -552,13 +695,16 @@ async function terminar(
     copiandoVersionId: null,
     copiandoRevision: null,
     diferenciaVersionId: null,
+    diferenciaOrigenVersionId: null,
+    diferenciaOrigenRevision: null,
     actualizado: iso(ctx),
   });
   const nota = {
     copiar: "Primera copia en el destino.",
     actualizar: `Actualización automática – versión ${origen.revision ?? "?"} del origen.`,
     reemplazar: "Reemplazó lo que había en el destino, con la confirmación de quien lo revisó.",
-  }[accion as "copiar" | "actualizar" | "reemplazar"];
+    recopiar: "Se volvió a copiar porque faltaba en el destino, por decisión de quien lo revisó.",
+  }[accion];
   await registrar(ctx, { ...p, publicacionId: p.id }, accion, { nombre: nombreCompleto(s), versionOrigen: origen.revision, versionDestino: destino.revision, nota: conectada ? `${nota} Copiado con la cuenta conectada (${conectada}).` : nota });
 }
 
@@ -566,13 +712,18 @@ async function terminar(
  * Copies the latest version of one followed file. If the destination has a
  * file of that name that isn't the last copy made (someone changed it), it
  * becomes a "diferencia" unless it's the same content; `siVersion` replaces
- * it, only if it's still the version the person saw.
+ * it, only if it's still the version the person saw. `recopiar` puts back a
+ * copy that isn't there any more. Both are decisions: their callers check
+ * the person's permission first (reemplazar, recopiar).
  */
-async function copiarArchivo(ctx: Ctx, archivoId: string, siVersion: string | null): Promise<PasoArchivo> {
+async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, recopiar: otraVez = false }: { siVersion?: string | null; recopiar?: boolean }): Promise<PasoArchivo> {
   const { s, p, o, d, conectada } = await contexto(ctx, archivoId);
   if (p.estado !== "activa") return { ok: false, mensaje: "Esa publicación no está activa." };
   if (!p.destinoCarpetaId) return { ok: false, mensaje: "La publicación aún no tiene carpeta en el destino." };
   if (siVersion && s.estado !== "diferencia") return { ok: false, mensaje: "Ese archivo no tiene una diferencia por decidir." };
+  if (otraVez && s.estado !== "falta") return { ok: false, mensaje: "Ese archivo no falta en el destino." };
+  // What waits for a person is never copied on its own, even from an old review.
+  if (!siVersion && !otraVez && (s.estado === "diferencia" || s.estado === "conservado" || s.estado === "falta")) return { ok: false, diferencia: s.estado === "diferencia", mensaje: "Ese archivo espera la decisión de una persona." };
   if (!(await ctx.store.tomarArchivo(s.id, iso(ctx, MINUTOS_COPIA), iso(ctx)))) return { ok: false, ocupado: true, mensaje: "Otra persona lo está copiando en este momento." };
   const soltar = (cambios: Partial<ArchivoSeguido>) => ctx.store.actualizarArchivo(s.id, { ...cambios, enCursoHasta: null, actualizado: iso(ctx) });
   try {
@@ -595,10 +746,18 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, siVersion: string | nu
     const b: ArchivoTrimble | null = hallado ? (await leerArchivo(d.cliente, hallado.id)).archivo : null;
 
     if (siVersion) {
-      if (!b || b.versionId !== siVersion) {
-        await soltar({});
-        return { ok: false, diferencia: true, mensaje: "El archivo cambió en el destino después de revisarlo: míralo otra vez antes de reemplazarlo." };
+      if (!b) {
+        await marcarFalta(ctx, s, p);
+        throw new PublicarError("El archivo ya no está en el destino: puedes volver a copiarlo.", 409, "destino-falta");
       }
+      if (b.versionId !== siVersion) {
+        await soltar(comoDiferencia(a, b, `En el destino hay otra versión de “${a.nombre}” (${describir(b)}) distinta de la que se copió. No se reemplaza sin confirmación.`));
+        throw await conflicto(ctx, s.id);
+      }
+    } else if (!b && !otraVez && s.destinoFileId && !(await leerArchivo(d.cliente, s.destinoFileId)).archivo) {
+      // Copied before and deleted since the review: not made again on its own.
+      await marcarFalta(ctx, s, p);
+      return { ok: false, mensaje: `“${s.nombre}” falta en el destino. ${FALTA}` };
     } else if (b) {
       const esLaNuestra = !!s.destinoVersionId && b.versionId === s.destinoVersionId;
       if (situacionDe(a, b) === "al-dia") {
@@ -607,9 +766,8 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, siVersion: string | nu
         return { ok: true, listo: true, mensaje: `“${s.nombre}” ya estaba igual en el destino.` };
       }
       if (!esLaNuestra) {
-        const quien = [b.modificadoPor, b.modificado ? fechaHora(b.modificado) : ""].filter(Boolean).join(", ");
-        const mensaje = `En el destino hay otra versión de “${a.nombre}” (versión ${b.revision ?? "?"}${quien ? `, ${quien}` : ""}) distinta de la que se copió. No se reemplaza sin confirmación.`;
-        await soltar({ estado: "diferencia", mensaje, diferenciaVersionId: b.versionId });
+        const mensaje = `En el destino hay otra versión de “${a.nombre}” (${describir(b)}) distinta de la que se copió. No se reemplaza sin confirmación.`;
+        await soltar(comoDiferencia(a, b, mensaje));
         await registrar(ctx, { ...p, publicacionId: p.id }, "diferencia", { nombre: nombreCompleto(s), versionOrigen: a.revision, versionDestino: b.revision, nota: mensaje, resultado: "aviso" });
         return { ok: false, diferencia: true, mensaje };
       }
@@ -620,8 +778,14 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, siVersion: string | nu
     if (!r.ok && r.reintentarSinModelo) r = await copiarUltimaVersion({ ...base, sinModelo: true });
     if (!r.ok) {
       if (r.http === 412) {
-        await soltar({ estado: "diferencia", mensaje: "El archivo cambió en el destino mientras se copiaba. No se reemplazó." });
-        return { ok: false, diferencia: true, mensaje: "El archivo cambió en el destino mientras se copiaba. No se reemplazó." };
+        // It changed while copying: record the version that is there now, or it could never be decided.
+        const mensaje = "El archivo cambió en el destino mientras se copiaba. No se reemplazó.";
+        const otro = await buscarEnCarpeta(d.cliente, carpetaId, a.nombre, "FILE");
+        const nuevo = otro ? (await leerArchivo(d.cliente, otro.id)).archivo : null;
+        await soltar(nuevo ? comoDiferencia(a, nuevo, mensaje) : { estado: "error", mensaje });
+        if (siVersion) throw await conflicto(ctx, s.id);
+        if (nuevo) await registrar(ctx, { ...p, publicacionId: p.id }, "diferencia", { nombre: nombreCompleto(s), versionOrigen: a.revision, versionDestino: nuevo.revision, nota: mensaje, resultado: "aviso" });
+        return { ok: false, diferencia: !!nuevo, mensaje };
       }
       await soltar({ estado: "error", mensaje: r.mensaje });
       await registrar(ctx, { ...p, publicacionId: p.id }, "error", { nombre: nombreCompleto(s), versionOrigen: a.revision, nota: r.mensaje, resultado: "error" });
@@ -634,9 +798,137 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, siVersion: string | nu
     await ctx.store.actualizarArchivo(s.id, { copiandoUploadId: r.uploadId ?? null, copiandoVersionId: a.versionId, copiandoRevision: a.revision, enCursoHasta: iso(ctx, MINUTOS_SUBIDA), actualizado: iso(ctx) });
     return { ok: true, listo: false, uploadId: r.uploadId, mensaje: r.mensaje };
   } catch (err) {
-    await soltar({ estado: "error", mensaje: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
+    // A 409 already left the file as it is now, for the person to decide again.
+    if (err instanceof PublicarError && err.status === 409) throw err;
+    // A decision that failed half way still waits for that person.
+    const espera = siVersion || otraVez;
+    await soltar({ ...(espera ? {} : { estado: "error" as const }), mensaje: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
     throw err;
   }
+}
+
+// ---------------------------------------------------------------- what a person decides
+
+async function marcarFalta(ctx: Ctx, s: ArchivoSeguido, p: Publicacion) {
+  await ctx.store.actualizarArchivo(s.id, { estado: "falta", mensaje: FALTA, enCursoHasta: null, diferenciaVersionId: null, diferenciaOrigenVersionId: null, diferenciaOrigenRevision: null, actualizado: iso(ctx) });
+  await registrar(ctx, { ...p, publicacionId: p.id }, "falta", { nombre: nombreCompleto(s), versionOrigen: s.origenRevision, versionDestino: s.destinoRevision, nota: FALTA, resultado: "aviso" });
+}
+
+/** The 409 of a file that changed again in the destination, with both versions as they are now. */
+async function conflicto(ctx: Ctx, archivoId: string): Promise<PublicarError> {
+  return new PublicarError(VOLVIO_A_CAMBIAR, 409, "destino-cambio", await comparar(ctx, archivoId));
+}
+
+/** The file of the destination a followed file corresponds to, as it is now. */
+async function leerEnDestino(c: ClienteTrimble, p: Publicacion, s: ArchivoSeguido): Promise<ArchivoTrimble | null> {
+  if (!p.destinoCarpetaId) return null;
+  let carpetaId = p.destinoCarpetaId;
+  for (const parte of s.subcarpeta.split("/").filter(Boolean)) {
+    const hija = await buscarEnCarpeta(c, carpetaId, parte, "FOLDER");
+    if (!hija) return null;
+    carpetaId = hija.id;
+  }
+  const hallado = await buscarEnCarpeta(c, carpetaId, s.nombre, "FILE");
+  return hallado ? (await leerArchivo(c, hallado.id)).archivo : null;
+}
+
+const comparada = (x: ArchivoTrimble): VersionComparada => ({ versionId: x.versionId, revision: x.revision, tamano: x.tamano, modificado: x.modificado, modificadoPor: x.modificadoPor });
+
+/**
+ * Both versions of a file as Trimble has them now, and whether the caller may
+ * decide. What is read may come through the connected account; the permission
+ * never does. If the destination changed again, the record follows it.
+ */
+async function comparar(ctx: Ctx, archivoId: string): Promise<Comparacion> {
+  const { s, p } = await seguido(ctx, archivoId);
+  const lados = await ladosPara(ctx, p.origenProyecto, p.destinoProyecto);
+  const propio = (id: string) => ladoDe(ctx, id).catch(() => null);
+  const [o, d] = "aviso" in lados ? await Promise.all([propio(p.origenProyecto), propio(p.destinoProyecto)]) : [lados.o, lados.d];
+  const [a, b, puedeDecidir] = await Promise.all([
+    o ? leerArchivo(o.cliente, s.origenFileId).then((r) => r.archivo) : null,
+    d ? leerEnDestino(d.cliente, p, s) : null,
+    puedeEditarDestino(ctx, p, s.subcarpeta, d?.cliente),
+  ]);
+  let mensaje = s.mensaje;
+  if (s.estado === "diferencia" && b && b.versionId !== s.diferenciaVersionId) {
+    mensaje = `En el destino hay otra versión de “${s.nombre}” (${describir(b)}) distinta de la que se copió. No se reemplaza sin confirmación.`;
+    await ctx.store.actualizarArchivo(s.id, { mensaje, diferenciaVersionId: b.versionId, actualizado: iso(ctx) });
+  }
+  return {
+    archivoId: s.id,
+    nombre: s.nombre,
+    subcarpeta: s.subcarpeta,
+    estado: s.estado,
+    mensaje,
+    origenNombre: p.origenNombre,
+    destinoNombre: p.destinoNombre,
+    destinoRuta: [p.destinoCarpetaRuta, ...s.subcarpeta.split("/").filter(Boolean)].filter(Boolean).join(" / "),
+    esteProyecto: p.destinoProyecto === ctx.projectId ? "destino" : "origen",
+    copiadoAntes: !!s.destinoVersionId,
+    origen: a ? comparada(a) : s.diferenciaOrigenVersionId ? { versionId: s.diferenciaOrigenVersionId, revision: s.diferenciaOrigenRevision, tamano: null, modificado: null, modificadoPor: "" } : null,
+    destino: b ? comparada(b) : null,
+    puedeDecidir,
+  };
+}
+
+/** Puts the origin's version over the destination's, if it's still the one the person saw (`siVersion`). */
+async function reemplazar(ctx: Ctx, archivoId: string, siVersion: string): Promise<PasoArchivo> {
+  const { s, p } = await seguido(ctx, archivoId);
+  await exigirEditarDestino(ctx, p, s.subcarpeta);
+  return copiarArchivo(ctx, archivoId, { siVersion });
+}
+
+/**
+ * Keeps the destination's version (`siVersion`, the one the person saw). The
+ * origin's (`origenVisto`) isn't copied; when it has a newer one, the person
+ * is asked again.
+ */
+async function conservar(ctx: Ctx, archivoId: string, siVersion: string, origenVisto: string | null): Promise<PasoArchivo> {
+  const { s, p } = await seguido(ctx, archivoId);
+  await exigirEditarDestino(ctx, p, s.subcarpeta);
+  if (s.estado !== "diferencia") return { ok: false, mensaje: "Ese archivo no tiene una diferencia por decidir." };
+  if (s.enCursoHasta && s.enCursoHasta > iso(ctx)) return { ok: false, ocupado: true, mensaje: "Otra persona lo está copiando en este momento." };
+  // Whoever may decide sees the destination with their own session.
+  const b = await leerEnDestino((await ladoDe(ctx, p.destinoProyecto)).cliente, p, s);
+  if (!b) {
+    await marcarFalta(ctx, s, p);
+    throw new PublicarError("El archivo ya no está en el destino: puedes volver a copiarlo.", 409, "destino-falta");
+  }
+  if (b.versionId !== siVersion) throw await conflicto(ctx, s.id);
+  let { origen } = await comparar(ctx, archivoId);
+  // The origin changed after the person looked: only what they saw is settled.
+  if (origenVisto && origen?.versionId !== origenVisto) {
+    origen = { versionId: origenVisto, revision: origenVisto === s.diferenciaOrigenVersionId ? s.diferenciaOrigenRevision : null, tamano: null, modificado: null, modificadoPor: "" };
+  }
+  await ctx.store.actualizarArchivo(s.id, {
+    estado: "conservado",
+    mensaje: "Se conservó la versión del destino. Si el origen tiene una versión nueva, se vuelve a preguntar.",
+    // The origin's version is settled; destinoVersionId stays as the last copy made, so what
+    // the person kept is never taken for ours and overwritten.
+    origenVersionId: origen?.versionId ?? s.origenVersionId,
+    origenRevision: origen?.revision ?? s.origenRevision,
+    destinoFileId: b.id,
+    destinoRevision: b.revision,
+    diferenciaVersionId: b.versionId,
+    actualizado: iso(ctx),
+  });
+  await registrar(ctx, { ...p, publicacionId: p.id }, "conservar", {
+    nombre: nombreCompleto(s),
+    versionOrigen: origen?.revision ?? null,
+    versionDestino: b.revision,
+    nota: `Se conservó la versión del destino (${describir(b)}); la del origen no se copió.`,
+  });
+  return { ok: true, listo: true, mensaje: `Se conservó la versión ${b.revision ?? "?"} de “${s.nombre}” en el destino.` };
+}
+
+/** Copies again a file whose copy isn't in the destination any more. */
+async function recopiar(ctx: Ctx, archivoId: string): Promise<PasoArchivo> {
+  const { s, p, d } = await contexto(ctx, archivoId);
+  await exigirEditarDestino(ctx, p, s.subcarpeta, d.cliente);
+  if (p.destinoCarpetaId && !(await leerCarpeta(d.cliente, p.destinoCarpetaId)).carpeta) {
+    return { ok: false, mensaje: `La carpeta «${p.destinoCarpetaRuta}» ya no está en el destino: deja de actualizar esta publicación y publica otra vez.` };
+  }
+  return copiarArchivo(ctx, archivoId, { recopiar: true });
 }
 
 /** Checks with Trimble an upload started by "copiar" and records it when it's done. */

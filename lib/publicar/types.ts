@@ -101,7 +101,12 @@ export interface Publicacion {
   revisado: string | null;
 }
 
-export type EstadoArchivo = "pendiente" | "al-dia" | "diferencia" | "retirado" | "error";
+/**
+ * "diferencia": the destination has another content and waits for a person;
+ * "conservado": a person kept the destination's version; "falta": the copy
+ * isn't in the destination any more (never copied again on its own).
+ */
+export type EstadoArchivo = "pendiente" | "al-dia" | "diferencia" | "conservado" | "falta" | "retirado" | "error";
 
 /** A file a publication follows, and the last version copied. */
 export interface ArchivoSeguido {
@@ -122,8 +127,11 @@ export interface ArchivoSeguido {
   copiandoUploadId: string | null;
   copiandoVersionId: string | null;
   copiandoRevision: number | null;
-  /** The destination version seen when it turned out different (only that one is replaced). */
+  /** The destination version seen when it turned out different (only that one is replaced), or the one a person kept. */
   diferenciaVersionId: string | null;
+  /** The origin version that difference was seen against. */
+  diferenciaOrigenVersionId: string | null;
+  diferenciaOrigenRevision: number | null;
   actualizado: string;
 }
 
@@ -135,6 +143,9 @@ export type AccionActividad =
   | "actualizar"
   | "diferencia"
   | "reemplazar"
+  | "conservar"
+  | "falta"
+  | "recopiar"
   | "retirado"
   | "detener"
   | "reanudar"
@@ -179,7 +190,43 @@ export interface PlanSincronizacion {
   avisos: string[];
   /** Files that differ in the destination and wait for someone to decide. */
   diferencias: number;
+  /** Files whose copy isn't in the destination any more. */
+  faltan: number;
   revisadas: number;
+  /** Publications with some notice above. */
+  conAvisos: number;
+  /** Publications waiting for a user who belongs to both projects. */
+  sinUsuario: number;
+}
+
+/** One side of a file waiting for a decision, as Trimble has it now. */
+export interface VersionComparada {
+  versionId: string | null;
+  revision: number | null;
+  tamano: number | null;
+  modificado: string | null;
+  modificadoPor: string;
+}
+
+/** Both versions of a file, to decide which one stays in the destination. */
+export interface Comparacion {
+  archivoId: string;
+  nombre: string;
+  subcarpeta: string;
+  estado: EstadoArchivo;
+  mensaje: string;
+  origenNombre: string;
+  destinoNombre: string;
+  destinoRuta: string;
+  /** Which side the open project is. */
+  esteProyecto: "origen" | "destino";
+  /** The extension had copied it before (false: the destination already had a file of that name). */
+  copiadoAntes: boolean;
+  /** null: it isn't there, or nobody at hand can read it. */
+  origen: VersionComparada | null;
+  destino: VersionComparada | null;
+  /** The caller may edit the file's folder in the destination (asked with their own session). */
+  puedeDecidir: boolean;
 }
 
 /** The answer to copying (or confirming) one followed file. */
@@ -229,4 +276,4 @@ export interface Comprobacion {
 }
 
 /** The step of reviewing and copying the publications (the browser runs them in order). */
-export type PasoSincronizar = "plan" | "copiar" | "confirmar" | "reemplazar";
+export type PasoSincronizar = "plan" | "copiar" | "confirmar" | "comparar" | "reemplazar" | "conservar" | "recopiar";

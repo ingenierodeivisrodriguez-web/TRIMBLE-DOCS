@@ -86,6 +86,7 @@ export async function handle(req: NextRequest, run: (ctx: RouteContext) => Promi
       deps: {
         aqui,
         abrir,
+        esAdmin: async (id) => (id === projectId ? caller : await resolveCaller(token, id)).isAdmin,
         nombreProyecto: async (id) => (await getProjectDetails(await resolveProjectBaseUrl(token, id), token, id)).name ?? "",
         tecnico: {
           cuenta: async () => {
@@ -108,7 +109,7 @@ export async function handle(req: NextRequest, run: (ctx: RouteContext) => Promi
     });
   } catch (err) {
     if (err instanceof PublicarError) {
-      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+      return NextResponse.json({ error: err.message, code: err.code, ...(err.datos === undefined ? {} : { datos: err.datos }) }, { status: err.status });
     }
     if (err instanceof TrimbleApiError && err.status === 401) {
       return NextResponse.json(

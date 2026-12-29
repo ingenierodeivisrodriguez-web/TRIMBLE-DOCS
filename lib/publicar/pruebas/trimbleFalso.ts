@@ -1,6 +1,28 @@
 // Test helper: a fake Trimble Connect with several projects (not used by the app).
 import type { ClienteTrimble, Respuesta } from "../../compras/cde";
 
+/**
+ * The same project seen by a person with less permission: in the folders of
+ * `soloLectura` (and what they hold) they read but can't write, and those of
+ * `ocultas` don't exist for them.
+ */
+export function conPermisos(cliente: ClienteTrimble, soloLectura: string[], ocultas: string[] = []): ClienteTrimble {
+  return {
+    async pedir(metodo, ruta, o) {
+      const url = new URL(`https://tc${ruta}`);
+      const partes = url.pathname.split("/").filter(Boolean);
+      const carpeta = partes[0] === "folders" ? partes[1] : url.searchParams.get("parentId") ?? (o?.cuerpo as { parentId?: string } | undefined)?.parentId;
+      if (carpeta && ocultas.includes(carpeta)) return { estado: 404, cuerpo: {} };
+      if (carpeta && metodo === "POST" && soloLectura.some((x) => carpeta === x || carpeta === `${x}-v1`)) return { estado: 403, cuerpo: {} };
+      const r = await cliente.pedir(metodo, ruta, o);
+      const cuerpo = r.cuerpo as { id?: string } | null;
+      if (partes[0] === "folders" && partes[2] === "item" && cuerpo?.id && ocultas.includes(cuerpo.id)) return { estado: 404, cuerpo: {} };
+      if (partes[0] === "folders" && partes.length === 2 && cuerpo?.id && soloLectura.includes(cuerpo.id)) return { ...r, cuerpo: { ...cuerpo, permission: "READ" } };
+      return r;
+    },
+  };
+}
+
 interface Version {
   versionId: string;
   revision: number;

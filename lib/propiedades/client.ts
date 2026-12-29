@@ -31,7 +31,9 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public code?: string
+    public code?: string,
+    /** Extra data of the answer (`datos`), for the screens that go on with it. */
+    public datos?: unknown
   ) {
     super(message);
   }
@@ -118,7 +120,7 @@ export function createRequester(basePath: string, projectId: string, auth: Token
     if (!res.ok) {
       let text: string = body.error ?? `Error ${res.status}`;
       if (res.status === 401 && auth.describe) text += ` (Diagnóstico: ${auth.describe()}.)`;
-      throw new ApiError(text, res.status, body.code);
+      throw new ApiError(text, res.status, body.code, body.datos);
     }
     return body as T;
   };
