@@ -1,21 +1,37 @@
 import { createRequester, TokenSource } from "../propiedades/client";
-import type { CarpetaInfo, Comparacion, Comprobacion, CopiaResponse, CuentaInfo, DestinoInfo, EntradaActividad, PasoArchivo, PasoCopia, PlanSincronizacion, ProyectoInfo, PublicacionInfo, Recepcion } from "./types";
+import type { CarpetaInfo, Comparacion, DestinoInfo, ElementoPaquete, EntradaActividad, Frecuencia, Modo, Paquete, Pareja, PasoArchivo, PlanSincronizacion, Proposito, PublicacionInfo } from "./types";
+
+/** What the "Publicar" form sends. */
+export interface DatosPublicar {
+  destino: string;
+  carpetaId: string;
+  items: { tipo: "archivo" | "carpeta"; id: string }[];
+  nota: string;
+  modo: Modo;
+  proposito: Proposito | null;
+  frecuencia: Frecuencia;
+  /** "AAAA-MM-DD" when it's periodic. */
+  proximaRevision: string | null;
+}
+
+export interface DatosPaquete {
+  id?: string;
+  nombre: string;
+  elementos: ElementoPaquete[];
+  destino: string;
+  carpetaId: string;
+  proposito: Proposito | null;
+  frecuencia: Frecuencia;
+}
+
+type Parejas = { disponible: boolean; parejas: Pareja[] };
 
 export interface PublicarApi {
-  /** The projects the user belongs to (the current one first). */
-  proyectos(): Promise<{ proyectos: ProyectoInfo[] }>;
   /** A folder of one of those projects (its root when no folder is given). */
   carpeta(proyecto: string, folderId?: string | null): Promise<CarpetaInfo>;
-  /** One step of copying one file to another project by hand. */
-  copia(paso: PasoCopia, datos: Record<string, string>): Promise<CopiaResponse>;
-  /** This project's reception folders (as destination). */
-  recepciones(): Promise<{ esAdmin: boolean; recepciones: Recepcion[] }>;
-  guardarRecepcion(origen: string, carpetaId: string, origenNombre?: string): Promise<{ esAdmin: boolean; recepciones: Recepcion[] }>;
-  desactivarRecepcion(origen: string): Promise<{ esAdmin: boolean; recepciones: Recepcion[] }>;
-  /** Where publishing from this project to `destino` arrives. */
-  recepcionHacia(destino: string): Promise<{ destinoNombre: string; recepcion: Recepcion | null }>;
   publicaciones(): Promise<{ esAdmin: boolean; yo: string; publicaciones: PublicacionInfo[] }>;
-  publicar(destino: string, items: { tipo: "archivo" | "carpeta"; id: string }[], nota: string): Promise<{ publicadas: string[]; avisos: string[] }>;
+  /** `espera`: why nothing is copied yet, if so. */
+  publicar(datos: DatosPublicar): Promise<{ publicadas: string[]; avisos: string[]; espera: string }>;
   cambiarEstado(id: string, accion: "detener" | "reanudar"): Promise<{ esAdmin: boolean; yo: string; publicaciones: PublicacionInfo[] }>;
   /** Reviews the publications from or to this project and leaves what to copy. */
   plan(): Promise<PlanSincronizacion>;
@@ -28,15 +44,18 @@ export interface PublicarApi {
   /** Both versions of a file as they are now, and whether this person may decide. */
   comparar(archivoId: string): Promise<Comparacion>;
   actividad(desde?: string, hasta?: string): Promise<{ entradas: EntradaActividad[] }>;
-  /** Where this project can publish (own projects, and those expecting it with a reception folder). */
+  /** Where this project can publish (own projects, and those with a folder authorized for it). */
   destinos(): Promise<{ destinos: DestinoInfo[] }>;
-  cuenta(): Promise<CuentaInfo>;
-  /** PUBLICAR_ADMINS: the Trimble sign-in address for the technical account. */
-  conectarCuenta(): Promise<{ url: string }>;
+  /** The packages saved in this project. */
+  paquetes(): Promise<{ paquetes: Paquete[] }>;
+  guardarPaquete(datos: DatosPaquete): Promise<{ paquetes: Paquete[]; id: string }>;
+  eliminarPaquete(id: string): Promise<{ paquetes: Paquete[] }>;
+  /** The pairs of projects of this one and the account that copies in each (or only one of them). */
+  parejas(solo?: { origen: string; destino: string }): Promise<Parejas>;
+  /** The Trimble sign-in address to connect one's own account for a pair. */
+  conectarCuenta(origen: string, destino: string): Promise<{ url: string }>;
   completarCuenta(enlace: string): Promise<{ ok: boolean; titulo: string; texto: string }>;
-  desconectarCuenta(): Promise<CuentaInfo>;
-  /** What the technical account can do in this project. */
-  revisarCuenta(): Promise<{ comprobaciones: Comprobacion[] }>;
+  desconectarCuenta(origen: string, destino: string, general: boolean): Promise<Parejas>;
 }
 
 /** The HTTP client for /api/publicar, authenticated with the user's Trimble token. */
@@ -44,19 +63,13 @@ export function publicarApi(projectId: string, auth: TokenSource): PublicarApi {
   const request = createRequester("/api/publicar", projectId, auth);
   const post = <T>(ruta: string, cuerpo: unknown, method = "POST") => request<T>(ruta, { method, body: JSON.stringify(cuerpo) });
   return {
-    proyectos: () => request("/proyectos"),
     carpeta: (proyecto, folderId) => {
       const q = new URLSearchParams({ proyecto });
       if (folderId) q.set("folderId", folderId);
       return request(`/carpeta?${q.toString()}`);
     },
-    copia: (paso, datos) => post("/copia", { ...datos, paso }),
-    recepciones: () => request("/recepciones"),
-    guardarRecepcion: (origen, carpetaId, origenNombre) => post("/recepciones", { origen, carpetaId, origenNombre }, "PUT"),
-    desactivarRecepcion: (origen) => post("/recepciones/desactivar", { origen }),
-    recepcionHacia: (destino) => request(`/recepcion?destino=${encodeURIComponent(destino)}`),
     publicaciones: () => request("/publicaciones"),
-    publicar: (destino, items, nota) => post("/publicaciones", { destino, items, nota }),
+    publicar: (datos) => post("/publicaciones", datos),
     cambiarEstado: (id, accion) => post("/publicaciones/estado", { id, accion }),
     plan: () => post("/sincronizar", { paso: "plan" }),
     pasoArchivo: (paso, archivoId, visto) => post("/sincronizar", { paso, archivoId, ...visto }),
@@ -69,10 +82,12 @@ export function publicarApi(projectId: string, auth: TokenSource): PublicarApi {
       return request(`/actividad${s ? `?${s}` : ""}`);
     },
     destinos: () => request("/destinos"),
-    cuenta: () => request("/cuenta"),
-    conectarCuenta: () => post("/cuenta/conectar", {}),
+    paquetes: () => request("/paquetes"),
+    guardarPaquete: (datos) => post("/paquetes", datos, "PUT"),
+    eliminarPaquete: (id) => post("/paquetes/eliminar", { id }),
+    parejas: (solo) => request(`/cuenta${solo ? `?${new URLSearchParams(solo).toString()}` : ""}`),
+    conectarCuenta: (origen, destino) => post("/cuenta/conectar", { origen, destino }),
     completarCuenta: (enlace) => post("/cuenta/completar", { enlace }),
-    desconectarCuenta: () => post("/cuenta/desconectar", {}),
-    revisarCuenta: () => request("/cuenta/revisar"),
+    desconectarCuenta: (origen, destino, general) => post("/cuenta/desconectar", { origen, destino, general }),
   };
 }

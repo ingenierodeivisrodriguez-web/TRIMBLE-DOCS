@@ -25,6 +25,7 @@ export default function DateField({
   placeholder,
   invalid,
   onText,
+  icono,
 }: {
   id: string;
   /** What the field shows, in DD-MM-AAAA. */
@@ -32,6 +33,8 @@ export default function DateField({
   placeholder: string;
   invalid: boolean;
   onText: (text: string) => void;
+  /** Draws the calendar button inside the field with this icon, and opens the calendar from its left edge. */
+  icono?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const iso = parseDisplayDate(text);
@@ -78,13 +81,13 @@ export default function DateField({
         placeholder={placeholder}
         onChange={(e) => onText(mask(e.target.value))}
         aria-invalid={invalid}
-        style={{ ...inputStyle, borderColor: invalid ? "#d03b3b" : "var(--tc-gray-300)", flex: 1, minWidth: 0 }}
+        style={{ ...inputStyle, borderColor: invalid ? "#d03b3b" : icono ? "var(--borde-fuerte, var(--tc-gray-300))" : "var(--tc-gray-300)", flex: 1, minWidth: 0, ...(icono ? insideInputStyle : {}) }}
       />
-      <button type="button" onClick={openCalendar} style={calendarButtonStyle} aria-label="Abrir calendario" aria-expanded={open}>
-        📅
+      <button type="button" onClick={openCalendar} style={icono ? insideButtonStyle : calendarButtonStyle} aria-label="Abrir calendario" aria-expanded={open}>
+        {icono ?? "📅"}
       </button>
       {open && (
-        <div role="dialog" aria-label="Calendario" style={popoverStyle}>
+        <div role="dialog" aria-label="Calendario" style={icono ? { ...popoverStyle, right: "auto", left: 0 } : popoverStyle}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <button type="button" onClick={() => shift(-1)} style={navButtonStyle} aria-label="Mes anterior">
               ‹
@@ -161,6 +164,22 @@ const calendarButtonStyle: React.CSSProperties = {
   width: 34,
   cursor: "pointer",
   fontSize: 14,
+};
+
+const insideInputStyle: React.CSSProperties = { minHeight: 36, borderRadius: 5, padding: "6px 36px 6px 11px", fontSize: 14 };
+
+const insideButtonStyle: React.CSSProperties = {
+  position: "absolute",
+  top: 0,
+  bottom: 0,
+  right: 0,
+  width: 36,
+  display: "grid",
+  placeItems: "center",
+  border: "none",
+  background: "none",
+  color: "inherit",
+  cursor: "pointer",
 };
 
 const popoverStyle: React.CSSProperties = {

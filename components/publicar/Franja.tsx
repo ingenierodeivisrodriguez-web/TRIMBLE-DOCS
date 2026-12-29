@@ -36,12 +36,18 @@ export default function Franja({
   const [error, setError] = useState("");
   const [abiertos, setAbiertos] = useState(false);
   const corriendo = useRef(false);
+  /** Something was published while a review was running: review once more when it ends. */
+  const otraVez = useRef(false);
   const avisarCambio = useRef(onCambio);
   avisarCambio.current = onCambio;
 
   async function revisar() {
-    if (corriendo.current) return;
+    if (corriendo.current) {
+      otraVez.current = true;
+      return;
+    }
     corriendo.current = true;
+    otraVez.current = false;
     setError("");
     setTrabajando("Revisando las publicaciones de este proyecto…");
     try {
@@ -65,6 +71,7 @@ export default function Franja({
     } finally {
       corriendo.current = false;
       setTrabajando(null);
+      if (otraVez.current) revisar();
     }
   }
 
@@ -82,7 +89,7 @@ export default function Franja({
     <div className={`${s.franja} ${tono === "aviso" ? s["franja-aviso"] : tono === "error" ? s["franja-error"] : ""}`}>
       <div className={s["franja-fila"]}>
         <div className={s["franja-texto"]}>
-          <Icono nombre={trabajando ? "reloj" : tono === "ok" ? "listo" : tono === "aviso" ? "aviso" : "error"} tamano={22} color={trabajando ? "var(--azul)" : tono === "ok" ? "var(--verde)" : undefined} />
+          <Icono nombre={trabajando ? "reloj" : tono === "ok" ? "listo" : tono === "aviso" ? "aviso" : "error"} tamano={22} lleno color={trabajando ? "var(--azul)" : tono === "ok" ? "var(--verde)" : tono === "aviso" ? "#f0a01e" : "#cf2a33"} />
           <div>
             <span role="status">{trabajando ?? (error ? `No se pudo revisar: ${error}` : (resumen?.texto ?? ""))}</span>
             {!trabajando && lista.length > 0 && (

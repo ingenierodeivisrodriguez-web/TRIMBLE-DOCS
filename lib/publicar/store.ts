@@ -1,6 +1,6 @@
 import { clienteSupabase, eq, faltaTabla } from "../compras/supabase";
 import { StoreError } from "../propiedades/store";
-import type { ArchivoSeguido, EntradaActividad, Publicacion, Recepcion } from "./types";
+import type { ArchivoSeguido, EntradaActividad, Paquete, Publicacion, Recepcion } from "./types";
 
 /**
  * Persistence of "Publicar entre proyectos". Two implementations with the
@@ -32,18 +32,33 @@ export interface PublicarStore {
   registrar(e: Omit<EntradaActividad, "id" | "creado">): Promise<void>;
   /** The project's activity (as origin or destination), newest first. */
   actividad(proyecto: string, filtro: { desde?: string; hasta?: string; limite: number }): Promise<EntradaActividad[]>;
-  // The technical account (one row) and its pending sign-ins.
-  getCuenta(): Promise<CuentaTecnica | null>;
-  guardarCuenta(c: Omit<CuentaTecnica, "conectadaEn" | "renovadaEn">): Promise<void>;
+  /** Active periodic publications whose date came ("AAAA-MM-DD" or earlier), of every project. */
+  publicacionesVencidas(hoy: string): Promise<Publicacion[]>;
+  /** The active packages saved in an origin project, by name. */
+  paquetes(origen: string): Promise<Paquete[]>;
+  crearPaquete(p: Omit<Paquete, "id">): Promise<Paquete>;
+  actualizarPaquete(id: string, cambios: Partial<Omit<Paquete, "id">>): Promise<Paquete>;
+  // The connected accounts: one per pair of projects, and the general one (par = null) that serves
+  // the pairs without their own; and the pending sign-ins.
+  getCuenta(par?: Par | null): Promise<CuentaTecnica | null>;
+  guardarCuenta(c: Omit<CuentaTecnica, "conectadaEn" | "renovadaEn">, par?: Par | null): Promise<void>;
   /** After renewing: the new tokens (refresh tokens are single-use). */
-  guardarTokens(t: { refreshCifrado: string; accessCifrado: string; accessExpira: string }): Promise<void>;
-  borrarCuenta(): Promise<void>;
+  guardarTokens(t: { refreshCifrado: string; accessCifrado: string; accessExpira: string }, par?: Par | null): Promise<void>;
+  borrarCuenta(par?: Par | null): Promise<void>;
   /** Takes the turn to renew the session for some seconds (false: someone else has it). */
-  tomarTurno(segundos: number): Promise<boolean>;
-  soltarTurno(): Promise<void>;
+  tomarTurno(segundos: number, par?: Par | null): Promise<boolean>;
+  soltarTurno(par?: Par | null): Promise<void>;
+  /** The pairs with their own account (of one project, or all of them). */
+  paresConCuenta(proyecto?: string): Promise<Par[]>;
   crearEstado(e: EstadoOauth): Promise<void>;
   /** The pending sign-in with that state, once (null when unknown or expired). */
   consumirEstado(state: string): Promise<EstadoOauth | null>;
+}
+
+/** A pair of projects: what `origen` publishes in `destino`. */
+export interface Par {
+  origen: string;
+  destino: string;
 }
 
 export interface CuentaTecnica {
@@ -54,6 +69,8 @@ export interface CuentaTecnica {
   cuentaNombre: string;
   cuentaEmail: string;
   conectadaPor: string | null;
+  /** Only in the accounts of a pair. */
+  conectadaPorId: string | null;
   conectadaEn: string;
   renovadaEn: string;
 }
@@ -63,6 +80,9 @@ export interface EstadoOauth {
   verifier: string;
   redirectUri: string;
   creadoPor: string | null;
+  creadoPorId: string | null;
+  /** The pair it's for (null: the general account). */
+  par: Par | null;
   expira: string;
 }
 
@@ -71,6 +91,9 @@ const SETUP_HINT = "La base de datos de Publicar entre proyectos no está lista:
 type Fila = Record<string, unknown>;
 const t = (v: unknown) => (typeof v === "string" ? v : null);
 const n = (v: unknown) => (typeof v === "number" ? v : v === null || v === undefined ? null : Number(v));
+
+const propositoDe = (v: unknown) => (v === "informacion" || v === "coordinacion" || v === "construccion" ? v : null);
+const frecuenciaDe = (v: unknown) => (v === "diaria" || v === "semanal" || v === "mensual" ? v : "manual");
 
 const deRecepcion = (f: Fila): Recepcion => ({
   id: String(f.id),
@@ -117,6 +140,12 @@ const dePublicacion = (f: Fila): Publicacion => ({
   publicadoPor: t(f.publicado_por),
   publicadoPorId: t(f.publicado_por_id),
   revisado: t(f.revisado),
+  modo: f.modo === "una-vez" ? "una-vez" : "mantener",
+  carpetaDestinoId: t(f.carpeta_destino_id),
+  carpetaDestinoRuta: t(f.carpeta_destino_ruta) ?? "",
+  proposito: propositoDe(f.proposito),
+  frecuencia: frecuenciaDe(f.frecuencia),
+  proximaRevision: t(f.proxima_revision_en),
 });
 const aPublicacion = (p: Partial<Publicacion>): Fila =>
   sinIndefinidos({
@@ -136,6 +165,49 @@ const aPublicacion = (p: Partial<Publicacion>): Fila =>
     publicado_por: p.publicadoPor,
     publicado_por_id: p.publicadoPorId,
     revisado: p.revisado,
+    modo: p.modo,
+    carpeta_destino_id: p.carpetaDestinoId,
+    carpeta_destino_ruta: p.carpetaDestinoRuta,
+    proposito: p.proposito,
+    frecuencia: p.frecuencia,
+    proxima_revision_en: p.proximaRevision,
+  });
+
+const dePaquete = (f: Fila): Paquete => ({
+  id: String(f.id),
+  nombre: String(f.nombre),
+  origenProyecto: String(f.proyecto_origen_id),
+  elementos: Array.isArray(f.elementos) ? (f.elementos as Paquete["elementos"]) : [],
+  destinoProyecto: String(f.proyecto_destino_id),
+  destinoNombre: t(f.proyecto_destino_nombre) ?? "",
+  carpetaId: String(f.carpeta_destino_id),
+  carpetaRuta: t(f.carpeta_destino_ruta) ?? "",
+  carpetaAutorizada: f.carpeta_autorizada === true,
+  proposito: propositoDe(f.proposito),
+  frecuencia: frecuenciaDe(f.frecuencia),
+  activo: f.activo !== false,
+  creadoPor: t(f.creado_por),
+  creadoPorId: t(f.creado_por_id),
+  creado: String(f.creado_en),
+  actualizado: String(f.actualizado_en),
+});
+const aPaquete = (p: Partial<Paquete>): Fila =>
+  sinIndefinidos({
+    nombre: p.nombre,
+    proyecto_origen_id: p.origenProyecto,
+    elementos: p.elementos,
+    proyecto_destino_id: p.destinoProyecto,
+    proyecto_destino_nombre: p.destinoNombre,
+    carpeta_destino_id: p.carpetaId,
+    carpeta_destino_ruta: p.carpetaRuta,
+    carpeta_autorizada: p.carpetaAutorizada,
+    proposito: p.proposito,
+    frecuencia: p.frecuencia,
+    activo: p.activo,
+    creado_por: p.creadoPor,
+    creado_por_id: p.creadoPorId,
+    creado_en: p.creado,
+    actualizado_en: p.actualizado,
   });
 
 const deArchivo = (f: Fila): ArchivoSeguido => ({
@@ -209,6 +281,7 @@ const deCuenta = (f: Fila): CuentaTecnica => ({
   cuentaNombre: t(f.cuenta_nombre) ?? "",
   cuentaEmail: t(f.cuenta_email) ?? "",
   conectadaPor: t(f.conectada_por),
+  conectadaPorId: t(f.conectada_por_id),
   conectadaEn: String(f.conectada_en),
   renovadaEn: String(f.renovada_en),
 });
@@ -216,6 +289,9 @@ const deCuenta = (f: Fila): CuentaTecnica => ({
 function sinIndefinidos(f: Fila): Fila {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined));
 }
+
+/** The row of an account: the general one, or the one of a pair. */
+const filaCuenta = (par?: Par | null) => (par ? `/publicar_cuentas?origen_proyecto=${eq(par.origen)}&destino_proyecto=${eq(par.destino)}` : `/publicar_cuenta?id=eq.1`);
 
 /** "a","b" -> "(a,b)" for PostgREST's in.(…) (ids are uuids or Trimble ids: no commas or quotes). */
 const lista = (ids: string[]) => `(${ids.map((x) => encodeURIComponent(x)).join(",")})`;
@@ -322,17 +398,29 @@ function supabaseStore(): PublicarStore | null {
       const fechas = [filtro.desde ? `&creado=gte.${encodeURIComponent(filtro.desde)}` : "", filtro.hasta ? `&creado=lt.${encodeURIComponent(filtro.hasta)}` : ""].join("");
       return (await json<Fila[]>(`/publicar_actividad?or=(origen_proyecto.eq.${p},destino_proyecto.eq.${p})${fechas}&select=*&order=creado.desc,id.desc&limit=${filtro.limite}`)).map(deEntrada);
     },
-    async getCuenta() {
-      const f = (await json<Fila[]>(`/publicar_cuenta?id=eq.1&select=*`))[0];
+    async publicacionesVencidas(hoy) {
+      return (await all<Fila>(`/publicar_publicaciones?estado=eq.activa&frecuencia=neq.manual&proxima_revision_en=lte.${encodeURIComponent(hoy)}&select=*&order=proxima_revision_en.asc,id.asc`)).map(dePublicacion);
+    },
+    async paquetes(origen) {
+      return (await all<Fila>(`/paquetes_publicacion?proyecto_origen_id=${eq(origen)}&activo=is.true&select=*&order=nombre.asc,id.asc`)).map(dePaquete);
+    },
+    async crearPaquete(p) {
+      return una(await json<Fila[]>(`/paquetes_publicacion`, { method: "POST", headers: representar, body: JSON.stringify(aPaquete(p)) }), dePaquete, "el paquete");
+    },
+    async actualizarPaquete(id, cambios) {
+      return una(await json<Fila[]>(`/paquetes_publicacion?id=${eq(id)}`, { method: "PATCH", headers: representar, body: JSON.stringify(aPaquete(cambios)) }), dePaquete, "el paquete");
+    },
+    async getCuenta(par) {
+      const f = (await json<Fila[]>(`${filaCuenta(par)}&select=*`))[0];
       return f ? deCuenta(f) : null;
     },
-    async guardarCuenta(c) {
+    async guardarCuenta(c, par) {
       const ahora = new Date().toISOString();
-      await call(`/publicar_cuenta?on_conflict=id`, {
+      await call(par ? `/publicar_cuentas?on_conflict=origen_proyecto,destino_proyecto` : `/publicar_cuenta?on_conflict=id`, {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
         body: JSON.stringify({
-          id: 1,
+          ...(par ? { origen_proyecto: par.origen, destino_proyecto: par.destino, conectada_por_id: c.conectadaPorId } : { id: 1 }),
           refresh_cifrado: c.refreshCifrado,
           access_cifrado: c.accessCifrado,
           access_expira: c.accessExpira,
@@ -346,27 +434,31 @@ function supabaseStore(): PublicarStore | null {
         }),
       });
     },
-    async guardarTokens(tk) {
-      await call(`/publicar_cuenta?id=eq.1`, {
+    async guardarTokens(tk, par) {
+      await call(filaCuenta(par), {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },
         body: JSON.stringify({ refresh_cifrado: tk.refreshCifrado, access_cifrado: tk.accessCifrado, access_expira: tk.accessExpira, renovada_en: new Date().toISOString(), turno_hasta: null }),
       });
     },
-    async borrarCuenta() {
-      await call(`/publicar_cuenta?id=eq.1`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+    async borrarCuenta(par) {
+      await call(filaCuenta(par), { method: "DELETE", headers: { Prefer: "return=minimal" } });
     },
-    async tomarTurno(segundos) {
+    async tomarTurno(segundos, par) {
       const ahora = new Date();
-      const filas = await json<Fila[]>(`/publicar_cuenta?id=eq.1&or=(turno_hasta.is.null,turno_hasta.lt.${encodeURIComponent(ahora.toISOString())})`, {
+      const filas = await json<Fila[]>(`${filaCuenta(par)}&or=(turno_hasta.is.null,turno_hasta.lt.${encodeURIComponent(ahora.toISOString())})`, {
         method: "PATCH",
         headers: representar,
         body: JSON.stringify({ turno_hasta: new Date(ahora.getTime() + segundos * 1000).toISOString() }),
       });
       return filas.length > 0;
     },
-    async soltarTurno() {
-      await call(`/publicar_cuenta?id=eq.1`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ turno_hasta: null }) });
+    async soltarTurno(par) {
+      await call(filaCuenta(par), { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ turno_hasta: null }) });
+    },
+    async paresConCuenta(proyecto) {
+      const de = proyecto ? `or=(origen_proyecto.eq.${encodeURIComponent(proyecto)},destino_proyecto.eq.${encodeURIComponent(proyecto)})&` : "";
+      return (await all<Fila>(`/publicar_cuentas?${de}select=origen_proyecto,destino_proyecto&order=origen_proyecto.asc,destino_proyecto.asc`)).map((f) => ({ origen: String(f.origen_proyecto), destino: String(f.destino_proyecto) }));
     },
     async crearEstado(e) {
       // Old unfinished sign-ins go away first.
@@ -374,14 +466,32 @@ function supabaseStore(): PublicarStore | null {
       await call(`/publicar_oauth_estados`, {
         method: "POST",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ state: e.state, verifier: e.verifier, redirect_uri: e.redirectUri, creado_por: e.creadoPor, expira: e.expira }),
+        body: JSON.stringify({
+          state: e.state,
+          verifier: e.verifier,
+          redirect_uri: e.redirectUri,
+          creado_por: e.creadoPor,
+          creado_por_id: e.creadoPorId,
+          origen_proyecto: e.par?.origen ?? null,
+          destino_proyecto: e.par?.destino ?? null,
+          expira: e.expira,
+        }),
       });
     },
     async consumirEstado(state) {
       const filas = await json<Fila[]>(`/publicar_oauth_estados?state=${eq(state)}`, { method: "DELETE", headers: representar });
       const f = filas[0];
       if (!f || Date.parse(String(f.expira)) < Date.now()) return null;
-      return { state: String(f.state), verifier: String(f.verifier), redirectUri: String(f.redirect_uri), creadoPor: t(f.creado_por), expira: String(f.expira) };
+      const [origen, destino] = [t(f.origen_proyecto), t(f.destino_proyecto)];
+      return {
+        state: String(f.state),
+        verifier: String(f.verifier),
+        redirectUri: String(f.redirect_uri),
+        creadoPor: t(f.creado_por),
+        creadoPorId: t(f.creado_por_id),
+        par: origen && destino ? { origen, destino } : null,
+        expira: String(f.expira),
+      };
     },
   };
 }
@@ -393,7 +503,9 @@ export function memoryStore(): PublicarStore {
   const publicaciones = new Map<string, Publicacion>();
   const archivos = new Map<string, ArchivoSeguido>();
   const actividad: EntradaActividad[] = [];
-  let cuenta: (CuentaTecnica & { turnoHasta: number | null }) | null = null;
+  const paquetes = new Map<string, Paquete>();
+  const cuentas = new Map<string, CuentaTecnica & { par: Par | null; turnoHasta: number | null }>();
+  const clave = (par?: Par | null) => (par ? `${par.origen}>${par.destino}` : "general");
   const estados = new Map<string, EstadoOauth>();
   let contador = 0;
   const id = () => `00000000-0000-4000-8000-${String(++contador).padStart(12, "0")}`;
@@ -477,28 +589,53 @@ export function memoryStore(): PublicarStore {
         .slice(0, filtro.limite)
         .map(copia);
     },
-    async getCuenta() {
-      if (!cuenta) return null;
-      const { turnoHasta: _t, ...c } = cuenta;
+    async publicacionesVencidas(hoy) {
+      return [...publicaciones.values()].filter((p) => p.estado === "activa" && p.frecuencia !== "manual" && !!p.proximaRevision && p.proximaRevision <= hoy).map(copia);
+    },
+    async paquetes(origen) {
+      return [...paquetes.values()].filter((p) => p.origenProyecto === origen && p.activo).sort(porNombre).map(copia);
+    },
+    async crearPaquete(p) {
+      const nuevo = { ...p, id: id() };
+      paquetes.set(nuevo.id, nuevo);
+      return copia(nuevo);
+    },
+    async actualizarPaquete(pid, cambios) {
+      const p = paquetes.get(pid);
+      if (!p) throw new StoreError("No se encontró el paquete.", 404);
+      const nuevo = { ...p, ...sinIndefinidos(cambios as Fila) } as Paquete;
+      paquetes.set(pid, nuevo);
+      return copia(nuevo);
+    },
+    async getCuenta(par) {
+      const fila = cuentas.get(clave(par));
+      if (!fila) return null;
+      const { turnoHasta: _t, par: _p, ...c } = fila;
       return copia(c);
     },
-    async guardarCuenta(c) {
+    async guardarCuenta(c, par) {
       const momento = new Date().toISOString();
-      cuenta = { ...c, conectadaEn: momento, renovadaEn: momento, turnoHasta: null };
+      cuentas.set(clave(par), { ...c, par: par ?? null, conectadaEn: momento, renovadaEn: momento, turnoHasta: null });
     },
-    async guardarTokens(tk) {
-      if (cuenta) cuenta = { ...cuenta, ...tk, renovadaEn: new Date().toISOString(), turnoHasta: null };
+    async guardarTokens(tk, par) {
+      const c = cuentas.get(clave(par));
+      if (c) cuentas.set(clave(par), { ...c, ...tk, renovadaEn: new Date().toISOString(), turnoHasta: null });
     },
-    async borrarCuenta() {
-      cuenta = null;
+    async borrarCuenta(par) {
+      cuentas.delete(clave(par));
     },
-    async tomarTurno(segundos) {
-      if (!cuenta || (cuenta.turnoHasta && cuenta.turnoHasta > Date.now())) return false;
-      cuenta.turnoHasta = Date.now() + segundos * 1000;
+    async tomarTurno(segundos, par) {
+      const c = cuentas.get(clave(par));
+      if (!c || (c.turnoHasta && c.turnoHasta > Date.now())) return false;
+      c.turnoHasta = Date.now() + segundos * 1000;
       return true;
     },
-    async soltarTurno() {
-      if (cuenta) cuenta.turnoHasta = null;
+    async soltarTurno(par) {
+      const c = cuentas.get(clave(par));
+      if (c) c.turnoHasta = null;
+    },
+    async paresConCuenta(proyecto) {
+      return [...cuentas.values()].flatMap((c) => (c.par && (!proyecto || c.par.origen === proyecto || c.par.destino === proyecto) ? [{ ...c.par }] : []));
     },
     async crearEstado(e) {
       estados.set(e.state, { ...e });

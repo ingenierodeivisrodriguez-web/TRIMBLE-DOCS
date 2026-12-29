@@ -1,6 +1,7 @@
 "use client";
 
-import { ButtonHTMLAttributes, ReactNode, useEffect, useRef } from "react";
+import { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, useEffect, useRef } from "react";
+import type { Tono } from "../../../lib/publicar/formato";
 import s from "./publicar.module.css";
 
 /** The small drawings of the mock-ups (stroke icons, 24 × 24). */
@@ -15,11 +16,14 @@ const TRAZOS = {
   derecha: "m9.5 6 6 6-6 6",
   buscar: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm5 11.5L20.5 20.5",
   carpeta: "M3 6.5h6.5l2 2.5H21v10H3v-12.5Z",
+  abierta: "M3 19V5.500h6l2 2.500h8V11M3 19l3-8h16l-3 8H3Z",
   archivo: "M6 3h8l4 4.5V21H6V3Zm8 0v5h4",
   calendario: "M4 5.5h16V20H4V5.5Zm0 5h16M8 3v4M16 3v4",
   bajar: "M12 4v11m-4.5-4.5L12 15l4.5-4.5M4.5 19.5h15",
   reloj: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.5V12l3.2 2",
   mas: "M12 5v14M5 12h14",
+  flecha: "M4 12h15.500m-5-5 5 5-5 5",
+  borrar: "M4.500 7h15M9.500 7V4h5v3M6.500 7l1 13.500h9l1-13.500M10.200 11v5.500M13.800 11v5.500",
   enviar: "M4 4.5 20.5 12 4 19.5 7 12 4 4.5Zm3 7.5h6",
   paquete: "M12 3 4 7v10l8 4 8-4V7l-8-4Zm-8 4 8 4 8-4M12 11v10",
   publicar: "M4 6.5h7v5H4v-5Zm9 6h7v5h-7v-5Zm.5-4.500H18V11M10.5 16H6v-3",
@@ -29,7 +33,18 @@ const TRAZOS = {
 
 export type NombreIcono = keyof typeof TRAZOS;
 
-export function Icono({ nombre, tamano = 18, color, grosor = 1.8 }: { nombre: NombreIcono; tamano?: number; color?: string; grosor?: number }) {
+/** `lleno` paints the outline (the circle or triangle every status icon starts with) and draws the mark in white. */
+export function Icono({ nombre, tamano = 18, color, grosor = 1.8, lleno }: { nombre: NombreIcono; tamano?: number; color?: string; grosor?: number; lleno?: boolean }) {
+  if (lleno) {
+    const d = TRAZOS[nombre];
+    const corte = d.search(/z/i) + 1;
+    return (
+      <svg width={tamano} height={tamano} viewBox="2 2 20 20" fill="none" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
+        <path d={d.slice(0, corte)} fill={color ?? "currentColor"} />
+        <path d={`M12 3${d.slice(corte)}`} stroke="#fff" />
+      </svg>
+    );
+  }
   return (
     <svg width={tamano} height={tamano} viewBox="0 0 24 24" fill="none" stroke={color ?? "currentColor"} strokeWidth={grosor} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none" }}>
       <path d={TRAZOS[nombre]} />
@@ -43,14 +58,56 @@ export function Boton({ tipo = "secundario", pequeno, className, ...resto }: But
   return <button type="button" {...resto} className={[s.boton, s[tipo], pequeno ? s.pequeno : "", className ?? ""].filter(Boolean).join(" ")} />;
 }
 
-export type Tono = "verde" | "ambar" | "azul" | "gris" | "rojo";
+const SOLIDO: Record<Tono, string> = { verde: "#1e8a44", ambar: "#e07b00", azul: "#0063a3", gris: "#5b6473", rojo: "#cf2a33" };
 
-export function Pastilla({ tono, icono, children, title }: { tono: Tono; icono?: NombreIcono; children: ReactNode; title?: string }) {
+export function Pastilla({ tono, icono, recta, children, title }: { tono: Tono; icono?: NombreIcono; recta?: boolean; children: ReactNode; title?: string }) {
   return (
-    <span className={`${s.pastilla} ${s[`t-${tono}`]}`} title={title}>
-      {icono && <Icono nombre={icono} tamano={13} grosor={2.4} />}
+    <span className={`${s.pastilla} ${s[`t-${tono}`]} ${recta ? s.recta : ""}`} title={title}>
+      {icono && (icono === "visto" ? <Icono nombre={icono} tamano={13} grosor={2.4} /> : <Icono nombre={icono} tamano={14} lleno color={SOLIDO[tono]} />)}
       {children}
     </span>
+  );
+}
+
+/** The white rounded card every tab is made of. */
+export function Tarjeta({ titulo, detalle, derecha, children, sinRelleno }: { titulo?: string; detalle?: string; derecha?: ReactNode; children: ReactNode; sinRelleno?: boolean }) {
+  return (
+    <section className={s.tarjeta} aria-label={titulo}>
+      {titulo && (
+        <div className={s["tarjeta-titulo"]}>
+          <div>
+            <h2>{titulo}</h2>
+            {detalle && <p>{detalle}</p>}
+          </div>
+          {derecha}
+        </div>
+      )}
+      {sinRelleno ? children : <div className={s["tarjeta-cuerpo"]}>{children}</div>}
+    </section>
+  );
+}
+
+/** A search field with its magnifier. */
+export function Buscador({ etiqueta, className, ...resto }: InputHTMLAttributes<HTMLInputElement> & { etiqueta: string }) {
+  return (
+    <div className={`${s.buscador} ${className ?? ""}`}>
+      <Icono nombre="buscar" tamano={17} color="var(--tenue)" />
+      <input type="search" aria-label={etiqueta} {...resto} className={s.campo} />
+    </div>
+  );
+}
+
+/** One option among a few, as a joined row of buttons. */
+export function Segmentos<T extends string>({ etiqueta, opciones, valor, onCambio, redondo }: { etiqueta: string; opciones: { id: T; texto: string }[]; valor: T; onCambio: (v: T) => void; redondo?: boolean }) {
+  return (
+    <div className={`${s.segmentos} ${redondo ? s["segmentos-redondos"] : ""}`} role="group" aria-label={etiqueta}>
+      {opciones.map((o) => (
+        <button key={o.id} type="button" className={s.segmento} aria-pressed={valor === o.id} onClick={() => onCambio(o.id)}>
+          {redondo && valor === o.id && <Icono nombre="visto" tamano={15} grosor={2.2} />}
+          {o.texto}
+        </button>
+      ))}
+    </div>
   );
 }
 

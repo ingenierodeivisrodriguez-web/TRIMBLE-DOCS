@@ -3,46 +3,73 @@
 import { useState } from "react";
 import { fechaHora } from "../../lib/compras/formato";
 import type { PublicarApi } from "../../lib/publicar/client";
-import { ESTADO_ARCHIVO, ESTADO_PUBLICACION, textoConteo, versiones } from "../../lib/publicar/formato";
+import { contenido, dia, ESTADO_ARCHIVO, estadoDe, FilaArchivo, FiltroLista, FILTROS_LISTA, listar, NOMBRE_PROPOSITO, persona, rutaCorta, textoConteo, versiones } from "../../lib/publicar/formato";
+import { textoFrecuencia } from "../../lib/publicar/periodo";
 import type { ArchivoSeguido, PublicacionInfo } from "../../lib/publicar/types";
-import { C, message, Notice } from "../presupuesto/ui";
-import { botonSecundario, etiqueta, td } from "../compras/estilos";
+import { message } from "../presupuesto/ui";
 import { copiarSeguido } from "./copiar";
-import DecidirVersion from "./DecidirVersion";
+import { Boton, Buscador, Icono, NombreIcono, Nota, Pastilla, Segmentos, Tarjeta } from "./ui/piezas";
+import s from "./ui/publicar.module.css";
+
+const ICONO: Partial<Record<string, NombreIcono>> = { "al-dia": "listo", "por-decidir": "error", error: "error", falta: "error" };
+
+/** The purpose as the blue pill beside a name. */
+const Para = ({ p }: { p: PublicacionInfo }) => (p.proposito ? <Pastilla tono="azul">{NOMBRE_PROPOSITO[p.proposito]}</Pastilla> : null);
 
 /**
- * The publications seen from this project: as origin ("hacia": where each one
- * goes) or as destination ("desde": where each one comes from), with their
- * files. A file that differs in the destination waits for a person, who sees
- * both versions; one missing there is copied again only when a person asks.
+ * What this project publishes (or, on the other side, receives). "Todos",
+ * "Al día" and "Pausado" list publications, which open to show their files;
+ * the other filters list the files themselves, with what a person can do
+ * about each one.
  */
 export default function ListaPublicaciones({
   api,
+  projectId,
   publicaciones,
-  lado,
   yo,
   esAdmin,
   onCambio,
+  onRevisar,
+  onResolver,
 }: {
   api: PublicarApi;
+  projectId: string;
   publicaciones: PublicacionInfo[];
-  lado: "hacia" | "desde";
   yo: string;
   esAdmin: boolean;
   onCambio: () => void;
+  /** Reviews everything again (a resumed publication may have versions waiting). */
+  onRevisar: () => void;
+  onResolver: (archivos: string[]) => void;
 }) {
+  const [lado, setLado] = useState<"enviado" | "recibido">("enviado");
+  const [filtro, setFiltro] = useState<FiltroLista>("todos");
+  const [buscado, setBuscado] = useState("");
+  const [abierta, setAbierta] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [avisos, setAvisos] = useState<Record<string, string>>({});
-  const [decidiendo, setDecidiendo] = useState<string | null>(null);
+  const [hecho, setHecho] = useState("");
 
-  async function estado(p: PublicacionInfo, accion: "detener" | "reanudar") {
+  const recibidas = publicaciones.filter((p) => p.destinoProyecto === projectId);
+  const enviadas = publicaciones.filter((p) => p.origenProyecto === projectId);
+  // A project that only receives opens on what it receives.
+  const recibe = recibidas.length > 0 && (lado === "recibido" || !enviadas.length);
+  const suyas = recibe ? recibidas : enviadas;
+  const { publicaciones: filas, archivos } = listar(suyas, filtro, buscado);
+  const otro = (p: PublicacionInfo) => (recibe ? p.origenNombre : p.destinoNombre);
+
+  async function cambiar(p: PublicacionInfo, accion: "detener" | "reanudar") {
     if (accion === "detener" && !window.confirm(`¿Dejar de actualizar “${p.nombre}” en ${p.destinoNombre}? Lo ya copiado queda en el destino.`)) return;
     setOcupado(p.id);
     setError("");
+    setHecho("");
     try {
       await api.cambiarEstado(p.id, accion);
       onCambio();
+      if (accion === "reanudar") {
+        setHecho(`“${p.nombre}” se reanudó. Se está revisando si tiene algo por copiar.`);
+        onRevisar();
+      }
     } catch (err) {
       setError(message(err));
     } finally {
@@ -50,13 +77,17 @@ export default function ListaPublicaciones({
     }
   }
 
-  async function volverACopiar(p: PublicacionInfo, a: ArchivoSeguido) {
+  async function volverACopiar({ publicacion: p, archivo: a }: FilaArchivo) {
     if (!window.confirm(`“${a.nombre}” ya no está en ${p.destinoNombre}. ¿Volver a copiarlo desde ${p.origenNombre}?`)) return;
     setOcupado(a.id);
     setError("");
+    setHecho("");
     try {
       const r = await copiarSeguido(api, a.id, "recopiar");
-      setAvisos((x) => ({ ...x, [a.id]: r.mensaje }));
+      if (r.ok) {
+        setHecho(`${a.nombre}: ${r.mensaje}`);
+        onRevisar();
+      } else setError(`${a.nombre}: ${r.mensaje}`);
       onCambio();
     } catch (err) {
       setError(message(err));
@@ -65,92 +96,169 @@ export default function ListaPublicaciones({
     }
   }
 
-  if (!publicaciones.length) {
-    return <p style={{ margin: 0, fontSize: 13.5, color: "var(--tc-gray-500)" }}>{lado === "hacia" ? "Todavía no se ha publicado nada desde este proyecto." : "Todavía no se ha publicado nada hacia este proyecto."}</p>;
+  /** What can be done about one file. */
+  function accion(p: PublicacionInfo, a: ArchivoSeguido) {
+    if (p.estado !== "activa") return null;
+    if (a.estado === "diferencia")
+      return (
+        <Boton pequeno tipo="primario" onClick={() => onResolver([a.id])} aria-label={`Resolver ${a.nombre}`}>
+          Resolver
+        </Boton>
+      );
+    if (a.estado === "falta")
+      return (
+        <Boton pequeno disabled={!!ocupado} onClick={() => volverACopiar({ publicacion: p, archivo: a })} aria-label={`Volver a copiar ${a.nombre}`}>
+          {ocupado === a.id ? "Copiando…" : "Volver a copiar"}
+        </Boton>
+      );
+    return null;
+  }
+
+  function boton(p: PublicacionInfo) {
+    if (p.estado === "retirada") return <span />;
+    const puede = p.publicadoPorId === yo || esAdmin;
+    const detener = p.estado === "activa";
+    return (
+      <Boton disabled={!puede || !!ocupado} title={puede ? (detener ? "Lo ya copiado queda en el destino" : undefined) : "Solo quien lo publicó o un administrador del proyecto"} onClick={() => cambiar(p, detener ? "detener" : "reanudar")}>
+        {detener ? "Dejar de actualizar" : estadoDe(p).id === "una-vez" ? "Mantener al día" : "Reanudar"}
+      </Boton>
+    );
   }
 
   return (
-    <div style={{ display: "grid", gap: 10 }}>
-      {error && <Notice kind="error">{error}</Notice>}
-      {decidiendo && <DecidirVersion api={api} archivos={[decidiendo]} onCerrar={() => setDecidiendo(null)} onCambio={onCambio} />}
-      {publicaciones.map((p) => {
-        const e = ESTADO_PUBLICACION[p.estado];
-        const puede = p.publicadoPorId === yo || esAdmin;
-        return (
-          <div key={p.id} style={{ border: `1px solid ${C.border}`, borderRadius: 4, padding: "8px 12px" }}>
-            <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 14 }}>
-                {p.tipo === "carpeta" ? "Carpeta " : ""}
-                {p.nombre}
-              </strong>
-              <span style={etiqueta(e.color, e.fondo)}>{e.texto}</span>
-              <span style={{ fontSize: 13, color: "var(--tc-gray-500)" }}>{lado === "hacia" ? `→ ${p.destinoNombre}` : `← ${p.origenNombre}`}</span>
-              <span style={{ flex: 1 }} />
-              {puede && p.estado === "activa" && (
-                <button type="button" disabled={!!ocupado} onClick={() => estado(p, "detener")} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5 }}>
-                  Dejar de actualizar
+    <Tarjeta
+      titulo={recibe ? "Recibido en este proyecto" : "Publicado desde este proyecto"}
+      derecha={
+        <div className={s.linea} style={{ justifyContent: "flex-end" }}>
+          {recibidas.length > 0 && enviadas.length > 0 && (
+            <Segmentos
+              etiqueta="Lo que se envía o lo que se recibe"
+              opciones={[
+                { id: "enviado", texto: "Enviado" },
+                { id: "recibido", texto: "Recibido" },
+              ]}
+              valor={recibe ? "recibido" : "enviado"}
+              onCambio={setLado}
+              redondo
+            />
+          )}
+          <Buscador etiqueta="Buscar en las publicaciones" placeholder="Buscar documento o proyecto..." value={buscado} onChange={(e) => setBuscado(e.target.value)} />
+          <div className={s.chips} role="group" aria-label="Filtrar por estado">
+            {FILTROS_LISTA.map((f) => {
+              const n = f.id === "todos" || f.id === "al-dia" || f.id === "pausado" ? 0 : (listar(suyas, f.id, "").archivos?.length ?? 0);
+              return (
+                <button key={f.id} type="button" className={`${s.chip} ${f.id === "por-decidir" || f.id === "error" || f.id === "falta" ? s["chip-ambar"] : ""}`} aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>
+                  {f.texto}
+                  {n > 0 ? ` (${n})` : ""}
                 </button>
-              )}
-              {puede && p.estado === "detenida" && (
-                <button type="button" disabled={!!ocupado} onClick={() => estado(p, "reanudar")} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5 }}>
-                  Reanudar
-                </button>
-              )}
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)", marginTop: 3, lineHeight: 1.5 }}>
-              {lado === "hacia" ? `De: ${p.ruta}` : `Origen: ${p.ruta}`}
-              <br />
-              En el destino: {p.destinoCarpetaRuta || "esperando la carpeta de recepción"}
-              <br />
-              Publicado por {p.publicadoPor ?? "sin dato"} el {fechaHora(p.publicado)}
-              {p.revisado ? ` · revisado el ${fechaHora(p.revisado)}` : ""}
-              {p.nota ? (
-                <>
-                  <br />
-                  Nota: {p.nota}
-                </>
-              ) : null}
-            </div>
-            {p.archivos.length > 0 && (
-              <details style={{ marginTop: 6 }} open={p.archivos.some((a) => a.estado === "diferencia" || a.estado === "falta" || a.estado === "error")}>
-                <summary style={{ cursor: "pointer", fontSize: 13 }}>{textoConteo(p.archivos)}</summary>
-                <table style={{ borderCollapse: "collapse", width: "100%", marginTop: 4 }}>
-                  <tbody>
-                    {p.archivos.map((a) => {
-                      const ea = ESTADO_ARCHIVO[a.estado];
-                      return (
-                        <tr key={a.id}>
-                          <td style={{ ...td, wordBreak: "break-word" }}>
-                            {a.subcarpeta ? <span style={{ color: "var(--tc-gray-500)" }}>{a.subcarpeta}/</span> : null}
-                            {a.nombre}
-                            {(a.mensaje || avisos[a.id]) && <div style={{ fontSize: 12.5, color: "var(--tc-gray-500)", marginTop: 2 }}>{avisos[a.id] ?? a.mensaje}</div>}
-                            {a.estado === "diferencia" && p.estado === "activa" && (
-                              <button type="button" disabled={!!ocupado} onClick={() => setDecidiendo(a.id)} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5, marginTop: 4 }}>
-                                Resolver
-                              </button>
-                            )}
-                            {a.estado === "falta" && p.estado === "activa" && (
-                              <button type="button" disabled={!!ocupado} onClick={() => volverACopiar(p, a)} style={{ ...botonSecundario, padding: "3px 10px", fontSize: 12.5, marginTop: 4 }}>
-                                {ocupado === a.id ? "Copiando…" : "Volver a copiar"}
-                              </button>
-                            )}
-                          </td>
-                          <td style={{ ...td, whiteSpace: "nowrap" }}>
-                            <span style={etiqueta(ea.color, ea.fondo)}>{ea.texto}</span>
-                          </td>
-                          <td style={{ ...td, whiteSpace: "nowrap", color: "var(--tc-gray-500)" }} title="Versión en el origen → versión en el destino">
-                            {versiones(a.origenRevision, a.destinoRevision)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </details>
-            )}
+              );
+            })}
           </div>
-        );
-      })}
+        </div>
+      }
+      sinRelleno
+    >
+      {(error || hecho) && (
+        <div style={{ padding: "14px 22px 0" }}>
+          <Nota tipo={error ? "error" : "info"}>{error || hecho}</Nota>
+        </div>
+      )}
+      <ul className={s.filas}>
+        {filas.map((p) => {
+          const e = estadoDe(p);
+          const abierto = abierta === p.id;
+          const lugar = recibe ? p.ruta : p.destinoCarpetaRuta || p.carpetaDestinoRuta || p.destinoNombre;
+          return (
+            <li key={p.id}>
+              <div className={s.fila}>
+                <span>
+                  <Pastilla tono={e.tono} icono={ICONO[e.id]}>
+                    {e.texto}
+                  </Pastilla>
+                </span>
+                <span title={recibe ? "De dónde viene" : "Dónde llega"}>{lugar}</span>
+                <button type="button" className={s.desplegar} aria-expanded={abierto} title={abierto ? "Ocultar los archivos" : "Ver los archivos"} onClick={() => setAbierta(abierto ? null : p.id)}>
+                  <Icono nombre={abierto ? "abajo" : "derecha"} tamano={14} grosor={2.4} />
+                  {contenido(p)}
+                </button>
+                <span title={`Publicado el ${fechaHora(p.publicado)}`}>{dia(p.publicado)}</span>
+                {boton(p)}
+              </div>
+              {abierto && <Detalle p={p} accion={accion} />}
+            </li>
+          );
+        })}
+        {archivos?.map(({ publicacion: p, archivo: a }) => (
+          <li key={a.id} className={`${s.fila} ${s["fila-de-archivo"]}`}>
+            <span>
+              <Pastilla tono={ESTADO_ARCHIVO[a.estado].tono}>{ESTADO_ARCHIVO[a.estado].texto}</Pastilla>
+            </span>
+            <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              <strong style={{ marginRight: 10 }}>{a.nombre}</strong>
+              <Para p={p} />
+              <div className={s.lugar}>{otro(p)}</div>
+              <div className={s.lugar}>
+                {rutaCorta(p.destinoCarpetaRuta || p.carpetaDestinoRuta)}
+                {a.subcarpeta ? `/${a.subcarpeta}` : ""}
+              </div>
+              {a.mensaje && a.estado !== "diferencia" && <div className={s.lugar}>{a.mensaje}</div>}
+            </div>
+            <span>{dia(a.actualizado)}</span>
+            {accion(p, a) ?? <span />}
+          </li>
+        ))}
+      </ul>
+      {!(archivos ?? filas).length && (
+        <p className={s.vacio}>{!suyas.length ? "Todavía no se ha publicado nada desde este proyecto." : buscado.trim() ? "Nada coincide con lo que buscas." : filtro === "por-decidir" ? "No hay archivos por decidir." : "No hay nada con ese estado."}</p>
+      )}
+    </Tarjeta>
+  );
+}
+
+/** Who published it, how it is updated, and its files. */
+function Detalle({ p, accion }: { p: PublicacionInfo; accion: (p: PublicacionInfo, a: ArchivoSeguido) => React.ReactNode }) {
+  const como = p.estado !== "activa" ? "" : p.modo === "una-vez" ? "Se copia una sola vez" : `Se actualiza ${textoFrecuencia(p.frecuencia, p.proximaRevision)}`;
+  return (
+    <div className={s.detalle}>
+      <p className={s.lugar}>
+        En {p.origenNombre}: {p.ruta}
+        <br />
+        En {p.destinoNombre}: {p.destinoCarpetaRuta || p.carpetaDestinoRuta || "sin carpeta todavía"}
+        <br />
+        {[`Publicado por ${persona(p.publicadoPor).nombre || "sin dato"} el ${fechaHora(p.publicado)}`, como, p.revisado ? `revisado el ${fechaHora(p.revisado)}` : ""].filter(Boolean).join(" · ")}
+        {p.nota ? (
+          <>
+            <br />
+            Nota: {p.nota}
+          </>
+        ) : null}
+      </p>
+      <div className={s.linea}>
+        <Para p={p} />
+        <span>{textoConteo(p.archivos) || "Todavía no se ha copiado ningún archivo."}</span>
+      </div>
+      {p.archivos.length > 0 && (
+        <ul className={s.archivos}>
+          {p.archivos.map((a) => (
+            <li key={a.id}>
+              <span className={s.nombre}>
+                {a.subcarpeta ? <span className={s.tenue}>{a.subcarpeta}/</span> : null}
+                {a.nombre}
+                {a.mensaje && a.estado !== "al-dia" && (
+                  <span className={s.lugar} style={{ display: "block" }}>
+                    {a.mensaje}
+                  </span>
+                )}
+              </span>
+              <span className={s.tenue} title="Versión en el origen → versión en el destino">
+                {versiones(a.origenRevision, a.destinoRevision)}
+              </span>
+              <Pastilla tono={ESTADO_ARCHIVO[a.estado].tono}>{ESTADO_ARCHIVO[a.estado].texto}</Pastilla>
+              {accion(p, a)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

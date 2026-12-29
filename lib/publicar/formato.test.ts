@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filtrarActividad, proyectoDeEnlace, resumenRevision, textoConteo, versiones, type Revision } from "./formato";
-import type { ArchivoSeguido, EntradaActividad } from "./types";
+import { archivosPorDecidir, contenido, csvActividad, estadoDe, filtrarActividad, listar, persona, resumenRevision, rutaCorta, textoConteo, versiones, type Revision } from "./formato";
+import type { ArchivoSeguido, EntradaActividad, EstadoArchivo, PublicacionInfo } from "./types";
+
+const archivo = (estado: EstadoArchivo, nombre = "EST-001.pdf", subcarpeta = "") => ({ id: nombre + estado, estado, nombre, subcarpeta }) as ArchivoSeguido;
+const publicacion = (x: Partial<PublicacionInfo>): PublicacionInfo =>
+  ({ id: "p1", estado: "activa", modo: "mantener", tipo: "carpeta", nombre: "Planos", ruta: "Selvia / Planos", origenNombre: "Selvia", destinoNombre: "Laboratorio", carpetaDestinoRuta: "Laboratorio / Obra", destinoCarpetaRuta: "", proposito: null, archivos: [], ...x }) as PublicacionInfo;
 
 const entrada = (x: Partial<EntradaActividad>): EntradaActividad => ({
   id: 1,
@@ -22,25 +26,80 @@ const entrada = (x: Partial<EntradaActividad>): EntradaActividad => ({
   ...x,
 });
 
-test("el enlace de un proyecto de Trimble o su id dan el id; otro texto no", () => {
-  assert.equal(proyectoDeEnlace("https://web.connect.trimble.com/projects/BUJGfcZ3AEI/data/folder/x"), "BUJGfcZ3AEI");
-  assert.equal(proyectoDeEnlace("  BUJGfcZ3AEI "), "BUJGfcZ3AEI");
-  assert.equal(proyectoDeEnlace("Laboratorio de pruebas"), null);
+test("la actividad se filtra por acción, proyecto, sentido y texto, sin importar tildes ni mayúsculas", () => {
+  const lista = [
+    entrada({ id: 1 }),
+    entrada({ id: 2, accion: "actualizar", usuario: "Luis Pérez", nota: "Actualización automática" }),
+    entrada({ id: 3, origenProyecto: "T", origenNombre: "Torre B", destinoProyecto: "O", destinoNombre: "Selvia" }),
+  ];
+  const ids = (f: Partial<Parameters<typeof filtrarActividad>[1]>) => filtrarActividad(lista, { aqui: "O", ...f }).map((e) => e.id);
+  assert.deepEqual(ids({}), [1, 2, 3]);
+  assert.deepEqual(ids({ accion: "actualizar" }), [2]);
+  assert.deepEqual(ids({ texto: "perez" }), [2]);
+  assert.deepEqual(ids({ texto: "cimentacion", grupo: "enviados" }), [1, 2]);
+  assert.deepEqual(ids({ grupo: "recibidos" }), [3]);
+  assert.deepEqual(ids({ proyecto: "D" }), [1, 2]);
 });
 
-test("la actividad se filtra por acción y por texto, sin importar tildes ni mayúsculas", () => {
-  const lista = [entrada({ id: 1 }), entrada({ id: 2, accion: "actualizar", usuario: "Luis Pérez", nota: "Actualización automática – versión 2 del origen." })];
-  assert.deepEqual(filtrarActividad(lista, { accion: "actualizar" }).map((e) => e.id), [2]);
-  assert.deepEqual(filtrarActividad(lista, { texto: "perez" }).map((e) => e.id), [2]);
-  assert.deepEqual(filtrarActividad(lista, { texto: "cimentacion" }).map((e) => e.id), [1, 2]);
-  assert.deepEqual(filtrarActividad(lista, { texto: "laboratorio", accion: "publicar" }).map((e) => e.id), [1]);
+test("«Por decidir» deja solo lo que todavía espera, una vez por archivo", () => {
+  const pubs = [publicacion({ archivos: [archivo("diferencia", "A.dwg", "Detalles"), archivo("al-dia", "B.dwg")] }), publicacion({ id: "p2", estado: "detenida", archivos: [archivo("diferencia", "C.dwg")] })];
+  const esperan = archivosPorDecidir(pubs);
+  assert.deepEqual([...esperan], ["p1|Detalles/A.dwg"]);
+  const d = (id: number, publicacionId: string, nombre: string) => entrada({ id, publicacionId, nombre, accion: "diferencia" });
+  const lista = [d(5, "p1", "Detalles/A.dwg"), d(4, "p1", "Detalles/A.dwg"), d(3, "p1", "B.dwg"), d(2, "p2", "C.dwg"), entrada({ id: 1, publicacionId: "p1", nombre: "Detalles/A.dwg", accion: "copiar" })];
+  assert.deepEqual(filtrarActividad(lista, { aqui: "O", grupo: "por-decidir", esperan }).map((e) => e.id), [5]);
 });
 
-test("el conteo de archivos y las versiones se escriben en palabras", () => {
-  const a = (estado: ArchivoSeguido["estado"]) => ({ estado }) as ArchivoSeguido;
-  assert.equal(textoConteo([a("al-dia"), a("al-dia"), a("diferencia")]), "2 al día · 1 distinto en el destino");
+test("el CSV abre en Excel en español y ninguna celda se vuelve fórmula", () => {
+  const csv = csvActividad([entrada({ usuario: "Ana Ruiz (ana@obra.co)", nombre: "=HYPERLINK(1)", nota: 'Coordinación; "nivel 2"', versionOrigen: 4, versionDestino: 3 })]);
+  const [titulos, fila] = csv.split("\r\n");
+  assert.ok(titulos.startsWith("\uFEFFFecha;Usuario;Correo;Qué pasó;Documento"));
+  assert.equal(fila, "28-10-2026 10:00;Ana Ruiz;ana@obra.co;Publicado;'=HYPERLINK(1);v4;v3;Selvia;Laboratorio;\"Coordinación; \"\"nivel 2\"\"\"");
+});
+
+test("una publicación dice primero lo que hay que atender, y «Al día» solo si todo está resuelto", () => {
+  const de = (x: Partial<PublicacionInfo>) => estadoDe(publicacion(x)).texto;
+  assert.equal(de({ archivos: [] }), "Pendiente");
+  assert.equal(de({ archivos: [archivo("al-dia"), archivo("conservado")] }), "Al día");
+  assert.equal(de({ archivos: [archivo("al-dia"), archivo("pendiente")] }), "Pendiente");
+  assert.equal(de({ archivos: [archivo("error"), archivo("diferencia")] }), "Por decidir");
+  assert.equal(de({ archivos: [archivo("al-dia"), archivo("falta")] }), "Falta en destino");
+  assert.equal(de({ archivos: [archivo("retirado")] }), "Retirado en origen");
+  assert.equal(de({ estado: "detenida", archivos: [archivo("al-dia")] }), "Pausado");
+  assert.equal(de({ estado: "detenida", modo: "una-vez", archivos: [archivo("al-dia")] }), "Copiado una vez");
+});
+
+test("la lista muestra publicaciones o, para lo que hay que atender, sus archivos; lo pausado no pide decisiones", () => {
+  const pubs = [
+    publicacion({ archivos: [archivo("diferencia", "Plano N2.dwg"), archivo("al-dia", "Vigas.dwg")] }),
+    publicacion({ id: "p2", nombre: "Muros", proposito: "coordinacion", archivos: [archivo("al-dia", "Muros.dwg")] }),
+    publicacion({ id: "p3", estado: "detenida", archivos: [archivo("diferencia", "Viejo.dwg")] }),
+    publicacion({ id: "p4", estado: "retirada", archivos: [archivo("retirado", "Quitado.dwg")] }),
+  ];
+  const ids = (f: Parameters<typeof listar>[1], t = "") => listar(pubs, f, t).publicaciones.map((p) => p.id);
+  const nombres = (f: Parameters<typeof listar>[1], t = "") => listar(pubs, f, t).archivos?.map((x) => x.archivo.nombre);
+  assert.deepEqual(ids("todos"), ["p1", "p2", "p3", "p4"]);
+  assert.deepEqual(ids("todos", "coordinación"), ["p2"]);
+  assert.deepEqual(ids("todos", "vigas"), ["p1"]);
+  assert.deepEqual(ids("al-dia"), ["p2"]);
+  assert.deepEqual(ids("pausado"), ["p3"]);
+  assert.deepEqual(nombres("por-decidir"), ["Plano N2.dwg"]);
+  assert.deepEqual(nombres("por-decidir", "muros"), []);
+  assert.deepEqual(nombres("retirado"), ["Quitado.dwg"]);
+});
+
+test("el contenido, la persona, las rutas y las versiones se escriben en palabras", () => {
+  assert.equal(contenido(publicacion({ tipo: "archivo", nombre: "CIRCUITOS TR2.rvt" })), "1 archivo (CIRCUITOS TR2.rvt)");
+  assert.equal(contenido(publicacion({ archivos: [archivo("al-dia", "A"), archivo("al-dia", "B", "Detalles/Acero"), archivo("retirado", "C", "Otra")] })), "Planos: 3 carpetas - 2 archivos");
+  assert.equal(contenido(publicacion({ archivos: [archivo("al-dia", "A")] })), "Planos: 1 carpeta - 1 archivo");
+  assert.equal(textoConteo([archivo("al-dia"), archivo("al-dia"), archivo("diferencia")]), "2 al día · 1 por decidir");
   assert.equal(textoConteo([]), "");
+  assert.deepEqual(persona("Ana Ruiz (ana@obra.co)"), { nombre: "Ana Ruiz", correo: "ana@obra.co" });
+  assert.deepEqual(persona("Revisión automática"), { nombre: "Revisión automática", correo: "" });
+  assert.equal(rutaCorta("Laboratorio / Obra / Planos"), "/Obra/Planos");
+  assert.equal(rutaCorta("Laboratorio"), "/");
   assert.equal(versiones(14, 3), "v14 → v3");
+  assert.equal(versiones(1, null), "v1 → -");
   assert.equal(versiones(null, null), "");
 });
 

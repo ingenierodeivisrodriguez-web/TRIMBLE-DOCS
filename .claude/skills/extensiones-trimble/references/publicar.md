@@ -8,6 +8,49 @@ subir dos veces al CDE. Piezas pedidas: botón **Publicar**, **Configuración de
 proyecto destino** (administrador) y **Actividad** (fecha, usuario, versión,
 notas).
 
+## Estado actual (rediseño del 29-12-2026): léelo primero
+
+Lo de abajo cuenta cómo se llegó aquí; donde se contradiga con esta sección, vale
+esta. Plan del dueño (3 pestañas) + 4 imágenes + 3 fallos corregidos.
+
+**Decisiones del dueño (29-12-2026):**
+1. La **carpeta destino se elige al publicar** (`lib/publicar/destino.ts`). Con
+   acceso completo allá, cualquiera; sin pertenecer al destino, **solo carpetas
+   autorizadas**: la de recepción que ya existía o la de un paquete guardado por
+   alguien con permiso (`carpeta_autorizada`).
+2. La cuenta se conecta **por pareja de proyectos** y la conecta **cualquiera que
+   pertenezca a los dos**, solo la suya (`publicar_cuentas`, `parejas.ts`). La
+   general (`publicar_cuenta`, `PUBLICAR_ADMINS`) queda como respaldo.
+3. La revisión automática (`automatico.ts`, `/api/publicar/revisiones`) está
+   **apagada**: `AUTO_SYNC_CRON_ENABLED` y fuera de `vercel.json`. No activarla
+   sin su aprobación explícita.
+4. "La cuenta conectada solo se usa para ejecutar la transferencia, nunca para
+   autorizar Reemplazar ni Conservar" (`permiso.ts`: sesión real de la persona,
+   acceso completo en la carpeta del archivo o administrar el destino; 403).
+
+**Los 3 fallos** (pruebas "fallo 1/2/3" en `decidir.test.ts`): permiso para
+reemplazar; archivo que vuelve a cambiar (409 con las dos versiones y se confirma
+otra vez); «Al día» sin estarlo (la revisión mira el destino: `diferencia` o
+`falta`; lo borrado allá **no se copia solo**, se pulsa "Volver a copiar").
+
+**Pantallas** (`components/publicar/`): `PublicarApp` (3 pestañas; el formulario
+queda montado con `hidden`), `Franja` (revisión; `pedido` la vuelve a correr),
+`PublicarTab` + `ElegirOrigen` + `ElegirCarpeta` + `Paquetes`,
+`ListaPublicaciones` (una fila por publicación; por archivo en Por decidir, Error,
+Retirado y Falta; Enviado/Recibido), `DecidirVersion`, `ActividadTab` (CSV),
+`ConfiguracionTab`. Estilos en `ui/publicar.module.css`. `Explorador.tsx` se queda:
+lo usan Flujos documentales y Presupuesto. `DateField` (propiedades) tiene la
+opción `icono` para el botón dentro del campo.
+
+**Datos nuevos** (aditivos): en publicaciones `carpeta_destino_id/ruta`, `modo`
+(`mantener`/`una-vez`), `proposito`, `frecuencia`, `proxima_revision_en`; tablas
+`paquetes_publicacion` y `publicar_cuentas`. Lo publicado antes queda como
+`mantener` + `manual` en su carpeta de recepción. Días en hora de Colombia
+(`periodo.ts`).
+
+**Rutas sin pantalla** que siguen respondiendo (las usan las pruebas): `copia`,
+`recepcion`, `recepciones*`. Se quitaron `cuenta/revisar` y `proyectos`.
+
 ## Hechos de Trimble que deciden el diseño
 
 - Trimble Connect **no comparte carpetas entre proyectos** (su "Compartir" manda

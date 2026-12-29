@@ -16,7 +16,7 @@ ambos lugares** para Trimble Connect:
 | **Control de Obra** — control de cantidades, costos, avance y calidad ligado a los modelos 3D, multiempresa con licencias, roles y bitácora (fase 3: base comercial) | Menú lateral del proyecto | `/control-obra` | `/manifest-control-obra.json` |
 | **Requisitos BIM (LOIN)** — qué se modela, con qué detalle y con qué información por disciplina y etapa, y (fases siguientes) la auditoría de los modelos contra eso | Menú lateral del proyecto (requisitos y matriz) **y** panel del visor 3D (asociación con los modelos) | `/loin` | `/manifest-loin.json` |
 | **Realidad aumentada** — modelos BIM preparados para verlos desde el celular a escala real, fijos en el punto de un QR (preparar el modelo, crear los QR, verlo en el celular con cortes, transparencia y colorear; guía en `/ra/guia`) | Menú lateral del proyecto (modelos preparados) **y** panel del visor 3D (preparar) | `/ra` | `/manifest-ra.json` |
-| **Publicar entre proyectos** — publicar documentos y carpetas en otro proyecto (carpeta de recepción por proyecto, versiones nuevas copiadas al abrir, cambios del destino nunca pisados, actividad) | Menú lateral del proyecto | `/publicar` | `/manifest-publicar.json` |
+| **Publicar entre proyectos** — publicar documentos y carpetas en otro proyecto (carpeta destino elegida al publicar, paquetes, versiones nuevas copiadas al abrir o cada cierto tiempo, cambios del destino nunca pisados, actividad) | Menú lateral del proyecto | `/publicar` | `/manifest-publicar.json` |
 | **Inspección 360°** — puntos de captura de fotos 360° ubicados en el modelo (código, torre, piso, unidad, espacio, zona, coordenadas), sus fotos por fecha, guardadas en la carpeta «Inspección 360» del CDE, y los elementos del modelo (IFCGUID) que ve cada punto | Menú lateral del proyecto (niveles, puntos, acciones, seguimiento y configuración) **y** panel del visor 3D | `/inspeccion-360` y `/inspeccion-360/visor` | `/manifest-inspeccion-360.json` y `/manifest-inspeccion-360-visor.json` |
 | **Flujo de aprobación** — revisión y aprobación de entregables por flujos con título o hito, y copia de lo aprobado a la carpeta destino (fases 0 a 5 en código: configuración, registro, aprobar y rechazar con avisos, copia al destino, trazabilidad y PDF; desde el 06-11-2026 todo en una sola pantalla con panel de detalles, fecha de vencimiento, notas y comentarios; desde el 09-11-2026 quien crea el flujo marca sus archivos y elige el responsable de cada paso, sin carpeta destino, y al aprobar el último paso el responsable decide si pone la versión en una carpeta donde tenga permiso; falta la prueba completa en Trimble real) | Menú lateral del proyecto | `/flujo-aprobacion` | `/manifest-flujo-aprobacion.json` |
 
@@ -5314,10 +5314,7 @@ precisión medida, decidir para qué tareas sirve.
 
 Objetivo: publicar un documento o una carpeta de un proyecto en otro proyecto
 de Trimble Connect, y que cada versión nueva del proyecto origen llegue sola
-al destino, sin subir dos veces el mismo documento al CDE. Piezas: el botón
-**Publicar**, la **configuración del proyecto destino** (la carpeta de
-recepción, que define su administrador) y la **actividad** (fecha, usuario,
-versión y notas de cada publicación).
+al destino, sin subir dos veces el mismo documento al CDE.
 
 Trimble Connect no permite compartir carpetas entre proyectos ni avisa cuando
 aparece una versión nueva. Por eso la extensión **copia** cada versión: la lee
@@ -5330,88 +5327,92 @@ a su proyecto. La copia la hace el servidor con la sesión de esa persona cuando
 abre la extensión, o con su **cuenta conectada** (abajo) cuando cualquiera la
 abre.
 
-Decisiones del dueño (28-10-2026): solo **origen → destino** (un cambio hecho
-en el destino se muestra y se pregunta, nunca se pisa); la actualización es
-**al abrir la extensión**, con un botón "Revisar ahora" (sin revisión
-programada por ahora); el administrador del destino define una
-**carpeta de recepción fija** por proyecto origen y lo publicado llega ahí sin
-aceptarlo. Sobre quién copia: el mismo día se probó entre empresas donde nadie
-está en ambos y se hizo la cuenta técnica, pero el dueño decidió al final que
-**un solo usuario pertenezca a los dos proyectos** (su dibujo: miembro 1
-administra el proyecto que recibe; miembro 2 administra el que publica y es
-usuario del que recibe). La cuenta conectada es la de ese usuario.
+Decisiones del dueño:
 
-Fases (todas el 28-10-2026): 0 prueba de copia en Trimble real · copia a mano ·
-1 configuración del proyecto destino · 2 Publicar y actividad · 3
-actualización al abrir · 4 actividad con filtros y cierre · A cuenta conectada ·
-B publicar y copiar con ella · textos con "usuario en ambos proyectos".
-Pendiente, si el dueño lo pide: C, la copia automática una vez al día sin que
-nadie abra la extensión.
+- 28-10-2026: solo **origen → destino** (un cambio hecho en el destino se
+  muestra y se pregunta, nunca se pisa); se actualiza **al abrir la
+  extensión**, con un botón "Revisar ahora"; **un solo usuario pertenece a los
+  dos proyectos** y copia (no hay buzón intermedio).
+- 29-12-2026: tres pestañas; **la carpeta destino se elige al publicar** (ya no
+  la define antes el administrador del destino); quien no pertenece al destino
+  publica **solo en carpetas ya autorizadas**; la cuenta se conecta **por pareja
+  de proyectos** y la conecta **quien pertenezca a los dos**; la revisión
+  automática sin abrir la extensión queda construida pero **apagada**.
 
 ### Cómo se usa
 
-La extensión tiene cinco pestañas y, arriba, la **revisión de las
-publicaciones**, que corre sola al abrir.
+Arriba, en las tres pestañas, la **franja de revisión**: corre sola al abrir,
+dice qué copió y qué espera a alguien, y tiene "Ver avisos", "Revisar ahora" y
+**"Resolver (N)"** cuando hay archivos por decidir. Solo dice "Todo al día"
+cuando no hay avisos, errores, copias que falten ni archivos por decidir.
+Después de publicar, reanudar, resolver o volver a copiar, revisa otra vez sola.
 
-1. **Recibido en este proyecto** (en el proyecto destino): un administrador
-   de Trimble del proyecto define, con "Agregar proyecto origen", **la carpeta
-   de recepción** de cada proyecto que publica ahí (el proyecto se elige de la
-   lista o se pega su enlace, porque el administrador no tiene que ser miembro
-   del origen). "Cambiar carpeta" solo afecta lo que se publique después;
-   "Desactivar" no borra nada: lo nuevo espera otra carpeta y lo ya copiado
-   sigue actualizándose donde está. Debajo, **Publicado hacia este proyecto**.
-2. **Publicar** (en el proyecto origen): se marcan archivos o **carpetas
-   completas** (la casilla de la carpeta), se elige el proyecto destino (por
-   su nombre), se ve adónde llega ("Llega a: …" o el aviso de que el
-   administrador aún no definió la carpeta: se puede publicar igual y queda
-   esperando), se escribe una nota y **Publicar**. Debajo, **Publicado desde
-   este proyecto**, con "Dejar de actualizar" / "Reanudar" para quien publicó
-   o un administrador.
-3. **Actividad**: todo lo publicado desde o hacia el proyecto.
-4. **Copia a mano**: la copia de una vez (abajo), sin seguimiento.
+1. **Publicar**. A la izquierda se marcan archivos o **carpetas completas**
+   (la casilla de la carpeta) o se carga un **paquete guardado**; a la derecha
+   se elige el proyecto destino, la **carpeta destino** ("Elegir carpeta…"), si
+   lleva **actualización periódica**, para qué sirve (Información, Coordinación
+   o Construcción; opcional) y una nota. Arriba se escoge **Mantener al día** o
+   **Copiar solo una vez**. Debajo, **Publicado desde este proyecto**: una fila
+   por publicación (se abre para ver sus archivos), con filtros por estado,
+   buscador y "Dejar de actualizar" / "Reanudar" para quien publicó o un
+   administrador. Si otros proyectos publican aquí, aparece el cambio
+   **Enviado / Recibido**.
+2. **Actividad**: todo lo publicado desde o hacia el proyecto (abajo).
+3. **Configuración**: los dos pasos de la **preparación inicial** y, por cada
+   pareja de proyectos, la cuenta conectada, "Revisar acceso" y "Conectar
+   cuenta".
 
-### Carpetas de recepción (fase 1)
+### Publicar
 
-Una por par (proyecto destino, proyecto origen), en `publicar_recepciones`.
-Solo un administrador de Trimble del proyecto destino la define (403 a los
-demás, en pantalla y en la API); la carpeta se lee con su sesión (no se acepta
-una de solo lectura) y se guarda con su ruta ("Laboratorio / Recibidos de
-SELVIA"). Nunca se borra: se desactiva. Cada cambio queda en la actividad.
+- Un **archivo** llega directo a la carpeta elegida; una **carpeta** llega como
+  carpeta con su nombre dentro de ella, con sus subcarpetas (se crean al
+  copiar, sin repetir las que ya existen). El servidor relee en el origen cada
+  archivo o carpeta: nombre y ruta nunca vienen del navegador.
+- **En qué carpeta se puede publicar**
+  ([`lib/publicar/destino.ts`](lib/publicar/destino.ts)): quien tiene acceso
+  completo en el destino, comprobado con su propia sesión, elige cualquiera
+  donde lo tenga. Quien no pertenece al destino (o solo lee) publica únicamente
+  en **carpetas ya autorizadas**: la carpeta de recepción que el destino definió
+  antes para este proyecto, o la de un paquete que guardó alguien con acceso
+  completo allá. Lo comprueba el servidor (403).
+- **Copiar solo una vez**: copia la última versión y se detiene sola ("Copiado
+  una vez"). "Mantener al día" en esa fila la vuelve permanente.
+- **Actualización periódica** ([`lib/publicar/periodo.ts`](lib/publicar/periodo.ts)):
+  cada día, semana o mes, desde la fecha que se escriba. La primera copia sale
+  al publicar; después, las versiones nuevas esperan a esa fecha y salen en la
+  primera revisión desde ese día. Solo se copia si hay una versión nueva en el
+  origen, y la fecha pasa al siguiente periodo. Sin marcar, las versiones nuevas
+  llegan cada vez que alguien abre la extensión. Los días son de Colombia.
+- Lo ya publicado y activo no se duplica; lo detenido o retirado se puede
+  publicar otra vez.
+- **Paquetes** ([`lib/publicar/paquetes.ts`](lib/publicar/paquetes.ts)): lo que
+  se publica seguido (elementos, destino, carpeta, propósito y periodicidad) se
+  guarda con un nombre y lo usa cualquier miembro del origen. Solo lo cambia o
+  lo quita quien lo creó o un administrador; quitarlo lo desactiva y no cambia
+  lo ya publicado. No admite dos con el mismo nombre.
+- Si nadie pertenece todavía a los dos proyectos, la publicación queda guardada
+  en espera y la pantalla lo dice.
 
-### Publicar (fase 2)
-
-- Para publicar hay que ser miembro del proyecto destino (con la sesión se
-  comprueba que se puede abrir) o que el destino espere a este proyecto con su
-  carpeta de recepción. El servidor relee en el origen cada archivo o
-  carpeta (nombre y ruta nunca vienen del navegador).
-- Un **archivo** llega directo a la carpeta de recepción; una **carpeta**
-  llega como carpeta con su nombre dentro de la recepción, con sus
-  subcarpetas (se crean al copiar, sin repetir las que ya existen).
-- Lo ya publicado y activo no se duplica ("ya está publicado en …"); lo
-  detenido o retirado se puede publicar otra vez.
-- La publicación queda en la actividad con la nota.
-
-### Actualización al abrir (fase 3)
+### Actualización al abrir
 
 [`lib/publicar/service.ts`](lib/publicar/service.ts) `sincronizar`, que el
 navegador corre paso a paso
 ([`Franja.tsx`](components/publicar/Franja.tsx)) cada vez que
 alguien abre la extensión, en el origen o en el destino, y con "Revisar
-ahora" (también después de publicar o de definir una carpeta):
+ahora":
 
-1. `plan`: para cada publicación activa de o hacia el proyecto, si la cuenta
+1. `plan`: para cada publicación activa de o hacia el proyecto, si una cuenta
    conectada o quien abre es miembro de los dos proyectos (si no, el aviso
-   "hace falta un usuario que pertenezca a los dos proyectos"), fija su carpeta en el destino (la de recepción, si ya existe),
-   lista lo que hay ahora en el origen (una carpeta, con sus subcarpetas, hasta
-   2000 archivos) y deja como tareas los archivos nunca copiados o con una
-   versión nueva. Los archivos nuevos de una carpeta publicada se siguen solos.
+   "hace falta un usuario que pertenezca a los dos proyectos"), lista lo que hay
+   ahora en el origen (una carpeta, con sus subcarpetas, hasta 2000 archivos) y
+   deja como tareas los archivos nunca copiados o con una versión nueva. Los
+   archivos nuevos de una carpeta publicada se siguen solos. En las periódicas
+   cuya fecha no ha llegado, las versiones nuevas se cuentan como programadas.
 2. `copiar`, archivo por archivo: toma el archivo (`en_curso_hasta`, para que
    dos personas no lo copien a la vez) y compara con lo que hay en el destino
    con ese nombre:
-   - es la última copia hecha o no hay nada: copia la **última versión** (los
-     mismos tres caminos de la copia a mano: copia dentro de Trimble, archivo
-     con el modelo convertido, solo el archivo). Si el envío del modelo falla,
-     repite sin él;
+   - es la última copia hecha o no hay nada: copia la **última versión** por el
+     primero de los tres caminos que funcione (abajo);
    - es el mismo contenido (huella MD5): solo lo anota;
    - **es otro contenido** (alguien lo cambió en el destino): no lo toca. Queda
      como **"Distinto en el destino"** con la versión vista, quién y cuándo, y
@@ -5429,8 +5430,23 @@ decide qué hacer con cada archivo):
   Actividad lo dicen, y alguien con permiso en esa carpeta puede pulsar "Volver
   a copiar". Si el destino no se puede leer, no se dice que falta.
 
-La franja solo dice "Todo al día" cuando no hay avisos, errores, copias que
-falten ni archivos por decidir.
+**Los tres caminos de la copia** ([`lib/publicar/copiar.ts`](lib/publicar/copiar.ts)),
+en este orden, para que el visor espere menos la conversión de los modelos: (a)
+que Trimble copie la versión por dentro (`POST /files` con `fromFileVersionId`;
+no pasa por nuestro servidor), (b) subir el archivo junto con el modelo ya
+convertido del origen (`format=TRB`; si falla ese envío, se repite sin él) y (c)
+subir solo el archivo, y Trimble lo convierte. Falta confirmar en Trimble real
+si los dos primeros evitan la conversión. Límites: la copia puede trabajar hasta
+300 s (`maxDuration`), cada envío usa hasta 270 s y Trimble acepta subidas de
+una sola parte hasta 5 GB.
+
+**Revisión automática, apagada.** `GET /api/publicar/revisiones`
+([`lib/publicar/automatico.ts`](lib/publicar/automatico.ts)) revisa las
+periódicas vencidas sin que nadie abra la extensión, solo en las parejas con
+cuenta conectada; las decisiones siguen siendo de personas. No hace nada
+mientras `AUTO_SYNC_CRON_ENABLED` no sea `true`, y **no está en `vercel.json`**:
+activarla en producción (la variable, la línea del cron y `CRON_SECRET`)
+necesita la aprobación del dueño.
 
 ### Decidir qué versión conservar
 
@@ -5457,78 +5473,83 @@ dos versiones; la pantalla las muestra y se confirma otra vez.
 Un archivo o una carpeta que ya no está en el origen queda **"Retirado en el
 origen"**: en el destino no se borra nada y deja de actualizarse.
 
-### Usuario en ambos proyectos y cuenta conectada (fases A y B)
+### Usuario en ambos proyectos y cuenta conectada
 
-[`lib/publicar/cuenta.ts`](lib/publicar/cuenta.ts). Sin cuenta conectada, las
+[`lib/publicar/cuenta.ts`](lib/publicar/cuenta.ts) y
+[`lib/publicar/parejas.ts`](lib/publicar/parejas.ts). Sin cuenta conectada, las
 versiones nuevas llegan solo cuando la persona que pertenece a los dos
 proyectos abre la extensión. Con su cuenta conectada llegan cuando cualquiera
 la abre, en cualquiera de los dos proyectos.
 
 - **Qué necesita esa persona**: ser miembro de los dos proyectos (en el que
   recibe basta como usuario), con **lectura** en lo que se publica y **acceso
-  completo** en la carpeta de recepción.
-- **Conectarla** (pestaña **Usuario en ambos proyectos**): solo las personas cuyo id de
-  Trimble está en la variable `PUBLICAR_ADMINS` de Vercel (la pantalla muestra
-  el id de cada quien). "Conectar" da el enlace de inicio de sesión de Trimble
-  (la misma app y el mismo `TRIMBLE_CLIENT_SECRET` de Manuales); se entra con
-  el usuario que pertenece a los dos proyectos (puede ser el propio) y la dirección `http://localhost/?code=…` a
-  la que llega el navegador se pega en la pantalla. La sesión queda cifrada en
-  `publicar_cuenta` (nunca en claro) y la renueva sola: al usarla y cada día con
-  `/api/publicar/mantener` (Vercel Cron, 11:30 UTC), porque Trimble pide
-  renovarla al menos cada 9 días. "Desconectar" la revoca en Trimble y borra la
-  fila.
-- **Revisar el acceso en este proyecto**: dice si la cuenta es miembro, si puede
-  subir en cada carpeta de recepción y si puede leer lo publicado, con lo que
-  falta en palabras.
-- **Publicar sin ser miembro del destino**: la lista de destinos trae también
-  los proyectos cuya carpeta de recepción espera a este proyecto ("te espera
-  con su carpeta de recepción"); esa carpeta es el permiso del destino. Sin
-  ella, solo se puede publicar en proyectos donde uno es miembro.
-- **Quién copia**: la cuenta conectada si es miembro de los dos proyectos; si
-  no, la sesión de quien abre la extensión si es miembro de ambos; si no, un
-  aviso que dice a quién invitar. La actividad anota "Copiado con la cuenta
+  completo** en la carpeta destino.
+- **Conectarla** (pestaña **Configuración**): cualquier persona que pertenezca a
+  los dos proyectos conecta **su propia cuenta**, solo para esa pareja. "Abrir
+  el inicio de sesión" lleva a Trimble (la misma app y el mismo
+  `TRIMBLE_CLIENT_SECRET` de Manuales) y la dirección `http://localhost/?code=…`
+  a la que llega el navegador se pega en la pantalla. Se rechaza si la cuenta no
+  es la de quien la conecta. La sesión queda cifrada en `publicar_cuentas`
+  (nunca en claro).
+- **La cuenta general** (`publicar_cuenta`, la que ya existía) sigue
+  funcionando: se usa en las parejas que no tienen la suya, si pertenece a los
+  dos proyectos. Solo la administran los ids de `PUBLICAR_ADMINS`.
+- Las sesiones se renuevan al usarlas y cada día con `/api/publicar/mantener`
+  (Vercel Cron, 11:30 UTC), porque Trimble pide renovarlas al menos cada 9 días.
+- **Desconectar** revoca la sesión en Trimble y borra la fila. En una pareja la
+  puede quitar quien la conectó, un administrador del proyecto o
+  `PUBLICAR_ADMINS`.
+- **Revisar acceso**: dice si la cuenta puede leer lo publicado y subir en cada
+  carpeta destino, con lo que falta en palabras.
+- **Quién copia**: la cuenta de la pareja; si no hay o no sirve, la general; si
+  tampoco, la sesión de quien abre la extensión, si es miembro de ambos; si no,
+  un aviso que dice a quién invitar. La actividad anota "Copiado con la cuenta
   conectada (correo)" y la persona que tenía la extensión abierta.
-- El nombre del proyecto origen se lee con la cuenta conectada (o lo pone quien
-  publica), así la tabla de recepciones ya no muestra el id.
 
-### Actividad (fase 4)
+### Actividad
 
 `publicar_actividad` solo recibe filas (el SQL quita `update` y `delete`).
 Cada fila: fecha y hora, usuario (quien publicó, o quien tenía la extensión
-abierta cuando se copió), qué pasó (carpeta de recepción, publicado, primera
-copia, versión nueva copiada, distinto en el destino, reemplazado, retirado,
-detenida, reanudada, error), documento (con su subcarpeta), versión en el
+abierta cuando se copió), qué pasó, documento (con su subcarpeta), versión en el
 origen → versión en el destino, proyectos y **notas** (la de quien publicó;
 en las actualizaciones, "Actualización automática – versión N del origen").
-La pestaña filtra por días (en el servidor, días de Colombia), por qué pasó y
-por texto (usuario, documento, proyecto o nota; sin importar tildes), con las
-1000 más recientes.
+La pestaña separa **Todos, Enviados, Recibidos y Por decidir**, y filtra por días
+(en el servidor, días de Colombia), por qué pasó, por proyecto y por texto
+(documento, usuario o nota; sin importar tildes), con las 1000 más recientes.
+**Exportar CSV** descarga lo que se ve con los filtros puestos (separado por `;`
+para que Excel en español lo abra en columnas).
 
 ### Base de datos
 
-[`supabase/publicar.sql`](supabase/publicar.sql) (re-ejecutable, RLS sin
-políticas, solo el servidor): `publicar_recepciones`, `publicar_publicaciones`,
-`publicar_archivos` (cada archivo seguido, la última versión copiada en el
-origen y en el destino, el estado y la versión vista cuando es distinto) y
-`publicar_actividad`. Ningún archivo se guarda en Supabase: viven en Trimble.
-Sin `delete` en ninguna tabla.
+[`supabase/publicar.sql`](supabase/publicar.sql) (re-ejecutable y solo aditivo,
+RLS sin políticas, solo el servidor): `publicar_recepciones`,
+`publicar_publicaciones`, `publicar_archivos` (cada archivo seguido, la última
+versión copiada en el origen y en el destino, el estado y la versión vista
+cuando es distinto), `publicar_actividad`, `paquetes_publicacion`,
+`publicar_cuenta` (la general), `publicar_cuentas` (una por pareja) y
+`publicar_oauth_estados`. Ningún archivo se guarda en Supabase: viven en
+Trimble. Solo se borran filas de las cuentas (al desconectarlas) y de los inicios
+de sesión pendientes; lo demás se desactiva.
+
+Lo publicado antes del 29-12-2026 sigue igual: "Mantener al día", sin
+periodicidad y en su carpeta de recepción.
 
 ### Supuestos (la opción más simple)
 
 - Una carpeta publicada sigue sus archivos y subcarpetas nuevos, y llega como
-  carpeta con su nombre dentro de la recepción.
+  carpeta con su nombre dentro de la carpeta destino.
 - Lo borrado o movido en el origen no se borra en el destino: queda
   "Retirado en el origen". Si alguien borra la copia en el destino, queda
   "Falta en el destino" y no se vuelve a copiar sola.
 - Si un archivo se renombra en el origen, en el destino llega con el nombre
   nuevo como otro archivo (el anterior queda).
-- Publica cualquier miembro del origen que sea miembro del destino o que el
-  destino espere con su carpeta de recepción; si la cuenta (o la persona) no
-  puede subir en la carpeta de recepción, Trimble lo rechaza y queda el error.
 - Se copia desde la última versión al publicar, no el historial anterior.
-- Sin exportar la actividad a Excel (no se pidió).
+- Las carpetas de recepción que ya existían siguen contando como autorizadas,
+  aunque ya no tienen pantalla.
+- El buscador de los exploradores busca en la carpeta abierta, no en todo el
+  proyecto.
 
-### Resultado de la prueba de copia (fase 0, 28-10-2026)
+### Resultado de la prueba de copia (28-10-2026)
 
 Entre los proyectos SELVIA y Laboratorio (misma región), con un modelo
 `.rvt` de 90.1 MB: la extensión lee el archivo y escribe en el destino; el
@@ -5540,60 +5561,21 @@ desde el navegador también funciona (los enlaces de Trimble aceptan CORS); y
 llegó el mismo archivo (tamaño y huella MD5 iguales). En el destino el visor
 quedó en "Conversión en curso": Trimble convierte otra vez el modelo.
 
-La pantalla de la prueba se reemplazó por la copia a mano (abajo), con las
-mejoras que pidió el dueño: nombres de los proyectos, varios archivos a la vez,
-sin carpeta nueva en el destino, solo la última versión y menos espera de la
-conversión.
+### Rutas
 
-### Copiar a otro proyecto (a mano)
-
-Copia la **última versión** de los archivos elegidos a una carpeta de otro
-proyecto, con el mismo nombre y sin crear carpetas. Por ahora no queda en la
-Actividad ni usa Supabase, no cambia el proyecto abierto y no borra nada.
-
-1. **Los archivos de este proyecto**: se abren las carpetas y se marcan uno o
-   varios archivos (pueden ser de carpetas distintas); la lista de elegidos
-   queda debajo, con "quitar".
-2. **El proyecto destino**: los proyectos donde el usuario es miembro, **por su
-   nombre**. `GET /projects/me` no trae los nombres, así que salen de la lista
-   de proyectos de cada región (`GET /projects?fullyLoaded=false`); si una
-   región falla, ese proyecto se ve con su id.
-3. **La carpeta del destino**: se abre una carpeta y se pulsa "Usar esta
-   carpeta" (apagado donde solo hay lectura).
-4. **Copiar**: archivo por archivo
-   ([`lib/publicar/copiar.ts`](lib/publicar/copiar.ts)), primero compara con lo
-   que tiene la carpeta del destino con ese nombre:
-   - **no está**: se copia como archivo nuevo;
-   - **está igual** (misma huella MD5): "Ya está al día", no se copia;
-   - **está distinto**: muestra su versión, quién lo modificó y cuándo, y no lo
-     toca. Con "Subir la versión de este proyecto como versión nueva" se
-     reemplaza, solo si el archivo del destino sigue siendo el que se vio (si
-     cambió entretanto, lo dice y hay que revisarlo otra vez).
-5. **Menos espera de la conversión de los modelos 3D**: la copia intenta, en
-   este orden, (a) que Trimble copie la versión por dentro (`POST /files` con
-   `fromFileVersionId`; no pasa por nuestro servidor y debería llevar el modelo
-   ya convertido), (b) subir el archivo junto con el modelo ya convertido del
-   origen (`downloadurl?format=TRB` y una subida con `contents: [{}, { format:
-   "TRB" }]`; si falla el envío del modelo, se repite sin él), (c) subir solo el
-   archivo, y Trimble lo convierte. Al final pregunta a Trimble cómo va la
-   conversión en el destino (`GET /files/{id}/status`) y lo muestra, con un
-   botón para preguntar otra vez. Falta confirmar en Trimble real cuál de las
-   tres funciona entre proyectos y si de verdad evita la conversión.
-6. Un texto con el resultado de cada archivo para copiar y compartir.
-
-Límites: la ruta de la copia puede trabajar hasta 300 s (`maxDuration`) y cada
-envío usa hasta 270 s; Trimble acepta subidas de una sola parte hasta 5 GB.
-
-Rutas, todas con `?projectId=` del proyecto abierto y el token del usuario
+Todas con `?projectId=` del proyecto abierto y el token del usuario
 ([`lib/publicar/routes.ts`](lib/publicar/routes.ts) confirma que es miembro):
-`GET /api/publicar/proyectos`, `GET /api/publicar/carpeta?proyecto=&folderId=`
-`POST /api/publicar/copia` (copia a mano), `GET|PUT /api/publicar/recepciones`,
-`POST /api/publicar/recepciones/desactivar`, `GET /api/publicar/recepcion?destino=`,
+`GET /api/publicar/destinos`, `GET /api/publicar/carpeta?proyecto=&folderId=`,
 `GET|POST /api/publicar/publicaciones`, `POST /api/publicar/publicaciones/estado`,
+`GET|PUT /api/publicar/paquetes`, `POST /api/publicar/paquetes/eliminar`,
 `POST /api/publicar/sincronizar` (`{ paso: plan | copiar | confirmar | comparar | reemplazar | conservar | recopiar }`),
-`GET /api/publicar/actividad?desde=&hasta=`, `GET /api/publicar/destinos`,
-`GET /api/publicar/cuenta`, `POST /api/publicar/cuenta/conectar|completar|desconectar`,
-`GET /api/publicar/cuenta/revisar` y `GET /api/publicar/mantener` (Cron).
+`GET /api/publicar/actividad?desde=&hasta=`,
+`GET /api/publicar/cuenta?origen=&destino=` y
+`POST /api/publicar/cuenta/conectar|completar|desconectar`. Con `CRON_SECRET`:
+`GET /api/publicar/mantener` (Cron) y `GET /api/publicar/revisiones` (apagada).
+Sin pantalla desde el 29-12-2026, pero siguen respondiendo:
+`POST /api/publicar/copia`, `GET /api/publicar/recepcion`,
+`GET|PUT /api/publicar/recepciones` y `POST /api/publicar/recepciones/desactivar`.
 
 ## Flujos documentales (antes «Flujo de aprobación», proyecto)
 

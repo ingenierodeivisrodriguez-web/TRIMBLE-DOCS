@@ -4,7 +4,8 @@
  */
 import type { FolderDetails, MyProject, ProjectDetails, RawFolderItem } from "../trimbleApi";
 import { esIdTrimble, PublicarError } from "./errores";
-import type { CarpetaInfo, DestinoInfo, ItemCarpeta, ProyectoInfo, Recepcion } from "./types";
+import { carpetasAutorizadas } from "./destino";
+import type { CarpetaInfo, DestinoInfo, ItemCarpeta, Paquete, ProyectoInfo, Recepcion } from "./types";
 
 /** Trimble Connect through the user's token. */
 export interface TcExplorar {
@@ -75,16 +76,18 @@ export async function verCarpeta(tc: TcExplorar, projectId: string, folderId: st
 
 /**
  * Where this project can publish: the user's other projects, plus those
- * whose reception folder expects this project (consent of their
- * administrator: the technical account copies there).
+ * with a folder somebody with permission there authorized for this project
+ * (its reception folder, or the one of a saved package).
  */
-export function unirDestinos(proyectos: ProyectoInfo[], recepciones: Recepcion[], actual: string): DestinoInfo[] {
+export function unirDestinos(proyectos: ProyectoInfo[], recepciones: Recepcion[], paquetes: Paquete[], actual: string): DestinoInfo[] {
   const destinos = new Map<string, DestinoInfo>();
-  for (const p of proyectos) if (!p.actual && p.id !== actual) destinos.set(p.id, { id: p.id, nombre: p.nombre, miembro: true, recepcion: null });
-  for (const r of recepciones) {
-    if (!r.activa || r.destinoProyecto === actual || r.origenProyecto !== actual) continue;
-    const ya = destinos.get(r.destinoProyecto);
-    destinos.set(r.destinoProyecto, { id: r.destinoProyecto, nombre: ya?.nombre ?? (r.destinoNombre || r.destinoProyecto), miembro: !!ya, recepcion: r });
-  }
+  const agregar = (id: string, nombre: string, miembro: boolean) => {
+    if (id !== actual && !destinos.has(id)) destinos.set(id, { id, nombre: nombre || id, miembro, carpetas: carpetasAutorizadas(id, recepciones, paquetes) });
+  };
+  recepciones = recepciones.filter((r) => r.activa && r.origenProyecto === actual);
+  paquetes = paquetes.filter((p) => p.activo && p.origenProyecto === actual);
+  for (const p of proyectos) if (!p.actual) agregar(p.id, p.nombre, true);
+  for (const r of recepciones) agregar(r.destinoProyecto, r.destinoNombre, false);
+  for (const p of paquetes) if (p.carpetaAutorizada) agregar(p.destinoProyecto, p.destinoNombre, false);
   return [...destinos.values()].sort((a, b) => porNombre.compare(a.nombre, b.nombre));
 }

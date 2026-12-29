@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { iniciarConexion } from "../../../../../lib/publicar/cuenta";
-import { cuentaDeps, handle } from "../../../../../lib/publicar/routes";
+import { conectarPareja } from "../../../../../lib/publicar/parejas";
+import { cuentaDeps, handle, readJson } from "../../../../../lib/publicar/routes";
 
 export const dynamic = "force-dynamic";
 
-/** Starts connecting the technical account (PUBLICAR_ADMINS): the Trimble sign-in address. */
+/** { origen, destino }: the Trimble sign-in address to connect the caller's own account for that pair (they must belong to both). */
 export async function POST(req: NextRequest) {
-  return handle(req, async (ctx) => NextResponse.json(await iniciarConexion(ctx.store, cuentaDeps(), ctx.caller)));
+  return handle(req, async (ctx) => NextResponse.json(await conectarPareja(ctx, cuentaDeps(), await readJson(req))));
 }

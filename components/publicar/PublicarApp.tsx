@@ -1,32 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicarApi } from "../../lib/publicar/client";
 import type { PublicacionInfo } from "../../lib/publicar/types";
-import { message, Notice } from "../presupuesto/ui";
-import s from "./ui/publicar.module.css";
+import { message } from "../presupuesto/ui";
 import ActividadTab from "./ActividadTab";
-import CopiaProyectos from "./CopiaProyectos";
-import CuentaTab from "./CuentaTab";
-import PublicarTab from "./PublicarTab";
-import RecibidoTab from "./RecibidoTab";
+import ConfiguracionTab from "./ConfiguracionTab";
 import DecidirVersion from "./DecidirVersion";
 import Franja from "./Franja";
+import PublicarTab from "./PublicarTab";
+import { Icono, NombreIcono, Nota } from "./ui/piezas";
+import s from "./ui/publicar.module.css";
 
-type Pestana = "publicar" | "recibido" | "actividad" | "cuenta" | "copia";
+type Pestana = "publicar" | "actividad" | "configuracion";
 
-const PESTANAS: { id: Pestana; texto: string }[] = [
-  { id: "publicar", texto: "Publicar" },
-  { id: "recibido", texto: "Recibido en este proyecto" },
-  { id: "actividad", texto: "Actividad" },
-  { id: "cuenta", texto: "Usuario en ambos proyectos" },
-  { id: "copia", texto: "Copia a mano" },
+const PESTANAS: { id: Pestana; texto: string; icono: NombreIcono }[] = [
+  { id: "publicar", texto: "Publicar", icono: "publicar" },
+  { id: "actividad", texto: "Actividad", icono: "historia" },
+  { id: "configuracion", texto: "Configuración", icono: "ajustes" },
 ];
 
 /**
- * "Publicar entre proyectos": publish from this project, receive here (the
- * reception folders and what arrives), the activity, and a one-off copy by
- * hand. On opening, it brings every publication up to date.
+ * "Publicar entre proyectos": the strip with how everything is, and three
+ * tabs: publish, the activity, and who copies between each pair of
+ * projects. On opening, the strip brings every publication up to date.
  */
 export default function PublicarApp({ api, projectId, projectName }: { api: PublicarApi; projectId: string; projectName: string }) {
   const [pestana, setPestana] = useState<Pestana>("publicar");
@@ -35,6 +32,9 @@ export default function PublicarApp({ api, projectId, projectName }: { api: Publ
   const [pedido, setPedido] = useState(0);
   const [recarga, setRecarga] = useState(0);
   const [resolviendo, setResolviendo] = useState<string[] | null>(null);
+  /** Something was decided in the open box: the strip reviews again when it closes. */
+  const decidido = useRef(false);
+  const revisar = useCallback(() => setPedido((n) => n + 1), []);
 
   const cargar = useCallback(() => {
     setRecarga((n) => n + 1);
@@ -51,51 +51,53 @@ export default function PublicarApp({ api, projectId, projectName }: { api: Publ
     cargar();
   }, [cargar]);
 
-  const activos = (datos?.publicaciones ?? []).filter((p) => p.estado === "activa").flatMap((p) => p.archivos);
+  const publicaciones = datos?.publicaciones ?? [];
+  const activos = publicaciones.filter((p) => p.estado === "activa").flatMap((p) => p.archivos);
   const porDecidir = activos.filter((a) => a.estado === "diferencia").map((a) => a.id);
   const faltan = activos.filter((a) => a.estado === "falta").length;
 
   return (
-    <div className={s.raiz} style={{ display: "grid", gap: 14, alignContent: "start" }}>
-      <header style={{ maxWidth: 900 }}>
-        <h1 style={{ margin: "0 0 4px", fontSize: 20, color: "var(--tc-blue-800)" }}>Publicar entre proyectos</h1>
-        <p style={{ margin: 0, fontSize: 14, color: "var(--tc-gray-500)" }}>
-          Publica documentos y carpetas de {projectName || "este proyecto"} en otro proyecto, y cada versión nueva llega sola al destino.
-        </p>
-      </header>
-      <Franja api={api} pedido={pedido} porDecidir={porDecidir.length} faltan={faltan} onResolver={() => setResolviendo(porDecidir)} onCambio={cargar} />
-      {resolviendo && <DecidirVersion api={api} archivos={resolviendo} onCerrar={() => setResolviendo(null)} onCambio={cargar} />}
-      <nav style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--tc-gray-300)", maxWidth: 1100, flexWrap: "wrap" }}>
-        {PESTANAS.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => setPestana(p.id)}
-            style={{
-              border: "none",
-              borderBottom: pestana === p.id ? "3px solid var(--tc-blue-600)" : "3px solid transparent",
-              background: "transparent",
-              padding: "8px 12px",
-              fontSize: 14,
-              fontWeight: pestana === p.id ? 600 : 400,
-              color: pestana === p.id ? "var(--tc-blue-800)" : "var(--tc-gray-700)",
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            {p.texto}
-          </button>
-        ))}
-      </nav>
-      {error && <Notice kind="error">{error}</Notice>}
-      {pestana === "publicar" && datos && (
-        <PublicarTab api={api} projectId={projectId} publicaciones={datos.publicaciones} yo={datos.yo} esAdmin={datos.esAdmin} onPublicado={() => setPedido((n) => n + 1)} onCambio={cargar} />
+    <div className={s.raiz}>
+      <div className={s.ancho}>
+        <header className={s.encabezado}>
+          <h1>Publicar entre proyectos</h1>
+          <p>Publica documentos y carpetas de {projectName || "este proyecto"} en otro proyecto, y cada versión nueva llega sola al destino.</p>
+        </header>
+        <Franja api={api} pedido={pedido} porDecidir={porDecidir.length} faltan={faltan} onResolver={() => setResolviendo(porDecidir)} onCambio={cargar} />
+        <div className={s.pestanas} role="tablist" aria-label="Publicar entre proyectos">
+          {PESTANAS.map((p) => (
+            <button key={p.id} type="button" role="tab" aria-selected={pestana === p.id} className={s.pestana} onClick={() => setPestana(p.id)}>
+              <Icono nombre={p.icono} tamano={18} />
+              {p.texto}
+            </button>
+          ))}
+        </div>
+        {error && <Nota tipo="error">{error}</Nota>}
+        {!datos && !error && <p className={s.tenue}>Cargando…</p>}
+        {/* The form stays mounted: looking at another tab doesn't lose what was chosen. */}
+        {datos && (
+          <div className={s.ancho} style={{ width: "100%" }} hidden={pestana !== "publicar"}>
+            <PublicarTab api={api} projectId={projectId} publicaciones={publicaciones} yo={datos.yo} esAdmin={datos.esAdmin} onPublicado={revisar} onCambio={cargar} onResolver={setResolviendo} />
+          </div>
+        )}
+        {datos && pestana === "actividad" && <ActividadTab api={api} projectId={projectId} projectName={projectName} publicaciones={publicaciones} recarga={recarga} />}
+        {datos && pestana === "configuracion" && <ConfiguracionTab api={api} projectId={projectId} />}
+      </div>
+      {resolviendo && (
+        <DecidirVersion
+          api={api}
+          archivos={resolviendo}
+          onCerrar={() => {
+            setResolviendo(null);
+            if (decidido.current) revisar();
+            decidido.current = false;
+          }}
+          onCambio={() => {
+            decidido.current = true;
+            cargar();
+          }}
+        />
       )}
-      {pestana === "recibido" && datos && <RecibidoTab api={api} projectId={projectId} publicaciones={datos.publicaciones} yo={datos.yo} esAdmin={datos.esAdmin} onCambio={() => setPedido((n) => n + 1)} />}
-      {pestana === "actividad" && <ActividadTab api={api} recarga={recarga} />}
-      {pestana === "cuenta" && <CuentaTab api={api} />}
-      {pestana === "copia" && <CopiaProyectos api={api} projectId={projectId} projectName={projectName} />}
-      {!datos && !error && pestana !== "actividad" && pestana !== "cuenta" && pestana !== "copia" && <p style={{ fontSize: 13.5, color: "var(--tc-gray-500)" }}>Cargando…</p>}
     </div>
   );
 }

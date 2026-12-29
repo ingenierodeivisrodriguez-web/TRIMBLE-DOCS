@@ -134,12 +134,13 @@ Herramientas incluidas:
 
 - Realidad aumentada: falta la prueba en obra con un Android real (protocolo en
   `/ra/guia#prueba`); ver `references/realidad-aumentada.md`.
-- Publicar entre proyectos: fases 0 a 4 y la cuenta conectada (A y B) en
-  `main`; el dueño eligió que **un usuario pertenezca a los dos proyectos**
-  (28-10-2026). SQL ejecutado, `PUBLICAR_ADMINS` puesta y cuenta conectada
-  (managerbim@dyco.co). Falta: invitar esa cuenta a MANAGER PROJECT y probar
-  SELVIA → MANAGER PROJECT; y saber cuál camino de copia evita la conversión
-  del modelo. Ver `references/publicar.md`.
+- Publicar entre proyectos: rediseño de 3 pestañas del 29-12-2026 (carpeta
+  elegida al publicar, paquetes, periodicidad, cuenta por pareja) y 3 fallos
+  corregidos. Necesita ejecutar otra vez `supabase/publicar.sql`. Falta: que
+  managerbim@dyco.co pertenezca a MANAGER PROJECT y probar SELVIA → MANAGER
+  PROJECT; saber cuál camino de copia evita la conversión del modelo; la
+  revisión automática está apagada hasta que el dueño la apruebe. Ver
+  `references/publicar.md`.
 - Flujo de aprobación: las 6 fases (0 a 5) en `main`: configuración, registro
   al abrir, aprobar/rechazar con firmas y tareas de Trimble, copia al destino,
   trazabilidad y PDF; desde el 06-11-2026 en una sola pantalla (lista de

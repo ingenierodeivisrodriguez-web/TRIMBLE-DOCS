@@ -1,14 +1,15 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import type { OauthConfig, Tokens } from "../manuales/oauth";
-import { completarConexion, DepsCuenta, desconectar, estadoCuenta, iniciarConexion, leerAdministradores, mantenerSesion, olvidarToken, tokenTecnico } from "./cuenta";
+import { completarConexion, DepsCuenta, desconectar, iniciarConexion, leerAdministradores, mantenerSesion, mantenerSesiones, olvidarToken, tokenTecnico } from "./cuenta";
 import { memoryStore } from "./store";
 
 const OAUTH: OauthConfig = { clientId: "cliente", secret: "secreto-de-prueba", scope: "openid app" };
 const YO = { id: "u-deivis", name: "Deivis Rodriguez" };
 const OTRO = { id: "u-otro", name: "Otra persona" };
 
-function escenario(opciones: { administradores?: string[]; oauth?: OauthConfig | null } = {}) {
+/** `sesion`: whose Trimble session is open in the browser that signs in. */
+function escenario(opciones: { administradores?: string[]; oauth?: OauthConfig | null; sesion?: () => string } = {}) {
   const store = memoryStore();
   const llamadas: string[] = [];
   let reloj = Date.now();
@@ -27,7 +28,7 @@ function escenario(opciones: { administradores?: string[]; oauth?: OauthConfig |
     revocar: async (_c, refresh) => {
       llamadas.push(`revocar ${refresh}`);
     },
-    usuario: async () => ({ id: "u-bot", email: "publicaciones@dyco.co", firstName: "Publicaciones", lastName: "DYCO" }),
+    usuario: async () => ({ id: opciones.sesion?.() ?? "u-bot", email: "publicaciones@dyco.co", firstName: "Publicaciones", lastName: "DYCO" }),
     redirectUri: "http://localhost",
     administradores: opciones.administradores ?? [YO.id],
     esperar: async () => undefined,
@@ -50,16 +51,57 @@ test("la lista de PUBLICAR_ADMINS se lee con comas, punto y coma o espacios", ()
   assert.deepEqual(leerAdministradores(undefined), []);
 });
 
-test("solo quien está en PUBLICAR_ADMINS conecta la cuenta, y la pantalla le muestra su id", async () => {
+test("la cuenta general solo la conecta quien está en PUBLICAR_ADMINS, y los avisos no nombran variables del servidor", async () => {
   const sinLista = escenario({ administradores: [] });
-  const estado = await estadoCuenta(sinLista.store, sinLista.deps, OTRO);
-  assert.equal(estado.administra, false);
-  assert.equal(estado.miId, "u-otro");
-  assert.match(estado.faltan.join(" "), /PUBLICAR_ADMINS/);
-  await assert.rejects(() => iniciarConexion(sinLista.store, sinLista.deps, OTRO), /Tu id de Trimble es u-otro/);
+  await assert.rejects(() => iniciarConexion(sinLista.store, sinLista.deps, OTRO), /quien la administra/);
   const sinSecreto = escenario({ oauth: null });
-  assert.match((await estadoCuenta(sinSecreto.store, sinSecreto.deps, YO)).faltan.join(" "), /TRIMBLE_CLIENT_SECRET/);
-  await assert.rejects(() => iniciarConexion(sinSecreto.store, sinSecreto.deps, YO), /TRIMBLE_CLIENT_SECRET/);
+  await assert.rejects(
+    () => iniciarConexion(sinSecreto.store, sinSecreto.deps, YO),
+    (err: Error) => /todavía no está lista en el servidor/.test(err.message) && !/TRIMBLE_|PUBLICAR_|Vercel/.test(err.message)
+  );
+});
+
+test("cada quien conecta su propia cuenta para una pareja, y no reemplaza la de otra persona que sirve", async () => {
+  const par = { origen: "SELVIA", destino: "LAB" };
+  let sesion = OTRO.id;
+  const e = escenario({ administradores: [], sesion: () => sesion });
+  const conectar = async (quien: typeof OTRO, codigo: string) => {
+    const { url } = await iniciarConexion(e.store, e.deps, quien, par);
+    return `http://localhost/?code=${codigo}&state=${new URL(url).searchParams.get("state")}`;
+  };
+  // The link of one person doesn't work for another, and neither does signing in as someone else.
+  assert.equal((await completarConexion(e.store, e.deps, YO, await conectar(OTRO, "c1"))).titulo, "Ese enlace es de otra persona");
+  sesion = "u-ajeno";
+  assert.equal((await completarConexion(e.store, e.deps, OTRO, await conectar(OTRO, "c2"))).titulo, "Esa no es tu cuenta");
+  assert.ok(e.llamadas.includes("revocar refresco-1"), "la sesión ajena no se guarda");
+  assert.equal(await e.store.getCuenta(par), null);
+  sesion = OTRO.id;
+  assert.equal((await completarConexion(e.store, e.deps, OTRO, await conectar(OTRO, "c3"))).ok, true);
+  assert.equal((await e.store.getCuenta(par))?.conectadaPorId, OTRO.id);
+  assert.equal(await e.store.getCuenta(), null, "la general no cambia");
+  assert.equal(await tokenTecnico(e.store, e.deps), null);
+  assert.ok(await tokenTecnico(e.store, e.deps, false, par));
+  assert.equal(await tokenTecnico(e.store, e.deps, false, { origen: "LAB", destino: "SELVIA" }), null, "solo sirve para su pareja");
+  // Somebody else can't take its place nor disconnect it, unless they administer the project.
+  await assert.rejects(() => iniciarConexion(e.store, e.deps, YO, par), /Ya está conectada la cuenta de/);
+  await assert.rejects(() => desconectar(e.store, e.deps, YO, par), /Solo quien conectó la cuenta o un administrador/);
+  assert.deepEqual(await mantenerSesiones(e.store, e.deps), { general: "sin-cuenta", parejas: { renovadas: 0, alDia: 1, fallidas: 0 } });
+  await desconectar(e.store, e.deps, { ...YO, isAdmin: true }, par);
+  assert.equal(await e.store.getCuenta(par), null);
+  assert.equal(await tokenTecnico(e.store, e.deps, false, par), null);
+});
+
+test("la cuenta de una pareja con la sesión vencida la puede reemplazar otra persona", async () => {
+  const par = { origen: "SELVIA", destino: "LAB" };
+  const e = escenario({ administradores: [], sesion: () => OTRO.id });
+  const { url } = await iniciarConexion(e.store, e.deps, OTRO, par);
+  await completarConexion(e.store, e.deps, OTRO, `http://localhost/?code=c&state=${new URL(url).searchParams.get("state")}`);
+  olvidarToken();
+  e.avanzar(3 * 3600_000);
+  e.deps.renovar = async () => {
+    throw new Error("la sesión ya no sirve");
+  };
+  assert.match((await iniciarConexion(e.store, e.deps, YO, par)).url, /state=/);
 });
 
 test("conectar guarda la cuenta con la sesión cifrada, y desconectar la revoca y la borra", async () => {
@@ -72,10 +114,7 @@ test("conectar guarda la cuenta con la sesión cifrada, y desconectar la revoca 
   assert.equal(c?.conectadaPor, "Deivis Rodriguez");
   assert.ok(c && !c.refreshCifrado.includes("refresco-1"), "nunca en claro");
   assert.equal(await tokenTecnico(e.store, e.deps), "acceso-1");
-  const visto = await estadoCuenta(e.store, e.deps, OTRO);
-  assert.equal(visto.conectada, true);
-  assert.equal(visto.administra, false);
-  await assert.rejects(() => desconectar(e.store, e.deps, OTRO), /PUBLICAR_ADMINS/);
+  await assert.rejects(() => desconectar(e.store, e.deps, OTRO), /quien la administra/);
   await desconectar(e.store, e.deps, YO);
   assert.ok(e.llamadas.includes("revocar refresco-1"));
   assert.equal(await e.store.getCuenta(), null);

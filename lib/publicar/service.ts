@@ -1,13 +1,14 @@
 /**
  * "Publicar entre proyectos": the destination's reception folders, the
  * publications and their files, keeping them up to date, and the activity.
+ * The folder each one arrives in is chosen when publishing (destino.ts).
  *
  * Copies need one user who belongs to both projects: with their connected
  * account when it is (so copies don't wait for them to open the extension),
  * otherwise with the token of whoever opens the extension (in the origin or
  * the destination), if they belong to both.
- * Publishing to a project one isn't a member of needs its consent: an
- * active reception folder for this project. A copy never
+ * Publishing to a project one isn't a member of needs its consent: a
+ * folder someone with access there already authorized. A copy never
  * replaces silently what someone changed in the destination: it stays as a
  * "diferencia" until a person decides, and a copy deleted there isn't made
  * again on its own. Who may decide is asked with that person's own session
@@ -17,13 +18,24 @@ import { buscarEnCarpeta, ClienteTrimble, crearCarpeta, estadoSubida, explicarEs
 import { fechaHora } from "../compras/formato";
 import type { Caller } from "../propiedades/service";
 import { ArchivoTrimble, copiarUltimaVersion, Lado, leerArchivo, situacionDe } from "./copiar";
+import { exigirCarpetaDestino } from "./destino";
 import { esIdTrimble, PublicarError } from "./errores";
+import { hoyEnColombia, siguienteRevision, textoFrecuencia, vence } from "./periodo";
 import { exigirEditarDestino, ladoDe, puedeEditarDestino } from "./permiso";
 import { decidirRevision } from "./revision";
 import type { PublicarStore } from "./store";
-import type { AccionActividad, ArchivoSeguido, Comparacion, Comprobacion, EntradaActividad, PasoArchivo, PlanSincronizacion, Publicacion, PublicacionInfo, Recepcion, Tarea, VersionComparada } from "./types";
+import type { AccionActividad, ArchivoSeguido, Comparacion, EntradaActividad, Frecuencia, Modo, PasoArchivo, PlanSincronizacion, Proposito, Publicacion, PublicacionInfo, Recepcion, Tarea, VersionComparada } from "./types";
+import { leerFrecuencia, leerModo, leerProposito, leerProximaRevision } from "./validar";
 
 export type { PasoArchivo };
+
+/** A connected account: the session of somebody who belongs to both projects, kept by the server. */
+export interface Tecnico {
+  /** Who it is, or null when it isn't connected; throws when its session lapsed. */
+  cuenta(): Promise<{ email: string; nombre?: string; conectadaEn?: string; conectadaPorId?: string | null } | null>;
+  abrir(projectId: string): Promise<Lado>;
+  nombreProyecto(projectId: string): Promise<string>;
+}
 
 export interface Ctx {
   /** The project the extension is open in. */
@@ -39,13 +51,10 @@ export interface Ctx {
     esAdmin(projectId: string): Promise<boolean>;
     /** A project's name; throws when the caller can't see it. */
     nombreProyecto(projectId: string): Promise<string>;
-    /** The technical account, when the server has it set up. */
-    tecnico?: {
-      /** Its e-mail, or null when it isn't connected; throws when its session lapsed. */
-      cuenta(): Promise<{ email: string } | null>;
-      abrir(projectId: string): Promise<Lado>;
-      nombreProyecto(projectId: string): Promise<string>;
-    };
+    /** The general connected account, for the pairs without their own. */
+    tecnico?: Tecnico;
+    /** The account connected for that pair of projects (it only opens those two). */
+    tecnicoDe?(origen: string, destino: string): Tecnico;
     fetch?: typeof fetch;
     ahora?: () => Date;
   };
@@ -62,7 +71,7 @@ const ahoraDe = (ctx: Ctx) => ctx.deps.ahora?.() ?? new Date();
 const iso = (ctx: Ctx, minutos = 0) => new Date(ahoraDe(ctx).getTime() + minutos * 60_000).toISOString();
 
 /** A project's name, read with the caller's token or else the connected account's. */
-async function nombreDe(ctx: Ctx, projectId: string, porDefecto = ""): Promise<string> {
+export async function nombreDe(ctx: Ctx, projectId: string, porDefecto = ""): Promise<string> {
   for (const leer of [ctx.deps.nombreProyecto, ctx.deps.tecnico?.nombreProyecto]) {
     if (!leer) continue;
     try {
@@ -76,9 +85,9 @@ async function nombreDe(ctx: Ctx, projectId: string, porDefecto = ""): Promise<s
 }
 
 /**
- * Which session copies between two projects: the connected account (its
- * e-mail in `conectada`) when it belongs to both, else the caller when they
- * do; otherwise why not.
+ * Which session copies between two projects: the account connected for them,
+ * else the general one (its e-mail in `conectada`) when it belongs to both,
+ * else the caller when they do; otherwise why not.
  */
 async function ladosPara(ctx: Ctx, origen: string, destino: string): Promise<{ o: Lado; d: Lado; conectada: string | null } | { aviso: string }> {
   const ambos = async (abrir: (id: string) => Promise<Lado>) => {
@@ -89,27 +98,27 @@ async function ladosPara(ctx: Ctx, origen: string, destino: string): Promise<{ o
       return null;
     }
   };
-  let cuenta: { email: string } | null = null;
+  let sinAcceso = "";
   let fallo = "";
-  const t = ctx.deps.tecnico;
-  if (t) {
+  for (const t of [ctx.deps.tecnicoDe?.(origen, destino), ctx.deps.tecnico]) {
+    if (!t) continue;
     try {
-      cuenta = await t.cuenta();
-    } catch (err) {
-      fallo = err instanceof Error ? err.message : String(err);
-    }
-    if (cuenta) {
+      const cuenta = await t.cuenta();
+      if (!cuenta) continue;
       const r = await ambos((id) => t.abrir(id));
       if (r) return { ...r, conectada: cuenta.email };
+      sinAcceso ||= cuenta.email;
+    } catch (err) {
+      fallo ||= err instanceof Error ? err.message : String(err);
     }
   }
   const r = await ambos((id) => ladoDe(ctx, id));
   if (r) return { ...r, conectada: null };
   if (fallo) return { aviso: fallo.replace(/\.$/, "") };
   return {
-    aviso: cuenta
-      ? `hace falta un usuario que pertenezca a los dos proyectos, y la cuenta conectada (${cuenta.email}) aún no es miembro de uno de ellos: invítala en el que le falte`
-      : "hace falta un usuario que pertenezca a los dos proyectos: se copia cuando esa persona abre la extensión, o siempre si conecta su cuenta en la pestaña «Usuario en ambos proyectos»",
+    aviso: sinAcceso
+      ? `hace falta un usuario que pertenezca a los dos proyectos, y la cuenta conectada (${sinAcceso}) aún no es miembro de uno de ellos: invítala en el que le falte`
+      : "hace falta un usuario que pertenezca a los dos proyectos: se copia cuando esa persona abre la extensión, o siempre si conecta su cuenta en la pestaña «Configuración»",
   };
 }
 
@@ -144,7 +153,7 @@ async function registrar(
 // ---------------------------------------------------------------- Trimble helpers
 
 /** "Proyecto / Planos / Estructura": the way down to a folder, with the project's name at its root. */
-async function rutaCarpeta(c: ClienteTrimble, folderId: string, nombreProyecto: string): Promise<string> {
+export async function rutaCarpeta(c: ClienteTrimble, folderId: string, nombreProyecto: string): Promise<string> {
   const r = await c.pedir("GET", `/folders/${encodeURIComponent(folderId)}?fields=path`);
   const o = (r.cuerpo ?? {}) as { name?: unknown; path?: { id?: unknown; name?: unknown }[]; parentId?: unknown };
   const ancestros = Array.isArray(o.path) ? o.path.filter((p) => typeof p?.name === "string" && p.id !== folderId).map((p) => String(p.name)) : [];
@@ -330,8 +339,35 @@ export async function recepcionHacia(ctx: Ctx, destino: string): Promise<{ desti
   return { destinoNombre: await nombreDe(ctx, destino, activa?.destinoNombre), recepcion: activa };
 }
 
-/** { destino, items: [{ tipo, id }], nota }: publishes files and folders of this project there. */
-export async function publicar(ctx: Ctx, body: unknown): Promise<{ publicadas: string[]; avisos: string[] }> {
+/** What someone sends to publish; without `carpetaId`, it arrives in the destination's reception folder. */
+interface Pedido {
+  carpetaId: string | null;
+  modo: Modo;
+  proposito: Proposito | null;
+  frecuencia: Frecuencia;
+  proximaRevision: string | null;
+}
+
+function leerPedido(ctx: Ctx, o: Record<string, unknown>): Pedido {
+  const modo = leerModo(o.modo);
+  // What is copied only once has nothing to keep reviewing.
+  const frecuencia = modo === "una-vez" ? "manual" : leerFrecuencia(o.frecuencia);
+  return {
+    carpetaId: o.carpetaId === undefined || o.carpetaId === null || o.carpetaId === "" ? null : idDe(o.carpetaId, "la carpeta destino"),
+    modo,
+    proposito: leerProposito(o.proposito),
+    frecuencia,
+    proximaRevision: leerProximaRevision(o.proximaRevision, frecuencia, hoyEnColombia(ahoraDe(ctx))),
+  };
+}
+
+export const EN_ESPERA = "Publicación guardada en espera: falta conectar el usuario en ambos proyectos.";
+
+/**
+ * { destino, carpetaId?, items: [{ tipo, id }], nota, modo, proposito, frecuencia, proximaRevision }:
+ * publishes files and folders of this project there. `espera` says why nothing is copied yet, if so.
+ */
+export async function publicar(ctx: Ctx, body: unknown): Promise<{ publicadas: string[]; avisos: string[]; espera: string }> {
   const o = (body ?? {}) as Record<string, unknown>;
   const destino = idDe(o.destino, "el proyecto destino");
   if (destino === ctx.projectId) throw new PublicarError("Elige otro proyecto: se publica en un proyecto distinto.");
@@ -339,16 +375,19 @@ export async function publicar(ctx: Ctx, body: unknown): Promise<{ publicadas: s
   if (!items.length || items.length > 200) throw new PublicarError("Elige entre 1 y 200 archivos o carpetas.");
   const nota = typeof o.nota === "string" ? o.nota.trim() : "";
   if (nota.length > MAX_NOTA) throw new PublicarError(`La nota puede tener hasta ${MAX_NOTA} caracteres.`);
-  // Publishing where one isn't a member needs the destination's consent: its reception folder for this project.
-  const miembro = await ctx.deps.abrir(destino).then(
-    () => true,
-    () => false
-  );
-  const recepcion = await ctx.store.recepcion(destino, ctx.projectId);
-  if (!miembro && !recepcion?.activa) {
-    throw new PublicarError("Ese proyecto no ha definido una carpeta de recepción para este proyecto: pide a su administrador que la defina en «Recibido en este proyecto».", 403, "sin-recepcion");
+  const pedido = leerPedido(ctx, o);
+  const [recepcion, paquetes] = await Promise.all([ctx.store.recepcion(destino, ctx.projectId), ctx.store.paquetes(ctx.projectId)]);
+  if (!pedido.carpetaId && !recepcion?.activa) {
+    // Publishing where one isn't a member needs the destination's consent.
+    await ctx.deps.abrir(destino).catch(() => {
+      throw new PublicarError("No perteneces a ese proyecto: elige una carpeta que ya haya autorizado alguien con permiso allá.", 403, "sin-recepcion");
+    });
   }
-  const [origenNombre, destinoNombre] = await Promise.all([nombreDe(ctx, ctx.projectId), nombreDe(ctx, destino, recepcion?.destinoNombre)]);
+  const [origenNombre, destinoNombre] = await Promise.all([
+    nombreDe(ctx, ctx.projectId),
+    nombreDe(ctx, destino, recepcion?.destinoNombre || paquetes.find((p) => p.destinoProyecto === destino)?.destinoNombre),
+  ]);
+  const carpeta = pedido.carpetaId ? await exigirCarpetaDestino(ctx, destino, pedido.carpetaId, (lado) => rutaCarpeta(lado.cliente, pedido.carpetaId!, destinoNombre)) : null;
   // The destination's administrator may not see this project: give its reception folder the real name.
   if (recepcion && (!recepcion.origenNombre || recepcion.origenNombre === ctx.projectId) && origenNombre !== ctx.projectId) {
     const { id: _id, ...resto } = recepcion;
@@ -373,31 +412,94 @@ export async function publicar(ctx: Ctx, body: unknown): Promise<{ publicadas: s
       nombre = archivo.nombre;
       ruta = archivo.padreId ? `${await rutaCarpeta(c, archivo.padreId, origenNombre)} / ${nombre}` : nombre;
     } else {
-      const { carpeta } = await leerCarpeta(c, id);
-      if (!carpeta) {
+      const { carpeta: elegida } = await leerCarpeta(c, id);
+      if (!elegida) {
         avisos.push("Una carpeta elegida ya no está en este proyecto.");
         continue;
       }
-      nombre = carpeta.nombre;
+      nombre = elegida.nombre;
       ruta = await rutaCarpeta(c, id, origenNombre);
     }
     const existente = await ctx.store.buscarPublicacion(ctx.projectId, destino, id);
+    const mismaCarpeta =
+      !carpeta || !existente || (existente.carpetaDestinoId ? existente.carpetaDestinoId === carpeta.id : (existente.tipo === "archivo" && existente.destinoCarpetaId ? existente.destinoCarpetaId : recepcion?.carpetaId) === carpeta.id);
     if (existente?.estado === "activa") {
-      avisos.push(`“${nombre}” ya está publicado en ${destinoNombre}.`);
+      avisos.push(
+        mismaCarpeta
+          ? await ajustar(ctx, existente, nombre, pedido)
+          : `“${nombre}” ya está publicado en «${existente.destinoCarpetaRuta || existente.carpetaDestinoRuta || recepcion?.carpetaRuta || destinoNombre}»: para enviarlo a otra carpeta, primero deja de actualizarlo.`
+      );
       continue;
     }
-    const datos = { origenNombre, destinoNombre, nombre, ruta, estado: "activa" as const, nota, publicado: iso(ctx), publicadoPor: ctx.caller.name, publicadoPorId: ctx.caller.id };
-    const p = existente
-      ? await ctx.store.actualizarPublicacion(existente.id, datos)
-      : await ctx.store.crearPublicacion({ ...datos, origenProyecto: ctx.projectId, destinoProyecto: destino, tipo, itemId: id, destinoCarpetaId: null, destinoCarpetaRuta: "", revisado: null });
+    const datos = {
+      origenNombre,
+      destinoNombre,
+      nombre,
+      ruta,
+      estado: "activa" as const,
+      nota,
+      publicado: iso(ctx),
+      publicadoPor: ctx.caller.name,
+      publicadoPorId: ctx.caller.id,
+      modo: pedido.modo,
+      proposito: pedido.proposito,
+      frecuencia: pedido.frecuencia,
+      proximaRevision: pedido.proximaRevision,
+      revisado: null,
+      ...(carpeta ? { carpetaDestinoId: carpeta.id, carpetaDestinoRuta: carpeta.ruta } : {}),
+    };
+    let p: Publicacion;
+    if (existente) {
+      p = await ctx.store.actualizarPublicacion(existente.id, { ...datos, ...(mismaCarpeta ? {} : { destinoCarpetaId: null, destinoCarpetaRuta: "" }) });
+      // Another folder: what was copied to the earlier one stays there, and here everything is new.
+      if (!mismaCarpeta) for (const s of await ctx.store.archivos([p.id])) await ctx.store.actualizarArchivo(s.id, { ...SIN_COPIAR, actualizado: iso(ctx) });
+    } else {
+      p = await ctx.store.crearPublicacion({ carpetaDestinoId: null, carpetaDestinoRuta: "", ...datos, origenProyecto: ctx.projectId, destinoProyecto: destino, tipo, itemId: id, destinoCarpetaId: null, destinoCarpetaRuta: "" });
+    }
     await registrar(ctx, { ...p, publicacionId: p.id }, "publicar", {
       nombre: tipo === "carpeta" ? `${nombre} (carpeta)` : nombre,
-      nota: nota || (existente ? "Publicado otra vez." : ""),
+      nota: [nota || (existente ? "Publicado otra vez." : ""), comoSeActualiza(p)].filter(Boolean).join(" · "),
     });
     publicadas.push(p.id);
   }
-  return { publicadas, avisos };
+  const lados = publicadas.length ? await ladosPara(ctx, ctx.projectId, destino) : null;
+  return { publicadas, avisos, espera: lados && "aviso" in lados ? EN_ESPERA : "" };
 }
+
+/** Only what isn't the usual: "Copia única", "Actualización cada semana, próxima el 30-12-2026". */
+function comoSeActualiza(p: Pick<Publicacion, "modo" | "frecuencia" | "proximaRevision">): string {
+  return p.modo === "una-vez" ? "Copia única." : p.frecuencia === "manual" ? "" : `Actualización ${textoFrecuencia(p.frecuencia, p.proximaRevision)}.`;
+}
+
+/** Publishing again what is already active in that folder only changes how it's kept up to date. Returns what to say. */
+async function ajustar(ctx: Ctx, p: Publicacion, nombre: string, pedido: Pedido): Promise<string> {
+  const ya = `“${nombre}” ya está publicado en ${p.destinoNombre}`;
+  const cambia = p.frecuencia !== pedido.frecuencia || p.proximaRevision !== pedido.proximaRevision || p.proposito !== pedido.proposito || p.modo !== pedido.modo;
+  if (!cambia) return `${ya}.`;
+  if (pedido.modo === "una-vez" && p.modo === "mantener") return `${ya} y se mantiene al día: no hace falta copiarlo aparte.`;
+  if (p.publicadoPorId !== ctx.caller.id && !ctx.caller.isAdmin) return `${ya}. Solo quien lo publicó o un administrador cambia cómo se actualiza.`;
+  const nueva = await ctx.store.actualizarPublicacion(p.id, { modo: pedido.modo, proposito: pedido.proposito, frecuencia: pedido.frecuencia, proximaRevision: pedido.proximaRevision });
+  await registrar(ctx, { ...p, publicacionId: p.id }, "publicar", { nombre: p.tipo === "carpeta" ? `${nombre} (carpeta)` : nombre, nota: `Cambió cómo se actualiza: ${textoFrecuencia(nueva.frecuencia, nueva.proximaRevision)}.` });
+  return `${ya}: ahora se actualiza ${textoFrecuencia(nueva.frecuencia, nueva.proximaRevision)}.`;
+}
+
+/** A followed file as if it had never been copied. */
+const SIN_COPIAR: Partial<ArchivoSeguido> = {
+  estado: "pendiente",
+  mensaje: "",
+  origenVersionId: null,
+  origenRevision: null,
+  destinoFileId: null,
+  destinoVersionId: null,
+  destinoRevision: null,
+  enCursoHasta: null,
+  copiandoUploadId: null,
+  copiandoVersionId: null,
+  copiandoRevision: null,
+  diferenciaVersionId: null,
+  diferenciaOrigenVersionId: null,
+  diferenciaOrigenRevision: null,
+};
 
 /** The publications from or to this project, with their files. */
 export async function getPublicaciones(ctx: Ctx): Promise<{ esAdmin: boolean; yo: string; publicaciones: PublicacionInfo[] }> {
@@ -421,8 +523,10 @@ export async function cambiarEstado(ctx: Ctx, body: unknown) {
     await ctx.store.actualizarPublicacion(p.id, { estado: "detenida" });
     await registrar(ctx, { ...p, publicacionId: p.id }, "detener", { nombre: p.nombre, nota: "Deja de actualizarse; lo copiado queda en el destino." });
   } else if (o.accion === "reanudar" && p.estado === "detenida") {
-    await ctx.store.actualizarPublicacion(p.id, { estado: "activa" });
-    await registrar(ctx, { ...p, publicacionId: p.id }, "reanudar", { nombre: p.nombre });
+    // A single copy that finished has nothing left to do: resuming it means keeping it up to date.
+    const pasa = p.modo === "una-vez" && (await todoResuelto(ctx, p.id));
+    await ctx.store.actualizarPublicacion(p.id, { estado: "activa", ...(pasa ? { modo: "mantener" as const } : {}) });
+    await registrar(ctx, { ...p, publicacionId: p.id }, "reanudar", { nombre: p.nombre, nota: pasa ? "Era una copia única: desde ahora se mantiene al día." : "" });
   } else {
     throw new PublicarError(p.estado === "retirada" ? "Esa publicación ya no está en el origen." : "Esa publicación ya está así.");
   }
@@ -471,10 +575,13 @@ function comoDiferencia(a: { versionId: string | null; revision: number | null }
  * version. A copy someone changed in the destination becomes a "diferencia"
  * and one that isn't there any more, "falta", even if the origin didn't
  * change. Files gone from the origin are marked "retirado" (the destination
- * keeps its copy).
+ * keeps its copy). A periodic publication copies new versions and new files
+ * only from its date on; one copied once only follows what that copy left
+ * pending. `solo`: just these publications.
  */
-async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
-  const pubs = (await ctx.store.publicaciones(ctx.projectId)).filter((p) => p.estado === "activa");
+export async function plan(ctx: Ctx, solo?: Publicacion[]): Promise<PlanSincronizacion> {
+  const pubs = solo ?? (await ctx.store.publicaciones(ctx.projectId)).filter((p) => p.estado === "activa");
+  const hoy = hoyEnColombia(ahoraDe(ctx));
   const pares = new Map<string, ReturnType<typeof ladosPara>>();
   const ladosDe = (p: Publicacion) => {
     const clave = `${p.origenProyecto}>${p.destinoProyecto}`;
@@ -488,7 +595,7 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
     if (!lectores.has(clave)) lectores.set(clave, lectorDeCarpetas(d.cliente));
     return lectores.get(clave)!;
   };
-  const resultado: PlanSincronizacion = { tareas: [], avisos: [], diferencias: 0, faltan: 0, revisadas: 0, conAvisos: 0, sinUsuario: 0 };
+  const resultado: PlanSincronizacion = { tareas: [], avisos: [], diferencias: 0, faltan: 0, revisadas: 0, conAvisos: 0, sinUsuario: 0, programadas: 0 };
   for (const p of pubs) {
     const antes = resultado.avisos.length;
     await revisarUna(p);
@@ -507,7 +614,8 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
     }
     const { o, d } = lados;
     if (!p.destinoCarpetaId) {
-      const r = await ctx.store.recepcion(p.destinoProyecto, p.origenProyecto);
+      const elegida = p.carpetaDestinoId ? { carpetaId: p.carpetaDestinoId, carpetaRuta: p.carpetaDestinoRuta, activa: true } : null;
+      const r = elegida ?? (await ctx.store.recepcion(p.destinoProyecto, p.origenProyecto));
       if (!r?.activa) {
         resultado.avisos.push(`${etiqueta}: espera que un administrador de ${p.destinoNombre} defina la carpeta de recepción para ${p.origenNombre}.`);
         return;
@@ -519,13 +627,18 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
         carpetaRuta = `${r.carpetaRuta} / ${p.nombre}`;
       }
       if (!carpetaId) {
-        resultado.avisos.push(`${etiqueta}: no se pudo crear la carpeta “${p.nombre}” en la carpeta de recepción (revisa tu permiso ahí).`);
+        resultado.avisos.push(`${etiqueta}: no se pudo crear la carpeta “${p.nombre}” en «${r.carpetaRuta}» del destino: quien copia necesita acceso completo ahí.`);
         return;
       }
       p = await ctx.store.actualizarPublicacion(p.id, { destinoCarpetaId: carpetaId, destinoCarpetaRuta: carpetaRuta });
     }
     const ahora = await contenidoEnOrigen(o.cliente, p);
-    const seguidos = await ctx.store.archivos([p.id]);
+    // The first copy is made at once; from then on, only what its rhythm allows.
+    const primera = !p.revisado;
+    const unaVez = p.modo === "una-vez" && !primera;
+    const enEspera = !primera && !vence(p, hoy);
+    const todos = await ctx.store.archivos([p.id]);
+    const seguidos = unaVez ? todos.filter((s) => !RESUELTOS.includes(s.estado)) : todos;
     if (!ahora) {
       await ctx.store.actualizarPublicacion(p.id, { estado: "retirada", revisado: iso(ctx) });
       for (const s of seguidos) if (s.estado !== "retirado") await ctx.store.actualizarArchivo(s.id, { estado: "retirado", mensaje: "Ya no está en el origen.", actualizado: iso(ctx) });
@@ -549,6 +662,11 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
       const s = seguidos.find((x) => x.origenFileId === f.fileId);
       const tarea = (a: ArchivoSeguido, motivo: Tarea["motivo"]) => resultado.tareas.push({ archivoId: a.id, publicacionId: p.id, nombre: a.nombre, subcarpeta: a.subcarpeta, motivo });
       if (!s) {
+        if (unaVez) continue;
+        if (enEspera) {
+          resultado.programadas++;
+          continue;
+        }
         const nuevo = await ctx.store.crearArchivo({
           publicacionId: p.id,
           origenFileId: f.fileId,
@@ -574,6 +692,10 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
         continue;
       }
       const copiar = async () => {
+        if (enEspera && s.estado === "al-dia") {
+          resultado.programadas++;
+          return;
+        }
         const a = s.estado === "pendiente" && s.nombre === f.nombre && s.subcarpeta === f.subcarpeta ? s : await ctx.store.actualizarArchivo(s.id, { estado: "pendiente", mensaje: "", nombre: f.nombre, subcarpeta: f.subcarpeta, actualizado: iso(ctx) });
         tarea(a, s.origenVersionId ? "version" : "nuevo");
       };
@@ -654,9 +776,25 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
       await ctx.store.actualizarArchivo(s.id, { estado: "retirado", mensaje: "Ya no está en el origen.", actualizado: iso(ctx) });
       await registrar(ctx, { ...p, publicacionId: p.id }, "retirado", { nombre: nombreCompleto(s), nota: "Ya no está en el origen: en el destino queda como estaba y deja de actualizarse.", resultado: "aviso" });
     }
-    await ctx.store.actualizarPublicacion(p.id, { revisado: iso(ctx) });
+    const avanza = p.frecuencia !== "manual" && p.proximaRevision && p.proximaRevision <= hoy;
+    await ctx.store.actualizarPublicacion(p.id, { revisado: iso(ctx), ...(avanza ? { proximaRevision: siguienteRevision(p.proximaRevision!, p.frecuencia, hoy) } : {}) });
+    await cerrarCopiaUnica(ctx, p);
     resultado.revisadas++;
   }
+}
+
+/** The states of a file that needs nothing more (for a publication copied only once). */
+const RESUELTOS: ArchivoSeguido["estado"][] = ["al-dia", "conservado", "retirado"];
+
+async function todoResuelto(ctx: Ctx, publicacionId: string): Promise<boolean> {
+  return (await ctx.store.archivos([publicacionId])).every((s) => RESUELTOS.includes(s.estado));
+}
+
+/** A publication copied only once stops by itself when none of its files needs anything more. */
+async function cerrarCopiaUnica(ctx: Ctx, p: Publicacion): Promise<void> {
+  if (p.modo !== "una-vez" || !(await todoResuelto(ctx, p.id))) return;
+  await ctx.store.actualizarPublicacion(p.id, { estado: "detenida" });
+  await registrar(ctx, { ...p, publicacionId: p.id }, "detener", { nombre: p.nombre, nota: "Copia única terminada: no se copian versiones nuevas." });
 }
 
 async function seguido(ctx: Ctx, archivoId: string) {
@@ -700,12 +838,13 @@ async function terminar(
     actualizado: iso(ctx),
   });
   const nota = {
-    copiar: "Primera copia en el destino.",
+    copiar: p.modo === "una-vez" ? "Copia única en el destino." : "Primera copia en el destino.",
     actualizar: `Actualización automática – versión ${origen.revision ?? "?"} del origen.`,
     reemplazar: "Reemplazó lo que había en el destino, con la confirmación de quien lo revisó.",
     recopiar: "Se volvió a copiar porque faltaba en el destino, por decisión de quien lo revisó.",
   }[accion];
   await registrar(ctx, { ...p, publicacionId: p.id }, accion, { nombre: nombreCompleto(s), versionOrigen: origen.revision, versionDestino: destino.revision, nota: conectada ? `${nota} Copiado con la cuenta conectada (${conectada}).` : nota });
+  await cerrarCopiaUnica(ctx, p);
 }
 
 /**
@@ -918,6 +1057,7 @@ async function conservar(ctx: Ctx, archivoId: string, siVersion: string, origenV
     versionDestino: b.revision,
     nota: `Se conservó la versión del destino (${describir(b)}); la del origen no se copió.`,
   });
+  await cerrarCopiaUnica(ctx, p);
   return { ok: true, listo: true, mensaje: `Se conservó la versión ${b.revision ?? "?"} de “${s.nombre}” en el destino.` };
 }
 
@@ -947,48 +1087,6 @@ async function confirmar(ctx: Ctx, archivoId: string): Promise<PasoArchivo> {
     return { ok: false, mensaje };
   }
   return { ok: true, listo: false, uploadId: s.copiandoUploadId, mensaje: "Trimble aún no confirma la carga." };
-}
-
-// ---------------------------------------------------------------- the connected account in this project
-
-/**
- * What the connected account can do in this project: be a member, write in
- * each reception folder (as destination) and read what is published (as
- * origin). So each administrator sees what permission is missing.
- */
-export async function revisarAcceso(ctx: Ctx): Promise<{ comprobaciones: Comprobacion[] }> {
-  const t = ctx.deps.tecnico;
-  const lista: Comprobacion[] = [];
-  let cuenta: { email: string } | null = null;
-  try {
-    cuenta = t ? await t.cuenta() : null;
-  } catch (err) {
-    return { comprobaciones: [{ que: "Cuenta conectada", ok: false, mensaje: err instanceof Error ? err.message : String(err) }] };
-  }
-  if (!t || !cuenta) return { comprobaciones: [{ que: "Cuenta conectada", ok: false, mensaje: "Todavía no hay una cuenta conectada." }] };
-  lista.push({ que: "Cuenta conectada", ok: true, mensaje: `${cuenta.email}.` });
-  let aqui: Lado;
-  try {
-    aqui = await t.abrir(ctx.projectId);
-  } catch {
-    lista.push({ que: "Miembro de este proyecto", ok: false, mensaje: `Invita a ${cuenta.email} a este proyecto en Trimble Connect (Equipo).` });
-    return { comprobaciones: lista };
-  }
-  lista.push({ que: "Miembro de este proyecto", ok: true, mensaje: `${cuenta.email} es miembro de este proyecto.` });
-  for (const r of (await ctx.store.recepciones(ctx.projectId)).filter((x) => x.activa)) {
-    const { carpeta } = await leerCarpeta(aqui.cliente, r.carpetaId);
-    const escribe = carpeta?.permiso === "FULL_ACCESS";
-    lista.push({
-      que: `Recepción de ${r.origenNombre || r.origenProyecto}`,
-      ok: escribe,
-      mensaje: !carpeta ? `No ve «${r.carpetaRuta}»: dale acceso a esa carpeta.` : escribe ? `Puede subir archivos en «${r.carpetaRuta}».` : `Solo puede leer «${r.carpetaRuta}»: dale acceso completo para que pueda subir.`,
-    });
-  }
-  for (const p of (await ctx.store.publicaciones(ctx.projectId)).filter((x) => x.origenProyecto === ctx.projectId && x.estado === "activa")) {
-    const ve = p.tipo === "archivo" ? !!(await leerArchivo(aqui.cliente, p.itemId)).archivo : !!(await leerCarpeta(aqui.cliente, p.itemId)).carpeta;
-    lista.push({ que: `Publicado: ${p.nombre}`, ok: ve, mensaje: ve ? "La cuenta conectada lo puede leer." : `No lo ve: dale acceso de lectura a «${p.ruta}».` });
-  }
-  return { comprobaciones: lista };
 }
 
 // ---------------------------------------------------------------- activity

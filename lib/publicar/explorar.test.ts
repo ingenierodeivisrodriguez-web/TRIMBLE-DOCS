@@ -78,7 +78,9 @@ test("una carpeta de otro proyecto o un id mal escrito se rechazan", async () =>
   await assert.rejects(() => verCarpeta(tc, "P1", "../x"), /carpeta no es válida/);
 });
 
-test("los destinos son mis otros proyectos y los que esperan a este con su carpeta de recepción", () => {
+test("los destinos son mis otros proyectos y los que ya autorizaron una carpeta para este", () => {
+  const paquete = (destino: string, autorizada: boolean) =>
+    ({ id: `k-${destino}`, nombre: "Semanal", origenProyecto: "P1", elementos: [], destinoProyecto: destino, destinoNombre: `Destino ${destino}`, carpetaId: `c-${destino}`, carpetaRuta: `${destino} / Planos`, carpetaAutorizada: autorizada, proposito: null, frecuencia: "manual" as const, activo: true, creadoPor: null, creadoPorId: null, creado: "", actualizado: "" });
   const rec = (destino: string, nombre: string, activa = true) =>
     ({ id: `r-${destino}`, destinoProyecto: destino, origenProyecto: "P1", origenNombre: "Edificio Centro", destinoNombre: nombre, carpetaId: "c", carpetaRuta: `${nombre} / Recibidos`, activa, actualizado: "", actualizadoPor: null, actualizadoPorId: null });
   const r = unirDestinos(
@@ -87,13 +89,15 @@ test("los destinos son mis otros proyectos y los que esperan a este con su carpe
       { id: "P2", nombre: "Torre Norte", actual: false, region: "" },
     ],
     [rec("P2", "Torre Norte"), rec("P9", "Obra de otra empresa"), rec("P8", "Desactivada", false)],
+    [paquete("P7", true), paquete("P6", false), paquete("P9", true)],
     "P1"
   );
   assert.deepEqual(
-    r.map((d) => [d.nombre, d.miembro, !!d.recepcion]),
+    r.map((d) => [d.nombre, d.miembro, d.carpetas.map((c) => c.ruta)]),
     [
-      ["Obra de otra empresa", false, true],
-      ["Torre Norte", true, true],
+      ["Destino P7", false, ["P7 / Planos"]],
+      ["Obra de otra empresa", false, ["Obra de otra empresa / Recibidos", "P9 / Planos"]],
+      ["Torre Norte", true, ["Torre Norte / Recibidos"]],
     ]
   );
 });

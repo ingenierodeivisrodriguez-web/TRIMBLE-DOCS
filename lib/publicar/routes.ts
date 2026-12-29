@@ -6,11 +6,11 @@ import { StoreError } from "../propiedades/store";
 import { canjearCodigo, oauthConfig, renovar, revocar } from "../manuales/oauth";
 import { getCurrentUser, getFolderDetails, getProjectDetails, listFolderItems, listMyProjects, listRegionProjects, listRegions, resolveProjectBaseUrl, TrimbleApiError } from "../trimbleApi";
 import type { DepsCopia, Lado } from "./copiar";
-import { DepsCuenta, leerAdministradores, tokenTecnico } from "./cuenta";
+import { DepsCuenta, leerAdministradores, SIN_SERVICIO, tokenTecnico } from "./cuenta";
 import { PublicarError } from "./errores";
 import type { TcExplorar } from "./explorar";
-import type { Ctx } from "./service";
-import { publicarStore } from "./store";
+import type { Ctx, Tecnico } from "./service";
+import { Par, PublicarStore, publicarStore } from "./store";
 
 export interface RouteContext extends Ctx {
   tc: TcExplorar;
@@ -33,7 +33,40 @@ function tcCon(token: string): TcExplorar {
 /** Region-independent identity calls go to the master region. */
 const MASTER = "https://app.connect.trimble.com/tc/api/2.0";
 
-/** The technical account's settings: the Trimble app of Manuales, and PUBLICAR_ADMINS. */
+/** One project through a token, whatever its region. */
+export async function abrirCon(token: string, projectId: string): Promise<Lado> {
+  const servidor = await resolveProjectBaseUrl(token, projectId);
+  return { projectId, servidor, cliente: clienteTrimble(servidor, token) };
+}
+
+/**
+ * The account connected for a pair of projects (it only opens those two), or
+ * the general one (`par` null). Its token is read once per request.
+ */
+export function tecnicoCon(store: PublicarStore, par: Par | null): Tecnico {
+  let leido: Promise<string | null> | null = null;
+  const leer = () => (leido ??= tokenTecnico(store, cuentaDeps(), false, par));
+  const token = async (projectId: string) => {
+    if (par && projectId !== par.origen && projectId !== par.destino) throw new PublicarError("Esa cuenta solo se usa en su pareja de proyectos.", 403, "otra-pareja");
+    const t = await leer();
+    if (!t) throw new PublicarError("No hay una cuenta conectada.", 503, "sin-cuenta");
+    return t;
+  };
+  return {
+    cuenta: async () => {
+      if (!(await leer())) return null;
+      const c = await store.getCuenta(par);
+      return { email: c?.cuentaEmail || "la cuenta conectada", nombre: c?.cuentaNombre, conectadaEn: c?.conectadaEn, conectadaPorId: c?.conectadaPorId };
+    },
+    abrir: async (id) => abrirCon(await token(id), id),
+    nombreProyecto: async (id) => {
+      const t = await token(id);
+      return (await getProjectDetails(await resolveProjectBaseUrl(t, id), t, id)).name ?? "";
+    },
+  };
+}
+
+/** The connected accounts' settings: the Trimble app of Manuales, and PUBLICAR_ADMINS. */
 export function cuentaDeps(): DepsCuenta {
   return {
     oauth: oauthConfig(),
@@ -67,18 +100,9 @@ export async function handle(req: NextRequest, run: (ctx: RouteContext) => Promi
   try {
     const [caller, servidor] = await Promise.all([resolveCaller(token, projectId), resolveProjectBaseUrl(token, projectId)]);
     const aqui: Lado = { projectId, servidor, cliente: clienteTrimble(servidor, token) };
-    const abrir = async (id: string): Promise<Lado> => {
-      const s = await resolveProjectBaseUrl(token, id);
-      return { projectId: id, servidor: s, cliente: clienteTrimble(s, token) };
-    };
+    const abrir = (id: string) => abrirCon(token, id);
     const store = publicarStore();
-    // The connected account's token, read once per request (null: not connected).
-    let tecnica: Promise<string | null> | null = null;
-    const tokenTecnica = async () => {
-      const t = await (tecnica ??= tokenTecnico(store, cuentaDeps()));
-      if (!t) throw new PublicarError("No hay una cuenta conectada.", 503, "sin-cuenta");
-      return t;
-    };
+    const deParejas = new Map<string, Tecnico>();
     return await run({
       projectId,
       caller,
@@ -88,20 +112,11 @@ export async function handle(req: NextRequest, run: (ctx: RouteContext) => Promi
         abrir,
         esAdmin: async (id) => (id === projectId ? caller : await resolveCaller(token, id)).isAdmin,
         nombreProyecto: async (id) => (await getProjectDetails(await resolveProjectBaseUrl(token, id), token, id)).name ?? "",
-        tecnico: {
-          cuenta: async () => {
-            if (!(await (tecnica ??= tokenTecnico(store, cuentaDeps())))) return null;
-            return { email: (await store.getCuenta())?.cuentaEmail || "la cuenta conectada" };
-          },
-          abrir: async (id) => {
-            const t = await tokenTecnica();
-            const s = await resolveProjectBaseUrl(t, id);
-            return { projectId: id, servidor: s, cliente: clienteTrimble(s, t) };
-          },
-          nombreProyecto: async (id) => {
-            const t = await tokenTecnica();
-            return (await getProjectDetails(await resolveProjectBaseUrl(t, id), t, id)).name ?? "";
-          },
+        tecnico: tecnicoCon(store, null),
+        tecnicoDe: (origen, destino) => {
+          const clave = `${origen}>${destino}`;
+          if (!deParejas.has(clave)) deParejas.set(clave, tecnicoCon(store, { origen, destino }));
+          return deParejas.get(clave)!;
         },
       },
       tc: tcCon(token),

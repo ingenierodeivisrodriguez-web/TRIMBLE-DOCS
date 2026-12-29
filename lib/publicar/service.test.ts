@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ADMIN_LAB, ANA, escenario, LUIS, recibir } from "./pruebas/escenario";
-import { cambiarEstado, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, revisarAcceso, sincronizar } from "./service";
+import { cambiarEstado, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, sincronizar } from "./service";
 import type { PlanSincronizacion } from "./types";
 
 test("solo un administrador del destino define la carpeta de recepción, y queda en la actividad", async () => {
@@ -163,7 +163,7 @@ test("dos personas no copian el mismo archivo a la vez", async () => {
 test("sin ser miembro del destino solo se publica si definió la carpeta de recepción; sin nadie en los dos ni cuenta conectada, el plan avisa", async () => {
   const e = escenario();
   const luis = () => e.ctx("SELVIA", LUIS, ["SELVIA"]);
-  await assert.rejects(() => publicar(luis(), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" }), /no ha definido una carpeta de recepción/);
+  await assert.rejects(() => publicar(luis(), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" }), /elige una carpeta que ya haya autorizado alguien con permiso allá/);
   await assert.rejects(() => recepcionHacia(luis(), "LAB"), /no ha definido una carpeta de recepción/);
   await recibir(e);
   const r = await publicar(luis(), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" });
@@ -243,21 +243,6 @@ test("quien publica sin ver el destino le da su nombre real al proyecto origen e
   await publicar(e.ctx("SELVIA", LUIS, ["SELVIA"]), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" });
   const [rec] = (await getRecepciones(e.ctx("LAB", ADMIN_LAB, ["LAB"]))).recepciones;
   assert.equal(rec.origenNombre, "Selvia");
-});
-
-test("la revisión de acceso dice qué le falta a la cuenta conectada en cada carpeta", async () => {
-  const e = escenario();
-  assert.match((await revisarAcceso(e.ctx("LAB", ADMIN_LAB))).comprobaciones[0].mensaje, /no hay una cuenta conectada/);
-  assert.match((await revisarAcceso(e.ctx("LAB", ADMIN_LAB, ["LAB"], ["SELVIA"]))).comprobaciones[1].mensaje, /Invita a publicaciones@dyco\.co a este proyecto/);
-  await recibir(e);
-  e.nube.carpetas.get(e.recibidos)!.permiso = "READ";
-  const { comprobaciones } = await revisarAcceso(e.ctx("LAB", ADMIN_LAB, ["LAB"], ["LAB", "SELVIA"]));
-  const rec = comprobaciones.find((c) => c.que.startsWith("Recepción de"))!;
-  assert.equal(rec.ok, false);
-  assert.match(rec.mensaje, /Solo puede leer «Laboratorio \/ Recibidos»/);
-  await publicar(e.ctx("SELVIA", ANA), { destino: "LAB", items: [{ tipo: "carpeta", id: e.planos }], nota: "" });
-  const desdeOrigen = (await revisarAcceso(e.ctx("SELVIA", ANA, ["SELVIA", "LAB"], ["LAB", "SELVIA"]))).comprobaciones;
-  assert.equal(desdeOrigen.find((c) => c.que === "Publicado: Planos")?.ok, true);
 });
 
 test("si Trimble no copia entre proyectos, el servidor sube el archivo y la copia se registra al confirmarse", async () => {

@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   return handle(req, async (ctx) => NextResponse.json(await getPublicaciones(ctx)));
 }
 
-/** { destino, items: [{ tipo, id }], nota } */
+/** { destino, carpetaId, items: [{ tipo, id }], nota, modo, proposito, frecuencia, proximaRevision } */
 export async function POST(req: NextRequest) {
   return handle(req, async (ctx) => NextResponse.json(await publicar(ctx, await readJson(req))));
 }

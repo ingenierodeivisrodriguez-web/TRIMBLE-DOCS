@@ -78,6 +78,11 @@ export interface Recepcion {
 }
 
 export type EstadoPublicacion = "activa" | "detenida" | "retirada";
+/** "mantener": every new version is copied. "una-vez": copied once, then it stops by itself. */
+export type Modo = "mantener" | "una-vez";
+export type Proposito = "informacion" | "coordinacion" | "construccion";
+/** "manual": reviewed whenever someone opens the extension. The others wait for their date. */
+export type Frecuencia = "manual" | "diaria" | "semanal" | "mensual";
 
 export interface Publicacion {
   id: string;
@@ -91,6 +96,14 @@ export interface Publicacion {
   nombre: string;
   ruta: string;
   estado: EstadoPublicacion;
+  modo: Modo;
+  /** The folder chosen when publishing (null: published before, with the reception folder). */
+  carpetaDestinoId: string | null;
+  carpetaDestinoRuta: string;
+  proposito: Proposito | null;
+  frecuencia: Frecuencia;
+  /** "AAAA-MM-DD", a Colombian day; null when it isn't periodic. */
+  proximaRevision: string | null;
   /** Where it lives in the destination (set with the first copy). */
   destinoCarpetaId: string | null;
   destinoCarpetaRuta: string;
@@ -197,6 +210,8 @@ export interface PlanSincronizacion {
   conAvisos: number;
   /** Publications waiting for a user who belongs to both projects. */
   sinUsuario: number;
+  /** New versions of periodic publications that wait for their date. */
+  programadas: number;
 }
 
 /** One side of a file waiting for a decision, as Trimble has it now. */
@@ -243,32 +258,78 @@ export interface PasoArchivo {
   diferencia?: boolean;
 }
 
-/** A project one can publish to: one of the user's, or one whose reception folder expects this project. */
+/** A folder of another project where this one may publish even without belonging there. */
+export interface CarpetaAutorizada {
+  id: string;
+  ruta: string;
+  por: "recepcion" | "paquete";
+}
+
+export interface ElementoPaquete {
+  tipo: "archivo" | "carpeta";
+  id: string;
+  nombre: string;
+  ruta: string;
+}
+
+/** What is published often, saved by name in the origin project. */
+export interface Paquete {
+  id: string;
+  nombre: string;
+  origenProyecto: string;
+  elementos: ElementoPaquete[];
+  destinoProyecto: string;
+  destinoNombre: string;
+  carpetaId: string;
+  carpetaRuta: string;
+  /** Saved by someone with full access to that folder: the others may publish there too. */
+  carpetaAutorizada: boolean;
+  proposito: Proposito | null;
+  frecuencia: Frecuencia;
+  activo: boolean;
+  creadoPor: string | null;
+  creadoPorId: string | null;
+  creado: string;
+  actualizado: string;
+}
+
+/** A project one can publish to: one of the user's, or one with a folder authorized for this project. */
 export interface DestinoInfo {
   id: string;
   nombre: string;
-  /** The user belongs to it (otherwise only the technical account copies there). */
+  /** The user belongs to it (otherwise only the folders below, and someone else's session copies). */
   miembro: boolean;
-  recepcion: Recepcion | null;
+  carpetas: CarpetaAutorizada[];
 }
 
-/** The technical account as everyone sees it (never its tokens). */
-export interface CuentaInfo {
-  conectada: boolean;
-  email: string;
-  nombre: string;
-  conectadaEn: string | null;
-  renovadaEn: string | null;
-  conectadaPor: string | null;
-  /** This person may connect or disconnect it (their id is in PUBLICAR_ADMINS). */
-  administra: boolean;
-  /** Their Trimble user id, to add it to PUBLICAR_ADMINS. */
-  miId: string;
-  /** What the server is missing to use it at all. */
-  faltan: string[];
+/** A pair of projects that publish to each other, and the account that copies between them (never its tokens). */
+export interface Pareja {
+  origenProyecto: string;
+  origenNombre: string;
+  destinoProyecto: string;
+  destinoNombre: string;
+  cuenta: {
+    nombre: string;
+    email: string;
+    /** The account shared by every pair, not one connected for this pair. */
+    general: boolean;
+    conectadaEn: string | null;
+    /** The caller may disconnect it. */
+    puedeDesconectar: boolean;
+  } | null;
+  /** Why the connected account can't be used, if so (its session lapsed...). */
+  problema: string;
+  /** The connected account opens both projects. */
+  enAmbos: boolean;
+  /** The caller belongs to both, so they may connect their own account. */
+  yoEnAmbos: boolean;
+  /** It reads what is published / has full access where it arrives; null: nothing to check yet. */
+  lectura: boolean | null;
+  escritura: boolean | null;
+  comprobaciones: Comprobacion[];
 }
 
-/** One check of what the technical account can do in this project. */
+/** One check of what the connected account can do. */
 export interface Comprobacion {
   que: string;
   ok: boolean;
