@@ -28,7 +28,12 @@ pestaña Configuración**: quedan dos pestañas, Publicar y Actividad.
    `revisiones` (están en git, 9319aa4). Las tablas `publicar_cuenta*` y
    `publicar_oauth_estados` quedan sin uso. No volver a proponer cuentas
    conectadas, buzón ni revisión automática si el dueño no lo pide.
-3. Reemplazar, Conservar y Volver a copiar exigen acceso completo de la persona
+3. La tarjeta de abajo es **"Publicado desde este proyecto"**: solo lo que sale
+   de aquí (`enviadasDesde`); lo recibido se lee en Actividad → Recibidos. Sin
+   cambio Enviado/Recibido. "Dejar de actualizar" (`botonDe`) solo en modo
+   `mantener` activo, nunca en "Copiar solo una vez"; en pausa, "Reanudar". Lo
+   pulsan quien publicó o un administrador **del origen** (`puedeAjustar`).
+4. Reemplazar, Conservar y Volver a copiar exigen acceso completo de la persona
    en la carpeta del archivo, o administrar el destino (`permiso.ts`, 403). Quien
    está solo en el destino puede conservar, no reemplazar (`puedeCopiar`).
 
@@ -41,7 +46,7 @@ otra vez); «Al día» sin estarlo (la revisión mira el destino: `diferencia` o
 queda montado con `hidden`), `Franja` (revisión; `pedido` la vuelve a correr),
 `PublicarTab` + `ElegirOrigen` + `ElegirCarpeta` + `Paquetes`,
 `ListaPublicaciones` (una fila por publicación; por archivo en Por decidir, Error,
-Retirado y Falta; Enviado/Recibido), `DecidirVersion`, `ActividadTab` (CSV).
+Retirado y Falta), `DecidirVersion`, `ActividadTab` (CSV).
 Estilos en `ui/publicar.module.css`. `Explorador.tsx` se queda:
 lo usan Flujos documentales y Presupuesto. `DateField` (propiedades) tiene la
 opción `icono` para el botón dentro del campo.

@@ -386,12 +386,11 @@ export async function publicar(ctx: Ctx, body: unknown): Promise<{ publicadas: s
     const mismaCarpeta =
       !carpeta || !existente || (existente.carpetaDestinoId ? existente.carpetaDestinoId === carpeta.id : (existente.tipo === "archivo" && existente.destinoCarpetaId ? existente.destinoCarpetaId : recepcion?.carpetaId) === carpeta.id);
     if (existente?.estado === "activa") {
-      avisos.push(
-        mismaCarpeta
-          ? await ajustar(ctx, existente, nombre, pedido)
-          : `“${nombre}” ya está publicado en «${existente.destinoCarpetaRuta || existente.carpetaDestinoRuta || recepcion?.carpetaRuta || destinoNombre}»: para enviarlo a otra carpeta, primero deja de actualizarlo.`
-      );
-      continue;
+      const impide = mismaCarpeta ? await ajustar(ctx, existente, nombre, pedido) : await impideOtraCarpeta(ctx, existente, nombre, recepcion?.carpetaRuta || destinoNombre);
+      if (impide) {
+        avisos.push(impide);
+        continue;
+      }
     }
     const datos = {
       origenNombre,
@@ -434,13 +433,26 @@ function comoSeActualiza(p: Pick<Publicacion, "modo" | "frecuencia" | "proximaRe
   return p.modo === "una-vez" ? "Copia única." : p.frecuencia === "manual" ? "" : `Actualización ${textoFrecuencia(p.frecuencia, p.proximaRevision)}.`;
 }
 
+/**
+ * Why something active can't be sent to another folder now, or "". What is
+ * kept up to date is paused first; a single copy still under way has no such
+ * button, so publishing it again is enough (unless it's being copied).
+ */
+async function impideOtraCarpeta(ctx: Ctx, p: Publicacion, nombre: string, porOmision: string): Promise<string> {
+  const ya = `“${nombre}” ya está publicado en «${p.destinoCarpetaRuta || p.carpetaDestinoRuta || porOmision}»`;
+  if (p.modo === "mantener") return `${ya}: para enviarlo a otra carpeta, primero deja de actualizarlo.`;
+  if (!puedeAjustar(ctx, p)) return `${ya}. Solo quien lo publicó o un administrador lo envía a otra carpeta.`;
+  const copiando = (await ctx.store.archivos([p.id])).some((s) => s.enCursoHasta && s.enCursoHasta > iso(ctx));
+  return copiando ? `${ya} y se está copiando ahora: cuando termine, publícalo en la otra carpeta.` : "";
+}
+
 /** Publishing again what is already active in that folder only changes how it's kept up to date. Returns what to say. */
 async function ajustar(ctx: Ctx, p: Publicacion, nombre: string, pedido: Pedido): Promise<string> {
   const ya = `“${nombre}” ya está publicado en ${p.destinoNombre}`;
   const cambia = p.frecuencia !== pedido.frecuencia || p.proximaRevision !== pedido.proximaRevision || p.proposito !== pedido.proposito || p.modo !== pedido.modo;
   if (!cambia) return `${ya}.`;
   if (pedido.modo === "una-vez" && p.modo === "mantener") return `${ya} y se mantiene al día: no hace falta copiarlo aparte.`;
-  if (p.publicadoPorId !== ctx.caller.id && !ctx.caller.isAdmin) return `${ya}. Solo quien lo publicó o un administrador cambia cómo se actualiza.`;
+  if (!puedeAjustar(ctx, p)) return `${ya}. Solo quien lo publicó o un administrador cambia cómo se actualiza.`;
   const nueva = await ctx.store.actualizarPublicacion(p.id, { modo: pedido.modo, proposito: pedido.proposito, frecuencia: pedido.frecuencia, proximaRevision: pedido.proximaRevision });
   await registrar(ctx, { ...p, publicacionId: p.id }, "publicar", { nombre: p.tipo === "carpeta" ? `${nombre} (carpeta)` : nombre, nota: `Cambió cómo se actualiza: ${textoFrecuencia(nueva.frecuencia, nueva.proximaRevision)}.` });
   return `${ya}: ahora se actualiza ${textoFrecuencia(nueva.frecuencia, nueva.proximaRevision)}.`;
@@ -477,14 +489,18 @@ async function publicacionDeAqui(ctx: Ctx, id: string): Promise<Publicacion> {
   return p;
 }
 
-/** { id, accion: "detener" | "reanudar" }: whoever published it, or an administrator of this project. */
+/** Who changes how a publication is updated: whoever published it, or an administrator of the project it comes from. */
+const puedeAjustar = (ctx: Ctx, p: Publicacion) => p.publicadoPorId === ctx.caller.id || (ctx.caller.isAdmin && ctx.projectId === p.origenProyecto);
+
+/** { id, accion: "detener" | "reanudar" }. Something copied only once has no updating to pause. */
 export async function cambiarEstado(ctx: Ctx, body: unknown) {
   const o = (body ?? {}) as Record<string, unknown>;
   const p = await publicacionDeAqui(ctx, String(o.id ?? ""));
-  if (p.publicadoPorId !== ctx.caller.id && !ctx.caller.isAdmin) throw new PublicarError("Solo quien la publicó o un administrador del proyecto puede detenerla o reanudarla.", 403, "no-autorizado");
+  if (!puedeAjustar(ctx, p)) throw new PublicarError(`Solo quien la publicó o un administrador de ${p.origenNombre || "el proyecto origen"} puede pausarla o reanudarla.`, 403, "no-autorizado");
   if (o.accion === "detener" && p.estado === "activa") {
+    if (p.modo === "una-vez") throw new PublicarError("Se copia una sola vez: no tiene una actualización que pausar.");
     await ctx.store.actualizarPublicacion(p.id, { estado: "detenida" });
-    await registrar(ctx, { ...p, publicacionId: p.id }, "detener", { nombre: p.nombre, nota: "Deja de actualizarse; lo copiado queda en el destino." });
+    await registrar(ctx, { ...p, publicacionId: p.id }, "detener", { nombre: p.nombre, nota: "En pausa: no se envían versiones nuevas; lo copiado queda en el destino." });
   } else if (o.accion === "reanudar" && p.estado === "detenida") {
     // A single copy that finished has nothing left to do: resuming it means keeping it up to date.
     const pasa = p.modo === "una-vez" && (await todoResuelto(ctx, p.id));
@@ -725,7 +741,7 @@ async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
     }
     if (faltan.length) {
       resultado.avisos.push(
-        `${etiqueta}: ${faltan.length === 1 ? `“${nombreCompleto(faltan[0])}” falta en el destino` : `${faltan.length} archivos faltan en el destino`} (se borró, se movió o cambió de nombre). No se copia solo: alguien con permiso en esa carpeta puede volver a copiarlo.`
+        `${etiqueta}: ${faltan.length === 1 ? `“${nombreCompleto(faltan[0])}” falta en el destino` : `${faltan.length} archivos faltan en el destino`} (se borró, se movió o cambió de nombre). No se copia solo: alguien con permiso en esa carpeta puede volver a copiarlo desde la pestaña Publicar${ctx.projectId === p.origenProyecto ? "" : ` de ${p.origenNombre}`}, con el filtro «Falta en destino».`
       );
       if (nuevasFaltas && leer) {
         const sinCarpeta: ArchivoSeguido[] = [];
@@ -826,7 +842,7 @@ async function terminar(
  */
 async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, recopiar: otraVez = false }: { siVersion?: string | null; recopiar?: boolean }): Promise<PasoArchivo> {
   const { s, p, o, d } = await contexto(ctx, archivoId);
-  if (p.estado !== "activa") return { ok: false, mensaje: "Esa publicación no está activa." };
+  if (p.estado !== "activa") return { ok: false, pausada: p.estado === "detenida", mensaje: "Esa publicación no está activa." };
   if (!p.destinoCarpetaId) return { ok: false, mensaje: "La publicación aún no tiene carpeta en el destino." };
   if (siVersion && s.estado !== "diferencia") return { ok: false, mensaje: "Ese archivo no tiene una diferencia por decidir." };
   if (otraVez && s.estado !== "falta") return { ok: false, mensaje: "Ese archivo no falta en el destino." };
@@ -1035,7 +1051,7 @@ async function recopiar(ctx: Ctx, archivoId: string): Promise<PasoArchivo> {
   const { s, p } = await seguido(ctx, archivoId);
   await exigirEditarDestino(ctx, p, s.subcarpeta, true);
   if (p.destinoCarpetaId && !(await leerCarpeta((await ladoDe(ctx, p.destinoProyecto)).cliente, p.destinoCarpetaId)).carpeta) {
-    return { ok: false, mensaje: `La carpeta «${p.destinoCarpetaRuta}» ya no está en el destino: deja de actualizar esta publicación y publica otra vez.` };
+    return { ok: false, mensaje: `La carpeta «${p.destinoCarpetaRuta}» ya no está en el destino: ${p.modo === "una-vez" ? "publica otra vez en otra carpeta" : "deja de actualizar esta publicación y publica otra vez"}.` };
   }
   return copiarArchivo(ctx, archivoId, { recopiar: true });
 }

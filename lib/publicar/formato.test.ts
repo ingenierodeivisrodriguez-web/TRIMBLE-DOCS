@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { archivosPorDecidir, contenido, csvActividad, estadoDe, filtrarActividad, listar, persona, resumenRevision, rutaCorta, textoConteo, versiones, type Revision } from "./formato";
+import { archivosPorDecidir, botonDe, contenido, csvActividad, enviadasDesde, estadoDe, filtrarActividad, listar, persona, resumenRevision, rutaCorta, textoConteo, textoRitmo, versiones, type Revision } from "./formato";
 import type { ArchivoSeguido, EntradaActividad, EstadoArchivo, PublicacionInfo } from "./types";
 
 const archivo = (estado: EstadoArchivo, nombre = "EST-001.pdf", subcarpeta = "") => ({ id: nombre + estado, estado, nombre, subcarpeta }) as ArchivoSeguido;
@@ -69,20 +69,40 @@ test("una publicación dice primero lo que hay que atender, y «Al día» solo s
   assert.equal(de({ estado: "detenida", modo: "una-vez", archivos: [archivo("al-dia")] }), "Copiado una vez");
 });
 
+test("la tarjeta de publicaciones solo lleva lo que este proyecto envía, nunca lo que recibe", () => {
+  const pubs = [publicacion({ id: "sale", origenProyecto: "LAB", destinoProyecto: "MP" }), publicacion({ id: "llega", origenProyecto: "MP", destinoProyecto: "LAB" })];
+  assert.deepEqual(enviadasDesde(pubs, "LAB").map((p) => p.id), ["sale"]);
+  assert.deepEqual(enviadasDesde([pubs[1]], "LAB"), []);
+});
+
+test("«Dejar de actualizar» sale solo en lo que se mantiene al día; en pausa, «Reanudar»; y cada fila dice su frecuencia", () => {
+  const boton = (x: Partial<PublicacionInfo>) => botonDe(publicacion({ archivos: [archivo("al-dia")], ...x }))?.texto ?? null;
+  assert.equal(boton({ frecuencia: "semanal" }), "Dejar de actualizar");
+  assert.equal(boton({ frecuencia: "manual" }), "Dejar de actualizar");
+  assert.equal(boton({ estado: "detenida", frecuencia: "semanal" }), "Reanudar");
+  assert.equal(boton({ modo: "una-vez", archivos: [archivo("pendiente")] }), null);
+  assert.equal(boton({ modo: "una-vez", archivos: [archivo("error")] }), null);
+  assert.equal(boton({ modo: "una-vez", estado: "detenida" }), "Mantener al día");
+  assert.equal(boton({ estado: "retirada" }), null);
+  const ritmo = (x: Partial<PublicacionInfo>) => textoRitmo(publicacion(x));
+  assert.deepEqual([ritmo({ frecuencia: "diaria" }), ritmo({ frecuencia: "semanal" }), ritmo({ frecuencia: "mensual" }), ritmo({ frecuencia: "manual" }), ritmo({ modo: "una-vez", frecuencia: "manual" })], ["Cada día", "Cada semana", "Cada mes", "Al abrir la extensión", "Solo una vez"]);
+});
+
 test("la lista muestra publicaciones o, para lo que hay que atender, sus archivos; lo pausado no pide decisiones", () => {
   const pubs = [
     publicacion({ archivos: [archivo("diferencia", "Plano N2.dwg"), archivo("al-dia", "Vigas.dwg")] }),
     publicacion({ id: "p2", nombre: "Muros", proposito: "coordinacion", archivos: [archivo("al-dia", "Muros.dwg")] }),
     publicacion({ id: "p3", estado: "detenida", archivos: [archivo("diferencia", "Viejo.dwg")] }),
     publicacion({ id: "p4", estado: "retirada", archivos: [archivo("retirado", "Quitado.dwg")] }),
+    publicacion({ id: "p5", estado: "detenida", modo: "una-vez", archivos: [archivo("al-dia", "Unico.dwg")] }),
   ];
   const ids = (f: Parameters<typeof listar>[1], t = "") => listar(pubs, f, t).publicaciones.map((p) => p.id);
   const nombres = (f: Parameters<typeof listar>[1], t = "") => listar(pubs, f, t).archivos?.map((x) => x.archivo.nombre);
-  assert.deepEqual(ids("todos"), ["p1", "p2", "p3", "p4"]);
+  assert.deepEqual(ids("todos"), ["p1", "p2", "p3", "p4", "p5"]);
   assert.deepEqual(ids("todos", "coordinación"), ["p2"]);
   assert.deepEqual(ids("todos", "vigas"), ["p1"]);
   assert.deepEqual(ids("al-dia"), ["p2"]);
-  assert.deepEqual(ids("pausado"), ["p3"]);
+  assert.deepEqual(ids("pausado"), ["p3"], "una copia única terminada no está en pausa");
   assert.deepEqual(nombres("por-decidir"), ["Plano N2.dwg"]);
   assert.deepEqual(nombres("por-decidir", "muros"), []);
   assert.deepEqual(nombres("retirado"), ["Quitado.dwg"]);

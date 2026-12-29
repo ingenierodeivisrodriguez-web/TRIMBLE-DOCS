@@ -5355,11 +5355,13 @@ Después de publicar, reanudar, resolver o volver a copiar, revisa otra vez sola
    se elige el proyecto destino, la **carpeta destino** ("Elegir carpeta…"), si
    lleva **actualización periódica**, para qué sirve (Información, Coordinación
    o Construcción; opcional) y una nota. Arriba se escoge **Mantener al día** o
-   **Copiar solo una vez**. Debajo, **Publicado desde este proyecto**: una fila
-   por publicación (se abre para ver sus archivos), con filtros por estado,
-   buscador y "Dejar de actualizar" / "Reanudar" para quien publicó o un
-   administrador. Si otros proyectos publican aquí, aparece el cambio
-   **Enviado / Recibido**.
+   **Copiar solo una vez**. Debajo, **Publicado desde este proyecto**: solo lo
+   que este proyecto envía, una fila por publicación (se abre para ver sus
+   archivos) con su estado, el proyecto y la carpeta destino, la frecuencia
+   ("Cada día", "Cada semana", "Cada mes", "Al abrir la extensión" o "Solo una
+   vez") y la fecha, con filtros por estado y buscador. Lo que otros proyectos
+   publican aquí se consulta en **Actividad → Recibidos**; si algo recibido
+   espera una decisión, "Resolver" sigue saliendo en la franja.
 2. **Actividad**: todo lo publicado desde o hacia el proyecto (abajo).
 
 ### Publicar
@@ -5384,8 +5386,16 @@ Después de publicar, reanudar, resolver o volver a copiar, revisa otra vez sola
   origen, y la fecha pasa al siguiente periodo. Sin marcar, las versiones nuevas
   llegan cada vez que abre la extensión alguien que esté en los dos proyectos.
   Los días son de Colombia.
-- Lo ya publicado y activo no se duplica; lo detenido o retirado se puede
-  publicar otra vez.
+- **Dejar de actualizar** pone la publicación en pausa: no se envían versiones
+  nuevas al destino hasta pulsar **Reanudar**, y las dos cosas quedan en la
+  Actividad. Sale solo en lo que se mantiene al día (con o sin fecha), nunca en
+  lo que se copia una sola vez: eso, al terminar, queda "Copiado una vez" y
+  ofrece "Mantener al día". Pueden pulsarlo quien publicó y los administradores
+  del proyecto **origen**; un administrador del destino no (29-12-2026).
+- Lo ya publicado y activo no se duplica; lo pausado o retirado se puede
+  publicar otra vez. Para enviar a otra carpeta algo que se mantiene al día,
+  primero se pausa; una copia única que no ha terminado se publica otra vez en
+  la carpeta correcta.
 - **Paquetes** ([`lib/publicar/paquetes.ts`](lib/publicar/paquetes.ts)): lo que
   se publica seguido (elementos, destino, carpeta, propósito y periodicidad) se
   guarda con un nombre y lo usa cualquier miembro del origen. Solo lo cambia o
@@ -5428,7 +5438,8 @@ decide qué hacer con cada archivo):
 - si la copia **ya no está** (la borraron, la movieron o le cambiaron el
   nombre), pasa a **"Falta en el destino"**: no se copia sola; la franja y la
   Actividad lo dicen, y alguien con permiso en esa carpeta puede pulsar "Volver
-  a copiar". Si el destino no se puede leer, no se dice que falta.
+  a copiar" en el proyecto que publica (filtro "Falta en destino"). Si el
+  destino no se puede leer, no se dice que falta.
 
 **Los tres caminos de la copia** ([`lib/publicar/copiar.ts`](lib/publicar/copiar.ts)),
 en este orden, para que el visor espere menos la conversión de los modelos: (a)

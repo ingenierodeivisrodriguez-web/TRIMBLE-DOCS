@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { fechaHora } from "../../lib/compras/formato";
 import type { PublicarApi } from "../../lib/publicar/client";
-import { contenido, dia, ESTADO_ARCHIVO, estadoDe, FilaArchivo, FiltroLista, FILTROS_LISTA, listar, NOMBRE_PROPOSITO, persona, rutaCorta, textoConteo, versiones } from "../../lib/publicar/formato";
+import { botonDe, contenido, dia, enviadasDesde, ESTADO_ARCHIVO, estadoDe, FilaArchivo, FiltroLista, FILTROS_LISTA, listar, NOMBRE_PROPOSITO, persona, rutaCorta, textoConteo, textoRitmo, versiones } from "../../lib/publicar/formato";
 import { textoFrecuencia } from "../../lib/publicar/periodo";
 import type { ArchivoSeguido, PublicacionInfo } from "../../lib/publicar/types";
 import { message } from "../presupuesto/ui";
 import { copiarSeguido } from "./copiar";
-import { Boton, Buscador, Icono, NombreIcono, Nota, Pastilla, Segmentos, Tarjeta } from "./ui/piezas";
+import { Boton, Buscador, Icono, NombreIcono, Nota, Pastilla, Tarjeta } from "./ui/piezas";
 import s from "./ui/publicar.module.css";
 
 const ICONO: Partial<Record<string, NombreIcono>> = { "al-dia": "listo", "por-decidir": "error", error: "error", falta: "error" };
@@ -17,10 +17,10 @@ const ICONO: Partial<Record<string, NombreIcono>> = { "al-dia": "listo", "por-de
 const Para = ({ p }: { p: PublicacionInfo }) => (p.proposito ? <Pastilla tono="azul">{NOMBRE_PROPOSITO[p.proposito]}</Pastilla> : null);
 
 /**
- * What this project publishes (or, on the other side, receives). "Todos",
- * "Al día" and "Pausado" list publications, which open to show their files;
- * the other filters list the files themselves, with what a person can do
- * about each one.
+ * What this project sends to others, and only that: what it receives is in
+ * the activity. "Todos", "Al día" and "Pausado" list publications, which open
+ * to show their files; the other filters list the files themselves, with what
+ * a person can do about each one.
  */
 export default function ListaPublicaciones({
   api,
@@ -42,7 +42,6 @@ export default function ListaPublicaciones({
   onRevisar: () => void;
   onResolver: (archivos: string[]) => void;
 }) {
-  const [lado, setLado] = useState<"enviado" | "recibido">("enviado");
   const [filtro, setFiltro] = useState<FiltroLista>("todos");
   const [buscado, setBuscado] = useState("");
   const [abierta, setAbierta] = useState<string | null>(null);
@@ -50,16 +49,11 @@ export default function ListaPublicaciones({
   const [error, setError] = useState("");
   const [hecho, setHecho] = useState("");
 
-  const recibidas = publicaciones.filter((p) => p.destinoProyecto === projectId);
-  const enviadas = publicaciones.filter((p) => p.origenProyecto === projectId);
-  // A project that only receives opens on what it receives.
-  const recibe = recibidas.length > 0 && (lado === "recibido" || !enviadas.length);
-  const suyas = recibe ? recibidas : enviadas;
-  const { publicaciones: filas, archivos } = listar(suyas, filtro, buscado);
-  const otro = (p: PublicacionInfo) => (recibe ? p.origenNombre : p.destinoNombre);
+  const enviadas = enviadasDesde(publicaciones, projectId);
+  const { publicaciones: filas, archivos } = listar(enviadas, filtro, buscado);
 
   async function cambiar(p: PublicacionInfo, accion: "detener" | "reanudar") {
-    if (accion === "detener" && !window.confirm(`¿Dejar de actualizar “${p.nombre}” en ${p.destinoNombre}? Lo ya copiado queda en el destino.`)) return;
+    if (accion === "detener" && !window.confirm(`¿Dejar de actualizar “${p.nombre}” en ${p.destinoNombre}? Queda en pausa: no se envían versiones nuevas hasta que se reanude. Lo ya copiado queda en el destino.`)) return;
     setOcupado(p.id);
     setError("");
     setHecho("");
@@ -69,7 +63,7 @@ export default function ListaPublicaciones({
       if (accion === "reanudar") {
         setHecho(`“${p.nombre}” se reanudó. Se está revisando si tiene algo por copiar.`);
         onRevisar();
-      }
+      } else setHecho(`“${p.nombre}” quedó en pausa: no se envían versiones nuevas a ${p.destinoNombre} hasta que se reanude.`);
     } catch (err) {
       setError(message(err));
     } finally {
@@ -115,46 +109,36 @@ export default function ListaPublicaciones({
   }
 
   function boton(p: PublicacionInfo) {
-    if (p.estado === "retirada") return <span />;
+    const b = botonDe(p);
+    if (!b) return <span />;
     const puede = p.publicadoPorId === yo || esAdmin;
-    const detener = p.estado === "activa";
     return (
-      <Boton disabled={!puede || !!ocupado} title={puede ? (detener ? "Lo ya copiado queda en el destino" : undefined) : "Solo quien lo publicó o un administrador del proyecto"} onClick={() => cambiar(p, detener ? "detener" : "reanudar")}>
-        {detener ? "Dejar de actualizar" : estadoDe(p).id === "una-vez" ? "Mantener al día" : "Reanudar"}
+      <Boton disabled={!puede || !!ocupado} title={puede ? (b.accion === "detener" ? "Lo ya copiado queda en el destino" : undefined) : "Solo quien lo publicó o un administrador de este proyecto"} onClick={() => cambiar(p, b.accion)}>
+        {b.texto}
       </Boton>
     );
   }
 
   return (
     <Tarjeta
-      titulo={recibe ? "Recibido en este proyecto" : "Publicado desde este proyecto"}
+      titulo="Publicado desde este proyecto"
       derecha={
-        <div className={s.linea} style={{ justifyContent: "flex-end" }}>
-          {recibidas.length > 0 && enviadas.length > 0 && (
-            <Segmentos
-              etiqueta="Lo que se envía o lo que se recibe"
-              opciones={[
-                { id: "enviado", texto: "Enviado" },
-                { id: "recibido", texto: "Recibido" },
-              ]}
-              valor={recibe ? "recibido" : "enviado"}
-              onCambio={setLado}
-              redondo
-            />
-          )}
-          <Buscador etiqueta="Buscar en las publicaciones" placeholder="Buscar documento o proyecto..." value={buscado} onChange={(e) => setBuscado(e.target.value)} />
-          <div className={s.chips} role="group" aria-label="Filtrar por estado">
-            {FILTROS_LISTA.map((f) => {
-              const n = f.id === "todos" || f.id === "al-dia" || f.id === "pausado" ? 0 : (listar(suyas, f.id, "").archivos?.length ?? 0);
-              return (
-                <button key={f.id} type="button" className={`${s.chip} ${f.id === "por-decidir" || f.id === "error" || f.id === "falta" ? s["chip-ambar"] : ""}`} aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>
-                  {f.texto}
-                  {n > 0 ? ` (${n})` : ""}
-                </button>
-              );
-            })}
+        enviadas.length > 0 && (
+          <div className={s.linea} style={{ justifyContent: "flex-end" }}>
+            <Buscador etiqueta="Buscar en las publicaciones" placeholder="Buscar documento o proyecto..." value={buscado} onChange={(e) => setBuscado(e.target.value)} />
+            <div className={s.chips} role="group" aria-label="Filtrar por estado">
+              {FILTROS_LISTA.map((f) => {
+                const n = f.id === "todos" || f.id === "al-dia" || f.id === "pausado" ? 0 : (listar(enviadas, f.id, "").archivos?.length ?? 0);
+                return (
+                  <button key={f.id} type="button" className={`${s.chip} ${f.id === "por-decidir" || f.id === "error" || f.id === "falta" ? s["chip-ambar"] : ""}`} aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>
+                    {f.texto}
+                    {n > 0 ? ` (${n})` : ""}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )
       }
       sinRelleno
     >
@@ -167,7 +151,6 @@ export default function ListaPublicaciones({
         {filas.map((p) => {
           const e = estadoDe(p);
           const abierto = abierta === p.id;
-          const lugar = recibe ? p.ruta : p.destinoCarpetaRuta || p.carpetaDestinoRuta || p.destinoNombre;
           return (
             <li key={p.id}>
               <div className={s.fila}>
@@ -176,11 +159,12 @@ export default function ListaPublicaciones({
                     {e.texto}
                   </Pastilla>
                 </span>
-                <span title={recibe ? "De dónde viene" : "Dónde llega"}>{lugar}</span>
+                <span title="Proyecto y carpeta destino">{p.destinoCarpetaRuta || p.carpetaDestinoRuta || p.destinoNombre}</span>
                 <button type="button" className={s.desplegar} aria-expanded={abierto} title={abierto ? "Ocultar los archivos" : "Ver los archivos"} onClick={() => setAbierta(abierto ? null : p.id)}>
                   <Icono nombre={abierto ? "abajo" : "derecha"} tamano={14} grosor={2.4} />
                   {contenido(p)}
                 </button>
+                <span title={p.estado === "activa" && p.modo === "mantener" ? `Se actualiza ${textoFrecuencia(p.frecuencia, p.proximaRevision)}` : undefined}>{textoRitmo(p)}</span>
                 <span title={`Publicado el ${fechaHora(p.publicado)}`}>{dia(p.publicado)}</span>
                 {boton(p)}
               </div>
@@ -196,7 +180,7 @@ export default function ListaPublicaciones({
             <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
               <strong style={{ marginRight: 10 }}>{a.nombre}</strong>
               <Para p={p} />
-              <div className={s.lugar}>{otro(p)}</div>
+              <div className={s.lugar}>{p.destinoNombre}</div>
               <div className={s.lugar}>
                 {rutaCorta(p.destinoCarpetaRuta || p.carpetaDestinoRuta)}
                 {a.subcarpeta ? `/${a.subcarpeta}` : ""}
@@ -209,7 +193,7 @@ export default function ListaPublicaciones({
         ))}
       </ul>
       {!(archivos ?? filas).length && (
-        <p className={s.vacio}>{!suyas.length ? "Todavía no se ha publicado nada desde este proyecto." : buscado.trim() ? "Nada coincide con lo que buscas." : filtro === "por-decidir" ? "No hay archivos por decidir." : "No hay nada con ese estado."}</p>
+        <p className={s.vacio}>{!enviadas.length ? "Aún no se han publicado archivos desde este proyecto." : buscado.trim() ? "Nada coincide con lo que buscas." : filtro === "por-decidir" ? "No hay archivos por decidir." : "No hay nada con ese estado."}</p>
       )}
     </Tarjeta>
   );

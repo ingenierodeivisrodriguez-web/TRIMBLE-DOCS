@@ -716,7 +716,7 @@ button.ficha[aria-pressed="true"] {
 }
 .fila {
   display: grid;
-  grid-template-columns: 170px minmax(180px, 1.6fr) minmax(170px, 1.2fr) 92px 172px;
+  grid-template-columns: 170px minmax(160px, 1.6fr) minmax(150px, 1.2fr) 120px 92px 172px;
   align-items: center;
   gap: 8px 16px;
   min-height: 54px;

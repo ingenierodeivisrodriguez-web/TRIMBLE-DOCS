@@ -99,6 +99,18 @@ test("una copia única no se cierra mientras un archivo espere una decisión", a
   await e.alDia(ana(e));
   const p = await unica(ana(e));
   assert.deepEqual([p.estado, p.archivos[0].estado], ["activa", "diferencia"]);
+  // It has no updating to pause: to send it elsewhere, it's published again.
+  await assert.rejects(() => cambiarEstado(ana(e), { id: p.id, accion: "detener" }), /no tiene una actualización que pausar/);
+  const obra = e.nube.sembrarCarpeta(e.proyectos.LAB.raiz, "Obra");
+  const aObra = { destino: "LAB", carpetaId: obra, items: [plano(e)], nota: "", modo: "una-vez" };
+  assert.match((await publicar(e.ctx("SELVIA", LUIS), aObra)).avisos[0], /Solo quien lo publicó o un administrador lo envía a otra carpeta/);
+  await e.store.actualizarArchivo(p.archivos[0].id, { enCursoHasta: new Date(Date.now() + 600_000).toISOString() });
+  assert.match((await publicar(ana(e), aObra)).avisos[0], /se está copiando ahora/);
+  await e.store.actualizarArchivo(p.archivos[0].id, { enCursoHasta: null });
+  assert.deepEqual((await publicar(ana(e), aObra)).publicadas, [p.id]);
+  await e.alDia(ana(e));
+  assert.deepEqual([e.enCarpeta(obra).length, (await unica(ana(e))).estado], [1, "detenida"]);
+  assert.equal(e.enCarpeta(e.recibidos).length, 1, "lo que había en la otra carpeta no se toca");
 });
 
 test("un paquete guardado por alguien con permiso autoriza su carpeta para quien no pertenece al destino", async () => {

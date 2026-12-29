@@ -58,7 +58,7 @@ export default function Franja({
         try {
           const p = await copiarSeguido(api, t.archivoId);
           if (p.ok && p.listo) r.copiados++;
-          else if (!p.diferencia && !p.ocupado) r.errores.push(`${t.nombre}: ${p.mensaje}`);
+          else if (!p.diferencia && !p.ocupado && !p.pausada) r.errores.push(`${t.nombre}: ${p.mensaje}`);
         } catch (err) {
           r.errores.push(`${t.nombre}: ${message(err)}`);
         }

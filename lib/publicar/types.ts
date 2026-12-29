@@ -258,6 +258,8 @@ export interface PasoArchivo {
   ocupado?: boolean;
   /** The destination has another content: a person decides. */
   diferencia?: boolean;
+  /** Its publication was paused meanwhile: not an error. */
+  pausada?: boolean;
 }
 
 /** A folder of another project where this one may publish even without belonging there. */

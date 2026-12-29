@@ -1,5 +1,6 @@
 /** How publications, files and activity read on screen. */
 import { fechaHora } from "../compras/formato";
+import { NOMBRE_FRECUENCIA } from "./periodo";
 import type { AccionActividad, ArchivoSeguido, EntradaActividad, EstadoArchivo, Proposito, PublicacionInfo } from "./types";
 
 /** The colors of the mock-ups' pills. */
@@ -73,6 +74,22 @@ export function estadoDe(p: PublicacionInfo): { id: Resumen; texto: string; tono
   return { id, ...RESUMEN[id] };
 }
 
+/** What this project sends to others. What it receives is read in the activity ("Recibidos"). */
+export const enviadasDesde = (publicaciones: PublicacionInfo[], projectId: string) => publicaciones.filter((p) => p.origenProyecto === projectId);
+
+/** How often it's copied: "Cada semana", "Solo una vez". */
+export const textoRitmo = (p: Pick<PublicacionInfo, "modo" | "frecuencia">) => (p.modo === "una-vez" ? "Solo una vez" : NOMBRE_FRECUENCIA[p.frecuencia]);
+
+/**
+ * The button of a publication, or null. Only what is kept up to date can be
+ * paused: something copied only once has no updating to stop.
+ */
+export function botonDe(p: PublicacionInfo): { accion: "detener" | "reanudar"; texto: string } | null {
+  if (p.estado === "retirada") return null;
+  if (p.estado === "activa") return p.modo === "mantener" ? { accion: "detener", texto: "Dejar de actualizar" } : null;
+  return { accion: "reanudar", texto: estadoDe(p).id === "una-vez" ? "Mantener al día" : "Reanudar" };
+}
+
 export type FiltroLista = "todos" | "al-dia" | "por-decidir" | "error" | "pausado" | "retirado" | "falta";
 
 export const FILTROS_LISTA: { id: FiltroLista; texto: string }[] = [
@@ -115,7 +132,7 @@ export function listar(publicaciones: PublicacionInfo[], filtro: FiltroLista, bu
   return {
     publicaciones: publicaciones.filter((p) => {
       if (filtro === "al-dia" && estadoDe(p).id !== "al-dia") return false;
-      if (filtro === "pausado" && p.estado !== "detenida") return false;
+      if (filtro === "pausado" && estadoDe(p).id !== "pausado") return false;
       return contiene([lugar(p), ...p.archivos.map((a) => a.nombre)].join(" "), buscado);
     }),
     archivos: null,

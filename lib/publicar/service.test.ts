@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TrimbleApiError } from "../trimbleApi";
+import type { PublicarError } from "./errores";
 import { ADMIN_LAB, ANA, escenario, LUIS, recibir } from "./pruebas/escenario";
 import { cambiarEstado, Ctx, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, sincronizar } from "./service";
 import type { PlanSincronizacion } from "./types";
@@ -136,7 +137,7 @@ test("un archivo borrado en el origen queda retirado y no se borra en el destino
   assert.equal((await getActividad(e.ctx("LAB", ADMIN_LAB), {})).entradas[0].accion, "retirado");
 });
 
-test("detener deja de actualizar y reanudar vuelve; solo quien publicó o un administrador", async () => {
+test("pausar deja de enviar versiones y reanudar vuelve; solo quien publicó o un administrador del origen", async () => {
   const e = escenario();
   await recibir(e);
   const { publicadas } = await publicar(e.ctx("SELVIA", ANA), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" });
@@ -145,8 +146,23 @@ test("detener deja de actualizar y reanudar vuelve; solo quien publicó o un adm
   await cambiarEstado(e.ctx("SELVIA", ANA), { id: publicadas[0], accion: "detener" });
   e.nube.sembrarArchivo(e.planos, "EST-001.pdf", "plano versión 2");
   assert.equal((await e.alDia(e.ctx("SELVIA", ANA))).plan.tareas.length, 0);
-  await cambiarEstado(e.ctx("LAB", ADMIN_LAB), { id: publicadas[0], accion: "reanudar" });
+  // An administrator of the project that receives doesn't decide what the origin sends.
+  await assert.rejects(() => cambiarEstado(e.ctx("LAB", ADMIN_LAB), { id: publicadas[0], accion: "reanudar" }), (err: PublicarError) => err.status === 403 && /administrador de Selvia/.test(err.message));
+  await cambiarEstado(e.ctx("SELVIA", { ...LUIS, isAdmin: true }), { id: publicadas[0], accion: "reanudar" });
   assert.equal((await e.alDia(e.ctx("SELVIA", ANA))).plan.tareas.length, 1);
+  const { entradas } = await getActividad(e.ctx("SELVIA", ANA), {});
+  assert.deepEqual(entradas.filter((x) => x.accion === "detener" || x.accion === "reanudar").map((x) => [x.accion, x.usuario]), [["reanudar", "Luis Pérez"], ["detener", "Ana Ruiz"]]);
+});
+
+test("si se pausa mientras se está copiando, lo que falta no se copia ni cuenta como error", async () => {
+  const e = escenario();
+  await recibir(e);
+  const { publicadas } = await publicar(e.ctx("SELVIA", ANA), { destino: "LAB", items: [{ tipo: "carpeta", id: e.planos }], nota: "" });
+  const plan = (await sincronizar(e.ctx("SELVIA", ANA), { paso: "plan" })) as PlanSincronizacion;
+  await cambiarEstado(e.ctx("SELVIA", ANA), { id: publicadas[0], accion: "detener" });
+  const r = (await sincronizar(e.ctx("SELVIA", ANA), { paso: "copiar", archivoId: plan.tareas[0].archivoId })) as PasoArchivo;
+  assert.deepEqual([r.ok, r.pausada], [false, true]);
+  assert.equal((await getPublicaciones(e.ctx("SELVIA", ANA))).publicaciones[0].archivos[0].estado, "pendiente");
 });
 
 test("dos personas no copian el mismo archivo a la vez", async () => {
