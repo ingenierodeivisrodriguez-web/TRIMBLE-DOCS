@@ -136,7 +136,7 @@ Herramientas incluidas:
   `/ra/guia#prueba`); ver `references/realidad-aumentada.md`.
 - Publicar entre proyectos: rediseño de 3 pestañas del 29-12-2026 (carpeta
   elegida al publicar, paquetes, periodicidad, cuenta por pareja) y 3 fallos
-  corregidos. Necesita ejecutar otra vez `supabase/publicar.sql`. Falta: que
+  corregidos, publicado (9319aa4) con el SQL ejecutado el mismo día. Falta: que
   managerbim@dyco.co pertenezca a MANAGER PROJECT y probar SELVIA → MANAGER
   PROJECT; saber cuál camino de copia evita la conversión del modelo; la
   revisión automática está apagada hasta que el dueño la apruebe. Ver
