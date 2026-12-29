@@ -3,20 +3,19 @@
  * publications and their files, keeping them up to date, and the activity.
  * The folder each one arrives in is chosen when publishing (destino.ts).
  *
- * Copies need one user who belongs to both projects: with their connected
- * account when it is (so copies don't wait for them to open the extension),
- * otherwise with the token of whoever opens the extension (in the origin or
- * the destination), if they belong to both.
+ * Copies are made with the session of whoever opens the extension (in the
+ * origin or the destination), if they belong to both projects; if they don't,
+ * they wait for somebody who does. No session is kept on the server.
  * Publishing to a project one isn't a member of needs its consent: a
  * folder someone with access there already authorized. A copy never
  * replaces silently what someone changed in the destination: it stays as a
  * "diferencia" until a person decides, and a copy deleted there isn't made
- * again on its own. Who may decide is asked with that person's own session
- * (permiso.ts), whoever's session makes the copy. Nothing is deleted anywhere.
+ * again on its own (who may decide: permiso.ts). Nothing is deleted anywhere.
  */
 import { buscarEnCarpeta, ClienteTrimble, crearCarpeta, estadoSubida, explicarEstado, leerCarpeta } from "../compras/cde";
 import { fechaHora } from "../compras/formato";
 import type { Caller } from "../propiedades/service";
+import { TrimbleApiError } from "../trimbleApi";
 import { ArchivoTrimble, copiarUltimaVersion, Lado, leerArchivo, situacionDe } from "./copiar";
 import { exigirCarpetaDestino } from "./destino";
 import { esIdTrimble, PublicarError } from "./errores";
@@ -28,14 +27,6 @@ import type { AccionActividad, ArchivoSeguido, Comparacion, EntradaActividad, Fr
 import { leerFrecuencia, leerModo, leerProposito, leerProximaRevision } from "./validar";
 
 export type { PasoArchivo };
-
-/** A connected account: the session of somebody who belongs to both projects, kept by the server. */
-export interface Tecnico {
-  /** Who it is, or null when it isn't connected; throws when its session lapsed. */
-  cuenta(): Promise<{ email: string; nombre?: string; conectadaEn?: string; conectadaPorId?: string | null } | null>;
-  abrir(projectId: string): Promise<Lado>;
-  nombreProyecto(projectId: string): Promise<string>;
-}
 
 export interface Ctx {
   /** The project the extension is open in. */
@@ -51,10 +42,6 @@ export interface Ctx {
     esAdmin(projectId: string): Promise<boolean>;
     /** A project's name; throws when the caller can't see it. */
     nombreProyecto(projectId: string): Promise<string>;
-    /** The general connected account, for the pairs without their own. */
-    tecnico?: Tecnico;
-    /** The account connected for that pair of projects (it only opens those two). */
-    tecnicoDe?(origen: string, destino: string): Tecnico;
     fetch?: typeof fetch;
     ahora?: () => Date;
   };
@@ -70,56 +57,31 @@ const MAX_NOTA = 500;
 const ahoraDe = (ctx: Ctx) => ctx.deps.ahora?.() ?? new Date();
 const iso = (ctx: Ctx, minutos = 0) => new Date(ahoraDe(ctx).getTime() + minutos * 60_000).toISOString();
 
-/** A project's name, read with the caller's token or else the connected account's. */
+/** A project's name, read with the caller's token. */
 export async function nombreDe(ctx: Ctx, projectId: string, porDefecto = ""): Promise<string> {
-  for (const leer of [ctx.deps.nombreProyecto, ctx.deps.tecnico?.nombreProyecto]) {
-    if (!leer) continue;
-    try {
-      const nombre = await leer(projectId);
-      if (nombre) return nombre;
-    } catch {
-      // not visible with that token
-    }
-  }
-  return porDefecto || projectId;
+  const nombre = await ctx.deps.nombreProyecto(projectId).catch(() => ""); // not visible to them
+  return nombre || porDefecto || projectId;
 }
 
 /**
- * Which session copies between two projects: the account connected for them,
- * else the general one (its e-mail in `conectada`) when it belongs to both,
- * else the caller when they do; otherwise why not.
+ * Both projects through the caller's session, the one that copies; or which
+ * of the two they don't belong to (never the open one). Throws when Trimble
+ * fails for another reason: that says nothing about who they are.
  */
-async function ladosPara(ctx: Ctx, origen: string, destino: string): Promise<{ o: Lado; d: Lado; conectada: string | null } | { aviso: string }> {
-  const ambos = async (abrir: (id: string) => Promise<Lado>) => {
-    try {
-      const [o, d] = await Promise.all([abrir(origen), abrir(destino)]);
-      return { o, d };
-    } catch {
-      return null;
-    }
-  };
-  let sinAcceso = "";
-  let fallo = "";
-  for (const t of [ctx.deps.tecnicoDe?.(origen, destino), ctx.deps.tecnico]) {
-    if (!t) continue;
-    try {
-      const cuenta = await t.cuenta();
-      if (!cuenta) continue;
-      const r = await ambos((id) => t.abrir(id));
-      if (r) return { ...r, conectada: cuenta.email };
-      sinAcceso ||= cuenta.email;
-    } catch (err) {
-      fallo ||= err instanceof Error ? err.message : String(err);
-    }
+async function ladosPara(ctx: Ctx, origen: string, destino: string): Promise<{ o: Lado; d: Lado } | { ajeno: "origen" | "destino" }> {
+  try {
+    const [o, d] = await Promise.all([ladoDe(ctx, origen), ladoDe(ctx, destino)]);
+    return { o, d };
+  } catch (err) {
+    if (err instanceof TrimbleApiError && (err.status === 403 || err.status === 404)) return { ajeno: origen === ctx.projectId ? "destino" : "origen" };
+    throw err;
   }
-  const r = await ambos((id) => ladoDe(ctx, id));
-  if (r) return { ...r, conectada: null };
-  if (fallo) return { aviso: fallo.replace(/\.$/, "") };
-  return {
-    aviso: sinAcceso
-      ? `hace falta un usuario que pertenezca a los dos proyectos, y la cuenta conectada (${sinAcceso}) aún no es miembro de uno de ellos: invítala en el que le falte`
-      : "hace falta un usuario que pertenezca a los dos proyectos: se copia cuando esa persona abre la extensión, o siempre si conecta su cuenta en la pestaña «Configuración»",
-  };
+}
+
+/** Why a publication wasn't reviewed by someone who isn't in both projects, and what to do. */
+function esperaA(ajeno: "origen" | "destino", p: Publicacion): string {
+  const inicio = `no perteneces al proyecto ${ajeno}. Se copia cuando abra la extensión alguien que esté en los dos proyectos`;
+  return p.revisado ? `${inicio} (la última vez fue el ${fechaHora(p.revisado)})` : `${inicio}; todavía no lo ha hecho nadie: pide que inviten a esa persona en el proyecto que le falte`;
 }
 
 function idDe(v: unknown, que: string): string {
@@ -361,7 +323,7 @@ function leerPedido(ctx: Ctx, o: Record<string, unknown>): Pedido {
   };
 }
 
-export const EN_ESPERA = "Publicación guardada en espera: falta conectar el usuario en ambos proyectos.";
+export const EN_ESPERA = "Publicación guardada en espera: se copia cuando abra la extensión alguien que esté en los dos proyectos.";
 
 /**
  * { destino, carpetaId?, items: [{ tipo, id }], nota, modo, proposito, frecuencia, proximaRevision }:
@@ -462,8 +424,9 @@ export async function publicar(ctx: Ctx, body: unknown): Promise<{ publicadas: s
     });
     publicadas.push(p.id);
   }
-  const lados = publicadas.length ? await ladosPara(ctx, ctx.projectId, destino) : null;
-  return { publicadas, avisos, espera: lados && "aviso" in lados ? EN_ESPERA : "" };
+  // It's already published: if Trimble fails here, the review that follows says so.
+  const lados = publicadas.length ? await ladosPara(ctx, ctx.projectId, destino).catch(() => null) : null;
+  return { publicadas, avisos, espera: lados && "ajeno" in lados ? EN_ESPERA : "" };
 }
 
 /** Only what isn't the usual: "Copia única", "Actualización cada semana, próxima el 30-12-2026". */
@@ -577,10 +540,10 @@ function comoDiferencia(a: { versionId: string | null; revision: number | null }
  * change. Files gone from the origin are marked "retirado" (the destination
  * keeps its copy). A periodic publication copies new versions and new files
  * only from its date on; one copied once only follows what that copy left
- * pending. `solo`: just these publications.
+ * pending.
  */
-export async function plan(ctx: Ctx, solo?: Publicacion[]): Promise<PlanSincronizacion> {
-  const pubs = solo ?? (await ctx.store.publicaciones(ctx.projectId)).filter((p) => p.estado === "activa");
+async function plan(ctx: Ctx): Promise<PlanSincronizacion> {
+  const pubs = (await ctx.store.publicaciones(ctx.projectId)).filter((p) => p.estado === "activa");
   const hoy = hoyEnColombia(ahoraDe(ctx));
   const pares = new Map<string, ReturnType<typeof ladosPara>>();
   const ladosDe = (p: Publicacion) => {
@@ -589,7 +552,7 @@ export async function plan(ctx: Ctx, solo?: Publicacion[]): Promise<PlanSincroni
     return pares.get(clave)!;
   };
   const lectores = new Map<string, LeerCarpeta>();
-  // One per pair of projects: each pair may be read with a different session.
+  // Shared by the publications of the same pair of projects.
   const lectorDe = (p: Publicacion, d: Lado) => {
     const clave = `${p.origenProyecto}>${p.destinoProyecto}`;
     if (!lectores.has(clave)) lectores.set(clave, lectorDeCarpetas(d.cliente));
@@ -606,9 +569,16 @@ export async function plan(ctx: Ctx, solo?: Publicacion[]): Promise<PlanSincroni
   async function revisarUna(p0: Publicacion): Promise<void> {
     let p = p0;
     const etiqueta = `“${p.nombre}” (${p.origenNombre} → ${p.destinoNombre})`;
-    const lados = await ladosDe(p);
-    if ("aviso" in lados) {
-      resultado.avisos.push(`${etiqueta}: ${lados.aviso}.`);
+    let lados: Awaited<ReturnType<typeof ladosPara>>;
+    try {
+      lados = await ladosDe(p);
+    } catch (err) {
+      if (err instanceof TrimbleApiError && err.status === 401) throw err; // their session ended: nothing can be reviewed
+      resultado.avisos.push(`${etiqueta}: no se pudo abrir el otro proyecto (${(err instanceof Error ? err.message : String(err)).replace(/\.$/, "")}).`);
+      return;
+    }
+    if ("ajeno" in lados) {
+      resultado.avisos.push(`${etiqueta}: ${esperaA(lados.ajeno, p)}.`);
       resultado.sinUsuario++;
       return;
     }
@@ -806,7 +776,7 @@ async function seguido(ctx: Ctx, archivoId: string) {
 async function contexto(ctx: Ctx, archivoId: string) {
   const { s, p } = await seguido(ctx, archivoId);
   const lados = await ladosPara(ctx, p.origenProyecto, p.destinoProyecto);
-  if ("aviso" in lados) throw new PublicarError(`No se puede copiar: ${lados.aviso}.`, 403, "sin-acceso");
+  if ("ajeno" in lados) throw new PublicarError(`No se puede copiar: no perteneces al proyecto ${lados.ajeno}. Puede hacerlo alguien que esté en los dos proyectos.`, 403, "sin-acceso");
   return { s, p, ...lados };
 }
 
@@ -816,8 +786,7 @@ async function terminar(
   s: ArchivoSeguido,
   p: Publicacion,
   origen: { versionId: string | null; revision: number | null },
-  destino: { fileId: string | null; versionId: string | null; revision: number | null },
-  conectada: string | null
+  destino: { fileId: string | null; versionId: string | null; revision: number | null }
 ) {
   const accion = s.estado === "diferencia" ? "reemplazar" : s.estado === "falta" ? "recopiar" : s.origenVersionId ? "actualizar" : "copiar";
   await ctx.store.actualizarArchivo(s.id, {
@@ -843,7 +812,7 @@ async function terminar(
     reemplazar: "Reemplazó lo que había en el destino, con la confirmación de quien lo revisó.",
     recopiar: "Se volvió a copiar porque faltaba en el destino, por decisión de quien lo revisó.",
   }[accion];
-  await registrar(ctx, { ...p, publicacionId: p.id }, accion, { nombre: nombreCompleto(s), versionOrigen: origen.revision, versionDestino: destino.revision, nota: conectada ? `${nota} Copiado con la cuenta conectada (${conectada}).` : nota });
+  await registrar(ctx, { ...p, publicacionId: p.id }, accion, { nombre: nombreCompleto(s), versionOrigen: origen.revision, versionDestino: destino.revision, nota });
   await cerrarCopiaUnica(ctx, p);
 }
 
@@ -856,7 +825,7 @@ async function terminar(
  * the person's permission first (reemplazar, recopiar).
  */
 async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, recopiar: otraVez = false }: { siVersion?: string | null; recopiar?: boolean }): Promise<PasoArchivo> {
-  const { s, p, o, d, conectada } = await contexto(ctx, archivoId);
+  const { s, p, o, d } = await contexto(ctx, archivoId);
   if (p.estado !== "activa") return { ok: false, mensaje: "Esa publicación no está activa." };
   if (!p.destinoCarpetaId) return { ok: false, mensaje: "La publicación aún no tiene carpeta en el destino." };
   if (siVersion && s.estado !== "diferencia") return { ok: false, mensaje: "Ese archivo no tiene una diferencia por decidir." };
@@ -865,11 +834,13 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, re
   if (!siVersion && !otraVez && (s.estado === "diferencia" || s.estado === "conservado" || s.estado === "falta")) return { ok: false, diferencia: s.estado === "diferencia", mensaje: "Ese archivo espera la decisión de una persona." };
   if (!(await ctx.store.tomarArchivo(s.id, iso(ctx, MINUTOS_COPIA), iso(ctx)))) return { ok: false, ocupado: true, mensaje: "Otra persona lo está copiando en este momento." };
   const soltar = (cambios: Partial<ArchivoSeguido>) => ctx.store.actualizarArchivo(s.id, { ...cambios, enCursoHasta: null, actualizado: iso(ctx) });
+  // A decision that couldn't be carried out still waits for a person, with the reason.
+  const fallo = (mensaje: string) => soltar({ ...(siVersion || otraVez ? {} : { estado: "error" as const }), mensaje });
   try {
     const { archivo: a, respuesta } = await leerArchivo(o.cliente, s.origenFileId);
     if (!a) {
       if (respuesta.estado !== 404) {
-        await soltar({ estado: "error", mensaje: `No se pudo leer en el origen: ${explicarEstado(respuesta.estado)}` });
+        await fallo(`No se pudo leer en el origen: ${explicarEstado(respuesta.estado)}`);
         return { ok: false, mensaje: `No se pudo leer “${s.nombre}” en el origen: ${explicarEstado(respuesta.estado)}` };
       }
       await soltar({ estado: "retirado", mensaje: "Ya no está en el origen." });
@@ -878,7 +849,7 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, re
     }
     const carpetaId = s.subcarpeta ? await asegurarRuta(d.cliente, p.destinoCarpetaId, s.subcarpeta) : p.destinoCarpetaId;
     if (!carpetaId) {
-      await soltar({ estado: "error", mensaje: `No se pudo crear la subcarpeta “${s.subcarpeta}” en el destino.` });
+      await fallo(`No se pudo crear la subcarpeta “${s.subcarpeta}” en el destino.`);
       return { ok: false, mensaje: `No se pudo crear la subcarpeta “${s.subcarpeta}” en el destino.` };
     }
     const hallado = await buscarEnCarpeta(d.cliente, carpetaId, a.nombre, "FILE");
@@ -901,7 +872,7 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, re
       const esLaNuestra = !!s.destinoVersionId && b.versionId === s.destinoVersionId;
       if (situacionDe(a, b) === "al-dia") {
         // Same content already there (ours or not): just remember it.
-        await terminar(ctx, s, p, a, { fileId: b.id, versionId: b.versionId, revision: b.revision }, conectada);
+        await terminar(ctx, s, p, a, { fileId: b.id, versionId: b.versionId, revision: b.revision });
         return { ok: true, listo: true, mensaje: `“${s.nombre}” ya estaba igual en el destino.` };
       }
       if (!esLaNuestra) {
@@ -926,12 +897,12 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, re
         if (nuevo) await registrar(ctx, { ...p, publicacionId: p.id }, "diferencia", { nombre: nombreCompleto(s), versionOrigen: a.revision, versionDestino: nuevo.revision, nota: mensaje, resultado: "aviso" });
         return { ok: false, diferencia: !!nuevo, mensaje };
       }
-      await soltar({ estado: "error", mensaje: r.mensaje });
+      await fallo(r.mensaje);
       await registrar(ctx, { ...p, publicacionId: p.id }, "error", { nombre: nombreCompleto(s), versionOrigen: a.revision, nota: r.mensaje, resultado: "error" });
       return { ok: false, mensaje: r.mensaje };
     }
     if (r.metodo === "trimble") {
-      await terminar(ctx, s, p, a, { fileId: r.fileId ?? null, versionId: r.versionId ?? null, revision: r.revision ?? null }, conectada);
+      await terminar(ctx, s, p, a, { fileId: r.fileId ?? null, versionId: r.versionId ?? null, revision: r.revision ?? null });
       return { ok: true, listo: true, mensaje: r.mensaje };
     }
     await ctx.store.actualizarArchivo(s.id, { copiandoUploadId: r.uploadId ?? null, copiandoVersionId: a.versionId, copiandoRevision: a.revision, enCursoHasta: iso(ctx, MINUTOS_SUBIDA), actualizado: iso(ctx) });
@@ -939,9 +910,7 @@ async function copiarArchivo(ctx: Ctx, archivoId: string, { siVersion = null, re
   } catch (err) {
     // A 409 already left the file as it is now, for the person to decide again.
     if (err instanceof PublicarError && err.status === 409) throw err;
-    // A decision that failed half way still waits for that person.
-    const espera = siVersion || otraVez;
-    await soltar({ ...(espera ? {} : { estado: "error" as const }), mensaje: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
+    await fallo(err instanceof Error ? err.message : String(err)).catch(() => undefined);
     throw err;
   }
 }
@@ -974,19 +943,18 @@ async function leerEnDestino(c: ClienteTrimble, p: Publicacion, s: ArchivoSeguid
 const comparada = (x: ArchivoTrimble): VersionComparada => ({ versionId: x.versionId, revision: x.revision, tamano: x.tamano, modificado: x.modificado, modificadoPor: x.modificadoPor });
 
 /**
- * Both versions of a file as Trimble has them now, and whether the caller may
- * decide. What is read may come through the connected account; the permission
- * never does. If the destination changed again, the record follows it.
+ * Both versions of a file as Trimble has them now, and what the caller may
+ * do: someone who only belongs to the destination can keep its version, but
+ * not bring the origin's. If the destination changed again, the record follows it.
  */
 async function comparar(ctx: Ctx, archivoId: string): Promise<Comparacion> {
   const { s, p } = await seguido(ctx, archivoId);
   const lados = await ladosPara(ctx, p.origenProyecto, p.destinoProyecto);
-  const propio = (id: string) => ladoDe(ctx, id).catch(() => null);
-  const [o, d] = "aviso" in lados ? await Promise.all([propio(p.origenProyecto), propio(p.destinoProyecto)]) : [lados.o, lados.d];
+  const [o, d] = "ajeno" in lados ? [lados.ajeno === "origen" ? null : ctx.deps.aqui, lados.ajeno === "destino" ? null : ctx.deps.aqui] : [lados.o, lados.d];
   const [a, b, puedeDecidir] = await Promise.all([
     o ? leerArchivo(o.cliente, s.origenFileId).then((r) => r.archivo) : null,
     d ? leerEnDestino(d.cliente, p, s) : null,
-    puedeEditarDestino(ctx, p, s.subcarpeta, d?.cliente),
+    puedeEditarDestino(ctx, p, s.subcarpeta, s.estado === "falta"),
   ]);
   let mensaje = s.mensaje;
   if (s.estado === "diferencia" && b && b.versionId !== s.diferenciaVersionId) {
@@ -1007,6 +975,7 @@ async function comparar(ctx: Ctx, archivoId: string): Promise<Comparacion> {
     origen: a ? comparada(a) : s.diferenciaOrigenVersionId ? { versionId: s.diferenciaOrigenVersionId, revision: s.diferenciaOrigenRevision, tamano: null, modificado: null, modificadoPor: "" } : null,
     destino: b ? comparada(b) : null,
     puedeDecidir,
+    puedeCopiar: !("ajeno" in lados),
   };
 }
 
@@ -1063,9 +1032,9 @@ async function conservar(ctx: Ctx, archivoId: string, siVersion: string, origenV
 
 /** Copies again a file whose copy isn't in the destination any more. */
 async function recopiar(ctx: Ctx, archivoId: string): Promise<PasoArchivo> {
-  const { s, p, d } = await contexto(ctx, archivoId);
-  await exigirEditarDestino(ctx, p, s.subcarpeta, d.cliente);
-  if (p.destinoCarpetaId && !(await leerCarpeta(d.cliente, p.destinoCarpetaId)).carpeta) {
+  const { s, p } = await seguido(ctx, archivoId);
+  await exigirEditarDestino(ctx, p, s.subcarpeta, true);
+  if (p.destinoCarpetaId && !(await leerCarpeta((await ladoDe(ctx, p.destinoProyecto)).cliente, p.destinoCarpetaId)).carpeta) {
     return { ok: false, mensaje: `La carpeta «${p.destinoCarpetaRuta}» ya no está en el destino: deja de actualizar esta publicación y publica otra vez.` };
   }
   return copiarArchivo(ctx, archivoId, { recopiar: true });
@@ -1073,11 +1042,11 @@ async function recopiar(ctx: Ctx, archivoId: string): Promise<PasoArchivo> {
 
 /** Checks with Trimble an upload started by "copiar" and records it when it's done. */
 async function confirmar(ctx: Ctx, archivoId: string): Promise<PasoArchivo> {
-  const { s, p, d, conectada } = await contexto(ctx, archivoId);
+  const { s, p, d } = await contexto(ctx, archivoId);
   if (!s.copiandoUploadId) return { ok: s.estado === "al-dia", listo: true, mensaje: s.estado === "al-dia" ? "Ya está al día." : "No hay una copia en curso." };
   const e = await estadoSubida(d.cliente, s.copiandoUploadId);
   if (e.status === "DONE") {
-    await terminar(ctx, s, p, { versionId: s.copiandoVersionId, revision: s.copiandoRevision }, { fileId: e.fileId, versionId: e.versionId, revision: e.revision }, conectada);
+    await terminar(ctx, s, p, { versionId: s.copiandoVersionId, revision: s.copiandoRevision }, { fileId: e.fileId, versionId: e.versionId, revision: e.revision });
     return { ok: true, listo: true, mensaje: `Trimble confirmó la carga: versión ${e.revision ?? "?"} en el destino.` };
   }
   if (e.status === "ERROR" || e.status === "EXPIRED" || e.respuesta.estado === 404) {

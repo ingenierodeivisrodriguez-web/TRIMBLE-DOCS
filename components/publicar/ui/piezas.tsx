@@ -28,7 +28,6 @@ const TRAZOS = {
   paquete: "M12 3 4 7v10l8 4 8-4V7l-8-4Zm-8 4 8 4 8-4M12 11v10",
   publicar: "M4 6.5h7v5H4v-5Zm9 6h7v5h-7v-5Zm.5-4.500H18V11M10.5 16H6v-3",
   historia: "M4.5 12a7.5 7.5 0 1 0 2.3-5.400M4 4.500V8.500h4M12 8v4.300l3 1.8",
-  ajustes: "M12 8.800a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.400ZM12 3v2.500M12 18.500V21M3 12h2.500M18.5 12H21M5.6 5.600l1.8 1.800M16.6 16.600l1.8 1.800M18.4 5.600l-1.8 1.800M7.4 16.600l-1.8 1.8",
 } as const;
 
 export type NombreIcono = keyof typeof TRAZOS;

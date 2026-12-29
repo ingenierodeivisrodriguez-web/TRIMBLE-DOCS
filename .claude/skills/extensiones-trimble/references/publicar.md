@@ -8,37 +8,41 @@ subir dos veces al CDE. Piezas pedidas: botón **Publicar**, **Configuración de
 proyecto destino** (administrador) y **Actividad** (fecha, usuario, versión,
 notas).
 
-## Estado actual (rediseño del 29-12-2026): léelo primero
+## Estado actual (29-12-2026): léelo primero
 
 Lo de abajo cuenta cómo se llegó aquí; donde se contradiga con esta sección, vale
-esta. Plan del dueño (3 pestañas) + 4 imágenes + 3 fallos corregidos.
+esta. Plan del dueño + 4 imágenes + 3 fallos corregidos y, el mismo día, **sin
+pestaña Configuración**: quedan dos pestañas, Publicar y Actividad.
 
 **Decisiones del dueño (29-12-2026):**
 1. La **carpeta destino se elige al publicar** (`lib/publicar/destino.ts`). Con
    acceso completo allá, cualquiera; sin pertenecer al destino, **solo carpetas
    autorizadas**: la de recepción que ya existía o la de un paquete guardado por
    alguien con permiso (`carpeta_autorizada`).
-2. La cuenta se conecta **por pareja de proyectos** y la conecta **cualquiera que
-   pertenezca a los dos**, solo la suya (`publicar_cuentas`, `parejas.ts`). La
-   general (`publicar_cuenta`, `PUBLICAR_ADMINS`) queda como respaldo.
-3. La revisión automática (`automatico.ts`, `/api/publicar/revisiones`) está
-   **apagada**: `AUTO_SYNC_CRON_ENABLED` y fuera de `vercel.json`. No activarla
-   sin su aprobación explícita.
-4. "La cuenta conectada solo se usa para ejecutar la transferencia, nunca para
-   autorizar Reemplazar ni Conservar" (`permiso.ts`: sesión real de la persona,
-   acceso completo en la carpeta del archivo o administrar el destino; 403).
+2. "La pestaña configuración no es necesaria, ya que esta es una aplicación libre
+   para agilizar trabajo de copiar archivos". Se midió: 425 copias con la sesión
+   de quien abrió, 0 con cuenta conectada. **Copia siempre la sesión de quien
+   abre** (`ladosPara` en `service.ts`); si no está en los dos proyectos, el
+   aviso dice en cuál falta. Se borraron `cuenta.ts`, `parejas.ts`,
+   `automatico.ts`, `ConfiguracionTab` y las rutas `cuenta*`, `mantener` y
+   `revisiones` (están en git, 9319aa4). Las tablas `publicar_cuenta*` y
+   `publicar_oauth_estados` quedan sin uso. No volver a proponer cuentas
+   conectadas, buzón ni revisión automática si el dueño no lo pide.
+3. Reemplazar, Conservar y Volver a copiar exigen acceso completo de la persona
+   en la carpeta del archivo, o administrar el destino (`permiso.ts`, 403). Quien
+   está solo en el destino puede conservar, no reemplazar (`puedeCopiar`).
 
 **Los 3 fallos** (pruebas "fallo 1/2/3" en `decidir.test.ts`): permiso para
 reemplazar; archivo que vuelve a cambiar (409 con las dos versiones y se confirma
 otra vez); «Al día» sin estarlo (la revisión mira el destino: `diferencia` o
 `falta`; lo borrado allá **no se copia solo**, se pulsa "Volver a copiar").
 
-**Pantallas** (`components/publicar/`): `PublicarApp` (3 pestañas; el formulario
+**Pantallas** (`components/publicar/`): `PublicarApp` (2 pestañas; el formulario
 queda montado con `hidden`), `Franja` (revisión; `pedido` la vuelve a correr),
 `PublicarTab` + `ElegirOrigen` + `ElegirCarpeta` + `Paquetes`,
 `ListaPublicaciones` (una fila por publicación; por archivo en Por decidir, Error,
-Retirado y Falta; Enviado/Recibido), `DecidirVersion`, `ActividadTab` (CSV),
-`ConfiguracionTab`. Estilos en `ui/publicar.module.css`. `Explorador.tsx` se queda:
+Retirado y Falta; Enviado/Recibido), `DecidirVersion`, `ActividadTab` (CSV).
+Estilos en `ui/publicar.module.css`. `Explorador.tsx` se queda:
 lo usan Flujos documentales y Presupuesto. `DateField` (propiedades) tiene la
 opción `icono` para el botón dentro del campo.
 
@@ -129,7 +133,7 @@ origen (`downloadurl?format=TRB`); si Trimble no acepta el TRB, se repite sin
 archivo. **Pendiente**: que el dueño diga, con un modelo real, cuál camino
 salió y si el visor del destino quedó listo sin "Conversión en curso".
 
-## Usuario en ambos proyectos y cuenta conectada (fases A y B, 28-10-2026)
+## Usuario en ambos proyectos y cuenta conectada (historia: la cuenta se quitó el 29-12-2026)
 
 La decisión 3 se probó, cambió y **volvió**: al probar SELVIA ↔ otro proyecto
 de otra empresa nadie estaba en ambos y se hizo la "cuenta técnica" (usuario

@@ -1,10 +1,7 @@
-// Publishing with the folder chosen, periodic updates, single copies, packages and the account of each pair.
+// Publishing with the folder chosen, periodic updates, single copies and packages.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { revisarVencidas, revisionAutomatica } from "./automatico";
-import type { DepsCuenta } from "./cuenta";
 import { eliminarPaquete, getPaquetes, guardarPaquete } from "./paquetes";
-import { conectarPareja, desconectarPareja, getParejas } from "./parejas";
 import { ADMIN_LAB, ANA, escenario, LUIS, recibir } from "./pruebas/escenario";
 import { cambiarEstado, Ctx, EN_ESPERA, getActividad, getPublicaciones, publicar } from "./service";
 
@@ -13,11 +10,10 @@ const AMBOS = ["SELVIA", "LAB"];
 const el = (ctx: Ctx, dia: string): Ctx => ({ ...ctx, deps: { ...ctx.deps, ahora: () => new Date(`${dia}T15:00:00Z`) } });
 const plano = (e: Escenario) => ({ tipo: "archivo" as const, id: e.plano });
 /** Ana belongs to both, and only reads the folders in `soloLectura`. */
-const ana = (e: Escenario, soloLectura: string[] = []) => e.ctx("SELVIA", ANA, AMBOS, null, { soloLectura });
+const ana = (e: Escenario, soloLectura: string[] = []) => e.ctx("SELVIA", ANA, AMBOS, { soloLectura });
 /** Luis belongs only to the origin. */
 const luis = (e: Escenario) => e.ctx("SELVIA", LUIS, ["SELVIA"]);
 const unica = async (ctx: Ctx) => (await getPublicaciones(ctx)).publicaciones[0];
-const DEPS = { oauth: { clientId: "c", secret: "s", scope: "x" }, administradores: [], redirectUri: "http://localhost", ahora: () => Date.now() } as unknown as DepsCuenta;
 
 test("lo publicado llega a la carpeta elegida, aunque el destino no haya definido una de recepción", async () => {
   const e = escenario();
@@ -37,12 +33,10 @@ test("la carpeta destino se valida con la sesión de quien publica: ni de solo l
   const a = (ctx: Ctx, carpetaId: string) => publicar(ctx, { destino: "LAB", carpetaId, items: [plano(e)], nota: "" });
   await assert.rejects(() => a(ana(e, [obra]), obra), /No tienes permiso para subir archivos en esa carpeta/);
   await assert.rejects(() => a(luis(e), obra), /solo puedes publicar en las carpetas que ya autorizó/);
-  // The connected account could write there, but it doesn't authorize anybody.
-  await assert.rejects(() => a(e.ctx("SELVIA", LUIS, ["SELVIA"], AMBOS, {}, AMBOS), obra), /No perteneces a ese proyecto/);
   assert.equal((await getPublicaciones(luis(e))).publicaciones.length, 0);
   // The reception folder already defined is an authorized one, for whoever doesn't belong there or only reads.
   await recibir(e);
-  assert.equal((await a(luis(e), e.recibidos)).espera, EN_ESPERA, "se guarda, y dice que falta el usuario en ambos");
+  assert.equal((await a(luis(e), e.recibidos)).espera, EN_ESPERA, "se guarda, y dice a quién espera");
 });
 
 test("publicar otra vez lo activo solo cambia su ritmo; para otra carpeta hay que detenerlo, y ahí se copia de nuevo", async () => {
@@ -135,65 +129,4 @@ test("un paquete no se guarda sin nombre, sin elementos o con datos mal escritos
   await assert.rejects(guardar({ destino: "SELVIA" }), /otro proyecto/);
   await assert.rejects(guardar({ frecuencia: "cada-hora" }), /frecuencia no es válida/);
   await assert.rejects(guardar({ proposito: "otro" }), /no es válido/);
-});
-
-test("la cuenta de la pareja copia aunque la general no esté en los dos proyectos", async () => {
-  const e = escenario();
-  await recibir(e);
-  const ctx = e.ctx("SELVIA", LUIS, ["SELVIA"], ["LAB"], {}, AMBOS);
-  assert.equal((await publicar(ctx, { destino: "LAB", carpetaId: e.recibidos, items: [plano(e)], nota: "" })).espera, "");
-  assert.equal((await e.alDia(ctx)).pasos[0]?.ok, true);
-  assert.match((await getActividad(ctx, {})).entradas[0].nota, /cuenta conectada \(miembro2@dyco\.co\)/);
-});
-
-test("Configuración muestra cada pareja, si su cuenta sirve y qué permiso le falta", async () => {
-  const e = escenario();
-  await recibir(e);
-  await publicar(ana(e), { destino: "LAB", carpetaId: e.recibidos, items: [plano(e)], nota: "" });
-  const [sin] = (await getParejas(luis(e), DEPS)).parejas;
-  assert.deepEqual([sin.origenNombre, sin.destinoNombre, sin.cuenta, sin.yoEnAmbos, sin.lectura], ["Selvia", "Laboratorio", null, false, null]);
-  const con = e.ctx("LAB", ADMIN_LAB, ["LAB"], null, {}, AMBOS);
-  const [bien] = (await getParejas(con, DEPS)).parejas;
-  assert.deepEqual([bien.cuenta?.nombre, bien.enAmbos, bien.lectura, bien.escritura, bien.cuenta?.general, bien.cuenta?.puedeDesconectar], ["miembro2", true, true, true, false, true]);
-  e.nube.carpetas.get(e.recibidos)!.permiso = "READ";
-  const [mal] = (await getParejas(con, DEPS, { origen: "SELVIA", destino: "LAB" })).parejas;
-  assert.equal(mal.escritura, false);
-  assert.match(mal.comprobaciones.find((c) => !c.ok)!.mensaje, /en Laboratorio, dale a miembro2@dyco\.co acceso completo/);
-  const [fuera] = (await getParejas(e.ctx("LAB", ADMIN_LAB, ["LAB"], null, {}, ["LAB"]), DEPS)).parejas;
-  assert.equal(fuera.enAmbos, false);
-  assert.match(fuera.problema, /ya no pertenece a los dos proyectos/);
-});
-
-test("solo quien pertenece a los dos proyectos conecta su cuenta, y solo en parejas de este proyecto", async () => {
-  const e = escenario();
-  const par = { origen: "SELVIA", destino: "LAB" };
-  await assert.rejects(() => conectarPareja(luis(e), DEPS, par), /debes pertenecer a los dos proyectos/);
-  // Not even with an account already connected that is in both.
-  await assert.rejects(() => conectarPareja(e.ctx("SELVIA", LUIS, ["SELVIA"], AMBOS, {}, AMBOS), DEPS, par), /debes pertenecer a los dos proyectos/);
-  await assert.rejects(() => conectarPareja(ana(e), DEPS, { origen: "LAB", destino: "OTRO" }), /no es de este proyecto/);
-  await assert.rejects(() => desconectarPareja(ana(e), DEPS, { origen: "LAB", destino: "OTRO" }), /no es de este proyecto/);
-  assert.match((await conectarPareja(ana(e), DEPS, par)).url, /^https:/);
-});
-
-test("la revisión automática está apagada salvo que se active, y copia solo lo vencido sin decidir por nadie", async () => {
-  assert.deepEqual([undefined, "", "false", "1", "true"].map(revisionAutomatica), [false, false, false, false, true]);
-  const e = escenario();
-  const hoy = el(ana(e), "2026-12-29");
-  await publicar(hoy, { destino: "LAB", carpetaId: e.recibidos, items: [plano(e)], nota: "", frecuencia: "diaria", proximaRevision: "2026-12-30" });
-  await publicar(hoy, { destino: "LAB", carpetaId: e.recibidos, items: [{ tipo: "carpeta", id: e.detalles }], nota: "" });
-  await e.alDia(hoy);
-  e.nube.sembrarArchivo(e.planos, "EST-001.pdf", "plano versión 2");
-  e.nube.sembrarArchivo(e.detalles, "DET-01.pdf", "detalle 2");
-  const correr = (dia: string, pareja: string[] | null) =>
-    revisarVencidas(e.store, (par) => e.conectada("miembro2@dyco.co", par ? pareja : null), { ahora: () => new Date(`${dia}T15:00:00Z`), esperar: async () => undefined, fetch: e.nube.fetchFalso });
-  assert.equal((await correr("2026-12-29", AMBOS)).revisadas, 0, "aún no llega su fecha");
-  assert.equal((await correr("2026-12-30", ["LAB"])).sinCuenta, 1);
-  assert.deepEqual(await correr("2026-12-30", AMBOS), { revisadas: 1, copiados: 1, sinCuenta: 0, errores: 0, incompleta: false });
-  const { entradas } = await getActividad(hoy, {});
-  assert.deepEqual([entradas[0].usuario, entradas[0].nombre], ["Revisión automática", "EST-001.pdf"]);
-  // Changed in the destination: it waits for a person.
-  e.nube.sembrarArchivo(e.recibidos, "EST-001.pdf", "cambiado allá");
-  e.nube.sembrarArchivo(e.planos, "EST-001.pdf", "plano versión 3");
-  assert.equal((await correr("2026-12-31", AMBOS)).copiados, 0);
-  assert.equal((await getPublicaciones(hoy)).publicaciones.find((p) => p.tipo === "archivo")!.archivos[0].estado, "diferencia");
 });

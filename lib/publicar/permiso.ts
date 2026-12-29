@@ -1,8 +1,7 @@
 /**
  * Who may decide about a file in the destination (replace it, keep it, copy
- * it again). Deciding and copying are different things: the connected
- * account only moves the file, so everything here is asked with the real
- * session of the person who pressed the button, never with that account.
+ * it again): asked to Trimble with the session of the person who pressed the
+ * button, before anything is touched.
  */
 import { buscarEnCarpeta, ClienteTrimble, leerCarpeta } from "../compras/cde";
 import type { Lado } from "./copiar";
@@ -20,11 +19,11 @@ export function ladoDe(ctx: Ctx, projectId: string): Promise<Lado> {
 /**
  * Whether the caller belongs to the destination project and either
  * administers it or has full access to the folder the file is in (which may
- * be stricter than the published folder above it). `quienCopia` is only used
- * to tell a subfolder that was deleted (its parent decides) from one the
- * caller isn't allowed to see (refused).
+ * be stricter than the published folder above it). A subfolder they don't see
+ * refuses them, unless its copy is missing (`falta`): it may have been deleted
+ * with it, so the folder above decides (and Trimble, when it's created again).
  */
-export async function puedeEditarDestino(ctx: Ctx, p: Pick<Publicacion, "destinoProyecto" | "destinoCarpetaId">, subcarpeta: string, quienCopia?: ClienteTrimble): Promise<boolean> {
+export async function puedeEditarDestino(ctx: Ctx, p: Pick<Publicacion, "destinoProyecto" | "destinoCarpetaId">, subcarpeta: string, falta = false): Promise<boolean> {
   let c: ClienteTrimble;
   try {
     c = (await ladoDe(ctx, p.destinoProyecto)).cliente;
@@ -37,7 +36,7 @@ export async function puedeEditarDestino(ctx: Ctx, p: Pick<Publicacion, "destino
   for (const parte of subcarpeta.split("/").filter(Boolean)) {
     const hija = await buscarEnCarpeta(c, carpetaId, parte, "FOLDER");
     if (!hija) {
-      if (!quienCopia || (await buscarEnCarpeta(quienCopia, carpetaId, parte, "FOLDER"))) return false;
+      if (!falta) return false;
       break;
     }
     carpetaId = hija.id;
@@ -47,6 +46,6 @@ export async function puedeEditarDestino(ctx: Ctx, p: Pick<Publicacion, "destino
 }
 
 /** Refuses (403) whoever can't edit the file's folder in the destination. */
-export async function exigirEditarDestino(ctx: Ctx, p: Publicacion, subcarpeta: string, quienCopia?: ClienteTrimble): Promise<void> {
-  if (!(await puedeEditarDestino(ctx, p, subcarpeta, quienCopia))) throw new PublicarError(SIN_PERMISO, 403, "sin-permiso-destino");
+export async function exigirEditarDestino(ctx: Ctx, p: Publicacion, subcarpeta: string, falta = false): Promise<void> {
+  if (!(await puedeEditarDestino(ctx, p, subcarpeta, falta))) throw new PublicarError(SIN_PERMISO, 403, "sin-permiso-destino");
 }

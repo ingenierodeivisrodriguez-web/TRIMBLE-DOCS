@@ -1,5 +1,5 @@
 import { createRequester, TokenSource } from "../propiedades/client";
-import type { CarpetaInfo, Comparacion, DestinoInfo, ElementoPaquete, EntradaActividad, Frecuencia, Modo, Paquete, Pareja, PasoArchivo, PlanSincronizacion, Proposito, PublicacionInfo } from "./types";
+import type { CarpetaInfo, Comparacion, DestinoInfo, ElementoPaquete, EntradaActividad, Frecuencia, Modo, Paquete, PasoArchivo, PlanSincronizacion, Proposito, PublicacionInfo } from "./types";
 
 /** What the "Publicar" form sends. */
 export interface DatosPublicar {
@@ -23,8 +23,6 @@ export interface DatosPaquete {
   proposito: Proposito | null;
   frecuencia: Frecuencia;
 }
-
-type Parejas = { disponible: boolean; parejas: Pareja[] };
 
 export interface PublicarApi {
   /** A folder of one of those projects (its root when no folder is given). */
@@ -50,12 +48,6 @@ export interface PublicarApi {
   paquetes(): Promise<{ paquetes: Paquete[] }>;
   guardarPaquete(datos: DatosPaquete): Promise<{ paquetes: Paquete[]; id: string }>;
   eliminarPaquete(id: string): Promise<{ paquetes: Paquete[] }>;
-  /** The pairs of projects of this one and the account that copies in each (or only one of them). */
-  parejas(solo?: { origen: string; destino: string }): Promise<Parejas>;
-  /** The Trimble sign-in address to connect one's own account for a pair. */
-  conectarCuenta(origen: string, destino: string): Promise<{ url: string }>;
-  completarCuenta(enlace: string): Promise<{ ok: boolean; titulo: string; texto: string }>;
-  desconectarCuenta(origen: string, destino: string, general: boolean): Promise<Parejas>;
 }
 
 /** The HTTP client for /api/publicar, authenticated with the user's Trimble token. */
@@ -85,9 +77,5 @@ export function publicarApi(projectId: string, auth: TokenSource): PublicarApi {
     paquetes: () => request("/paquetes"),
     guardarPaquete: (datos) => post("/paquetes", datos, "PUT"),
     eliminarPaquete: (id) => post("/paquetes/eliminar", { id }),
-    parejas: (solo) => request(`/cuenta${solo ? `?${new URLSearchParams(solo).toString()}` : ""}`),
-    conectarCuenta: (origen, destino) => post("/cuenta/conectar", { origen, destino }),
-    completarCuenta: (enlace) => post("/cuenta/completar", { enlace }),
-    desconectarCuenta: (origen, destino, general) => post("/cuenta/desconectar", { origen, destino, general }),
   };
 }

@@ -11,7 +11,7 @@ const AMBOS = ["SELVIA", "LAB"];
 
 type Escenario = ReturnType<typeof escenario>;
 
-/** The plan published and copied, with the connected account in both projects. */
+/** The plan published and copied by someone who belongs to both projects. */
 async function copiado(opciones: Parameters<typeof escenario>[0] = {}) {
   const e = escenario(opciones);
   await recibir(e);
@@ -40,15 +40,16 @@ const plan = async (c: Ctx) => (await sincronizar(c, { paso: "plan" })) as PlanS
 
 // ---------------------------------------------------------------- fallo 1
 
-test("fallo 1: con la cuenta conectada, quien solo está en el origen o solo lee la carpeta del destino no reemplaza (403) y el archivo no cambia", async () => {
+test("fallo 1: quien solo está en el origen o solo lee la carpeta del destino no reemplaza (403) y el archivo no cambia", async () => {
   const e = await distinto();
   const a = await archivo(e);
   assert.equal(a.estado, "diferencia");
   const sinPermiso: [string, Ctx][] = [
-    ["solo pertenece al origen", e.ctx("SELVIA", LUIS, ["SELVIA"], AMBOS)],
-    ["administra el origen, pero no está en el destino", e.ctx("SELVIA", { ...LUIS, isAdmin: true }, ["SELVIA"], AMBOS)],
-    ["en el destino solo lee la carpeta", e.ctx("LAB", LUIS, ["LAB"], AMBOS, { soloLectura: [e.recibidos] })],
-    ["en el destino no ve la carpeta", e.ctx("LAB", LUIS, ["LAB"], AMBOS, { ocultas: [e.recibidos] })],
+    ["solo pertenece al origen", e.ctx("SELVIA", LUIS, ["SELVIA"])],
+    ["administra el origen, pero no está en el destino", e.ctx("SELVIA", { ...LUIS, isAdmin: true }, ["SELVIA"])],
+    ["está en los dos, pero en el destino solo lee la carpeta", e.ctx("LAB", LUIS, AMBOS, { soloLectura: [e.recibidos] })],
+    ["lo mismo, abriendo desde el origen", e.ctx("SELVIA", LUIS, AMBOS, { soloLectura: [e.recibidos] })],
+    ["está en los dos, pero en el destino no ve la carpeta", e.ctx("LAB", LUIS, AMBOS, { ocultas: [e.recibidos] })],
   ];
   for (const [quien, c] of sinPermiso) {
     for (const que of ["reemplazar", "conservar"]) {
@@ -65,11 +66,12 @@ test("fallo 1: con la cuenta conectada, quien solo está en el origen o solo lee
   assert.equal((await archivo(e)).estado, "diferencia");
 });
 
-test("fallo 1: con acceso completo en la carpeta del destino, o administrando el destino, sí se reemplaza con la cuenta conectada", async () => {
+test("fallo 1: con acceso completo en la carpeta del destino, o administrando el destino, sí se reemplaza", async () => {
   const casos: [string, (e: Escenario) => Ctx][] = [
-    ["acceso completo en la carpeta", (e) => e.ctx("LAB", LUIS, ["LAB"], AMBOS)],
-    ["administra el destino", (e) => e.ctx("LAB", ADMIN_LAB, ["LAB"], AMBOS, { soloLectura: [e.recibidos] })],
-    ["administra el destino y abre desde el origen", (e) => e.ctx("SELVIA", ANA, AMBOS, AMBOS, { soloLectura: [e.recibidos], adminDe: ["LAB"] })],
+    ["acceso completo en la carpeta", (e) => e.ctx("LAB", LUIS)],
+    ["acceso completo, abriendo desde el origen", (e) => e.ctx("SELVIA", LUIS)],
+    ["administra el destino", (e) => e.ctx("LAB", ADMIN_LAB)],
+    ["administra el destino y abre desde el origen", (e) => e.ctx("SELVIA", ANA, AMBOS, { adminDe: ["LAB"] })],
   ];
   for (const [quien, hacer] of casos) {
     const e = await distinto();
@@ -82,9 +84,38 @@ test("fallo 1: con acceso completo en la carpeta del destino, o administrando el
     assert.equal((await archivo(e)).estado, "al-dia", quien);
     const [ultima] = (await getActividad(e.ctx("LAB", ADMIN_LAB), {})).entradas;
     assert.equal(ultima.accion, "reemplazar");
-    assert.equal(ultima.usuario, c.caller.name, "queda quien lo decidió, no la cuenta que copia");
-    assert.match(ultima.nota, /Copiado con la cuenta conectada/);
+    assert.equal(ultima.usuario, c.caller.name, "queda quien lo decidió");
   }
+});
+
+test("fallo 1: quien administra el destino decide aunque la carpeta le aparezca de solo lectura; si Trimble no lo deja subir, el archivo no cambia", async () => {
+  const e = await distinto();
+  const a = await archivo(e);
+  const c = e.ctx("LAB", ADMIN_LAB, AMBOS, { soloLectura: [e.recibidos] });
+  assert.equal((await comparar(c, a.id)).puedeDecidir, true);
+  const r = await paso(c, { paso: "reemplazar", archivoId: a.id, siVersion: a.diferenciaVersionId }).catch((err: Error) => ({ ok: false, mensaje: err.message }));
+  assert.equal(r.ok, false);
+  assert.match(r.mensaje, /tu usuario no puede escribir ahí/);
+  assert.deepEqual([contenido(e), (await archivo(e)).estado], ["cambio hecho en la obra", "diferencia"]);
+  assert.equal((await paso(c, { paso: "conservar", archivoId: a.id, siVersion: a.diferenciaVersionId })).ok, true);
+});
+
+test("quien solo está en el destino puede conservar su versión, pero no reemplazarla: no ve el origen", async () => {
+  const e = await distinto();
+  const a = await archivo(e);
+  const c = e.ctx("LAB", LUIS, ["LAB"]);
+  const antes = await comparar(c, a.id);
+  assert.deepEqual([antes.puedeDecidir, antes.puedeCopiar], [true, false]);
+  assert.equal(antes.origen?.versionId, a.diferenciaOrigenVersionId, "del origen se sabe la versión que se vio");
+  await assert.rejects(
+    () => paso(c, { paso: "reemplazar", archivoId: a.id, siVersion: a.diferenciaVersionId }),
+    (err: PublicarError) => err.status === 403 && /no perteneces al proyecto origen/.test(err.message)
+  );
+  assert.equal(contenido(e), "cambio hecho en la obra");
+  assert.equal((await archivo(e)).estado, "diferencia");
+  assert.equal((await paso(c, { paso: "conservar", archivoId: a.id, siVersion: a.diferenciaVersionId })).ok, true);
+  assert.equal((await archivo(e)).estado, "conservado");
+  assert.equal((await comparar(e.ctx("LAB", ANA), a.id)).puedeCopiar, true, "quien está en los dos sí puede");
 });
 
 test("fallo 1: cuenta el permiso de la subcarpeta donde está el archivo, no el de la carpeta publicada", async () => {
@@ -99,16 +130,16 @@ test("fallo 1: cuenta el permiso de la subcarpeta donde está el archivo, no el 
   const a = (await getPublicaciones(e.ctx("LAB", ADMIN_LAB))).publicaciones[0].archivos.find((x) => x.nombre === "DET-01.pdf")!;
   assert.equal(a.estado, "diferencia");
   for (const permisos of [{ soloLectura: [detalles.id] }, { ocultas: [detalles.id] }]) {
-    await assert.rejects(() => paso(e.ctx("LAB", LUIS, ["LAB"], AMBOS, permisos), { paso: "reemplazar", archivoId: a.id, siVersion: a.diferenciaVersionId }), { status: 403 });
+    await assert.rejects(() => paso(e.ctx("LAB", LUIS, AMBOS, permisos), { paso: "reemplazar", archivoId: a.id, siVersion: a.diferenciaVersionId }), { status: 403 });
   }
-  assert.equal((await paso(e.ctx("LAB", LUIS, ["LAB"], AMBOS), { paso: "reemplazar", archivoId: a.id, siVersion: a.diferenciaVersionId })).ok, true);
+  assert.equal((await paso(e.ctx("LAB", LUIS), { paso: "reemplazar", archivoId: a.id, siVersion: a.diferenciaVersionId })).ok, true);
 });
 
 // ---------------------------------------------------------------- fallo 2
 
 test("fallo 2: si el destino vuelve a cambiar (v2 → v3), el primer Reemplazar responde 409 con las versiones nuevas y el segundo queda al día", async () => {
   const e = await distinto();
-  const c = e.ctx("LAB", ADMIN_LAB, ["LAB"], AMBOS);
+  const c = e.ctx("LAB", ADMIN_LAB);
   const antes = await archivo(e);
   const id = e.enCarpeta(e.recibidos)[0].id;
   assert.equal(antes.diferenciaVersionId, `${id}-v2`);
@@ -214,10 +245,10 @@ test("fallo 3: volver a copiar lo que falta es una decisión de alguien con perm
   e.nube.quitarArchivo(e.enCarpeta(e.recibidos)[0].id);
   await e.alDia(e.ctx("SELVIA", ANA));
   const a = await archivo(e);
-  await assert.rejects(() => paso(e.ctx("SELVIA", LUIS, ["SELVIA"], AMBOS), { paso: "recopiar", archivoId: a.id }), { status: 403, message: SIN_PERMISO });
+  await assert.rejects(() => paso(e.ctx("SELVIA", LUIS, ["SELVIA"]), { paso: "recopiar", archivoId: a.id }), { status: 403, message: SIN_PERMISO });
   assert.equal((await paso(e.ctx("SELVIA", ANA), { paso: "copiar", archivoId: a.id })).ok, false, "el paso automático no la copia");
   assert.equal(e.enCarpeta(e.recibidos).length, 0);
-  const r = await paso(e.ctx("LAB", LUIS, ["LAB"], AMBOS), { paso: "recopiar", archivoId: a.id });
+  const r = await paso(e.ctx("LAB", LUIS), { paso: "recopiar", archivoId: a.id });
   assert.equal(r.ok, true, r.mensaje);
   assert.equal(e.enCarpeta(e.recibidos).length, 1);
   assert.equal((await archivo(e)).estado, "al-dia");
@@ -261,7 +292,7 @@ test("fallo 3: borrar la carpeta completa en el destino deja una sola línea en 
 
 test("conservar deja la versión del destino, queda en la actividad y se vuelve a preguntar solo con otra versión del origen", async () => {
   const e = await distinto();
-  const c = e.ctx("LAB", LUIS, ["LAB"], AMBOS);
+  const c = e.ctx("LAB", LUIS);
   const a = await archivo(e);
   const vista = await comparar(c, a.id);
   const r = await paso(c, { paso: "conservar", archivoId: a.id, siVersion: vista.destino!.versionId, origenVisto: vista.origen!.versionId });
@@ -283,7 +314,7 @@ test("conservar deja la versión del destino, queda en la actividad y se vuelve 
 
 test("conservar una versión que ya cambió responde 409; y si el origen cambió después de mirarlo, se vuelve a preguntar", async () => {
   const e = await distinto();
-  const c = e.ctx("LAB", ADMIN_LAB, ["LAB"], AMBOS);
+  const c = e.ctx("LAB", ADMIN_LAB);
   const a = await archivo(e);
   const vista = await comparar(c, a.id);
   e.nube.sembrarArchivo(e.recibidos, "EST-001.pdf", "otro cambio de la obra");

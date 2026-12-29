@@ -1,6 +1,7 @@
 // Test helper: two projects of the fake Trimble with a published plan (not used by the app).
 import type { Caller } from "../../propiedades/service";
-import { Ctx, guardarRecepcion, PasoArchivo, sincronizar, type Tecnico } from "../service";
+import { TrimbleApiError } from "../../trimbleApi";
+import { Ctx, guardarRecepcion, PasoArchivo, sincronizar } from "../service";
 import { memoryStore } from "../store";
 import type { PlanSincronizacion } from "../types";
 import { conPermisos, nubeFalsa } from "./trimbleFalso";
@@ -21,14 +22,9 @@ export function escenario(opciones: { sinCopiaTrimble?: boolean } = {}) {
   const detalles = nube.sembrarCarpeta(planos, "Detalles");
   nube.sembrarArchivo(detalles, "DET-01.pdf", "detalle 1");
   const recibidos = nube.sembrarCarpeta(proyectos.LAB.raiz, "Recibidos");
-  const sinAcceso = () => new Error("El proyecto no fue encontrado, o el usuario actual no tiene acceso a el.");
-  /**
-   * `tecnica`: the projects the connected account was invited to (none: not
-   * connected). `permisos` narrows what this person can do with their own
-   * session (never what the connected account can). `pareja`: the projects
-   * the account connected for the pair belongs to.
-   */
-  const ctx = (projectId: string, caller: Caller, miembroDe = ["SELVIA", "LAB"], tecnica: string[] | null = null, permisos: { soloLectura?: string[]; ocultas?: string[]; adminDe?: string[] } = {}, pareja: string[] | null = null): Ctx => {
+  const sinAcceso = () => new TrimbleApiError("El proyecto no fue encontrado, o el usuario actual no tiene acceso a el.", 404);
+  /** Someone who has the extension open; `permisos` narrows what they can do in the projects they belong to. */
+  const ctx = (projectId: string, caller: Caller, miembroDe = ["SELVIA", "LAB"], permisos: { soloLectura?: string[]; ocultas?: string[]; adminDe?: string[] } = {}): Ctx => {
     const propio = (id: string) => ({ ...lado(id), cliente: conPermisos(lado(id).cliente, permisos.soloLectura ?? [], permisos.ocultas ?? []) });
     return {
     projectId,
@@ -45,24 +41,10 @@ export function escenario(opciones: { sinCopiaTrimble?: boolean } = {}) {
         if (!miembroDe.includes(id)) throw new Error("sin acceso");
         return NOMBRES[id] ?? id;
       },
-      tecnico: conectada("publicaciones@dyco.co", tecnica),
-      tecnicoDe: () => conectada("miembro2@dyco.co", pareja),
       fetch: nube.fetchFalso,
     },
   };
   };
-  /** A connected account invited to those projects (null: not connected). */
-  const conectada = (email: string, miembroDe: string[] | null): Tecnico => ({
-    cuenta: async () => (miembroDe ? { email, nombre: email.split("@")[0], conectadaPorId: "u-m2" } : null),
-    abrir: async (id) => {
-      if (!miembroDe?.includes(id)) throw sinAcceso();
-      return lado(id);
-    },
-    nombreProyecto: async (id) => {
-      if (!miembroDe?.includes(id)) throw sinAcceso();
-      return NOMBRES[id] ?? id;
-    },
-  });
   /** Reviews and copies everything pending, as the screen does when it opens. */
   async function alDia(c: Ctx): Promise<{ plan: PlanSincronizacion; pasos: PasoArchivo[] }> {
     const plan = (await sincronizar(c, { paso: "plan" })) as PlanSincronizacion;
@@ -76,7 +58,7 @@ export function escenario(opciones: { sinCopiaTrimble?: boolean } = {}) {
   }
   const enCarpeta = (carpeta: string) => [...nube.archivos.values()].filter((a) => a.parent === carpeta);
   const subcarpeta = (padre: string, nombre: string) => [...nube.carpetas.values()].find((c) => c.parent === padre && c.name === nombre);
-  return { nube, store, proyectos, ctx, conectada, alDia, plano, planos, detalles, recibidos, enCarpeta, subcarpeta };
+  return { nube, store, proyectos, ctx, alDia, plano, planos, detalles, recibidos, enCarpeta, subcarpeta };
 }
 
 export const recibir = (e: ReturnType<typeof escenario>) => guardarRecepcion(e.ctx("LAB", ADMIN_LAB), { origen: "SELVIA", carpetaId: e.recibidos });

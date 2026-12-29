@@ -261,7 +261,7 @@ export default function PublicarTab({
                 )}
               </div>
               <div className={`${s.tenue} ${s.menor}`} style={{ margin: "5px 0 0 24px" }}>
-                {modo === "una-vez" ? "Se copia la versión de hoy y no se llevan versiones nuevas." : conPeriodo ? "Solo actualiza si existe una versión nueva en el origen." : "Sin marcar, las versiones nuevas llegan cada vez que alguien abre la extensión."}
+                {modo === "una-vez" ? "Se copia la versión de hoy y no se llevan versiones nuevas." : conPeriodo ? "Solo actualiza si existe una versión nueva en el origen." : "Sin marcar, las versiones nuevas llegan cada vez que abre la extensión alguien que esté en los dos proyectos."}
               </div>
             </div>
 

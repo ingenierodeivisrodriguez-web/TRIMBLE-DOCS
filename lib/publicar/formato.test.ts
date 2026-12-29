@@ -110,7 +110,7 @@ test("la franja no dice «Todo al día» si hay avisos, errores, decisiones o co
   assert.equal(resumenRevision(r, { porDecidir: 2, faltan: 0 }).texto, "2 archivos distintos esperan decisión · Revisado el 23-12-2026 21:30");
   assert.equal(resumenRevision(r, { porDecidir: 0, faltan: 1 }).texto, "1 archivo falta en el destino · Revisado el 23-12-2026 21:30");
   const avisos = resumenRevision({ ...r, avisos: ["a", "b"], conAvisos: 2, sinUsuario: 1 }, nada);
-  assert.deepEqual(avisos, { tono: "aviso", texto: "Revisado el 23-12-2026 21:30 · 2 publicaciones con avisos · 1 sin usuario en ambos proyectos" });
+  assert.deepEqual(avisos, { tono: "aviso", texto: "Revisado el 23-12-2026 21:30 · 2 publicaciones con avisos · 1 espera a alguien que esté en los dos proyectos" });
   assert.equal(resumenRevision({ ...r, errores: ["x"] }, nada).tono, "error");
   assert.equal(resumenRevision({ ...r, copiados: 3 }, nada).texto, "3 versiones copiadas · Revisado el 23-12-2026 21:30");
   assert.match(resumenRevision({ ...r, revisadas: 0 }, nada).texto, /^No hay publicaciones activas/);

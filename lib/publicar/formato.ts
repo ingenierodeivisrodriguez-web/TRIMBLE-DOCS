@@ -252,7 +252,7 @@ export function resumenRevision(r: Revision, vivos: { porDecidir: number; faltan
     vivos.faltan ? cuenta(vivos.faltan, "archivo falta en el destino", "archivos faltan en el destino") : "",
     r.errores.length ? cuenta(r.errores.length, "archivo no se pudo copiar", "archivos no se pudieron copiar") : "",
   ].filter(Boolean);
-  const avisos = [r.conAvisos ? cuenta(r.conAvisos, "publicación con avisos", "publicaciones con avisos") : "", r.sinUsuario ? `${r.sinUsuario} sin usuario en ambos proyectos` : ""].filter(Boolean);
+  const avisos = [r.conAvisos ? cuenta(r.conAvisos, "publicación con avisos", "publicaciones con avisos") : "", r.sinUsuario ? cuenta(r.sinUsuario, "espera a alguien que esté en los dos proyectos", "esperan a alguien que esté en los dos proyectos") : ""].filter(Boolean);
   const bien = !problemas.length && !avisos.length && !r.avisos.length;
   const copiados = r.copiados ? cuenta(r.copiados, "versión copiada", "versiones copiadas") : "";
   const inicio = problemas.length ? problemas : bien ? [copiados || (r.revisadas ? "Todo al día" : "No hay publicaciones activas de este proyecto ni hacia él")] : copiados ? [copiados] : [];

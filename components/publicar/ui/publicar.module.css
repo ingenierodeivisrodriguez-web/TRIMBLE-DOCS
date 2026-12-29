@@ -848,40 +848,6 @@ button.ficha[aria-pressed="true"] {
   }
 }
 
-/* ---------- Settings ---------- */
-.pasos {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-.paso {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-}
-.paso > div {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-}
-.pareja {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 26px;
-  min-height: 58px;
-  padding: 10px 0;
-  border-top: 1px solid var(--borde);
-}
-.pareja > strong {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 9px;
-}
-.pareja > :last-child {
-  margin-left: auto;
-}
 .revision {
   display: inline-flex;
   align-items: center;
@@ -938,7 +904,6 @@ button.ficha[aria-pressed="true"] {
     padding-left: 14px;
     padding-right: 14px;
   }
-  .pasos,
   .fila,
   .fila-de-archivo {
     grid-template-columns: minmax(0, 1fr);
@@ -956,9 +921,6 @@ button.ficha[aria-pressed="true"] {
   }
   .fila-explorador {
     padding-left: 12px;
-  }
-  .pareja > :last-child {
-    margin-left: 0;
   }
   .lados {
     grid-template-columns: 1fr;

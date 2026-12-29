@@ -165,10 +165,10 @@ create table if not exists public.paquetes_publicacion (
 
 create index if not exists paquetes_publicacion_origen on public.paquetes_publicacion (proyecto_origen_id) where activo;
 
--- La cuenta técnica (un usuario de Trimble propio de la herramienta, invitado
--- a los proyectos que publican y reciben): hace las copias cuando nadie es
--- miembro de los dos proyectos. Una sola fila; las sesiones van cifradas con
--- una clave que solo tiene el servidor. Al desconectarla se borra la fila.
+-- Las tres tablas que siguen eran de las cuentas conectadas. Desde el
+-- 29-12-2026 la extensión no las lee ni las escribe (copia siempre la sesión de
+-- quien la abre); se conservan para no perder nada de lo que había.
+-- La cuenta general: una sola fila, con la sesión cifrada.
 create table if not exists public.publicar_cuenta (
   id smallint primary key default 1 check (id = 1),
   refresh_cifrado text not null,
@@ -184,9 +184,7 @@ create table if not exists public.publicar_cuenta (
   turno_hasta timestamptz
 );
 
--- La cuenta conectada de cada pareja de proyectos (origen → destino): la de
--- alguien que pertenece a los dos. Si una pareja no tiene la suya, se usa la
--- de arriba (publicar_cuenta), que sigue funcionando igual.
+-- La cuenta de cada pareja de proyectos (origen → destino).
 create table if not exists public.publicar_cuentas (
   origen_proyecto text not null,
   destino_proyecto text not null,
@@ -204,7 +202,7 @@ create table if not exists public.publicar_cuentas (
   primary key (origen_proyecto, destino_proyecto)
 );
 
--- Inicios de conexión de la cuenta técnica pendientes (OAuth): duran 10 minutos.
+-- Inicios de conexión pendientes (OAuth).
 create table if not exists public.publicar_oauth_estados (
   state text primary key,
   verifier text not null,

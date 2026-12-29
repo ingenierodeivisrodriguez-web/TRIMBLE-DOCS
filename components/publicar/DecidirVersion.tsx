@@ -11,8 +11,9 @@ import { Boton, Caja, Nota, Pastilla } from "./ui/piezas";
 import s from "./ui/publicar.module.css";
 
 const SIN_PERMISO = "No tienes permiso de edición en esta carpeta del destino para resolver este archivo.";
+const SOLO_CONSERVAR = "No perteneces al proyecto origen: puedes conservar la versión del destino. Para reemplazarla, debe abrir la extensión alguien que esté en los dos proyectos.";
 
-function Lado({ titulo, proyecto, version, detalle, verbo, children, origen }: { titulo: string; proyecto: string; version: VersionComparada | null; detalle?: string; verbo: string; children: React.ReactNode; origen?: boolean }) {
+function Lado({ titulo, proyecto, version, detalle, verbo, ajeno, children, origen }: { titulo: string; proyecto: string; version: VersionComparada | null; detalle?: string; verbo: string; /** The person doesn't belong to that project. */ ajeno: boolean; children: React.ReactNode; origen?: boolean }) {
   return (
     <div className={`${s.lado} ${origen ? s["lado-origen"] : ""}`}>
       <h3>{titulo}</h3>
@@ -32,7 +33,7 @@ function Lado({ titulo, proyecto, version, detalle, verbo, children, origen }: {
           {children}
         </>
       ) : (
-        <span style={{ marginTop: 8 }}>No se encontró el archivo.</span>
+        <span style={{ marginTop: 8 }}>{ajeno ? "No perteneces a este proyecto: no puedes ver su versión." : "No se encontró el archivo."}</span>
       )}
     </div>
   );
@@ -103,6 +104,9 @@ export default function DecidirVersion({ api, archivos, onCerrar, onCambio }: { 
   const porDecidir = c?.estado === "diferencia" && !!c.destino;
   const puede = porDecidir && c.puedeDecidir && !trabajando;
   const aqui = c?.esteProyecto === "destino";
+  // Only one of the two projects can be somebody else's: the one that isn't open.
+  const sinOrigen = !!c && !c.puedeCopiar && aqui;
+  const sinDestino = !!c && !c.puedeCopiar && !aqui;
   const varios = cola.length > 1 ? ` · ${indice + 1} de ${cola.length}` : "";
 
   return (
@@ -121,7 +125,7 @@ export default function DecidirVersion({ api, archivos, onCerrar, onCambio }: { 
             <Boton tipo="contorno" disabled={!puede} title={c && !c.puedeDecidir ? SIN_PERMISO : undefined} onClick={() => decidir("conservar")}>
               {trabajando === "conservar" ? "Guardando…" : "Conservar versión del destino"}
             </Boton>
-            <Boton tipo="primario" disabled={!puede} title={c && !c.puedeDecidir ? SIN_PERMISO : undefined} onClick={() => decidir("reemplazar")}>
+            <Boton tipo="primario" disabled={!puede || !c.puedeCopiar} title={c && !c.puedeDecidir ? SIN_PERMISO : c && !c.puedeCopiar ? SOLO_CONSERVAR : undefined} onClick={() => decidir("reemplazar")}>
               {trabajando === "reemplazar" ? "Reemplazando…" : "Reemplazar con versión del origen"}
             </Boton>
           </div>
@@ -133,19 +137,20 @@ export default function DecidirVersion({ api, archivos, onCerrar, onCambio }: { 
       {aviso && <Nota tipo="aviso">{aviso}</Nota>}
       {error && <Nota tipo="error">{error}</Nota>}
       {c && !c.puedeDecidir && <Nota tipo="aviso">{SIN_PERMISO}</Nota>}
+      {porDecidir && c.puedeDecidir && !c.puedeCopiar && <Nota tipo="aviso">{SOLO_CONSERVAR}</Nota>}
       {c ? (
         <>
           <div className={s.lados}>
-            <Lado titulo="En el proyecto origen" proyecto={c.origenNombre} version={c.origen} verbo="Subido" origen>
+            <Lado titulo="En el proyecto origen" proyecto={c.origenNombre} version={c.origen} verbo="Subido" ajeno={sinOrigen} origen>
               <Pastilla tono="verde">Archivo más reciente en origen</Pastilla>
             </Lado>
-            <Lado titulo={aqui ? "En este proyecto" : "En el proyecto destino"} proyecto={c.destinoNombre} version={c.destino} detalle={c.copiadoAntes ? (aqui ? "modificado aquí" : "modificado allá") : "ya estaba ahí"} verbo="Modificado">
+            <Lado titulo={aqui ? "En este proyecto" : "En el proyecto destino"} proyecto={c.destinoNombre} version={c.destino} detalle={c.copiadoAntes ? (aqui ? "modificado aquí" : "modificado allá") : "ya estaba ahí"} verbo="Modificado" ajeno={sinDestino}>
               <Pastilla tono="gris">Versión actual en destino</Pastilla>
             </Lado>
           </div>
           <div className={`${s.tenue} ${s.menor}`}>Carpeta del destino: {c.destinoRuta}</div>
           {c.estado === "diferencia" ? (
-            c.destino ? <Nota>Mientras esté por decidir, no se copiarán versiones nuevas.</Nota> : <Nota tipo="aviso">El archivo ya no está en el destino. Pulsa «Revisar ahora» para actualizar su estado.</Nota>
+            c.destino || sinDestino ? <Nota>Mientras esté por decidir, no se copiarán versiones nuevas.</Nota> : <Nota tipo="aviso">El archivo ya no está en el destino. Pulsa «Revisar ahora» para actualizar su estado.</Nota>
           ) : (
             <Nota>Este archivo ya no espera una decisión.</Nota>
           )}

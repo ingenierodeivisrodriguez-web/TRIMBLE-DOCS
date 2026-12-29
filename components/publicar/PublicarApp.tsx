@@ -5,25 +5,23 @@ import type { PublicarApi } from "../../lib/publicar/client";
 import type { PublicacionInfo } from "../../lib/publicar/types";
 import { message } from "../presupuesto/ui";
 import ActividadTab from "./ActividadTab";
-import ConfiguracionTab from "./ConfiguracionTab";
 import DecidirVersion from "./DecidirVersion";
 import Franja from "./Franja";
 import PublicarTab from "./PublicarTab";
 import { Icono, NombreIcono, Nota } from "./ui/piezas";
 import s from "./ui/publicar.module.css";
 
-type Pestana = "publicar" | "actividad" | "configuracion";
+type Pestana = "publicar" | "actividad";
 
 const PESTANAS: { id: Pestana; texto: string; icono: NombreIcono }[] = [
   { id: "publicar", texto: "Publicar", icono: "publicar" },
   { id: "actividad", texto: "Actividad", icono: "historia" },
-  { id: "configuracion", texto: "Configuración", icono: "ajustes" },
 ];
 
 /**
- * "Publicar entre proyectos": the strip with how everything is, and three
- * tabs: publish, the activity, and who copies between each pair of
- * projects. On opening, the strip brings every publication up to date.
+ * "Publicar entre proyectos": the strip with how everything is, and two
+ * tabs: publish and the activity. There is nothing to set up: on opening,
+ * the strip brings every publication up to date with that person's session.
  */
 export default function PublicarApp({ api, projectId, projectName }: { api: PublicarApi; projectId: string; projectName: string }) {
   const [pestana, setPestana] = useState<Pestana>("publicar");
@@ -81,7 +79,6 @@ export default function PublicarApp({ api, projectId, projectName }: { api: Publ
           </div>
         )}
         {datos && pestana === "actividad" && <ActividadTab api={api} projectId={projectId} projectName={projectName} publicaciones={publicaciones} recarga={recarga} />}
-        {datos && pestana === "configuracion" && <ConfiguracionTab api={api} projectId={projectId} />}
       </div>
       {resolviendo && (
         <DecidirVersion

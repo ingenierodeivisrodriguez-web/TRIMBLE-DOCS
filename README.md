@@ -5324,8 +5324,8 @@ tiene que coincidir con el del origen). Para copiar hace falta **un usuario
 que pertenezca a los dos proyectos** (por ejemplo, quien publica, invitado
 también como usuario en el proyecto que recibe); los demás siguen entrando solo
 a su proyecto. La copia la hace el servidor con la sesión de esa persona cuando
-abre la extensión, o con su **cuenta conectada** (abajo) cuando cualquiera la
-abre.
+abre la extensión, en cualquiera de los dos proyectos. **No hay nada que
+configurar** y el servidor no guarda la sesión de nadie.
 
 Decisiones del dueño:
 
@@ -5333,15 +5333,18 @@ Decisiones del dueño:
   muestra y se pregunta, nunca se pisa); se actualiza **al abrir la
   extensión**, con un botón "Revisar ahora"; **un solo usuario pertenece a los
   dos proyectos** y copia (no hay buzón intermedio).
-- 29-12-2026: tres pestañas; **la carpeta destino se elige al publicar** (ya no
-  la define antes el administrador del destino); quien no pertenece al destino
-  publica **solo en carpetas ya autorizadas**; la cuenta se conecta **por pareja
-  de proyectos** y la conecta **quien pertenezca a los dos**; la revisión
-  automática sin abrir la extensión queda construida pero **apagada**.
+- 29-12-2026: **la carpeta destino se elige al publicar** (ya no la define antes
+  el administrador del destino) y quien no pertenece al destino publica **solo en
+  carpetas ya autorizadas**.
+- 29-12-2026: **sin pestaña Configuración**. Es una herramienta libre para
+  agilizar el trabajo de copiar archivos, y las 425 copias hechas hasta ese día
+  salieron con la sesión de quien abrió la extensión, ninguna con una cuenta
+  conectada. Se quitaron la pestaña, las cuentas conectadas y la revisión
+  automática (estaba apagada y solo funcionaba con ellas).
 
 ### Cómo se usa
 
-Arriba, en las tres pestañas, la **franja de revisión**: corre sola al abrir,
+Arriba, en las dos pestañas, la **franja de revisión**: corre sola al abrir,
 dice qué copió y qué espera a alguien, y tiene "Ver avisos", "Revisar ahora" y
 **"Resolver (N)"** cuando hay archivos por decidir. Solo dice "Todo al día"
 cuando no hay avisos, errores, copias que falten ni archivos por decidir.
@@ -5358,9 +5361,6 @@ Después de publicar, reanudar, resolver o volver a copiar, revisa otra vez sola
    administrador. Si otros proyectos publican aquí, aparece el cambio
    **Enviado / Recibido**.
 2. **Actividad**: todo lo publicado desde o hacia el proyecto (abajo).
-3. **Configuración**: los dos pasos de la **preparación inicial** y, por cada
-   pareja de proyectos, la cuenta conectada, "Revisar acceso" y "Conectar
-   cuenta".
 
 ### Publicar
 
@@ -5382,7 +5382,8 @@ Después de publicar, reanudar, resolver o volver a copiar, revisa otra vez sola
   al publicar; después, las versiones nuevas esperan a esa fecha y salen en la
   primera revisión desde ese día. Solo se copia si hay una versión nueva en el
   origen, y la fecha pasa al siguiente periodo. Sin marcar, las versiones nuevas
-  llegan cada vez que alguien abre la extensión. Los días son de Colombia.
+  llegan cada vez que abre la extensión alguien que esté en los dos proyectos.
+  Los días son de Colombia.
 - Lo ya publicado y activo no se duplica; lo detenido o retirado se puede
   publicar otra vez.
 - **Paquetes** ([`lib/publicar/paquetes.ts`](lib/publicar/paquetes.ts)): lo que
@@ -5401,9 +5402,8 @@ navegador corre paso a paso
 alguien abre la extensión, en el origen o en el destino, y con "Revisar
 ahora":
 
-1. `plan`: para cada publicación activa de o hacia el proyecto, si una cuenta
-   conectada o quien abre es miembro de los dos proyectos (si no, el aviso
-   "hace falta un usuario que pertenezca a los dos proyectos"), lista lo que hay
+1. `plan`: para cada publicación activa de o hacia el proyecto, si quien abre es
+   miembro de los dos proyectos (si no, el aviso de abajo), lista lo que hay
    ahora en el origen (una carpeta, con sus subcarpetas, hasta 2000 archivos) y
    deja como tareas los archivos nunca copiados o con una versión nueva. Los
    archivos nuevos de una carpeta publicada se siguen solos. En las periódicas
@@ -5440,14 +5440,6 @@ si los dos primeros evitan la conversión. Límites: la copia puede trabajar has
 300 s (`maxDuration`), cada envío usa hasta 270 s y Trimble acepta subidas de
 una sola parte hasta 5 GB.
 
-**Revisión automática, apagada.** `GET /api/publicar/revisiones`
-([`lib/publicar/automatico.ts`](lib/publicar/automatico.ts)) revisa las
-periódicas vencidas sin que nadie abra la extensión, solo en las parejas con
-cuenta conectada; las decisiones siguen siendo de personas. No hace nada
-mientras `AUTO_SYNC_CRON_ENABLED` no sea `true`, y **no está en `vercel.json`**:
-activarla en producción (la variable, la línea del cron y `CRON_SECRET`)
-necesita la aprobación del dueño.
-
 ### Decidir qué versión conservar
 
 "Resolver" abre las dos versiones lado a lado, como las tiene Trimble en ese
@@ -5459,12 +5451,15 @@ momento (versión, fecha y quién la subió), con dos botones:
   "Conservado en el destino". Si el origen tiene después una versión nueva, se
   vuelve a preguntar.
 
-**Quién decide no es quien copia**
+**Quién puede decidir**
 ([`lib/publicar/permiso.ts`](lib/publicar/permiso.ts)): Reemplazar, Conservar y
 Volver a copiar se autorizan con la sesión de la persona que pulsa el botón,
 que debe pertenecer al proyecto destino y tener acceso completo en la carpeta
-del archivo (o administrar ese proyecto). La cuenta conectada solo mueve el
-archivo. Sin permiso, los botones están apagados y el servidor responde 403.
+del archivo (o administrar ese proyecto). Sin permiso, los botones están
+apagados y el servidor responde 403. Quien pertenece **solo al destino** puede
+conservar su versión, pero no reemplazarla ni volver a copiar, porque no ve el
+origen: la pantalla lo dice antes de pulsar. Si Trimble no deja subir, el
+archivo sigue por decidir, con el motivo.
 
 Si el archivo **volvió a cambiar** en el destino antes de confirmar, no se
 reemplaza: el servidor guarda la versión que hay ahora y responde 409 con las
@@ -5473,38 +5468,18 @@ dos versiones; la pantalla las muestra y se confirma otra vez.
 Un archivo o una carpeta que ya no está en el origen queda **"Retirado en el
 origen"**: en el destino no se borra nada y deja de actualizarse.
 
-### Usuario en ambos proyectos y cuenta conectada
+### Quién copia
 
-[`lib/publicar/cuenta.ts`](lib/publicar/cuenta.ts) y
-[`lib/publicar/parejas.ts`](lib/publicar/parejas.ts). Sin cuenta conectada, las
-versiones nuevas llegan solo cuando la persona que pertenece a los dos
-proyectos abre la extensión. Con su cuenta conectada llegan cuando cualquiera
-la abre, en cualquiera de los dos proyectos.
+Quien abre la extensión, con su propia sesión de Trimble, si pertenece a los
+**dos proyectos**. En el que recibe basta con ser usuario, con **acceso completo**
+en la carpeta destino; en el que publica, con **lectura** en lo publicado.
 
-- **Qué necesita esa persona**: ser miembro de los dos proyectos (en el que
-  recibe basta como usuario), con **lectura** en lo que se publica y **acceso
-  completo** en la carpeta destino.
-- **Conectarla** (pestaña **Configuración**): cualquier persona que pertenezca a
-  los dos proyectos conecta **su propia cuenta**, solo para esa pareja. "Abrir
-  el inicio de sesión" lleva a Trimble (la misma app y el mismo
-  `TRIMBLE_CLIENT_SECRET` de Manuales) y la dirección `http://localhost/?code=…`
-  a la que llega el navegador se pega en la pantalla. Se rechaza si la cuenta no
-  es la de quien la conecta. La sesión queda cifrada en `publicar_cuentas`
-  (nunca en claro).
-- **La cuenta general** (`publicar_cuenta`, la que ya existía) sigue
-  funcionando: se usa en las parejas que no tienen la suya, si pertenece a los
-  dos proyectos. Solo la administran los ids de `PUBLICAR_ADMINS`.
-- Las sesiones se renuevan al usarlas y cada día con `/api/publicar/mantener`
-  (Vercel Cron, 11:30 UTC), porque Trimble pide renovarlas al menos cada 9 días.
-- **Desconectar** revoca la sesión en Trimble y borra la fila. En una pareja la
-  puede quitar quien la conectó, un administrador del proyecto o
-  `PUBLICAR_ADMINS`.
-- **Revisar acceso**: dice si la cuenta puede leer lo publicado y subir en cada
-  carpeta destino, con lo que falta en palabras.
-- **Quién copia**: la cuenta de la pareja; si no hay o no sirve, la general; si
-  tampoco, la sesión de quien abre la extensión, si es miembro de ambos; si no,
-  un aviso que dice a quién invitar. La actividad anota "Copiado con la cuenta
-  conectada (correo)" y la persona que tenía la extensión abierta.
+Si quien la abre está en uno solo, no se copia nada en ese momento y el aviso
+dice en cuál proyecto no está, cuándo fue la última revisión hecha por alguien
+que está en los dos y, si nunca la hubo, que hay que invitar a esa persona en el
+proyecto que le falte. Si lo que falla es Trimble (no responde), el aviso lo dice
+así, sin afirmar que la persona no pertenece al proyecto. La Actividad anota quién
+tenía la extensión abierta.
 
 ### Actividad
 
@@ -5525,11 +5500,11 @@ para que Excel en español lo abra en columnas).
 RLS sin políticas, solo el servidor): `publicar_recepciones`,
 `publicar_publicaciones`, `publicar_archivos` (cada archivo seguido, la última
 versión copiada en el origen y en el destino, el estado y la versión vista
-cuando es distinto), `publicar_actividad`, `paquetes_publicacion`,
-`publicar_cuenta` (la general), `publicar_cuentas` (una por pareja) y
-`publicar_oauth_estados`. Ningún archivo se guarda en Supabase: viven en
-Trimble. Solo se borran filas de las cuentas (al desconectarlas) y de los inicios
-de sesión pendientes; lo demás se desactiva.
+cuando es distinto), `publicar_actividad` y `paquetes_publicacion`. Ningún
+archivo se guarda en Supabase: viven en Trimble. Nada se borra: se desactiva.
+`publicar_cuenta`, `publicar_cuentas` y `publicar_oauth_estados` eran de las
+cuentas conectadas: ya no se leen ni se escriben (la sesión que quedó guardada
+vence sola, porque Trimble pide renovarla al menos cada 9 días).
 
 Lo publicado antes del 29-12-2026 sigue igual: "Mantener al día", sin
 periodicidad y en su carpeta de recepción.
@@ -5569,11 +5544,7 @@ Todas con `?projectId=` del proyecto abierto y el token del usuario
 `GET|POST /api/publicar/publicaciones`, `POST /api/publicar/publicaciones/estado`,
 `GET|PUT /api/publicar/paquetes`, `POST /api/publicar/paquetes/eliminar`,
 `POST /api/publicar/sincronizar` (`{ paso: plan | copiar | confirmar | comparar | reemplazar | conservar | recopiar }`),
-`GET /api/publicar/actividad?desde=&hasta=`,
-`GET /api/publicar/cuenta?origen=&destino=` y
-`POST /api/publicar/cuenta/conectar|completar|desconectar`. Con `CRON_SECRET`:
-`GET /api/publicar/mantener` (Cron) y `GET /api/publicar/revisiones` (apagada).
-Sin pantalla desde el 29-12-2026, pero siguen respondiendo:
+`GET /api/publicar/actividad?desde=&hasta=`. Sin pantalla desde el 29-12-2026, pero siguen respondiendo:
 `POST /api/publicar/copia`, `GET /api/publicar/recepcion`,
 `GET|PUT /api/publicar/recepciones` y `POST /api/publicar/recepciones/desactivar`.
 
@@ -6649,7 +6620,7 @@ correo (FLUJO-13 «correo solo»).
   - Se apaga con «Recordatorio diario de vencidos» en «Correos de aviso» (oculta;
     viene encendido) o apagando los correos de la extensión.
   - Con `CRON_SECRET` puesta en Vercel, solo Vercel puede llamar esa ruta (como
-    las de Manuales y Publicar).
+    la de Manuales).
 - **SQL**: tabla nueva `aprobacion_enlaces_correo` (código, proyecto, flujo,
   persona, correo, tipo, archivos, paso, clic, uso, día del último
   recordatorio), con RLS y sin borrar. Hay que **volver a ejecutar

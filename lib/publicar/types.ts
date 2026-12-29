@@ -208,7 +208,7 @@ export interface PlanSincronizacion {
   revisadas: number;
   /** Publications with some notice above. */
   conAvisos: number;
-  /** Publications waiting for a user who belongs to both projects. */
+  /** Publications waiting for somebody who belongs to both projects to open the extension. */
   sinUsuario: number;
   /** New versions of periodic publications that wait for their date. */
   programadas: number;
@@ -242,6 +242,8 @@ export interface Comparacion {
   destino: VersionComparada | null;
   /** The caller may edit the file's folder in the destination (asked with their own session). */
   puedeDecidir: boolean;
+  /** They belong to both projects, so their session can bring the origin's version. */
+  puedeCopiar: boolean;
 }
 
 /** The answer to copying (or confirming) one followed file. */
@@ -300,40 +302,6 @@ export interface DestinoInfo {
   /** The user belongs to it (otherwise only the folders below, and someone else's session copies). */
   miembro: boolean;
   carpetas: CarpetaAutorizada[];
-}
-
-/** A pair of projects that publish to each other, and the account that copies between them (never its tokens). */
-export interface Pareja {
-  origenProyecto: string;
-  origenNombre: string;
-  destinoProyecto: string;
-  destinoNombre: string;
-  cuenta: {
-    nombre: string;
-    email: string;
-    /** The account shared by every pair, not one connected for this pair. */
-    general: boolean;
-    conectadaEn: string | null;
-    /** The caller may disconnect it. */
-    puedeDesconectar: boolean;
-  } | null;
-  /** Why the connected account can't be used, if so (its session lapsed...). */
-  problema: string;
-  /** The connected account opens both projects. */
-  enAmbos: boolean;
-  /** The caller belongs to both, so they may connect their own account. */
-  yoEnAmbos: boolean;
-  /** It reads what is published / has full access where it arrives; null: nothing to check yet. */
-  lectura: boolean | null;
-  escritura: boolean | null;
-  comprobaciones: Comprobacion[];
-}
-
-/** One check of what the connected account can do. */
-export interface Comprobacion {
-  que: string;
-  ok: boolean;
-  mensaje: string;
 }
 
 /** The step of reviewing and copying the publications (the browser runs them in order). */

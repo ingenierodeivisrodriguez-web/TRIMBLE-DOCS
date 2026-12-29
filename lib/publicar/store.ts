@@ -32,58 +32,10 @@ export interface PublicarStore {
   registrar(e: Omit<EntradaActividad, "id" | "creado">): Promise<void>;
   /** The project's activity (as origin or destination), newest first. */
   actividad(proyecto: string, filtro: { desde?: string; hasta?: string; limite: number }): Promise<EntradaActividad[]>;
-  /** Active periodic publications whose date came ("AAAA-MM-DD" or earlier), of every project. */
-  publicacionesVencidas(hoy: string): Promise<Publicacion[]>;
   /** The active packages saved in an origin project, by name. */
   paquetes(origen: string): Promise<Paquete[]>;
   crearPaquete(p: Omit<Paquete, "id">): Promise<Paquete>;
   actualizarPaquete(id: string, cambios: Partial<Omit<Paquete, "id">>): Promise<Paquete>;
-  // The connected accounts: one per pair of projects, and the general one (par = null) that serves
-  // the pairs without their own; and the pending sign-ins.
-  getCuenta(par?: Par | null): Promise<CuentaTecnica | null>;
-  guardarCuenta(c: Omit<CuentaTecnica, "conectadaEn" | "renovadaEn">, par?: Par | null): Promise<void>;
-  /** After renewing: the new tokens (refresh tokens are single-use). */
-  guardarTokens(t: { refreshCifrado: string; accessCifrado: string; accessExpira: string }, par?: Par | null): Promise<void>;
-  borrarCuenta(par?: Par | null): Promise<void>;
-  /** Takes the turn to renew the session for some seconds (false: someone else has it). */
-  tomarTurno(segundos: number, par?: Par | null): Promise<boolean>;
-  soltarTurno(par?: Par | null): Promise<void>;
-  /** The pairs with their own account (of one project, or all of them). */
-  paresConCuenta(proyecto?: string): Promise<Par[]>;
-  crearEstado(e: EstadoOauth): Promise<void>;
-  /** The pending sign-in with that state, once (null when unknown or expired). */
-  consumirEstado(state: string): Promise<EstadoOauth | null>;
-}
-
-/** A pair of projects: what `origen` publishes in `destino`. */
-export interface Par {
-  origen: string;
-  destino: string;
-}
-
-export interface CuentaTecnica {
-  refreshCifrado: string;
-  accessCifrado: string | null;
-  accessExpira: string | null;
-  cuentaId: string | null;
-  cuentaNombre: string;
-  cuentaEmail: string;
-  conectadaPor: string | null;
-  /** Only in the accounts of a pair. */
-  conectadaPorId: string | null;
-  conectadaEn: string;
-  renovadaEn: string;
-}
-
-export interface EstadoOauth {
-  state: string;
-  verifier: string;
-  redirectUri: string;
-  creadoPor: string | null;
-  creadoPorId: string | null;
-  /** The pair it's for (null: the general account). */
-  par: Par | null;
-  expira: string;
 }
 
 const SETUP_HINT = "La base de datos de Publicar entre proyectos no está lista: ejecuta supabase/publicar.sql en el SQL Editor de Supabase.";
@@ -273,25 +225,9 @@ const deEntrada = (f: Fila): EntradaActividad => ({
   resultado: f.resultado === "aviso" || f.resultado === "error" ? f.resultado : "ok",
 });
 
-const deCuenta = (f: Fila): CuentaTecnica => ({
-  refreshCifrado: String(f.refresh_cifrado),
-  accessCifrado: t(f.access_cifrado),
-  accessExpira: t(f.access_expira),
-  cuentaId: t(f.cuenta_id),
-  cuentaNombre: t(f.cuenta_nombre) ?? "",
-  cuentaEmail: t(f.cuenta_email) ?? "",
-  conectadaPor: t(f.conectada_por),
-  conectadaPorId: t(f.conectada_por_id),
-  conectadaEn: String(f.conectada_en),
-  renovadaEn: String(f.renovada_en),
-});
-
 function sinIndefinidos(f: Fila): Fila {
   return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined));
 }
-
-/** The row of an account: the general one, or the one of a pair. */
-const filaCuenta = (par?: Par | null) => (par ? `/publicar_cuentas?origen_proyecto=${eq(par.origen)}&destino_proyecto=${eq(par.destino)}` : `/publicar_cuenta?id=eq.1`);
 
 /** "a","b" -> "(a,b)" for PostgREST's in.(…) (ids are uuids or Trimble ids: no commas or quotes). */
 const lista = (ids: string[]) => `(${ids.map((x) => encodeURIComponent(x)).join(",")})`;
@@ -398,9 +334,6 @@ function supabaseStore(): PublicarStore | null {
       const fechas = [filtro.desde ? `&creado=gte.${encodeURIComponent(filtro.desde)}` : "", filtro.hasta ? `&creado=lt.${encodeURIComponent(filtro.hasta)}` : ""].join("");
       return (await json<Fila[]>(`/publicar_actividad?or=(origen_proyecto.eq.${p},destino_proyecto.eq.${p})${fechas}&select=*&order=creado.desc,id.desc&limit=${filtro.limite}`)).map(deEntrada);
     },
-    async publicacionesVencidas(hoy) {
-      return (await all<Fila>(`/publicar_publicaciones?estado=eq.activa&frecuencia=neq.manual&proxima_revision_en=lte.${encodeURIComponent(hoy)}&select=*&order=proxima_revision_en.asc,id.asc`)).map(dePublicacion);
-    },
     async paquetes(origen) {
       return (await all<Fila>(`/paquetes_publicacion?proyecto_origen_id=${eq(origen)}&activo=is.true&select=*&order=nombre.asc,id.asc`)).map(dePaquete);
     },
@@ -409,89 +342,6 @@ function supabaseStore(): PublicarStore | null {
     },
     async actualizarPaquete(id, cambios) {
       return una(await json<Fila[]>(`/paquetes_publicacion?id=${eq(id)}`, { method: "PATCH", headers: representar, body: JSON.stringify(aPaquete(cambios)) }), dePaquete, "el paquete");
-    },
-    async getCuenta(par) {
-      const f = (await json<Fila[]>(`${filaCuenta(par)}&select=*`))[0];
-      return f ? deCuenta(f) : null;
-    },
-    async guardarCuenta(c, par) {
-      const ahora = new Date().toISOString();
-      await call(par ? `/publicar_cuentas?on_conflict=origen_proyecto,destino_proyecto` : `/publicar_cuenta?on_conflict=id`, {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify({
-          ...(par ? { origen_proyecto: par.origen, destino_proyecto: par.destino, conectada_por_id: c.conectadaPorId } : { id: 1 }),
-          refresh_cifrado: c.refreshCifrado,
-          access_cifrado: c.accessCifrado,
-          access_expira: c.accessExpira,
-          cuenta_id: c.cuentaId,
-          cuenta_nombre: c.cuentaNombre,
-          cuenta_email: c.cuentaEmail,
-          conectada_por: c.conectadaPor,
-          conectada_en: ahora,
-          renovada_en: ahora,
-          turno_hasta: null,
-        }),
-      });
-    },
-    async guardarTokens(tk, par) {
-      await call(filaCuenta(par), {
-        method: "PATCH",
-        headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ refresh_cifrado: tk.refreshCifrado, access_cifrado: tk.accessCifrado, access_expira: tk.accessExpira, renovada_en: new Date().toISOString(), turno_hasta: null }),
-      });
-    },
-    async borrarCuenta(par) {
-      await call(filaCuenta(par), { method: "DELETE", headers: { Prefer: "return=minimal" } });
-    },
-    async tomarTurno(segundos, par) {
-      const ahora = new Date();
-      const filas = await json<Fila[]>(`${filaCuenta(par)}&or=(turno_hasta.is.null,turno_hasta.lt.${encodeURIComponent(ahora.toISOString())})`, {
-        method: "PATCH",
-        headers: representar,
-        body: JSON.stringify({ turno_hasta: new Date(ahora.getTime() + segundos * 1000).toISOString() }),
-      });
-      return filas.length > 0;
-    },
-    async soltarTurno(par) {
-      await call(filaCuenta(par), { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ turno_hasta: null }) });
-    },
-    async paresConCuenta(proyecto) {
-      const de = proyecto ? `or=(origen_proyecto.eq.${encodeURIComponent(proyecto)},destino_proyecto.eq.${encodeURIComponent(proyecto)})&` : "";
-      return (await all<Fila>(`/publicar_cuentas?${de}select=origen_proyecto,destino_proyecto&order=origen_proyecto.asc,destino_proyecto.asc`)).map((f) => ({ origen: String(f.origen_proyecto), destino: String(f.destino_proyecto) }));
-    },
-    async crearEstado(e) {
-      // Old unfinished sign-ins go away first.
-      await call(`/publicar_oauth_estados?expira=lt.${encodeURIComponent(new Date().toISOString())}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => undefined);
-      await call(`/publicar_oauth_estados`, {
-        method: "POST",
-        headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({
-          state: e.state,
-          verifier: e.verifier,
-          redirect_uri: e.redirectUri,
-          creado_por: e.creadoPor,
-          creado_por_id: e.creadoPorId,
-          origen_proyecto: e.par?.origen ?? null,
-          destino_proyecto: e.par?.destino ?? null,
-          expira: e.expira,
-        }),
-      });
-    },
-    async consumirEstado(state) {
-      const filas = await json<Fila[]>(`/publicar_oauth_estados?state=${eq(state)}`, { method: "DELETE", headers: representar });
-      const f = filas[0];
-      if (!f || Date.parse(String(f.expira)) < Date.now()) return null;
-      const [origen, destino] = [t(f.origen_proyecto), t(f.destino_proyecto)];
-      return {
-        state: String(f.state),
-        verifier: String(f.verifier),
-        redirectUri: String(f.redirect_uri),
-        creadoPor: t(f.creado_por),
-        creadoPorId: t(f.creado_por_id),
-        par: origen && destino ? { origen, destino } : null,
-        expira: String(f.expira),
-      };
     },
   };
 }
@@ -504,9 +354,6 @@ export function memoryStore(): PublicarStore {
   const archivos = new Map<string, ArchivoSeguido>();
   const actividad: EntradaActividad[] = [];
   const paquetes = new Map<string, Paquete>();
-  const cuentas = new Map<string, CuentaTecnica & { par: Par | null; turnoHasta: number | null }>();
-  const clave = (par?: Par | null) => (par ? `${par.origen}>${par.destino}` : "general");
-  const estados = new Map<string, EstadoOauth>();
   let contador = 0;
   const id = () => `00000000-0000-4000-8000-${String(++contador).padStart(12, "0")}`;
   const copia = <T>(x: T): T => structuredClone(x);
@@ -589,9 +436,6 @@ export function memoryStore(): PublicarStore {
         .slice(0, filtro.limite)
         .map(copia);
     },
-    async publicacionesVencidas(hoy) {
-      return [...publicaciones.values()].filter((p) => p.estado === "activa" && p.frecuencia !== "manual" && !!p.proximaRevision && p.proximaRevision <= hoy).map(copia);
-    },
     async paquetes(origen) {
       return [...paquetes.values()].filter((p) => p.origenProyecto === origen && p.activo).sort(porNombre).map(copia);
     },
@@ -606,44 +450,6 @@ export function memoryStore(): PublicarStore {
       const nuevo = { ...p, ...sinIndefinidos(cambios as Fila) } as Paquete;
       paquetes.set(pid, nuevo);
       return copia(nuevo);
-    },
-    async getCuenta(par) {
-      const fila = cuentas.get(clave(par));
-      if (!fila) return null;
-      const { turnoHasta: _t, par: _p, ...c } = fila;
-      return copia(c);
-    },
-    async guardarCuenta(c, par) {
-      const momento = new Date().toISOString();
-      cuentas.set(clave(par), { ...c, par: par ?? null, conectadaEn: momento, renovadaEn: momento, turnoHasta: null });
-    },
-    async guardarTokens(tk, par) {
-      const c = cuentas.get(clave(par));
-      if (c) cuentas.set(clave(par), { ...c, ...tk, renovadaEn: new Date().toISOString(), turnoHasta: null });
-    },
-    async borrarCuenta(par) {
-      cuentas.delete(clave(par));
-    },
-    async tomarTurno(segundos, par) {
-      const c = cuentas.get(clave(par));
-      if (!c || (c.turnoHasta && c.turnoHasta > Date.now())) return false;
-      c.turnoHasta = Date.now() + segundos * 1000;
-      return true;
-    },
-    async soltarTurno(par) {
-      const c = cuentas.get(clave(par));
-      if (c) c.turnoHasta = null;
-    },
-    async paresConCuenta(proyecto) {
-      return [...cuentas.values()].flatMap((c) => (c.par && (!proyecto || c.par.origen === proyecto || c.par.destino === proyecto) ? [{ ...c.par }] : []));
-    },
-    async crearEstado(e) {
-      estados.set(e.state, { ...e });
-    },
-    async consumirEstado(state) {
-      const e = estados.get(state);
-      estados.delete(state);
-      return e && Date.parse(e.expira) >= Date.now() ? { ...e } : null;
     },
   };
 }

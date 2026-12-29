@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { TrimbleApiError } from "../trimbleApi";
 import { ADMIN_LAB, ANA, escenario, LUIS, recibir } from "./pruebas/escenario";
-import { cambiarEstado, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, sincronizar } from "./service";
+import { cambiarEstado, Ctx, getActividad, getPublicaciones, getRecepciones, guardarRecepcion, desactivarRecepcion, PasoArchivo, publicar, recepcionHacia, sincronizar } from "./service";
 import type { PlanSincronizacion } from "./types";
 
 test("solo un administrador del destino define la carpeta de recepción, y queda en la actividad", async () => {
@@ -160,7 +161,7 @@ test("dos personas no copian el mismo archivo a la vez", async () => {
   assert.equal(e.enCarpeta(e.recibidos).length, 0);
 });
 
-test("sin ser miembro del destino solo se publica si definió la carpeta de recepción; sin nadie en los dos ni cuenta conectada, el plan avisa", async () => {
+test("sin ser miembro del destino solo se publica si definió la carpeta de recepción; sin nadie en los dos, el plan avisa qué hacer", async () => {
   const e = escenario();
   const luis = () => e.ctx("SELVIA", LUIS, ["SELVIA"]);
   await assert.rejects(() => publicar(luis(), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" }), /elige una carpeta que ya haya autorizado alguien con permiso allá/);
@@ -170,7 +171,9 @@ test("sin ser miembro del destino solo se publica si definió la carpeta de rece
   assert.equal(r.publicadas.length, 1);
   const { plan } = await e.alDia(e.ctx("LAB", ADMIN_LAB, ["LAB"]));
   assert.equal(plan.tareas.length, 0);
-  assert.match(plan.avisos[0], /hace falta un usuario que pertenezca a los dos proyectos/);
+  assert.equal(plan.sinUsuario, 1);
+  assert.match(plan.avisos[0], /no perteneces al proyecto origen\. Se copia cuando abra la extensión alguien que esté en los dos proyectos; todavía no lo ha hecho nadie: pide que inviten a esa persona/);
+  assert.match((await e.alDia(luis())).plan.avisos[0], /no perteneces al proyecto destino/);
   assert.equal((await getActividad(e.ctx("OTRO", LUIS, ["OTRO"]), {})).entradas.length, 0, "otro proyecto no ve esta actividad");
 });
 
@@ -190,7 +193,7 @@ test("como en el dibujo del dueño: una sola persona en los dos proyectos public
   e.nube.sembrarArchivo(e.planos, "EST-001.pdf", "plano versión 2");
   const solo = await e.alDia(e.ctx("LAB", ADMIN_LAB, ["LAB"]));
   assert.equal(solo.plan.tareas.length, 0);
-  assert.match(solo.plan.avisos[0], /hace falta un usuario que pertenezca a los dos proyectos/);
+  assert.match(solo.plan.avisos[0], /no perteneces al proyecto origen\. .*en los dos proyectos \(la última vez fue el \d\d-\d\d-\d{4} \d\d:\d\d\)\.$/);
   // Member 2 opens it in the destination: it arrives as a new version.
   const despues = await e.alDia(enDestino());
   assert.equal(despues.pasos[0]?.ok, true, despues.pasos[0]?.mensaje);
@@ -198,42 +201,21 @@ test("como en el dibujo del dueño: una sola persona en los dos proyectos public
   const { entradas } = await getActividad(e.ctx("LAB", ADMIN_LAB, ["LAB"]), {});
   assert.equal(entradas[0].accion, "actualizar");
   assert.equal(entradas[0].usuario, "Miembro 2");
-  // With member 2's account connected, the next one arrives when member 1 opens it.
-  e.nube.sembrarArchivo(e.planos, "EST-001.pdf", "plano versión 3");
-  const conectada = await e.alDia(e.ctx("LAB", ADMIN_LAB, ["LAB"], ambos));
-  assert.equal(conectada.pasos[0]?.ok, true, conectada.pasos[0]?.mensaje);
-  assert.equal(e.enCarpeta(e.recibidos)[0].versiones.length, 3);
 });
 
-test("con la cuenta conectada de quien pertenece a los dos proyectos se copia aunque la abra alguien de uno solo", async () => {
-  const e = escenario();
-  const ambos = ["SELVIA", "LAB"];
-  // The destination's administrator isn't a member of SELVIA: its name comes through the technical account.
-  const r = await guardarRecepcion(e.ctx("LAB", ADMIN_LAB, ["LAB"], ambos), { origen: "SELVIA", carpetaId: e.recibidos });
-  assert.equal(r.recepciones[0].origenNombre, "Selvia");
-  assert.equal(r.recepciones[0].destinoNombre, "Laboratorio");
-  await publicar(e.ctx("SELVIA", LUIS, ["SELVIA"], ambos), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "Emisión" });
-  const { pasos } = await e.alDia(e.ctx("SELVIA", LUIS, ["SELVIA"], ambos));
-  assert.equal(pasos[0]?.ok, true, pasos[0]?.mensaje);
-  assert.equal(e.enCarpeta(e.recibidos).length, 1);
-  const { entradas } = await getActividad(e.ctx("LAB", ADMIN_LAB, ["LAB"]), {});
-  assert.equal(entradas[0].accion, "copiar");
-  assert.match(entradas[0].nota, /Copiado con la cuenta conectada \(publicaciones@dyco\.co\)/);
-  assert.equal(entradas[0].usuario, "Luis Pérez", "queda quien tenía la extensión abierta");
-  // A new version, reviewed from the destination by someone who only belongs there.
-  e.nube.sembrarArchivo(e.planos, "EST-001.pdf", "plano versión 2");
-  const otra = await e.alDia(e.ctx("LAB", ADMIN_LAB, ["LAB"], ambos));
-  assert.equal(otra.pasos[0]?.ok, true);
-  assert.equal(e.enCarpeta(e.recibidos)[0].versiones.length, 2);
-});
-
-test("si la cuenta conectada no es miembro de uno de los proyectos, el aviso lo dice", async () => {
+test("si Trimble falla al abrir el otro proyecto, el aviso no dice que la persona no pertenece a él", async () => {
   const e = escenario();
   await recibir(e);
   await publicar(e.ctx("SELVIA", ANA), { destino: "LAB", items: [{ tipo: "archivo", id: e.plano }], nota: "" });
-  const { plan } = await e.alDia(e.ctx("LAB", ADMIN_LAB, ["LAB"], ["LAB"]));
-  assert.equal(plan.tareas.length, 0);
-  assert.match(plan.avisos[0], /cuenta conectada \(publicaciones@dyco\.co\) aún no es miembro de uno de ellos/);
+  const con = (err: Error): Ctx => {
+    const c = e.ctx("SELVIA", ANA);
+    return { ...c, deps: { ...c.deps, abrir: async () => { throw err; } } };
+  };
+  const { plan } = await e.alDia(con(new TrimbleApiError("Trimble Connect respondió 503.", 503)));
+  assert.deepEqual([plan.tareas.length, plan.sinUsuario, plan.conAvisos], [0, 0, 1]);
+  assert.match(plan.avisos[0], /no se pudo abrir el otro proyecto \(Trimble Connect respondió 503\)/);
+  // The session ended: nothing can be reviewed, and the screen asks to reload.
+  await assert.rejects(() => e.alDia(con(new TrimbleApiError("Token vencido", 401))), { status: 401 });
 });
 
 test("quien publica sin ver el destino le da su nombre real al proyecto origen en la recepción", async () => {
